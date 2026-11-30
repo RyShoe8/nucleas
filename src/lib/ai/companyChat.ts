@@ -39,7 +39,8 @@ import {
 } from '@/lib/ai/tools/serverBrowseAssist';
 import { imageHitsToArtifacts, mergeImageArtifacts } from '@/lib/ai/tools/imageSearchArtifacts';
 import { formatRepoAssistContext, gatherRepoAssistContext } from '@/lib/ai/tools/serverRepoAssist';
-import { estimateCostMicros } from '@/lib/ai/pricing/modelRates';
+import { estimateCostMicros, lookupModelTokenRate } from '@/lib/ai/pricing/modelRates';
+import { estimateAnthropicCallsMicros } from '@/lib/ai/pricing/anthropicCosts';
 import { AiBudget, AiRun, AiRunEvent } from '@/lib/models/AiControl';
 import type { TeamChatTurn } from '@/lib/ai/teamChat';
 import type { ToolArtifact } from '@/lib/ai/tools/executeTool';
@@ -92,22 +93,23 @@ async function settleChatCostMicros(input: {
   profileId?: string;
   inputTokens?: number | null;
   outputTokens?: number | null;
-  /** Prompt-cache tokens, already inside inputTokens: reads cost a tenth of the input price, writes a quarter more. */
+  /** Prompt-cache usage, including per-call native usage for context-dependent pricing. */
   cache?: CacheTally;
 }): Promise<number | null> {
   if (input.noProviderFee) return 0;
+  if (input.cache?.anthropicCalls?.length) return estimateAnthropicCallsMicros(input.cache.anthropicCalls);
   const { inputTokens, outputTokens } = input;
   const full = await fullPriceMicros(input);
   if (full === null || !input.cache || !(input.cache.readTokens || input.cache.writeTokens)) return full;
   const perInput = await priceTokens({ model: input.model, provider: input.provider, profileId: input.profileId, free: false, inputTokens: 1_000_000, outputTokens: 0 }).catch(() => null)
     ?? estimateCostMicros({ model: input.model, inputTokens: 1_000_000, outputTokens: 0 });
   if (!perInput || typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return full;
-  return withCachePricing(full, perInput, input.cache);
+  return withCachePricing(full, perInput, input.cache, lookupModelTokenRate(input.model)?.cacheReadFactor);
 }
 
-/** A full-price cost adjusted for prompt-cache tokens: reads cost a tenth of the input price, writes 1.25 times. */
-export function withCachePricing(fullMicros: number, inputMicrosPerMillion: number, cache: CacheTally): number {
-  const adjust = (-0.9 * cache.readTokens + 0.25 * cache.writeTokens) * inputMicrosPerMillion / 1_000_000;
+/** A full-price cost adjusted for a model's cache read rate and 5-minute cache writes. */
+export function withCachePricing(fullMicros: number, inputMicrosPerMillion: number, cache: CacheTally, readFactor = 0.1): number {
+  const adjust = ((readFactor - 1) * cache.readTokens + 0.25 * cache.writeTokens) * inputMicrosPerMillion / 1_000_000;
   return Math.max(0, Math.round(fullMicros + adjust));
 }
 

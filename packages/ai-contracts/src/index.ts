@@ -114,12 +114,20 @@ export const toolDefinitionSchema = z
   .strict();
 
 /** Messages for tool-capable chat completions (OpenAI-compatible). */
+export const providerContinuationSchema = z.object({
+  provider: z.literal('anthropic'),
+  model: z.string().min(1).max(200),
+  /** Opaque, signed provider content. Round-trip only; never display as an answer. */
+  content: z.string().max(512000),
+}).strict();
+export type ProviderContinuation = z.infer<typeof providerContinuationSchema>;
 export const toolCapableMessageSchema = z
   .object({
     role: z.enum(['system', 'user', 'assistant', 'tool']),
     content: z.string().max(MAX_MESSAGE_CHARS).nullable().optional(),
     tool_calls: z.array(toolCallSchema).max(8).optional(),
     tool_call_id: z.string().min(1).max(128).optional(),
+    providerContinuation: providerContinuationSchema.optional(),
   })
   .strict();
 
@@ -138,6 +146,7 @@ export type ToolDefinition = z.infer<typeof toolDefinitionSchema>;
 
 export type ModelToolResult = ModelResult & {
   toolCalls: ToolCall[];
+  providerContinuation?: ProviderContinuation;
 };
 
 // Text-only remote jobs remain inference-only; tool loops run in-process on Nucleas.

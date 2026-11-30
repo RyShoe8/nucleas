@@ -8,6 +8,10 @@ const rows: PricingRow[] = [{
 }];
 
 describe('available model pricing', () => {
+  it('shows Claude cache pricing and flags context-dependent rates when using the local fallback', () => {
+    expect(priceAvailableModel('claude-opus-5-5', { free: false, referenceRows: [] })).toMatchObject({ input: 4, output: 20, cacheRead: 0.2, variable: false });
+    expect(priceAvailableModel('claude-haiku-5-5', { free: false, referenceRows: [] })).toMatchObject({ input: 0.1, output: 0.5, variable: true });
+  });
   it('matches exact API ids to a unique provider-prefixed reference id', () => {
     expect(findReferencePricingRow('gpt-5.6-sol', rows)?.id).toBe('openai/gpt-5.6-sol');
   });

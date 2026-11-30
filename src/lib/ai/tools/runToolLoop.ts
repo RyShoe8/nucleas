@@ -1,7 +1,7 @@
 import 'server-only';
 import type { GatewayConfiguration } from '@nucleas/ai-core/gateway';
 import { GatewayError, invokeModel, invokeModelWithTools } from '@nucleas/ai-core/gateway';
-import type { ToolCall, ToolDefinition } from '@nucleas/ai-contracts';
+import type { ToolCall, ToolDefinition, ProviderContinuation } from '@nucleas/ai-contracts';
 import { Types } from 'mongoose';
 import { AiRunEvent } from '@/lib/models/AiControl';
 import { executeIdeTool, type ToolArtifact } from '@/lib/ai/tools/executeTool';
@@ -34,6 +34,7 @@ type LoopMessage = {
   content?: string | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  providerContinuation?: ProviderContinuation;
 };
 
 /**
@@ -131,6 +132,7 @@ export async function runIdeToolLoop(input: {
             content: message.content ?? null,
             ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}),
             ...(message.tool_call_id ? { tool_call_id: message.tool_call_id } : {}),
+            ...(message.providerContinuation ? { providerContinuation: message.providerContinuation } : {}),
           })),
           maxOutputTokens: input.maxOutputTokens,
           tools,
@@ -159,6 +161,7 @@ export async function runIdeToolLoop(input: {
         role: 'assistant',
         content: result.content || null,
         tool_calls: result.toolCalls,
+        ...(result.providerContinuation ? { providerContinuation: result.providerContinuation } : {}),
       });
 
       for (const call of result.toolCalls) {
@@ -319,7 +322,7 @@ export function finalAnswerMessages(system: string, task: string, transcript: Lo
 }
 
 function contentChars(messages: LoopMessage[]): number {
-  return messages.reduce((n, m) => n + (m.content?.length ?? 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
+  return messages.reduce((n, m) => n + (m.providerContinuation?.content.length ?? ((m.content?.length ?? 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0))), 0);
 }
 
 /**
@@ -346,7 +349,7 @@ export function fitToContext(messages: LoopMessage[], budgetChars: number): void
   // Still over (very long reasoning or a small window): trim the longest remaining non-task messages.
   for (let guard = 0; contentChars(messages) > target && guard < 50; guard += 1) {
     let longest = -1;
-    for (let i = 2; i < protectedFrom; i += 1) if (longest === -1 || (messages[i].content?.length ?? 0) > (messages[longest].content?.length ?? 0)) longest = i;
+    for (let i = 2; i < protectedFrom; i += 1) if (!messages[i].providerContinuation && (longest === -1 || (messages[i].content?.length ?? 0) > (messages[longest].content?.length ?? 0))) longest = i;
     if (longest === -1 || (messages[longest].content?.length ?? 0) < 1000) break;
     const m = messages[longest];
     messages[longest] = { ...m, content: `${m.content!.slice(0, Math.floor(m.content!.length / 2))}
@@ -357,6 +360,7 @@ export function fitToContext(messages: LoopMessage[], budgetChars: number): void
   for (let guard = 0; contentChars(messages) > target && guard < messages.length * 2; guard += 1) {
     let longest = -1;
     for (let i = 0; i < messages.length; i += 1) {
+      if (messages[i].providerContinuation) continue; // Signed blocks must remain byte-for-byte intact.
       if ((messages[i].content?.length ?? 0) > (longest < 0 ? 128 : messages[longest].content?.length ?? 0)) longest = i;
     }
     if (longest < 0) break;

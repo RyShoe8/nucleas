@@ -65,9 +65,9 @@ export function priceAvailableModel(
     id: modelId,
     input: fallback ? fallback.inputMicrosPer1M / 1_000_000 : null,
     output: fallback ? fallback.outputMicrosPer1M / 1_000_000 : null,
-    cacheRead: null,
+    cacheRead: fallback && modelId.replace(/^anthropic\//, '').startsWith('claude-') ? fallback.inputMicrosPer1M / 1_000_000 * (fallback.cacheReadFactor ?? 0.1) : null,
     free: false,
     source: fallback?.source ?? 'Pricing unavailable',
-    variable: false,
+    variable: Boolean(fallback?.longContext),
   };
 }

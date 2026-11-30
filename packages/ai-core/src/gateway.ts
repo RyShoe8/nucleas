@@ -2,7 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { readCacheUsage, readTokenUsage } from '../../ai-contracts/src/tokenUsage';
 
 /** Prompt-cache tokens the calls made inside one scope used, so the caller can price and record them. */
-export interface CacheTally { readTokens: number; writeTokens: number }
+export interface AnthropicCallUsage {
+  model: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  readTokens: number;
+  writeTokens: number;
+}
+export interface CacheTally { readTokens: number; writeTokens: number; anthropicCalls?: AnthropicCallUsage[] }
 const cacheTallies = new AsyncLocalStorage<CacheTally>();
 
 /** Runs work with a fresh tally of the prompt-cache tokens its model calls report. */
@@ -11,18 +18,22 @@ export function withCacheTally<T>(work: (tally: CacheTally) => Promise<T>): Prom
   return cacheTallies.run(tally, () => work(tally));
 }
 
-function tallyCache(body: unknown): void {
+function tallyCache(body: unknown, config: GatewayConfiguration): void {
   const tally = cacheTallies.getStore();
   if (!tally) return;
   const usage = readCacheUsage(body);
   tally.readTokens += usage.cacheReadTokens;
   tally.writeTokens += usage.cacheWriteTokens;
+  if (isAnthropicDirect(new URL(config.endpoint))) {
+    (tally.anthropicCalls ??= []).push({ model: config.model, ...readTokenUsage(body), readTokens: usage.cacheReadTokens, writeTokens: usage.cacheWriteTokens });
+  }
 }
 export { readTokenUsage } from '../../ai-contracts/src/tokenUsage';
 import {
   modelRequestSchema,
   modelToolRequestSchema,
   toolCallSchema,
+  providerContinuationSchema,
   type ModelRequest,
   type ModelResult,
   type ModelToolRequest,
@@ -31,6 +42,8 @@ import {
 } from '@nucleas/ai-contracts';
 import { z } from 'zod';
 import { toolCallsFromText } from '@nucleas/ai-contracts';
+import { anthropicHeaders, anthropicMessagesUrl, anthropicRequestBody, fromAnthropicResponse, isAnthropicDirect } from './anthropicNative';
+import { AnthropicStreamError, readAnthropicStream } from './anthropicStream';
 
 export { toolCallsFromText };
 
@@ -76,8 +89,9 @@ export type GatewayConfiguration = {
    */
   toolMode?: 'native' | 'prompted';
   /**
-   * The host caches prompts when asked (Claude through OpenRouter). Tool loops resend the whole
-   * conversation every round, so later rounds read it back at a tenth of the input price.
+   * The host caches prompts when asked (Claude through OpenRouter, or Anthropic's own API, which the gateway then
+   * calls in its native format). Tool loops resend the whole conversation every round, so later rounds read it back
+   * at a fraction of the input price.
    */
   promptCache?: boolean;
   /**
@@ -145,6 +159,7 @@ function safeJson(text: string): unknown {
 
 const responseSchema = z.object({
   model: z.string().optional(),
+  providerContinuation: providerContinuationSchema.optional(),
   choices: z
     .array(
       z.object({
@@ -506,6 +521,19 @@ function streamBody(config: GatewayConfiguration): Record<string, unknown> {
   return config.stream ? { stream: true, stream_options: { include_usage: true } } : { stream: false };
 }
 
+async function readCompletion(response: Response, config: GatewayConfiguration, native: boolean, touch: () => void) {
+  let body: unknown;
+  try {
+    body = config.stream
+      ? native ? await readAnthropicStream(response, touch) : await readStreamedCompletion(response, 512000, touch)
+      : await readBoundedJson(response, 512000);
+  } catch (error) {
+    if (error instanceof AnthropicStreamError) throw new GatewayError(error.code, { kind: 'anthropic_stream' });
+    throw error;
+  }
+  return parseOrInvalidResponse(() => responseSchema.parse(native ? fromAnthropicResponse(body, config.model) : body));
+}
+
 /** Called only by a server-side, budget-authorized dispatcher; never directly by a browser route. */
 export async function invokeModel(
   config: GatewayConfiguration,
@@ -521,25 +549,29 @@ export async function invokeModel(
   const timer = callTimer(config, cancel);
   const started = Date.now();
   try {
-    const response = await (options.fetcher ?? fetch)(endpoint, {
+    // Anthropic's own API in its native format (same request, but with caching available); every other host as before.
+    const native = isAnthropicDirect(endpoint);
+    const response = await (options.fetcher ?? fetch)(native ? anthropicMessagesUrl(endpoint) : endpoint, {
       method: 'POST',
       redirect: 'error',
       cache: 'no-store',
       signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.bearerToken}` },
-      body: JSON.stringify({
-        model: config.model,
-        messages: input.messages,
-        ...completionLimitBody(config.model, input.maxOutputTokens),
-        ...responseFormatBody(input.responseFormat),
-        ...streamBody(config),
-      }),
+      headers: native ? anthropicHeaders(config.bearerToken) : { 'Content-Type': 'application/json', Authorization: `Bearer ${config.bearerToken}` },
+      body: JSON.stringify(native
+        ? anthropicRequestBody({ model: config.model, messages: input.messages, maxOutputTokens: input.maxOutputTokens, responseFormat: input.responseFormat, stream: config.stream })
+        : {
+            model: config.model,
+            messages: input.messages,
+            ...completionLimitBody(config.model, input.maxOutputTokens),
+            ...responseFormatBody(input.responseFormat),
+            ...streamBody(config),
+          }),
     });
     if (!response.ok) {
       throw await httpGatewayError(response, config.bearerToken);
     }
-    const parsed = responseSchema.parse(config.stream ? await readStreamedCompletion(response, 512000, timer.touch) : await readBoundedJson(response, 512000));
-    tallyCache(parsed);
+    const parsed = await readCompletion(response, config, native, timer.touch);
+    tallyCache(parsed, config);
     const choice = parsed.choices[0]!;
     const visible = visibleAssistantText(choice.message);
     // Plain chat: accept truncated replies when there is visible text. Ignore unexpected
@@ -650,7 +682,7 @@ export async function invokeModelWithTools(
   try {
     const nativeBody = {
       model: config.model,
-      messages: input.messages,
+      messages: input.messages.map(({ providerContinuation: _continuation, ...message }) => message),
       ...completionLimitBody(config.model, input.maxOutputTokens),
       tools: input.tools,
       ...(config.promptCache ? { cache_control: { type: 'ephemeral' } } : {}),
@@ -675,9 +707,10 @@ export async function invokeModelWithTools(
         ),
       });
     const modelId = modelIdBase(config.model);
+    const responseRouteKey = `${endpoint.href}:${modelId}`;
     // The Responses API route, for models OpenAI will not run function tools on through chat completions.
     const viaResponses = async (): Promise<ModelToolResult> => {
-      responsesOnlyModels.add(modelId);
+      responsesOnlyModels.add(responseRouteKey);
       const url = responsesUrlFromChatEndpoint(config.endpoint);
       const post = (effort: string) => {
         timer.touch();
@@ -722,10 +755,29 @@ export async function invokeModelWithTools(
         finishReason: parsed.toolCalls.length ? 'tool_calls' : parsed.truncated ? 'length' : 'stop',
       };
     };
-    if (config.toolMode !== 'prompted' && responsesOnlyModels.has(modelId)) return await viaResponses();
+    if (config.toolMode !== 'prompted' && responsesOnlyModels.has(responseRouteKey)) return await viaResponses();
 
-    let response = await send(toolCallReasoningBody(config.model));
-    if (response.status === 400 && config.toolMode !== 'prompted' && 'reasoning_effort' in toolCallReasoningBody(config.model)) {
+    // Anthropic's own API in its native format, where prompt caching works; the reply is read like any other below.
+    const native = isAnthropicDirect(endpoint);
+
+    let response = native
+      ? await (options.fetcher ?? fetch)(anthropicMessagesUrl(endpoint), {
+          method: 'POST',
+          redirect: 'error',
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: anthropicHeaders(config.bearerToken),
+          body: JSON.stringify(parseOrInvalidResponse(() => anthropicRequestBody({
+            model: config.model,
+            messages: config.toolMode === 'prompted' ? promptedToolMessages(input.messages, input.tools) : input.messages,
+            maxOutputTokens: input.maxOutputTokens,
+            tools: config.toolMode === 'prompted' ? undefined : input.tools,
+            cache: config.promptCache,
+            stream: config.stream,
+          }))),
+        })
+      : await send(toolCallReasoningBody(config.model));
+    if (!native && response.status === 400 && config.toolMode !== 'prompted' && 'reasoning_effort' in toolCallReasoningBody(config.model)) {
       // A model that rejects `none` says which efforts it accepts: retry once with the cheapest, and remember it.
       let errorText = await response.clone().text().catch(() => '');
       const supported = supportedReasoningEfforts(errorText);
@@ -741,8 +793,8 @@ export async function invokeModelWithTools(
     if (!response.ok) {
       throw await httpGatewayError(response, config.bearerToken);
     }
-    const parsed = responseSchema.parse(config.stream ? await readStreamedCompletion(response, 512000, timer.touch) : await readBoundedJson(response, 512000));
-    tallyCache(parsed);
+    const parsed = await readCompletion(response, config, native, timer.touch);
+    tallyCache(parsed, config);
     const choice = parsed.choices[0]!;
     let toolCalls = parseToolCalls(choice.message.tool_calls);
     let visible = visibleAssistantText(choice.message);
@@ -767,6 +819,7 @@ export async function invokeModelWithTools(
     return {
       content: visible.text,
       toolCalls,
+      ...(parsed.providerContinuation ? { providerContinuation: parsed.providerContinuation } : {}),
       model: config.model,
       ...readTokenUsage(parsed),
       latencyMs: Date.now() - started,

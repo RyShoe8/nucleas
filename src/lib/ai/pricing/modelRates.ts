@@ -15,6 +15,10 @@ export type ModelTokenRate = {
   outputMicrosPer1M: number;
   /** Short provenance note for audits. */
   source: string;
+  /** Fraction of the input rate charged for a cache read. Default for older Claude models: 0.1. */
+  cacheReadFactor?: number;
+  /** Applies to the entire call above this input threshold (including cached input). */
+  longContext?: { aboveTokens: number; inputMicrosPer1M: number; outputMicrosPer1M: number };
 };
 
 function rate(inputUsdPer1M: string, outputUsdPer1M: string, source: string): ModelTokenRate {
@@ -51,6 +55,17 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRate> = {
   'claude-sonnet-4': rate('3', '15', 'anthropic-pricing-2026-09'),
   'claude-haiku-4.5': rate('1', '5', 'anthropic-pricing-2026-09'),
   'claude-3.5-sonnet': rate('3', '15', 'anthropic-legacy-2026-09'),
+  // Direct Anthropic API ids (dashes, as Anthropic names them) — platform.claude.com pricing.
+  'claude-fable-5': rate('10', '50', 'anthropic-pricing-2026-11'),
+  'claude-opus-5-5': { ...rate('4', '20', 'anthropic-pricing-2026-11-30'), cacheReadFactor: 0.05 },
+  'claude-sonnet-5-5': { ...rate('2', '10', 'anthropic-pricing-2026-11-30'), cacheReadFactor: 0.05 },
+  // Prompts up to 100K tokens; longer prompts cost $0.50 / $2.50.
+  'claude-haiku-5-5': { ...rate('0.1', '0.5', 'anthropic-pricing-2026-11-30'), longContext: { aboveTokens: 100_000, inputMicrosPer1M: 500_000, outputMicrosPer1M: 2_500_000 } },
+  'claude-opus-4-8': rate('5', '25', 'anthropic-pricing-2026-11'),
+  'claude-opus-4-7': rate('5', '25', 'anthropic-pricing-2026-11'),
+  'claude-opus-4-6': rate('5', '25', 'anthropic-pricing-2026-11'),
+  'claude-sonnet-4-6': rate('3', '15', 'anthropic-pricing-2026-11'),
+  'claude-haiku-4-5-20251001': rate('1', '5', 'anthropic-pricing-2026-11'),
   'claude-3.5-haiku': rate('0.8', '4', 'anthropic-legacy-2026-09'),
 
   // Google Gemini — ai.google.dev/gemini-api/docs/pricing (paid standard, ≤200k where stepped)
@@ -122,6 +137,14 @@ export function lookupModelTokenRate(model: string): ModelTokenRate | null {
   const key = normalizeModelRateKey(model);
   if (!key) return null;
   if (MODEL_TOKEN_RATES[key]) return MODEL_TOKEN_RATES[key]!;
+
+  // Anthropic uses dashed minor versions; routers often use dots and dated snapshots.
+  const claude = key.replace(/^anthropic\//, '').replace(/-\d{8}$/, '');
+  if (claude.startsWith('claude-')) {
+    for (const alias of [claude, claude.replace(/(claude-\w+-\d+)[.-](\d+)$/, '$1-$2'), claude.replace(/(claude-\w+-\d+)[.-](\d+)$/, '$1.$2')]) {
+      if (MODEL_TOKEN_RATES[alias]) return MODEL_TOKEN_RATES[alias]!;
+    }
+  }
 
   for (const prefix of PROVIDER_PREFIXES) {
     if (key.startsWith(prefix)) {

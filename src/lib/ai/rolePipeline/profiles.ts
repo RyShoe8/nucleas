@@ -107,8 +107,9 @@ export async function gatewayFromModelProfile(
     // incremental bytes while a local model works, matching Rogly's documented client example and
     // preventing nginx from terminating a healthy long generation before Nucleas's idle timeout.
     stream: free,
-    // Claude through OpenRouter caches prompts on request; Anthropic's own OpenAI-format endpoint ignores it.
-    ...(!free && /(^|\.)openrouter\.ai$/i.test(hostOf(row.endpoint)) && /^anthropic\//i.test(model) ? { promptCache: true } : {}),
+    // Claude caches prompts on request: through OpenRouter, and through Anthropic's own API (the gateway calls it in
+    // its native format, since the OpenAI-format endpoint ignores caching).
+    ...(!free && ((/(^|\.)openrouter\.ai$/i.test(hostOf(row.endpoint)) && /^anthropic\//i.test(model)) || /^api\.anthropic\.com$/i.test(hostOf(row.endpoint))) ? { promptCache: true } : {}),
   };
   validateGatewayConfiguration(gateway);
   // Free models take tools the way the model checks found works best (native or described in the prompt).

@@ -66,6 +66,25 @@ describe('runIdeToolLoop keeps full context', () => {
     runId: new Types.ObjectId(),
   };
 
+  it('passes opaque provider continuation to the next model turn without exposing it in the answer', async () => {
+    const continuation = { provider: 'anthropic', model: 'claude-opus-5-5', content: '[{"type":"thinking","thinking":"private","signature":"signed"}]' };
+    mockInvokeModelWithTools.mockReset();
+    mockInvokeModelWithTools.mockResolvedValueOnce({ content: 'Reading.', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'repo_read', arguments: '{"path":"a.ts"}' } }], providerContinuation: continuation, inputTokens: 2, outputTokens: 3, latencyMs: 1 })
+      .mockResolvedValueOnce({ content: 'Done.', toolCalls: [], inputTokens: 2, outputTokens: 3, latencyMs: 1 });
+    const result = await runIdeToolLoop(base);
+    const messages = mockInvokeModelWithTools.mock.calls[1][1].messages;
+    expect(messages.find((m: { role: string }) => m.role === 'assistant').providerContinuation).toEqual(continuation);
+    expect(JSON.stringify(result)).not.toMatch(/private|signed|providerContinuation/);
+  });
+
+  it('never truncates signed provider content to fit a deployment context limit', async () => {
+    const { fitToContext } = await import('@/lib/ai/tools/runToolLoop');
+    const continuation = { provider: 'anthropic' as const, model: 'claude-opus-5-5', content: 'x'.repeat(12000) };
+    const messages = [{ role: 'system' as const, content: 'Rules' }, { role: 'user' as const, content: 'Task' }, { role: 'assistant' as const, content: 'Reading', providerContinuation: continuation }];
+    expect(() => fitToContext(messages, 10000)).toThrow();
+    expect(messages[2].providerContinuation?.content).toBe(continuation.content);
+  });
+
   it('with room in the context window, nothing the model read is ever dropped', async () => {
     mockInvokeModelWithTools.mockReset();
     const seen = reading((n) => `src/file${n}.ts`, 30);
