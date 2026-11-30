@@ -1,38 +1,55 @@
 # Living office scene
 
-The office keeps its compact shared layout and organization-wide employee positions. The renderer loads independent transparent WebP object images, cached floor materials and 80 × 136 directional character frames. It no longer loads the Rigby texture set for this view; Rigby remains available to the animation tools. Company identity, names and appearances are unchanged.
+The current office is a top-down pixel RPG scene, rendered by `OfficeGameCanvas` / `OfficeGameRenderer`. It uses original illustrated furniture and four-direction staff atlases, not a flattened background or independently playing GIFs. Desktop and mobile share the same organization world; portrait mode transposes the camera and keeps furniture and characters upright.
 
-Saved company/project `colorPalette` colors drive wall accents, rugs and chair fabric. A selected company color is the fallback. Standard setup blue/gray values without a palette are treated as unknown branding; those areas receive stable varied neutral finishes. The Nucleas UI accent remains green.
+## Company identity and layout
 
-Desks face four directions. The desk, chair, seated pose and exit route use the same orientation. Waiting for review does not prevent ambient movement. Active work takes priority even when the same employee has other results awaiting review. Human employees remain in Management; ambient breaks do not claim real human activity.
+Saved company/project `colorPalette` colors drive accents and rugs. A selected company color is the fallback. Standard setup blue/gray values without a palette are treated as unknown branding; those areas receive stable varied neutral finishes. Company logos appear beside studio signs. The surrounding Nucleas UI stays green.
 
-Workstations have three columns in company/Management areas and two in smaller client areas. Row heights accommodate staff and leave separate, spaced display bays. Decorative computer desks and empty-room chair pairs are removed; workstations belong to actual employees. Notice boards are projected on rear walls, never placed as floor sprites. Conference chairs are independent props, sorted with people and the table; the near row faces the table and draws in front of it. Names draw after furniture, with compact first names at overview zoom and full names on selection/close-up. Characters have sculpted silhouettes, shaded faces and clothing, six hairstyles and outfits, directional accessories, eight walking phases with articulated limbs, and lowered seated poses. Layout upgrades reset positions while retaining shared games and explicit visits.
+Company and Management studios have three workstation columns; smaller client studios have two. Each actual assigned employee receives a desk and chair. Desks face four directions, and the chair, seated pose and exit route use that same orientation. The wall/header band and the activity strip are separate from desk rows, including larger Management teams. Layout version 5 rebuilds positions while preserving requested visits and shared games.
 
-Management exposes administrator-only Add employee and individual Remove employee controls. Creation uses the existing Employee API, invitation and seat-limit handling. An optional email explicitly sends an invitation; blank adds a roster entry only. Removal is organization-scoped and transactional: protects self/owner, expires pending invitations, detaches the user's organization membership, retains their projects under the organization owner, and clears virtual-employee reviewer assignments so owner fallback applies. Jobs and virtual employees remain. Shared-scene invalidation increments revision to prevent concurrent refreshes restoring removed desks. No new roster model is introduced.
+Names remain selectable. Close views display full names; overview labels stay compact. Staff have six illustrated base identities, stable outfit color variations and badges keyed to the employee ID. Eight walking phases move separate torso/leg layers; seated, typing, reading, drawing, coffee, watering, pool and gaming poses use cached frames. The procedural character renderer is a loading fallback.
 
-## Interactions
+## One inventory for behavior and rendering
 
-- Pool: tap to aim or use the angle slider, choose power, shoot, and reset the rack. Eight object balls, cushion collisions, pockets and cue-ball respotting. This is a shared practice table, not regulation eight-ball scoring. The server simulates bounded deterministic shots; clients animate the same initial conditions. No physics ticks are written to MongoDB. Two virtual players can use this same table between human sessions.
-- TV: shared six-pair memory game, power toggle and new-game control. Reveals, matches and turn count persist for the organization.
-- Coffee, water, plants and reception: shared interactions with short visual feedback. The projector cycles real visible office counts. Employees can still be invited to shared objects, subject to capacity and active work.
-- Commands are authenticated, organization-scoped and revision-checked. Stale game actions refresh the view and require a retry rather than overwriting another player.
+`officeSceneObjects.ts` defines each studio fixture's stable ID, type, footprint, staff stand point, activity, facing and aisle route. Both the server allocator and the renderer consume this inventory. Adding decoration that people can use requires an inventory entry rather than a disconnected drawing.
 
-The canvas runs at 20 fps during walking and 12 fps during ambient actions, only while animated and visible. Pool's inspector runs at 24 fps only during a shot. Reduced-motion preferences set the initial choice; the user can explicitly enable animation. Hidden or closed views stop rendering, and decoded assets/caches are released on teardown. There are no always-running game servers or model calls. The character cache holds at most 192 frames (about 8 MiB of raw pixels); tinted-fabric caches are bounded and each object image is decoded once per view and reused. This provides animated characters without independent GIF decoders or loading the full Rigby runtime.
+- Company fixtures: research library, magazine nook, plants and window; a company-themed arcade, easel, print station, model workshop or achievement display.
+- Workstations: assigned person, work status, desk/chair orientation and link to assigned work.
+- Common fixtures: pool table, TV/console, sofa, meeting table, projector, coffee bar, water cooler, reception and plants.
+- Walls, floor materials and rugs are architecture. Small accessories drawn inside a workstation belong to that interactive station.
+
+Click a fixture to inspect it and invite an available employee. The employee inspector also lists their own studio's fixtures and shared spaces. Object visits use `object:<companyId>:<slot>` and the same authenticated shared-office endpoint as amenity visits. The allocator enforces company ownership, one person per studio fixture, shared amenity capacities and active-work priority. Conflicts leave persisted visits unchanged. Human employees remain at their Management desks; ambient simulation does not claim real human activity.
+
+Waiting for review permits ambient movement; actually running work takes priority. Existing consultation pairs meet at a desk; groups of three or more use the meeting table. Activities do not alter jobs, approvals, budgets or automation schedules.
+
+## Shared recreation
+
+Pool uses deterministic ball collisions, cushions, pockets and cue-ball respotting. This is a shared practice table, not regulation eight-ball scoring. The server stores shot results and initial conditions; clients animate the same shot without per-frame database writes. Two staff can play between human sessions.
+
+TV runs a shared six-pair memory game with persisted reveals and matches. Ambient staff can advance it while other staff play pool or use coffee/water/plants/reception. A human action reserves recreation for one minute. Ambient actions have a separate ten-second cadence and occur only during lazy shared-scene advancement. The projector displays counts from the visible real staff states; its interaction cycles the highlighted category.
+
+Commands are authenticated, organization-scoped and revision-checked. Stale human game commands refresh instead of overwriting someone else's action. Object visits do not grant access to another company's data. The shared world is filtered only after staff locations and destinations have been allocated.
+
+## Performance
+
+- Two lossless WebP atlases: 1,405,340 bytes of furniture and 1,034,972 bytes of staff, requested once per mounted view and reused.
+- Static architecture is cached at viewport size. Off-screen props and people are culled; character animation does not redraw floor textures.
+- Maximum 384 rendered character frames (about 8.4 MiB of raw pixels) and 192 directional base sprites (about 4.2 MiB). Atlas decoding and the floor canvas use additional bounded memory.
+- Canvas DPR is capped at 1.25 and three million output pixels. Walking runs at 20 fps, ambient actions at 12 fps, keyboard camera movement at 30 fps. A resting scene has no continuous frame loop.
+- Hidden/off-screen views cancel animation work. Unmounting releases timers, observers, assets and caches. Reduced motion samples shared positions without continuous animation.
+- There is no always-running game server, separate GIF decoder per person, model call or per-frame database traffic. Rigby remains available in the animation tools; this scene does not load its runtime.
+
+An isolated local browser fixture with 22 staff measured approximately 1 ms median / 3 ms p95 renderer time. This is a local observation, not a guarantee for every device or organization size. Browser checks exercised canvas selection, invitations, hidden/off-screen suspension, desktop and portrait layouts.
 
 ## Art provenance
 
-`public/office/pixel/furniture.webp` was generated with the built-in image-generation tool, then encoded losslessly as WebP (1.45 MB). Original generated PNGs remain in Codex's generated-images directory. Character frames and fabric palettes are drawn/cached by the app at runtime.
+`public/office/pixel/studio-atlas.webp` and `staff-atlas.webp` were generated for Nucleas with the built-in image-generation tool and encoded losslessly. Original PNGs remain in the Codex generated-images directory. No art from the referenced Reddit project is bundled.
 
-The current object files in `public/office/pixel/objects/` are extracted from a cleaned version produced by the same built-in tool. The original atlas remains for older clients but the new renderer does not request it. Each extraction uses the actual object's bounds to avoid neighboring-sprite fragments. Cleanup prompt:
+Furniture: 1536 × 1024, six columns and four rows of 256-pixel cells. The `ART` mapping in `officeSpriteAtlas.ts` is the ordering contract. Character sheet: six identities by four directions, rows south/east/north/west. Every cell has transparent gutters. Runtime bounds extraction occurs once at load; it does not run per frame. Older object files remain available for older clients and alternate views.
 
-> Use case: background-extraction. Edit target: this 1536 x 1024 office sprite atlas. Keep every object, material detail, style, size and location exactly. Remove all colored rectangular background stains, halos and shadows outside the furniture. Return actual transparent alpha everywhere except the furniture. Preserve the exact 6-column, 4-row ordering and all 24 objects, with transparent gutters. No text, floor, backdrops or cast shadows. Keep crisp detailed pixel edges and warm wood/green upholstery. Only background removal and spacing cleanup.
+## Verification
 
-Generation prompt:
+Run `npx vitest run src/components/os/modules/office src/lib/office src/app/api/os/office/route.test.ts`, TypeScript and ESLint for changed files. Tests cover inventory bounds and routes, capacities, company isolation, active-work precedence, shared state, game actions, layout upgrades, transparent atlas cell completeness and transfer budget.
 
-> Create a production pixel-art sprite atlas for a polished living office video game. ONE transparent PNG, exactly 1536 by 1024, 6 columns and 4 rows of 256x256 cells, independent objects with transparent gutters. Consistent 3/4 top-down orthographic RPG view, crisp pixels, warm walnut/oak, cream/brass accents, rich material details. No people, labels or floor. Row 1: four directional computer desks, north/south chairs. Row 2: west/east chairs, empty six-pocket pool table, TV/console cabinet, sofa, espresso bar. Row 3: water cooler, bookshelf, monstera, flowering plant, printer cabinet, conference table. Row 4: arcade, creative workstation, architectural model, gaming shelf/trophy, corkboard, coat rack.
-
-Refinement prompt:
-
-> Make this production spritesheet usable in a game: remove the entire colored background including every colored glow and ground shadow. Truly transparent alpha between and around every sprite. Preserve all 24 objects, exact positions, 6 columns × 4 rows, 1536×1024, 256×256 per cell. Render crisp retro pixel art with visible squared 2-pixel clusters, limited palette and hard pixel edges. Preserve intricate object details. No caption.
-
-Verify with the office simulation, timeline, recreation, state and service tests. The local preview uses mock companies and game commands; production data is not needed for visual testing.
+Management retains its existing administrator-only Add/Remove employee controls, invitation and seat-limit handling. Removal protects the owner/self, detaches the membership, preserves organization work, clears virtual-employee reviewer assignments and invalidates the shared roster. No new employee model is introduced.

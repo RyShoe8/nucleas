@@ -1,8 +1,29 @@
 import {describe,it,expect} from 'vitest';
 import {buildOffice} from '@/components/os/modules/office/officeState';
+import {amenityDestination} from '@/components/os/modules/office/officeSimulation';
+import {changeRecreation} from './recreation';
 import {advanceScene,projectActor,visibleSnapshot} from './timeline';
 const rooms=()=>buildOffice({companies:[{id:'a',name:'A',relationship:'owned'},{id:'b',name:'B',relationship:'client'}],jobs:[],activity:[],today:[],assignments:['a', 'b'].flatMap(companyId=>(['design','creative','engineering','support','operations','marketing'] as const).map(role=>({companyId,role,active:true,displayName:role})))});
 describe('shared office timeline',()=>{
+  it('lets staff play pool and TV at the same time using persisted game state',()=>{
+    const first=advanceScene(null,rooms(),1000000);
+    const visits=['pool','pool','gaming'] as const;
+    first.actors=first.actors.map((actor,i)=>{if(i>=3)return actor;const destination=amenityDestination(visits[i],i===1?1:0);first.overrides[actor.id]=visits[i];return {...actor,destination,point:destination.point,arrived:true,route:[]};});
+    const next=advanceScene(first,undefined,1011000);
+    expect(next.recreation!.pool.shots).toBe(1);
+    expect(next.recreation!.tv.open).toHaveLength(1);
+    expect(advanceScene(JSON.parse(JSON.stringify(first)),undefined,1011000)).toEqual(next);
+  });
+  it('does not interrupt human use with ambient game actions',()=>{
+    const first=advanceScene(null,rooms(),1000000);
+    const gamer=first.actors[0],destination=amenityDestination('gaming',0);
+    first.actors[0]={...gamer,destination,point:destination.point,arrived:true,route:[]};first.overrides[gamer.id]='gaming';
+    first.recreation=changeRecreation(first.recreation!,{kind:'tv-card',revision:first.recreation!.revision,card:0},1001000);
+    const soon=advanceScene(first,undefined,1011000);
+    expect(soon.recreation).toEqual(first.recreation);
+    const again=advanceScene(soon,undefined,1040000);
+    expect(again.recreation).toEqual(first.recreation);
+  });
   it('late joiners and continuously open windows see the same position',()=>{
     const start=advanceScene(null,rooms(),1000000,{personId:'a:design',target:'pool'});
     const actor=start.actors.find(a=>a.id==='a:design')!;

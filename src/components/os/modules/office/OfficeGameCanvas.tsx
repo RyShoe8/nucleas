@@ -45,7 +45,7 @@ const OfficeGameCanvas=forwardRef<GameControls,Props>(function OfficeGameCanvas(
    const p=latest.current,age=p.frame?performance.now()-p.frame.receivedAt:0;
    const activeIds=new Set(p.world.people.filter(p=>p.desk.state==='working').map(p=>p.id));
    const rec=p.frame?.snapshot.scene.recreation,serverNow=(p.frame?.snapshot.serverTime??0)+age;
-   const animate=p.motion&&age<45000&&Boolean((rec&&(poolBusy(rec,serverNow)||rec.tv.revealUntil>serverNow||Object.values(rec.objects).some(at=>serverNow-(at??0)<12000)))||p.frame?.snapshot.scene.actors.some(a=>!a.arrived||activeIds.has(a.id)||a.destination.amenity==='pool'||a.destination.amenity==='gaming'||a.destination.amenity==='coffee'||a.destination.amenity==='water'));
+   const animate=p.motion&&age<45000&&Boolean((rec&&(poolBusy(rec,serverNow)||rec.tv.revealUntil>serverNow||Object.values(rec.objects).some(at=>serverNow-(at??0)<12000)))||p.frame?.snapshot.scene.actors.some(a=>!a.arrived||activeIds.has(a.id)||a.destination.objectId||a.destination.amenity==='pool'||a.destination.amenity==='gaming'||a.destination.amenity==='coffee'||a.destination.amenity==='water'||a.destination.amenity==='plant'||a.destination.amenity==='projector'));
    if(wasAnimating!==animate)dirty=true;wasAnimating=animate;
    if(p.frame!==lastFrame||p.selection!==lastSelection){dirty=true;lastFrame=p.frame;lastSelection=p.selection;}
    if(!dirty&&!animate&&!keys.size)return;

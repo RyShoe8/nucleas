@@ -58,7 +58,8 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
       if(!person)throw new OfficeConflict('This employee is no longer in the office.');
       if(person.desk.state==='working')throw new OfficeConflict('This employee is working. They can take a break when the run finishes.');
       const destinations=chooseDestinations(scene.world,now/1000,{...scene.overrides,[command.personId]:command.target});
-      if(command.target!=='desk'&&destinations.get(command.personId)?.amenity!==command.target)throw new OfficeConflict('That shared space is full. Choose another space or return someone to their desk.');
+      const chosen=destinations.get(command.personId);
+      if(command.target!=='desk'&&(command.target.startsWith('object:')?chosen?.key!==command.target:chosen?.amenity!==command.target))throw new OfficeConflict('That place is full or unavailable. Choose another place or return someone to their desk.');
       scene=advanceScene(scene,undefined,now,command);
     }
     const revision=(current?.revision??0)+1;

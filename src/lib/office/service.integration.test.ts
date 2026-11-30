@@ -49,6 +49,14 @@ it('rejects a fourth shared sofa occupant and keeps the three saved visits',asyn
   const saved=await OfficeSceneModel.findById(org).lean();
   expect(Object.keys(saved!.scene.overrides)).toHaveLength(3);
 });
+it('persists company furniture visits, rejects occupied or foreign objects without saving them',async()=>{
+  const first=await organizationOffice(viewer,{personId:`${company}:design`,target:`object:${company}:0`});
+  expect(first.scene.overrides[`${company}:design`]).toBe(`object:${company}:0`);
+  await expect(organizationOffice(viewer,{personId:`${company}:support`,target:`object:${company}:0`})).rejects.toThrow(/full/);
+  await expect(organizationOffice(viewer,{personId:`${company}:support`,target:`object:${'c'.repeat(24)}:0`})).rejects.toThrow(/unavailable/);
+  const saved=await OfficeSceneModel.findById(org).lean();
+  expect(saved!.scene.overrides[`${company}:support`]).toBeUndefined();
+});
 it('creates the Management area from real employees and links their assigned virtual staff',async()=>{
   const human=await Employee.create({organizationId:String(org),name:'Kelly McGuire',jobTitle:'Creative director',role:'Manager'});
   await Employee.create({organizationId:String(new Types.ObjectId()),name:'Outside employee',role:'User'});

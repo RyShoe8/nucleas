@@ -1,16 +1,17 @@
 import type { Desk, Room } from './officeState';
 import { CHARACTER_ROLES } from './characters';
 import { AMENITIES, type Amenity } from './officeActivities';
+import { sceneObjects, type ObjectVisit } from './officeSceneObjects';
 
 export type Point = { x: number; y: number };
 export type Suite = { room: Room; x: number; y: number; w: number; h: number; door: Point; lane: number };
 export type DeskFacing='north'|'east'|'south'|'west';
-export type Destination = { key: string; point: Point; exit: Point[]; pose: 'idle' | 'seated' | 'pool' | 'coffee'; label: string; amenity?: Amenity; collaboration?: boolean; view?: 'rear'; depth?: number; facing?:DeskFacing };
+export type Destination = { key: string; point: Point; exit: Point[]; pose: 'idle' | 'seated' | 'pool' | 'coffee'; label: string; amenity?: Amenity; objectId?: string; collaboration?: boolean; view?: 'rear'; depth?: number; facing?:DeskFacing };
 export type Person = { id: string; room: Room; desk: Desk; home: Destination };
 export type World = { width: number; height: number; suites: Suite[]; people: Person[]; layoutVersion?: number };
 export const personId = (company: string, role: string) => `${company}:${role}`;
 export const SPINE = 90;
-export const OFFICE_LAYOUT_VERSION = 4;
+export const OFFICE_LAYOUT_VERSION = 5;
 export const DESK_VECTOR:Record<DeskFacing,Point>={north:{x:0,y:-1},east:{x:1,y:0},south:{x:0,y:1},west:{x:-1,y:0}};
 export const AMENITY_POSITION: Record<Amenity, Point & { size: number }> = {
     conference: { x: 285, y: 320, size: 230 }, projector: { x: 285, y: 140, size: 150 },
@@ -27,7 +28,9 @@ export function makeWorld(rooms: Room[]): World {
     const roomHeight=(room:Room)=>{
       const count=room.kind==='management'?room.desks.length:room.desks.filter(d=>CHARACTER_ROLES.some(r=>r===d.role)).length;
       const rows=Math.ceil(count/(room.relationship==='client'?2:3));
-      return Math.max(475,140+Math.max(0,rows-1)*165+(room.kind==='management'?150:270));
+      // Reserve a clear wall/header band above rear-facing staff, plus a separate
+      // activity strip below every team's last desk (including Management).
+      return Math.max(475,205+Math.max(0,rows-1)*165+295);
     };
     const minimum=owned.some(r=>r.kind==='management')?3:2;
     const candidates=Array.from({length:Math.max(1,Math.min(6,owned.length+2)-minimum+1)},(_,i)=>{
@@ -41,7 +44,7 @@ export function makeWorld(rooms: Room[]): World {
       const heights=Array.from({length:rows},(_,row)=>Math.max(row===0?575:475,...placements.filter(p=>p.row===row).map(p=>roomHeight(p.room))));
       const width=150+columns*740,height=30+heights.reduce((sum,h)=>sum+h+60,0);
       const unused=Math.max(0,(rows*columns-owned.length-2)*740-clients.length*440)/(rows*columns*740);
-      const score=Math.abs(Math.log((width*.86+height*.12)/(height*.9)/1.8))+unused*.7;
+      const score=Math.abs(Math.log(width/height/1.8))+unused*.7;
       return {placements,heights,score};
     });
     const {placements,heights}=candidates.sort((a,b)=>a.score-b.score)[0];
@@ -54,7 +57,7 @@ export function makeWorld(rooms: Room[]): World {
         const role=desk.role;
         const client = suite.room.relationship === 'client';
         const columns=client?2:3;
-        const center={x:suite.x+(client?90:125)+(index%columns)*(client?165:190),y:suite.y+140+Math.floor(index/columns)*165};
+        const center={x:suite.x+(client?90:125)+(index%columns)*(client?165:190),y:suite.y+205+Math.floor(index/columns)*165};
         const facing:DeskFacing=(['north','east','south','west'] as const)[(hash(suite.room.companyId)+index)%4];
         const distance=client?42:56;
         const vector=DESK_VECTOR[facing],point={x:center.x-vector.x*distance,y:center.y-vector.y*distance};
@@ -74,7 +77,7 @@ export function amenityDestination(amenity: Amenity, slot: number): Destination 
     let point: Point;
     if(amenity==='conference') point={x:210+(slot%3)*75,y:slot<3?270:425};
     else if(amenity==='pool') point={x:slot%2?865:675,y:slot%2?370:390};
-    else if(amenity==='gaming'||amenity==='couch') point={x:1055+slot*45,y:440-slot*15};
+    else if(amenity==='gaming'||amenity==='couch') point={x:1055+slot*45,y:440};
     else if(amenity==='coffee') point={x:730+slot*65,y:205};
     else if(amenity==='water') point={x:930+slot*55,y:218};
     else point={x:pos.x,y:pos.y+60};
@@ -101,9 +104,10 @@ export function routeBetween(from: Destination,to: Destination): Point[] {
 const hash=(value:string)=>[...value].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0);
 
 /** Real work wins. Only live consultations occupy collaboration spaces; idle life is explicitly ambient. */
-export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'>={}):Map<string,Destination> {
+export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit>={}):Map<string,Destination> {
     const result=new Map<string,Destination>();
     const occupied=new Map<Amenity,number>();
+    const objects=sceneObjects(world),occupiedObjects=new Set<string>();
     let sofaSeats=0;
     const meetingGroups=new Set<string>();
     for(const p of world.people) {
@@ -135,8 +139,16 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
         const available=world.people.filter(p=>!p.desk.human&&p.desk.state!=='working');
         const lead=available[Math.floor(elapsedSeconds/90)%Math.max(1,available.length)];
         const eligible=elapsedSeconds>8+seed%22 && ((seed+epoch)%3===0||lead?.id===p.id);
+        const localObjects=objects.filter(o=>o.companyId===p.room.companyId);
+        const requestedObject=preference?.startsWith('object:')?objects.find(o=>`object:${o.id}`===preference&&o.companyId===p.room.companyId)
+            :!preference&&eligible&&(seed+epoch)%4===0?localObjects[(seed+epoch)%localObjects.length]:undefined;
+        if(requestedObject||preference?.startsWith('object:')) {
+            if(requestedObject&&!occupiedObjects.has(requestedObject.id)){result.set(p.id,requestedObject.destination);occupiedObjects.add(requestedObject.id);}
+            else result.set(p.id,p.home);
+            continue;
+        }
         const ambient: Amenity[]=['pool','pool','coffee','water','gaming','couch'];
-        const amenity=preference && preference!=='desk' ? preference : preference==='desk'||!eligible ? null : ambient[((seed>>>4)+epoch)%ambient.length];
+        const amenity=preference && preference!=='desk' ? preference as Amenity : preference==='desk'||!eligible ? null : ambient[((seed>>>4)+epoch)%ambient.length];
         const sofa=amenity==='gaming'||amenity==='couch';
         const slot=sofa?sofaSeats:amenity?(occupied.get(amenity)??0):0;
         if(amenity && slot<AMENITIES[amenity].capacity) {

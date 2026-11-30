@@ -1,9 +1,10 @@
 import {chooseDestinations,makeWorld,routeBetween,type Actor,type World} from '@/components/os/modules/office/officeSimulation';
 import type {Room} from '@/components/os/modules/office/officeState';
 import type {Amenity} from '@/components/os/modules/office/officeActivities';
+import type {ObjectVisit} from '@/components/os/modules/office/officeSceneObjects';
 import {newRecreation,changeRecreation,poolBusy,type Recreation} from './recreation';
 
-export type VisitTarget=Amenity|'desk';
+export type VisitTarget=Amenity|'desk'|ObjectVisit;
 export interface OfficeScene {
   at:number;
   contextAt:number;
@@ -12,6 +13,7 @@ export interface OfficeScene {
   actors:Actor[];
   overrides:Record<string,VisitTarget>;
   recreation?:Recreation;
+  ambientAt?:number;
 }
 export interface OfficeSnapshot {revision:number;serverTime:number;scene:OfficeScene}
 
@@ -57,12 +59,27 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
     return actor;
   });
   let recreation=previous?.recreation??newRecreation(now);
-  // Ambient play uses the same game physics/state as humans. A human interaction reserves it for a minute.
-  if(now-recreation.updatedAt>60000&&!poolBusy(recreation,now)&&actors.filter(a=>a.arrived&&a.destination.amenity==='pool').length>=2){
-    const cue=recreation.pool.balls.find(b=>b.id===0)!,target=recreation.pool.balls.find(b=>b.id>0&&!b.pocketed);
-    recreation=changeRecreation(recreation,target?{kind:'pool-shot',revision:recreation.revision,angle:Math.atan2(target.y-cue.y,target.x-cue.x),power:220}:{kind:'pool-reset',revision:recreation.revision},now);
+  // Staff use the real shared games. Human actions reserve them for a minute;
+  // ambient actions have their own cadence so several objects can be used together.
+  let ambientAt=previous?.ambientAt??0;
+  const humanUsing=recreation.updatedAt>ambientAt&&now-recreation.updatedAt<60000;
+  if(!humanUsing&&now-ambientAt>=10000){
+    const occupants=(amenity:string)=>actors.filter(a=>a.arrived&&a.destination.amenity===amenity);
+    if(!poolBusy(recreation,now)&&occupants('pool').length>=2){
+      const cue=recreation.pool.balls.find(b=>b.id===0)!,target=recreation.pool.balls.find(b=>b.id>0&&!b.pocketed);
+      recreation=changeRecreation(recreation,target?{kind:'pool-shot',revision:recreation.revision,angle:Math.atan2(target.y-cue.y,target.x-cue.x),power:220}:{kind:'pool-reset',revision:recreation.revision},now);
+    }
+    if(occupants('gaming').length){
+      if(!recreation.tv.on||recreation.tv.matched.length===12)recreation=changeRecreation(recreation,{kind:'tv-reset',revision:recreation.revision},now);
+      const open=recreation.tv.open.length===1?recreation.tv.open:[];
+      const choices=recreation.tv.cards.map((_,i)=>i).filter(i=>!recreation.tv.matched.includes(i)&&!open.includes(i));
+      if(choices.length)recreation=changeRecreation(recreation,{kind:'tv-card',revision:recreation.revision,card:choices[Math.floor(now/10000)%choices.length]},now);
+    }
+    for(const object of ['coffee','water','plant','projector','reception'] as const)if(occupants(object).length&&now-(recreation.objects[object]??0)>=30000)
+      recreation=changeRecreation(recreation,{kind:'object-use',revision:recreation.revision,object},now);
+    ambientAt=now;
   }
-  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation};
+  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation,ambientAt};
 }
 
 /** Filter after allocation: permissions must never reposition shared studios or reshuffle seats. */
