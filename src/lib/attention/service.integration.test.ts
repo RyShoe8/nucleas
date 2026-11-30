@@ -31,6 +31,14 @@ beforeEach(async()=>{
  await CompanyTeam.syncIndexes();
  await Employee.create({_id:employee,organizationId:String(org),userId:person,name:'Human reviewer',role:'User'});
 });
+it('shows the link action once without an extra run approval, including previously saved decisions',async()=>{
+ const job=await createJob({design:{skill:'link_building',title:'Link building'}});
+ const run=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
+ const link=await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:run._id,status:'recommended',fingerprint:'listing',opportunityUrl:'https://directory.org/add',values:{},sources:[]});
+ const items=await attentionFor(owner);expect(items).toHaveLength(1);expect(items[0].id).toBe(`link:${link._id}`);
+ await LinkOpportunity.updateOne({_id:link._id},{$set:{status:'saved'}});
+ expect(await attentionFor(owner)).toEqual([]);
+});
 it('routes every outstanding run to the assigned human, with no history display cutoff',async()=>{
  const job=await createJob();
  await CompanyTeam.create({organizationId:org,companyId:company,role:'marketing',displayName:'Growth editor',remit:'Grow the audience',reviewerEmployeeId:employee,updatedBy:org});

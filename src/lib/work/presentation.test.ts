@@ -2,6 +2,14 @@ import { expect, it } from 'vitest';
 import { workState, resultDecision } from './presentation';
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 const job = (overrides: Record<string, unknown> = {}) => ({ status: 'active', runs: [], error: null, publishing: null, ...overrides }) as unknown as JobView;
+it('uses the opportunity decision rather than a second review and honors saved manual handoffs', () => {
+    const example = job({ runs: [{ id: 'run', status: 'needs_review' }], opportunities: [{ runId: 'run', status: 'approved', submission: { state: 'manual' } }] });
+    expect(workState(example).label).toBe('Needs your decision');
+    example.opportunities[0].status = 'saved';
+    expect(workState(example).tone).toBe('quiet');
+    example.opportunities[0].status = 'submitted';
+    expect(workState(example).tone).toBe('quiet');
+});
 it('does not confuse an enabled schedule with execution or a failed result', () => {
     expect(workState(job()).label).toBe('Ready for next run');
     expect(workState(job({ runs: [{ status: 'failed' }] })).label).toContain('failed');

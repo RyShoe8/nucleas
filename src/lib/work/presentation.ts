@@ -4,10 +4,10 @@ import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 export function workState(job: Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing'>): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
     if (job.runs.some(r => r.status === 'running') || job.status === 'designing' || job.opportunities?.some(o => ['queued', 'submitting'].includes(o.submission?.state ?? '')) || job.publishing?.ready?.some(d => d.status === 'publishing')) return { label: 'Working', tone: 'working' };
     if (job.status === 'needs_answers') return { label: 'Needs your answers', tone: 'attention' };
-    if (job.runs.some(r => r.status === 'needs_review') || job.publishing?.ready?.some(d => d.status === 'ready')) return { label: 'Needs your review', tone: 'attention' };
+    if (job.runs.some(r => r.status === 'needs_review' && !job.opportunities?.some(o => o.runId === r.id)) || job.publishing?.ready?.some(d => d.status === 'ready')) return { label: 'Needs your review', tone: 'attention' };
     if (job.error || job.status === 'failed' || job.runs[0]?.status === 'failed') return { label: 'Blocked · latest attempt failed', tone: 'attention' };
     if (job.status === 'proposed') return { label: 'Review the approach', tone: 'attention' };
-    if (job.opportunities?.some(o => ['recommended', 'approved'].includes(o.status) || ['manual', 'uncertain'].includes(o.submission?.state ?? ''))) return { label: 'Needs your decision', tone: 'attention' };
+    if (job.opportunities?.some(o => ['recommended', 'approved'].includes(o.status))) return { label: 'Needs your decision', tone: 'attention' };
     if (job.status === 'testing') return { label: 'Preparing sample', tone: 'working' };
     if (job.status === 'done') return { label: 'Completed', tone: 'done' };
     if (job.status === 'paused') return { label: 'Paused', tone: 'quiet' };

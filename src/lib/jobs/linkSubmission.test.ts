@@ -8,6 +8,20 @@ const opportunity: LinkSubmissionSource = {
 };
 
 describe('link submission packets', () => {
+    it('turns the saved one-paragraph entry into copyable fields and sends only the description to form description inputs', () => {
+        const raw = 'Product name: Frugal Gambler Website: https://frugalgambler.club/ Tagline: Track daily bonuses. Description: Rewards, alerts and analytics. Free to join. Suggested primary category: Sweepstakes. Comparable product: Beat the Spin.';
+        const packet = linkSubmissionPacket('Frugal Gambler', { ...opportunity, values: { ...opportunity.values, submission_copy: raw } });
+        expect(packet.fields).toEqual([
+            { label: 'Product name', value: 'Frugal Gambler' }, { label: 'Website', value: 'https://frugalgambler.club/' },
+            { label: 'Tagline', value: 'Track daily bonuses.' }, { label: 'Description', value: 'Rewards, alerts and analytics. Free to join.' },
+            { label: 'Suggested primary category', value: 'Sweepstakes.' }, { label: 'Comparable product', value: 'Beat the Spin.' },
+        ]);
+        expect(packet.description).toBe('Rewards, alerts and analytics. Free to join.');
+        expect(packet.entryText).toContain('Tagline:\nTrack daily bonuses.\n\nDescription:');
+        expect(packet.entryText).not.toContain('Sources');
+        expect(packet.separateCopy).toBe(false);
+    });
+
     it('makes old recommendations usable without inventing destination fields or missing contacts', () => {
         const packet = linkSubmissionPacket('Frugal Gambler', opportunity);
         expect(packet.page).toBe(opportunity.opportunityUrl);

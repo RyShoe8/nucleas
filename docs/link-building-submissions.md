@@ -6,7 +6,9 @@ Open a link-building responsibility → Settings:
 - **Link submissions** selects manual delivery or automatic submission of supported forms. Automatic delivery starts with future runs after it is enabled. It does not publish an existing backlog or dry runs.
 - **Listing cost** selects free-only discovery (the default) or free and paid listings. This changes research and eligibility review together. Payments always remain manual.
 
-Approved opportunities offer **Submit now** and **Prepare submission**. The package includes researched form fields, submission copy, instructions, assets, pricing and missing information. Copying or opening the package never marks a listing submitted. A human can mark it submitted after completing the destination’s flow.
+Each opportunity starts with **Prepare**, **Submit**, **Save for later**, **Reject**, and **Mark as submitted**. Prepare expands the researched form fields on the same screen, with plain-text copy buttons for each field and the complete entry. Requirements, evidence and receipts are available underneath. Clicking Submit authorizes that opportunity and queues the attempt in one action; there is no separate approval screen. Copying or opening the entry never marks a listing submitted. A human can mark it submitted after completing the destination’s flow.
+
+An opportunity decision replaces the generic run-review step. Saving or rejecting an opportunity clears its review reminder without approving it. When all opportunities from a dry run have a decision, the normal dry-run lifecycle advances, preserving the agreed schedule and delivery policy.
 
 ## Submission tool
 
@@ -24,6 +26,14 @@ The jobs cron processes up to two submissions per pass and recovers abandoned at
 
 ## Deployment and verification
 
-Deploy both the Next app and `services/ai-runtime/browserWorker.ts`. This uses the existing worker URL and shared secret; no new credentials are required. An older worker returning 404 leaves a retryable manual package explaining that it needs the update.
+Deploy both the Next app and the browser worker. This uses the existing worker URL and shared secret; no new credentials are required. The UI and server check `/health` for `features: ["public_listing_submission"]` before queuing a new submission. An outdated or unreachable worker leaves the inline manual entry available without recording an avoidable submission attempt.
+
+The current VPS service is `browser-worker.service`, rooted at `/opt/browser-worker`, separately from the execution worker. Updating just the entry file is insufficient. Deploy its complete source dependency set:
+
+- `services/ai-runtime/{browserWorker,navigationRead,signatureCapture,browserIdentity,loginSessions,adminForms,adminLookups,publicSubmission}.ts`
+- `src/lib/ai/tools/ssrf.ts`
+- `src/lib/submissions/publicForm.ts`
+
+The worker requires Playwright, tsx and **zod** (the submission schema uses the application's Zod 3 API; this update was validated with 3.25.76). Stage the files and dependencies separately, preserving the installed Playwright/Chromium versions, and run a local-only form fixture before promotion. Back up the current code and dependency manifests; preserve the service's environment file, secret and browser cache. Restart only `browser-worker.service`, then verify both loopback and public HTTPS health advertise the feature and an unauthenticated POST to `/submissions/listing` returns 401 rather than 404. Keep the previous code available for rollback if health verification fails.
 
 The automated tests cover field mapping, cost policy, eligibility, permissions, concurrency, cross-job duplicates, uncertain outcomes, and dry-run/backlog exclusion. `publicSubmission.browser.test.ts` exercises a local fixture in real Chromium when Playwright and `TEST_CHROME_PATH` are available; it sends no requests to external submission sites.

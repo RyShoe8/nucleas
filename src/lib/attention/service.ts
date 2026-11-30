@@ -65,7 +65,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const detail = job.status === 'needs_answers' ? 'Answer the open questions' : job.status === 'proposed' ? 'Review the proposed plan or trial run' : job.status === 'failed' ? job.error || 'This assignment needs help' : null;
     if (detail) jobItem(String(job._id), `job:${job._id}:${job.status}`, detail, job.updatedAt);
   }
-  for (const r of reviews) jobItem(String(r.jobId), `run:${r._id}`, r.dryRun ? 'Review the trial result' : 'Review the finished result', r.updatedAt, { runId: String(r._id) });
+  const linkReviews = reviews.filter(r => byJob.get(String(r.jobId))?.design?.skill === 'link_building');
+  const representedRuns = new Set((await LinkOpportunity.find({ ...scope, jobId: { $in: ids }, runId: { $in: linkReviews.map(r => r._id) } }).distinct('runId')).map(String));
+  for (const r of reviews) if (!representedRuns.has(String(r._id))) jobItem(String(r.jobId), `run:${r._id}`, r.dryRun ? 'Review the trial result' : 'Review the finished result', r.updatedAt, { runId: String(r._id) });
   for (const d of deliveries) jobItem(String(d.jobId), `delivery:${d._id}`, d.status === 'failed' ? `Resolve the ${d.platform} delivery failure` : `Review or complete the ${d.platform} post`, d.createdAt, { deliveryId: String(d._id) });
   for (const l of links) jobItem(String(l.jobId), `link:${l._id}`, l.submission?.state === 'uncertain' ? 'Check whether the destination received the listing' : l.submission?.state === 'manual' ? 'Complete the prepared link submission' : l.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity', l.updatedAt, {opportunityId:String(l._id)});
   for (const r of latestRuns) if (r.run.status === 'failed' && !r.run.dryRun && ['active', 'ready'].includes(byJob.get(String(r._id))?.status ?? '')) jobItem(String(r._id), `run:${r.run._id}`, 'The latest run failed and needs help', r.run.updatedAt);

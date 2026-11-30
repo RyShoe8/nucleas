@@ -2,12 +2,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
+const support = vi.hoisted(() => vi.fn());
+vi.mock('./linkSubmissionSupport', () => ({ linkSubmissionSupport: support }));
 vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ai/tools/browserClient')>(), browserWorkerCall: worker }));
 vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
 vi.mock('@/lib/companies/companyProfile', () => ({ isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: async () => ({ name: 'Business', websites: ['https://business.org/'] }) }));
 import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { executeLinkSubmission, processLinkSubmissions, requestLinkSubmission } from './linkSubmissionService';
+import { updateLinkOpportunity } from './linkOpportunities';
+import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 
@@ -19,6 +23,7 @@ afterAll(async () => { await mongoose.disconnect(); await database.stop(); });
 beforeEach(async () => {
     await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({})]);
     worker.mockReset().mockResolvedValue({ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' });
+    support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
 });
 async function fixture(options: { mode?: string; dryRun?: boolean; status?: string; cost?: string; target?: string; old?: boolean; issues?: unknown[] } = {}) {
     const job = await Job.create({ organizationId: org, companyId: company, createdByUserId: user, request: 'Find legitimate listings', status: 'active', design: { skill: 'link_building' }, linkBuilding: { submission: options.mode ?? 'manual', listings: 'include_paid', enabledAt: new Date(Date.now() - 60_000) } });
@@ -28,11 +33,64 @@ async function fixture(options: { mode?: string; dryRun?: boolean; status?: stri
 }
 
 describe('durable link submission delivery', () => {
-    it('requires management permission, tenant access and opportunity approval', async () => {
+    it.each(['submitted', 'rejected'] as const)('finishes a trial through its opportunity decision (%s)', async status => {
+        const f = await fixture({ status: 'recommended', dryRun: true });
+        const design = linkBuildingDesign(linkBuildingConfigSchema.parse({ projectId: String(new Types.ObjectId()), schedule: { kind: 'daily' } }));
+        await Job.updateOne({ _id: f.jobId }, { $set: { status: 'testing', design } });
+        await JobRun.updateOne({ _id: f.runId }, { $set: { status: 'needs_review' } });
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status })).toEqual({ ok: true });
+        const job = await Job.findById(f.jobId).lean();
+        expect(job?.status).toBe(status === 'submitted' ? 'ready' : 'proposed');
+        if (status === 'submitted') expect(job?.nextRunAt).toBeInstanceOf(Date);
+        else expect(job?.nextRunAt).toBeUndefined();
+    });
+    it('records manual submission directly from a recommendation without a separate approval', async () => {
+        const f = await fixture({ status: 'recommended' });
+        await JobRun.updateOne({ _id: f.runId }, { $set: { status: 'needs_review' } });
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status: 'submitted' })).toEqual({ ok: true });
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ status: 'submitted', submission: { state: 'submitted', message: 'Marked as submitted by a manager.' } });
+        expect(await JobRun.findById(f.runId).lean()).toMatchObject({ status: 'completed' });
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status: 'submitted', liveLinkUrl: 'https://directory.org/our-listing' })).toEqual({ ok: true });
+        expect((await LinkOpportunity.findById(f.id).lean())?.liveLinkUrl).toBe('https://directory.org/our-listing');
+        expect(worker).not.toHaveBeenCalled();
+    });
+    it('settles a reviewed run only after each recommendation has a decision, without approving saved items', async () => {
+        const f = await fixture({ status: 'recommended' });
+        await JobRun.updateOne({ _id: f.runId }, { $set: { status: 'needs_review' } });
+        const sibling = await LinkOpportunity.create({ organizationId: org, companyId: company, jobId: f.jobId, runId: f.runId, status: 'recommended', fingerprint: 'other', opportunityUrl: 'https://other.org/add', targetUrl: 'https://business.org/', values: {}, sources: [] });
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status: 'saved' })).toEqual({ ok: true });
+        expect((await JobRun.findById(f.runId).lean())?.status).toBe('needs_review');
+        expect(await updateLinkOpportunity(viewer, f.jobId, String(sibling._id), { status: 'rejected' })).toEqual({ ok: true });
+        expect((await JobRun.findById(f.runId).lean())?.status).toBe('completed');
+        expect((await LinkOpportunity.findById(f.id).lean())?.status).toBe('saved');
+        await processLinkSubmissions();
+        expect(worker).not.toHaveBeenCalled();
+    });
+    it('does not allow decisions during a send, but can reconcile an uncertain send as manually confirmed', async () => {
+        const f = await fixture();
+        await requestLinkSubmission(viewer, f.jobId, f.id);
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status: 'submitted' })).toMatchObject({ ok: false, status: 409 });
+        await LinkOpportunity.updateOne({ _id: f.id }, { $set: { 'submission.state': 'uncertain' } });
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: false, status: 409 });
+        expect(await updateLinkOpportunity(viewer, f.jobId, f.id, { status: 'submitted' })).toEqual({ ok: true });
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission?.state).toBe('submitted');
+    });
+    it('requires management permission and tenant access, and treats Submit as explicit approval', async () => {
         const f = await fixture({ status: 'recommended' });
         expect(await requestLinkSubmission({ ...viewer, role: 'User' }, f.jobId, f.id)).toMatchObject({ ok: false, status: 403 });
         expect(await requestLinkSubmission({ ...viewer, organizationId: new Types.ObjectId() }, f.jobId, f.id)).toMatchObject({ ok: false, status: 404 });
+        await JobRun.updateOne({ _id: f.runId }, { $set: { status: 'needs_review' } });
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ status: 'approved', submission: { state: 'queued', requestedBy: user } });
+        expect(await JobRun.findById(f.runId).lean()).toMatchObject({ status: 'completed', decidedByUserId: user });
+        expect(worker).not.toHaveBeenCalled();
+    });
+    it('checks worker compatibility before creating an attempt or approving the recommendation', async () => {
+        const f = await fixture({ status: 'recommended' });
+        support.mockResolvedValue({ available: false, reason: 'update_required', message: 'Automatic submission needs a worker update.' });
         expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: false, status: 409 });
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ status: 'recommended' });
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission).toBeUndefined();
         expect(worker).not.toHaveBeenCalled();
     });
     it('claims once across concurrent requests and executors, and saves confirmation', async () => {
@@ -64,7 +122,7 @@ describe('durable link submission delivery', () => {
         worker.mockRejectedValueOnce(new BrowserWorkerError('Not found', 404));
         await requestLinkSubmission(viewer, f.jobId, f.id);
         await executeLinkSubmission(f.id);
-        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ submission: { state: 'manual', message: expect.stringContaining('needs the listing-submission update') } });
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ submission: { state: 'manual', message: expect.stringContaining('worker update') } });
         expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
     });
     it('leaves paid listings and links outside the company for manual action', async () => {

@@ -19,7 +19,7 @@ import RotationEditor from './publishing/RotationEditor';
 import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
 import { NotifyPicker } from './publishing/Pickers';
-import { Approve, DesignSummary, OpportunityTracker, Questions, Results, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, usd, type JobRunView, type JobView } from './JobPrimitives';
+import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, usd, type JobRunView, type JobView } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
 
@@ -94,15 +94,17 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
     // A publishing job being set up keeps its own step-by-step flow: approve, trial posts, switch on.
     if (publishing && ['proposed', 'testing', 'designing'].includes(job.status)) return <PublishingJobBody job={job} onChange={onChange} />;
     const waiting = queueFor(job).length;
+    const linkReview = d?.skill === 'link_building' && job.opportunities.length > 0
+        && !(focus?.kind === 'run' && !job.opportunities.some(o => o.runId === focus.id));
     return (
         <div className="space-y-4">
             {job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
             {job.status === 'proposed' && d ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
-            {reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
+            {linkReview && reviewRun && ['running', 'failed'].includes(reviewRun.status) ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
+            {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
             {!focus && job.runs[0] && job.runs[0].id !== reviewRun?.id ? <button className="ui-button" onClick={() => setPinnedRun(job.runs[0].id)}>Open latest result</button> : null}
-            {d?.skill === 'link_building' ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} /> : null}
             {d?.skill === 'signature_outreach' ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={() => refresh()} /> : null}
             {d?.skill === 'casino_discovery' ? <CasinoDiscoveryPanel job={job} onChange={refresh} /> : null}
             {d?.skill === 'seo_brief' ? <SeoBriefEditor job={job} /> : null}

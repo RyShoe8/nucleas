@@ -29,6 +29,7 @@ export function queueFor(job: JobView): QueueItem[] {
     }
     for (const run of job.runs) {
         if (run.status !== 'needs_review') continue;
+        if (job.design?.skill === 'link_building' && job.opportunities.some(o => o.runId === run.id)) continue;
         add(`run:${run.id}`, run.dryRun ? 'Check the trial run before it is switched on' : 'Review a finished result', run.finishedAt ?? run.startedAt, { kind: 'run', id: run.id });
     }
     const latest = job.runs[0];
@@ -50,7 +51,7 @@ export function queueFor(job: JobView): QueueItem[] {
         if (['queued', 'submitting'].includes(opportunity.submission?.state ?? '')) continue;
         if (!linkNeedsAction(opportunity.status)) continue;
         const what = String(opportunity.values.opportunity_type ?? '').trim();
-        const label = opportunity.status === 'recommended' ? `Approve or skip a link opportunity${what ? `: ${what}` : ''}`
+        const label = opportunity.status === 'recommended' ? `Prepare, submit or skip a link opportunity${what ? `: ${what}` : ''}`
             : opportunity.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'
             : opportunity.submission?.state === 'manual' ? 'Complete the listing with its prepared submission package'
             : opportunity.status === 'approved' ? 'Submit an approved link or use its prepared package'

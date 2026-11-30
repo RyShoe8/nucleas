@@ -13,7 +13,6 @@ import { redditPostFromRecord, subredditSubmitUrl } from '@/lib/jobs/redditPost'
 import { costSummary, type ModelStep } from '@/lib/jobs/modelPath';
 import type { PublishingView } from '@/lib/publishing/engine';
 import { linkNeedsAction } from './linkAttention';
-import LinkSubmission from './LinkSubmission';
 
 // ---------- Types (mirror the server's JobView) ----------
 
@@ -52,7 +51,7 @@ interface JobDesign {
 }
 
 type LinkOpportunityStatus = 'recommended' | 'saved' | 'approved' | 'rejected' | 'submitted' | 'live' | 'submission_rejected' | 'removed' | 'expired' | 'nonexistent';
-interface LinkOpportunityView {
+export interface LinkOpportunityView {
     submission?: import('@/lib/jobs/linkSettings').LinkSubmissionView;
     id: string;
     runId: string;
@@ -179,11 +178,11 @@ export function jobListProgress(job: JobView): JobListProgress {
     if (waiting) return { label: `${waiting} waiting for you`, percent: 100, tone: 'waiting' };
 
     if (job.design?.skill === 'link_building') {
-        const recommended = job.opportunities.filter((opportunity) => linkNeedsAction(opportunity.status)).length;
+        const recommended = job.opportunities.filter((opportunity) => linkNeedsAction(opportunity.status) && !['queued', 'submitting'].includes(opportunity.submission?.state ?? '')).length;
         if (recommended) return { label: `${recommended} link recommendation${recommended === 1 ? '' : 's'} ready`, percent: 100, tone: 'waiting' };
     }
 
-    const review = job.runs.find((run) => run.status === 'needs_review');
+    const review = job.runs.find((run) => run.status === 'needs_review' && !(job.design?.skill === 'link_building' && job.opportunities.some(o => o.runId === run.id)));
     if (review) return { label: review.progressState.label || 'Ready for review', percent: 100, tone: 'waiting' };
 
     const failedSample = job.status === 'proposed' ? job.runs.find((run) => run.dryRun && run.status === 'failed') : undefined;
@@ -678,97 +677,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
     );
 }
 
-const OPPORTUNITY_LABEL: Record<LinkOpportunityStatus, string> = {
-    recommended: 'Recommended', saved: 'Saved for later', approved: 'Approved', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Submission rejected', removed: 'Link removed', expired: 'Expired', nonexistent: 'Doesn’t exist — excluded',
-};
-
-export function OpportunityTracker({ job, onChange, focusId }: { job: JobView; onChange: (j: JobView) => void; focusId?: string }) {
-    const [busy, setBusy] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const submit = async (opportunity: LinkOpportunityView) => {
-        setBusy(opportunity.id); setError(null);
-        try {
-            const res = await post(job.id, { action: 'submit_opportunity', opportunityId: opportunity.id });
-            if (res.error || !res.job) setError(res.error ?? 'Could not queue submission.');
-            else onChange(res.job);
-        } finally { setBusy(null); }
-    };
-    const update = async (opportunity: LinkOpportunityView, status: LinkOpportunityStatus) => {
-        let liveLinkUrl: string | undefined;
-        if ((status === 'submitted' || status === 'live') && !opportunity.liveLinkUrl) {
-            const entered = await askText(status === 'submitted' ? 'Page URL (optional). Leave blank to mark submitted without link verification:' : 'Paste the live page URL so Nucleas can verify the link:');
-            if (entered === null || (status === 'live' && !entered.trim())) return;
-            liveLinkUrl = entered.trim() || undefined;
-        }
-        let note: string | undefined;
-        if (status === 'rejected' || status === 'saved' || status === 'submission_rejected') {
-            const entered = await askText(status === 'submission_rejected'
-                ? 'Only mark this rejected if the destination declined your submission. Optional note (Cancel keeps it submitted):'
-                : 'Optional note — Nucleas will use this feedback in future recommendations:');
-            if (entered === null) return;
-            note = entered || undefined;
-        }
-        setBusy(opportunity.id);
-        setError(null);
-        const res = await post(job.id, { action: 'opportunity_status', opportunityId: opportunity.id, status, liveLinkUrl, note });
-        setBusy(null);
-        if (res.error || !res.job) return setError(res.error ?? 'Failed');
-        onChange(res.job);
-    };
-    const verify = async (opportunity: LinkOpportunityView) => {
-        setBusy(opportunity.id);
-        setError(null);
-        const res = await post(job.id, { action: 'verify_opportunity', opportunityId: opportunity.id });
-        setBusy(null);
-        if (res.error || !res.job) return setError(res.error ?? 'Verification failed');
-        onChange(res.job);
-    };
-    // Keep outstanding human actions visible even after a newer run produces another opportunity.
-    const currentRunId = job.runs.map((run) => run.id).find((id) => job.opportunities.some((opportunity) => opportunity.runId === id));
-    const current = job.opportunities.filter((opportunity) => opportunity.id === focusId || linkNeedsAction(opportunity.status) || opportunity.runId === currentRunId);
-    if (!current.length) return <p className="rounded border border-border p-3 text-xs text-text-secondary">Each verified opportunity includes submission controls and a prepared package. Choose manual or automatic submission in Settings. Paid listings always need a person to complete payment.</p>;
-    return (
-        <details open className="rounded border border-border p-2">
-            <summary className="cursor-pointer text-xs font-medium">Current opportunity{current.length > 1 ? `s (${current.length})` : ''}</summary>
-            <p className="mt-2 text-xs text-text-secondary">{job.linkBuilding?.submission === 'automatic' ? 'Approved, checked opportunities from future runs are submitted automatically when the destination supports it.' : 'Approve an opportunity, then submit it here or use the prepared package.'} Logins, CAPTCHAs, payments and unsupported forms return to you.</p>
-            <div className="mt-2 space-y-2">
-                {current.map((opportunity) => (
-                    <div key={opportunity.id} data-opportunity-id={opportunity.id} className="rounded border border-border/70 p-2 text-[11px] space-y-1">
-                        <div className="flex items-start gap-2">
-                            <a href={opportunity.opportunityUrl} target="_blank" rel="noreferrer" className="underline break-all flex-1">{String(opportunity.values.opportunity_type ?? opportunity.opportunityUrl)}</a>
-                            <span className="rounded border border-border px-1.5 py-0.5 whitespace-nowrap">{OPPORTUNITY_LABEL[opportunity.status]}</span>
-                        </div>
-                        {opportunity.targetUrl ? <p className="text-text-secondary truncate">Target: {opportunity.targetUrl}</p> : null}
-                        {opportunity.note ? <p>Feedback: {opportunity.note}</p> : null}
-                        {opportunity.verificationMessage ? <p className={opportunity.status === 'live' ? 'text-emerald-400' : 'text-amber-400'}>{opportunity.verificationMessage}</p> : null}
-                        {opportunity.lastVerifiedAt ? <p className="text-text-secondary">Checked {new Date(opportunity.lastVerifiedAt).toLocaleString()}</p> : null}
-                        {opportunity.values.listing_cost ? <p>Listing: {String(opportunity.values.listing_cost)}{opportunity.values.listing_price ? ` · ${String(opportunity.values.listing_price)}` : ''}</p> : null}
-                        {opportunity.submission && <div className="rounded border border-border p-2" role="status">
-                            <p className="font-medium">{opportunity.submission.state === 'submitted' ? 'Submission confirmed' : opportunity.submission.state === 'uncertain' ? 'Check the destination before retrying' : opportunity.submission.state === 'manual' ? 'Needs manual submission' : 'Submitting…'}</p>
-                            <p>{opportunity.submission.message}</p>
-                            {opportunity.submission.receipt?.confirmation && <p>Receipt: {opportunity.submission.receipt.confirmation}</p>}
-                        </div>}
-                        <div className="pt-2"><LinkSubmission companyName={job.companyName} opportunity={opportunity} approved={['approved', 'submitted', 'live', 'submission_rejected', 'removed'].includes(opportunity.status)} canSubmit={['approved', 'submission_rejected'].includes(opportunity.status) && (!opportunity.submission || opportunity.submission.state === 'manual')} /></div>
-                        {job.canManage && ['approved', 'submission_rejected'].includes(opportunity.status) && (!opportunity.submission || opportunity.submission.state === 'manual') && opportunity.values.listing_cost !== 'paid' ? <button type="button" className={PRIMARY} disabled={busy === opportunity.id} onClick={() => void submit(opportunity)}>{busy === opportunity.id ? 'Queuing…' : opportunity.submission ? 'Retry supported submission' : 'Submit now'}</button> : null}
-                        {job.canManage && !['queued', 'submitting'].includes(opportunity.submission?.state ?? '') ? (
-                            <div className="flex flex-wrap gap-1 pt-1">
-                                {['recommended', 'saved', 'rejected'].includes(opportunity.status) ? <button type="button" className={PRIMARY} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'approved')}>Approve</button> : null}
-                                {['recommended', 'approved', 'rejected', 'submission_rejected', 'expired'].includes(opportunity.status) ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'saved')}>Save for later</button> : null}
-                                {['recommended', 'saved', 'approved'].includes(opportunity.status) ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'rejected')}>Reject</button> : null}
-                                {['approved', 'submission_rejected'].includes(opportunity.status) ? <button type="button" className={PRIMARY} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'submitted')}>Mark submitted</button> : null}
-                                {opportunity.status === 'submitted' ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'submission_rejected')}>Mark submission as rejected</button> : null}
-                                {opportunity.liveLinkUrl && ['submitted', 'live', 'removed'].includes(opportunity.status) ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void verify(opportunity)}>Verify link</button> : null}
-                                {opportunity.status === 'live' ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'removed')}>Mark removed</button> : null}
-                                {['removed', 'submission_rejected'].includes(opportunity.status) ? <button type="button" className={BUTTON} disabled={busy === opportunity.id} onClick={() => void update(opportunity, 'expired')}>Expire</button> : null}
-                            </div>
-                        ) : null}
-                    </div>
-                ))}
-            </div>
-            {error ? <p className="mt-2 text-xs text-red-400">{error}</p> : null}
-        </details>
-    );
-}
+export { default as OpportunityTracker } from './OpportunityTracker';
 
 type SeoBriefView = { projectId: string; projectName: string; status: 'draft' | 'approved'; summary: string; audience: string; goals: string[]; primaryTopics: string[]; competitors: string[]; excludedTopics: string[]; geographicTargets: string[]; positioning: string; priorityPages: { url: string; purpose: string; keywords: string[] }[]; notes: string; revision: number; approvedAt: string | null };
 

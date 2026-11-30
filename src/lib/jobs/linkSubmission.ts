@@ -38,6 +38,15 @@ function formFields(value: unknown): { label: string; value: string }[] {
     }).slice(0, 40);
 }
 
+/** Older research saved a labeled entry as one paragraph. Split only explicit labels, never invent facts. */
+export function labeledSubmissionFields(copy: string): { label: string; value: string }[] {
+    const labels = /(?:^|\s)(Product name|Company name|Business name|Website|Tagline|Short description|Description|Suggested primary category|Primary category|Category|Comparable product|Contact email)\s*:\s*/gi;
+    const matches = [...copy.matchAll(labels)];
+    // Unlabeled prose stays intact; a stray "Description:" in a sentence is not a form.
+    if (matches.length < 2 || copy.slice(0, matches[0].index).trim()) return [];
+    return matches.map((match, i) => ({ label: match[1], value: copy.slice(match.index! + match[0].length, matches[i + 1]?.index ?? copy.length).trim() }));
+}
+
 export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmissionSource) {
     const values = opportunity.values;
     const sources = [...new Set(opportunity.sources.map(submissionPage).filter((url): url is string => Boolean(url)))];
@@ -46,8 +55,10 @@ export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmi
     // A model-proposed form URL must be cited, not a plausible /submit path it invented.
     const page = claimedPage && (sources.includes(claimedPage) || claimedPage === originalPage) ? claimedPage : originalPage;
     const capturedFields = formFields(values.submission_fields);
-    const copy = text(values.submission_copy);
-    const fields = capturedFields.length ? capturedFields : [
+    const rawCopy = text(values.submission_copy);
+    const labeledFields = labeledSubmissionFields(rawCopy);
+    const copy = labeledFields.length ? labeledFields.map(field => `${field.label}:\n${field.value}`).join('\n\n') : rawCopy;
+    const fields = capturedFields.length ? capturedFields : labeledFields.length ? labeledFields : [
         { label: 'Company / website name', value: companyName },
         { label: 'Website link', value: opportunity.targetUrl ?? text(values.target_url) },
         { label: 'Link text', value: text(values.anchor_text) },
@@ -63,8 +74,12 @@ export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmi
     if (!requirements) missing.push('The destination’s account, moderation and submission requirements were not saved.');
     const steps = lines(values.submission_steps);
     const assets = lines(values.submission_assets);
+    const description = [...fields, ...labeledFields].find(field => /^(?:description|listing description|company description|business description)$/i.test(field.label))?.value ?? rawCopy;
+    const entryText = fields.map(field => `${field.label}:\n${field.value || '[Needs your input]'}`).join('\n\n')
+        + (copy && !labeledFields.length && !fields.some(field => field.value === rawCopy) ? `\n\nDescription:\n${copy}` : '');
     const packet = {
-        page, copy, fields, requirements, steps, assets, price,
+        page, copy, description, entryText, fields, requirements, steps, assets, price,
+        separateCopy: !!copy && !labeledFields.length && !fields.some(field => field.value === rawCopy),
         nextAction: text(values.next_action),
         missing: [...new Set(missing)], sources,
     };

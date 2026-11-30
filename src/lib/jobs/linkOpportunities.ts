@@ -5,9 +5,10 @@ import { browserNavigate } from '@/lib/ai/tools/browserClient';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
-import { Job } from '@/lib/models/Job';
+import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
-import type { JobRunOutput } from './schema';
+import { jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
+import { nextScheduledAt } from './schedule';
 import type { LinkSubmissionView } from './linkSettings';
 
 const VERIFY_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -184,13 +185,13 @@ export async function linkOpportunityMemory(jobId: Types.ObjectId, limit = 80): 
 }
 
 const TRANSITIONS: Record<LinkOpportunityStatus, LinkOpportunityStatus[]> = {
-  recommended: ['saved', 'approved', 'rejected'],
-  saved: ['approved', 'rejected'],
+  recommended: ['saved', 'approved', 'rejected', 'submitted'],
+  saved: ['approved', 'rejected', 'submitted'],
   approved: ['saved', 'rejected', 'submitted'],
-  rejected: ['saved', 'approved'],
-  submitted: ['live', 'submission_rejected'],
+  rejected: ['saved', 'approved', 'submitted'],
+  submitted: ['submitted', 'live', 'submission_rejected'],
   live: ['removed'],
-  submission_rejected: ['saved', 'submitted', 'expired'],
+  submission_rejected: ['saved', 'rejected', 'submitted', 'expired'],
   removed: ['live', 'expired'],
   expired: ['saved'],
   nonexistent: [],
@@ -207,6 +208,7 @@ export async function updateLinkOpportunity(
   if (!LINK_OPPORTUNITY_STATUSES.includes(input.status as LinkOpportunityStatus)) return { ok: false, status: 400, error: 'Invalid opportunity status.' };
   const row = await LinkOpportunity.findOne({ _id: new Types.ObjectId(opportunityId), jobId: new Types.ObjectId(jobId), organizationId: viewer.organizationId });
   if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+  if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } })) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
   if (row.submission && ['queued', 'submitting'].includes(row.submission.state)) return { ok: false, status: 409, error: 'Wait for the pending submission to finish before changing its status.' };
   const status = input.status as LinkOpportunityStatus;
   if (!TRANSITIONS[row.status as LinkOpportunityStatus].includes(status)) return { ok: false, status: 409, error: `A ${row.status.replace('_', ' ')} opportunity cannot move directly to ${status.replace('_', ' ')}.` };
@@ -218,6 +220,7 @@ export async function updateLinkOpportunity(
   if (status === 'live' && !liveLinkUrl && !row.liveLinkUrl) {
     return { ok: false, status: 400, error: 'Add the submitted or live page URL so Nucleas can verify it.' };
   }
+  if (row.status === 'submitted' && status === 'submitted' && !liveLinkUrl) return { ok: false, status: 400, error: 'Add a page URL to update this submission.' };
   const now = new Date();
   const previousStatus = row.status;
   row.status = status;
@@ -228,9 +231,37 @@ export async function updateLinkOpportunity(
   else row.nextVerificationAt = undefined;
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
   const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
-    $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history },
+    $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history,
+      ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': 'Marked as submitted by a manager.' } : {}) },
   });
-  return changed.modifiedCount ? { ok: true } : { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
+  if (!changed.modifiedCount) return { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
+  await settleLinkRunReview(row.organizationId, row.jobId, row.runId, viewer.userId);
+  return { ok: true };
+}
+
+/** Per-opportunity decisions are the review. Do not make the person accept the same research again. */
+export async function settleLinkRunReview(organizationId: Types.ObjectId, jobId: Types.ObjectId, runId: Types.ObjectId, userId: string): Promise<void> {
+  const rows = await LinkOpportunity.find({ organizationId, jobId, runId }).select('status').lean();
+  if (!rows.length || rows.some(row => row.status === 'recommended')) return;
+  const rejected = rows.every(row => ['rejected', 'nonexistent'].includes(row.status));
+  const run = await JobRun.findOneAndUpdate({ _id: runId, organizationId, jobId, status: 'needs_review' }, { $set: {
+    status: rejected ? 'rejected' : 'completed',
+    decidedByUserId: new Types.ObjectId(userId), decisionNote: 'Reviewed through the individual link opportunities. See their decision history.',
+  } }, { new: true }).select('dryRun').lean();
+  // Preserve the normal trial-run lifecycle without a second, identical approval screen.
+  if (run?.dryRun) {
+    const job = await Job.findOne({ _id: jobId, organizationId, status: 'testing' }).select('design').lean();
+    const design = jobDesignSchema.safeParse(job?.design);
+    if (!job || !design.success || design.data.skill !== 'link_building') return;
+    const runnable = deliveryRunnable(design.data);
+    const status = rejected ? 'proposed' : design.data.schedule.kind === 'once' && runnable ? 'done' : 'ready';
+    const nextRunAt = !rejected && runnable ? nextScheduledAt(design.data.schedule, new Date()) : null;
+    await Job.updateOne({ _id: jobId, organizationId, status: 'testing' }, {
+      $set: { status, ...(nextRunAt ? { nextRunAt } : {}), ...(status === 'done' ? { completedAt: new Date() } : {}) },
+      ...(!nextRunAt ? { $unset: { nextRunAt: '' } } : {}),
+      $push: { events: { at: new Date(), userId: new Types.ObjectId(userId), action: rejected ? 'dry_run_rejected' : 'dry_run_accepted', note: 'Trial reviewed through its link opportunities.' } },
+    });
+  }
 }
 
 function targetMatches(links: string[], targetUrl: string): boolean {
