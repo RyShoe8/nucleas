@@ -925,6 +925,34 @@ describe('approving and the dry run', () => {
     expect((await JobRun.findById(freeRun.dryRunId).lean())?.status).toBe('failed');
   });
 
+  it('surfaces a budget-blocked link retry once, preserving the failed evidence without recommending it', async () => {
+    const free = { profileId: 'f'.repeat(24), model: 'free-worker', free: true, label: 'Rogly' };
+    const paid = { profileId: 'p'.repeat(24), model: 'paid-research', free: false, label: 'Paid' };
+    mocks.models.mockResolvedValue([free, paid]);
+    mocks.select.mockImplementation(async (_org: string, need: string) => ({ primary: need === 'review' ? paid : free, fallback: null }));
+    const refusal = 'AI budget cannot reserve $2.00: $1.65 available, $45.35 spent and $28.00 held for unconfirmed usage, within a $75.00 monthly limit.';
+    const values = { ...JSON.parse(GOOD).records[0].values, opportunity_url: 'https://directory.example/unverified', relevance_score: 90,
+      relevance_evidence: 'This directory may offer a free listing, but the public external-link submission path has not been verified.',
+      strategy_evidence: 'The approved strategy prioritizes genuinely eligible directories for this audience and target page.' };
+    mocks.chat.mockImplementation(async ({ model }) => model === paid.model
+      ? { requestId: 'admission', role: 'status', text: refusal }
+      : { requestId: 'research', role: 'assistant', costMicros: 0, text: JSON.stringify({ records: [{ values, sources: [values.opportunity_url] }], summary: 'Unverified candidate.', gaps: [] }) });
+    mocks.verify.mockResolvedValue({ hard: [], soft: ['Eligibility is unverified: no public linked listing was established.'] });
+    const job = await proposed({ ...DESIGN, skill: 'link_building' });
+    const approved = await approveJob(admin, job.id, { completion: 'review' });
+    await executeJobRun(approved.dryRunId!);
+    const run = await JobRun.findById(approved.dryRunId).lean();
+    expect(run?.error).toContain(refusal);
+    expect(run?.error).not.toContain('No verified link-building opportunity found');
+    expect(run?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ problem: expect.stringContaining('Eligibility is unverified') }),
+      expect.objectContaining({ field: 'execution', problem: refusal }),
+    ]));
+    expect(mocks.chat.mock.calls.filter(([input]) => input.model === paid.model)).toHaveLength(1);
+    expect(run?.output).toBeUndefined();
+    expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(0);
+  });
+
   it('bounds failed discovery and waits for the next scheduled check without delivering dead pages', async () => {
     const job = await proposed({ ...DESIGN, skill: 'link_building', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
     await Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });

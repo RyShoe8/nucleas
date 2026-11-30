@@ -37,6 +37,7 @@ import { Types } from 'mongoose';
 import { z } from 'zod';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 import { readEngineSettings, selectModel } from '@/lib/ai/engine/select';
+import { budgetRefusal } from '@/lib/ai/engine/ask';
 import { listAvailableModels } from '@/lib/ai/engine/catalog';
 import { buildAssistantTools } from '@/lib/ai/company/companyTools';
 import { extractJson } from '@/lib/ai/json';
@@ -1033,6 +1034,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       // Free models try first. If they end with nothing, a paid model gets a real attempt before the run gives up.
       const rescuer = level !== 'free' && review.primary && !review.primary.free ? review.primary : null;
       let rescued = false;
+      let executionBlock: string | null = null;
       while (failedCheck && (workCalls < maxWorkCalls || (rescuer && !rescued))) {
         if (workCalls >= maxWorkCalls && rescuer) {
           rescued = true;
@@ -1045,6 +1047,13 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : `A recommendation failed validation; researching a verified replacement (attempt ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
         const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong)}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 18000)}` : ''}`, true);
+        if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
+          // A different paid model or repeated request cannot fix admission. Keep the
+          // evidence issues, but surface the actionable blocker instead of claiming research found nothing.
+          executionBlock = retry.text;
+          issues = [...wrong, { record: -1, field: 'execution', problem: retry.text }];
+          break;
+        }
         if (retryableProviderFailure(retry)) {
           exhaustedProfiles.add(activeWorker.profileId);
           const candidates = models.filter((model) => !exhaustedProfiles.has(model.profileId));
@@ -1068,7 +1077,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         failedCheck = await runLinkChecks();
       }
       if (failedCheck) {
-        const error = 'No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.';
+        const error = executionBlock
+          ? `Link-building research stopped at the budget check. ${executionBlock} The candidate still needs verification; nothing was recommended.`
+          : 'No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.';
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }
