@@ -9,7 +9,7 @@ vi.mock('./scanAi', () => ({ analyzeEmail: vi.fn() }));
 import { ContentWatch, WatchMailbox } from '@/lib/models/Watch';
 import { Job } from '@/lib/models/Job';
 import User from '@/lib/models/User';
-import { sealSecret } from '@/lib/security/secretBox';
+import { openSecret, sealSecret } from '@/lib/security/secretBox';
 import { GmailAccessTokenRejected, GmailAuthError, type GmailApi } from '@/lib/mail/gmailClient';
 import { checkMailboxConnections, disconnectMessage, markMailboxDisconnected, reconnectLink, watchMailboxPurpose } from './mailboxHealth';
 import { scanWatch } from './runWatch';
@@ -98,6 +98,53 @@ describe('telling people a mailbox needs reconnecting', () => {
 });
 
 describe('keeping a mailbox connected', () => {
+  it('does not let a scan using old credentials undo a reconnection', async () => {
+    const { box, watch } = await scanner();
+    const connectedAt = new Date(Date.now() + 1000);
+    const api = { listMessageIds: async () => {
+      await WatchMailbox.updateOne({ _id: box._id }, { $set: { status: 'connected', connectedAt } });
+      throw new GmailAuthError('Google access was revoked or expired.');
+    } } as unknown as GmailApi;
+    expect(await scanWatch(watch._id, { api })).toMatchObject({ ok: false, needsReauth: true });
+    expect(await WatchMailbox.findById(box._id).lean()).toMatchObject({ status: 'connected', connectedAt });
+    expect(await ContentWatch.findById(watch._id).lean()).toMatchObject({ lastScanOk: false, lastScanNeedsReauth: true });
+  });
+
+  it.each(['revoked', 'rotated'])('ignores a stale daily token check after reconnection (%s)', async outcome => {
+    const box = await mailbox();
+    const connectedAt = new Date(Date.now() + 1000);
+    const refresh = async () => {
+      await WatchMailbox.updateOne({ _id: box._id }, { $set: { status: 'connected', connectedAt, refreshTokenSealed: sealSecret(watchMailboxPurpose(EMAIL), 'reconnected-token') } });
+      if (outcome === 'revoked') throw new GmailAuthError('Google access was revoked or expired.');
+      return { accessToken: 'old-access', expiresInSeconds: 3600, refreshToken: 'stale-rotation' };
+    };
+    const send = vi.fn(async () => undefined);
+    await checkMailboxConnections({ refresh, send });
+    const saved = await WatchMailbox.findById(box._id).select('+refreshTokenSealed').lean();
+    expect(saved).toMatchObject({ status: 'connected', connectedAt });
+    expect(openSecret(watchMailboxPurpose(EMAIL), saved!.refreshTokenSealed)).toBe('reconnected-token');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('discards cached access tokens when a mailbox is reconnected', async () => {
+    const { box, watch } = await scanner();
+    const refresh = vi.fn(async () => ({ accessToken: `access-${refresh.mock.calls.length}`, expiresInSeconds: 3600 }));
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ messages: [] }));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      expect(await scanWatch(watch._id, { refresh })).toMatchObject({ ok: true });
+      expect(await scanWatch(watch._id, { refresh })).toMatchObject({ ok: true });
+      expect(refresh).toHaveBeenCalledTimes(1);
+      await WatchMailbox.updateOne({ _id: box._id }, { $set: { connectedAt: new Date(), refreshTokenSealed: sealSecret(watchMailboxPurpose(EMAIL), 'new-connection') } });
+      expect(await scanWatch(watch._id, { refresh })).toMatchObject({ ok: true });
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect((refresh.mock.calls[1] as unknown[])[0]).toBe('new-connection');
+      expect(fetcher.mock.calls[2]?.[1]?.headers).toMatchObject({ authorization: 'Bearer access-2' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('uses each token daily, keeps a replacement token, and skips ones checked recently', async () => {
     const box = await mailbox();
     const refresh = vi.fn(async () => ({ accessToken: 'a', expiresInSeconds: 3600, refreshToken: 'new-refresh' }));

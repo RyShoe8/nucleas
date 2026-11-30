@@ -210,6 +210,21 @@ describe('scanning a watch', () => {
 });
 
 describe('scanning what is due', () => {
+  it('retries a reconnected scanner on the next check without waiting out its interval', async () => {
+    const lastScanAt = new Date(Date.now() - 60_000);
+    await WatchMailbox.updateOne({ _id: mailboxId }, { $set: { connectedAt: new Date() } });
+    const failure = { lastScanAt, lastScanOk: false, lastScanError: 'Google access was revoked or expired.', intervalMinutes: 1440 };
+    const recovered = await makeWatch({ ...failure, name: 'Reconnected' });
+    const paused = await makeWatch({ ...failure, name: 'Paused', active: false });
+    const unrelated = await makeWatch({ ...failure, name: 'Other failure', lastScanError: 'Gmail returned 503' });
+    const result = await scanDueWatches({ limit: 5 });
+    // This isolated test has no Google credentials: only verify which scanner is attempted.
+    expect(result.scanned + result.failed).toBe(1);
+    expect((await ContentWatch.findById(recovered).lean())?.lastScanAt?.getTime()).toBeGreaterThan(lastScanAt.getTime());
+    expect((await ContentWatch.findById(paused).lean())?.lastScanAt).toEqual(lastScanAt);
+    expect((await ContentWatch.findById(unrelated).lean())?.lastScanAt).toEqual(lastScanAt);
+  });
+
   it('scans active watches whose interval has passed, skipping paused ones and mailboxes needing reconnection', async () => {
     const due = await makeWatch({ name: 'due', intervalMinutes: 60, lastScanAt: new Date(Date.now() - 2 * 3600_000) });
     await makeWatch({ name: 'recent', intervalMinutes: 60, lastScanAt: new Date(Date.now() - 5 * 60_000) });

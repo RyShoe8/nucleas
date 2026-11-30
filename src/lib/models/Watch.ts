@@ -75,6 +75,8 @@ const watchSchema = new Schema(
     lastScanAt: { type: Date },
     lastScanOk: { type: Boolean },
     lastScanError: { type: String, maxlength: 400 },
+    /** True only when this scan failed because the mailbox grant needs reconnecting. */
+    lastScanNeedsReauth: { type: Boolean },
     lastScanStats: { type: Schema.Types.Mixed },
     /** Each step of the last scan (listed, every email checked, model failures, the outcome), for diagnosis. */
     lastScanLog: { type: [{ at: Date, step: String, detail: String, _id: false }], default: [] },

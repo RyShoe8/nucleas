@@ -6,6 +6,7 @@ import { openSecret } from '@/lib/security/secretBox';
 import { archivedCompanyIds } from '@/lib/companies/archive';
 import { GmailAccessTokenRejected, GmailApi, GmailAuthError, refreshAccessToken } from '@/lib/mail/gmailClient';
 import { markMailboxDisconnected, watchGoogleCredentials, watchMailboxPurpose } from './mailboxHealth';
+import { scanRecoveredAfterReconnect, type ScanHealthInput } from './scanHealth';
 import { parseGmailMessage, type ParsedMessage } from '@/lib/mail/gmailParse';
 import { extractDealMetricsRegex, extractDealsFoundRegex, mergeDealExtractions, pickBestDeal, offersInEmail } from './dealMetrics';
 import { extractAnchorHrefs, pickDealLink } from './dealLink';
@@ -99,14 +100,15 @@ export function ruleOf(watch: Pick<ContentWatchDoc, 'mode' | 'description' | 'ke
   };
 }
 
-const tokenCache = new Map<string, { token: string; expires: number }>();
+const tokenCache = new Map<string, { token: string; expires: number; connectedAt: number }>();
 
-async function apiForMailbox(mailbox: { _id: Types.ObjectId; emailAddress: string; refreshTokenSealed: string }, refresh?: typeof refreshAccessToken): Promise<GmailApi> {
+async function apiForMailbox(mailbox: { _id: Types.ObjectId; emailAddress: string; refreshTokenSealed: string; connectedAt?: Date }, refresh?: typeof refreshAccessToken): Promise<GmailApi> {
   const key = String(mailbox._id);
   const cached = tokenCache.get(key);
-  if (cached && cached.expires > Date.now()) return new GmailApi(cached.token);
+  const connectedAt = mailbox.connectedAt?.getTime() ?? 0;
+  if (cached && cached.connectedAt === connectedAt && cached.expires > Date.now()) return new GmailApi(cached.token);
   const { accessToken, expiresInSeconds } = await (refresh ?? refreshAccessToken)(openSecret(watchMailboxPurpose(mailbox.emailAddress), mailbox.refreshTokenSealed), watchGoogleCredentials());
-  tokenCache.set(key, { token: accessToken, expires: Date.now() + Math.max(60, expiresInSeconds - 300) * 1000 });
+  tokenCache.set(key, { token: accessToken, expires: Date.now() + Math.max(60, expiresInSeconds - 300) * 1000, connectedAt });
   return new GmailApi(accessToken);
 }
 
@@ -278,10 +280,12 @@ export async function scanWatch(watchId: Types.ObjectId | string, deps: ScanDeps
   const stats: ScanStats = { listed: 0, fresh: 0, stored: 0, skipped: 0, scored: 0, flagged: 0, modelFailures: 0, partial: false };
   const log = new ScanLog(String(id), nowFn);
   const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  let mailboxConnectedAt: Date | null = null;
   log.add('started', `Budget ${Math.round(budget / 1000)}s, up to ${deps.maxNew ?? DEFAULT_MAX_NEW} new emails`);
   try {
-    const mailbox = await WatchMailbox.findOne({ _id: watch.mailboxId, organizationId: watch.organizationId }).select('+refreshTokenSealed emailAddress status').lean<{ _id: Types.ObjectId; emailAddress: string; refreshTokenSealed: string; status: string }>();
+    const mailbox = await WatchMailbox.findOne({ _id: watch.mailboxId, organizationId: watch.organizationId }).select('+refreshTokenSealed emailAddress status connectedAt').lean<{ _id: Types.ObjectId; emailAddress: string; refreshTokenSealed: string; status: string; connectedAt?: Date }>();
     if (!mailbox) throw new Error('The mailbox for this watch was removed. Connect it again.');
+    mailboxConnectedAt = mailbox.connectedAt ?? null;
     if (mailbox.status === 'needs_reauth') throw new GmailAuthError('This mailbox needs to be connected again.');
     const api = deps.api ?? (await apiForMailbox(mailbox, deps.refresh));
     const rule = ruleOf(watch);
@@ -319,7 +323,7 @@ export async function scanWatch(watchId: Types.ObjectId | string, deps: ScanDeps
     await WatchItem.deleteMany({ watchId: id, sentAt: { $lt: new Date(started - RETENTION_DAYS * 86400_000) } });
     stats.durationMs = nowFn() - started;
     log.add('finished', `${stats.scored} scored, ${stats.flagged} flagged, ${stats.skipped} skipped${stats.modelFailures ? `, ${stats.modelFailures} model failure${stats.modelFailures === 1 ? '' : 's'}` : ''} in ${Math.round(stats.durationMs / 1000)}s${stats.partial ? '; more remain' : ''}`);
-    await ContentWatch.updateOne({ _id: id }, { $set: { lastScanAt: new Date(started), lastScanOk: true, lastScanStats: stats, lastScanLog: log.stored }, $unset: { lastScanError: '', scanLeaseUntil: '', scanProgress: '' } });
+    await ContentWatch.updateOne({ _id: id }, { $set: { lastScanAt: new Date(started), lastScanOk: true, lastScanStats: stats, lastScanLog: log.stored }, $unset: { lastScanError: '', lastScanNeedsReauth: '', scanLeaseUntil: '', scanProgress: '' } });
     return { ok: true, stats };
   } catch (error) {
     let reauth = error instanceof GmailAuthError;
@@ -330,10 +334,10 @@ export async function scanWatch(watchId: Types.ObjectId | string, deps: ScanDeps
       reauth = false;
       log.add('note', 'Gmail rejected the access token, but Google issued a new one: the mailbox stays connected and the next scan retries.');
     }
-    if (reauth) await markMailboxDisconnected(watch.mailboxId, message).catch((failure: unknown) => log.add('error', `Could not record the disconnection: ${failure instanceof Error ? failure.message : 'unknown error'}`));
+    if (reauth) await markMailboxDisconnected(watch.mailboxId, message, { expectedConnectedAt: mailboxConnectedAt }).catch((failure: unknown) => log.add('error', `Could not record the disconnection: ${failure instanceof Error ? failure.message : 'unknown error'}`));
     stats.durationMs = nowFn() - started;
     log.add('error', `Scan failed after ${Math.round(stats.durationMs / 1000)}s: ${message}`);
-    await ContentWatch.updateOne({ _id: id }, { $set: { lastScanAt: new Date(started), lastScanOk: false, lastScanError: message, lastScanStats: stats, lastScanLog: log.stored }, $unset: { scanLeaseUntil: '', scanProgress: '' } });
+    await ContentWatch.updateOne({ _id: id }, { $set: { lastScanAt: new Date(started), lastScanOk: false, lastScanError: message, lastScanNeedsReauth: reauth, lastScanStats: stats, lastScanLog: log.stored }, $unset: { scanLeaseUntil: '', scanProgress: '' } });
     return { ok: false, error: message, needsReauth: reauth };
   }
 }
@@ -344,10 +348,14 @@ export async function scanDueWatches(options: { limit?: number; now?: number; af
   const candidates = await ContentWatch.find({ active: true, companyId: { $nin: await archivedCompanyIds() } })
     .sort({ lastScanAt: 1 })
     .limit(50)
-    .select('_id mailboxId lastScanAt intervalMinutes')
-    .lean<{ _id: Types.ObjectId; mailboxId: Types.ObjectId; lastScanAt?: Date; intervalMinutes?: number }[]>();
-  const broken = new Set((await WatchMailbox.find({ status: 'needs_reauth' }).select('_id').lean<{ _id: Types.ObjectId }[]>()).map((r) => String(r._id)));
-  const due = candidates.filter((w) => !broken.has(String(w.mailboxId)) && (!w.lastScanAt || now - w.lastScanAt.getTime() >= (w.intervalMinutes ?? 60) * 60_000)).slice(0, options.limit ?? 3);
+    .select('_id organizationId mailboxId lastScanAt intervalMinutes lastScanOk lastScanError lastScanNeedsReauth')
+    .lean<(ScanHealthInput & { _id: Types.ObjectId; organizationId: Types.ObjectId; mailboxId: Types.ObjectId; intervalMinutes?: number })[]>();
+  const mailboxes = await WatchMailbox.find({ _id: { $in: candidates.map(w => w.mailboxId) } }).select('organizationId status connectedAt').lean<{ _id: Types.ObjectId; organizationId: Types.ObjectId; status: string; connectedAt?: Date }[]>();
+  const byMailbox = new Map(mailboxes.map(m => [`${m.organizationId}:${m._id}`, m]));
+  const due = candidates.filter((w) => {
+    const mailbox = byMailbox.get(`${w.organizationId}:${w.mailboxId}`);
+    return mailbox?.status !== 'needs_reauth' && (scanRecoveredAfterReconnect(w, mailbox) || !w.lastScanAt || now - w.lastScanAt.getTime() >= (w.intervalMinutes ?? 60) * 60_000);
+  }).slice(0, options.limit ?? 3);
   let scanned = 0;
   let failed = 0;
   let deferred = 0;

@@ -22,6 +22,9 @@ import { ArticleDraft } from '@/lib/models/ArticleDraft';
 import { ReleaseRoundup } from '@/lib/models/ReleaseRoundup';
 import { PropertyOverview } from '@/lib/models/PropertyOverview';
 import { listActivity } from './activity';
+import { completeWatchMailbox, WATCH_GMAIL_SCOPE } from '@/lib/watches/mailboxes';
+import { listWatches } from '@/lib/watches/watches';
+import { attentionFor } from '@/lib/attention/service';
 
 let replica: MongoMemoryReplSet;
 const org = new Types.ObjectId();
@@ -42,6 +45,44 @@ beforeEach(async () => {
 });
 
 describe('activity', () => {
+  it('resolves the scanner attention item after OAuth reconnect, preserving history and unrelated failures', async () => {
+    vi.stubEnv('NEXTAUTH_SECRET', 'test-watch-reconnection');
+    vi.stubEnv('GOOGLE_MAIL_CLIENT_ID', 'test-client');
+    vi.stubEnv('GOOGLE_MAIL_CLIENT_SECRET', 'test-secret');
+    try {
+      const emailAddress = 'scanner@example.org';
+      const mailbox = await WatchMailbox.create({ organizationId: org, emailAddress, refreshTokenSealed: 'old', status: 'needs_reauth' });
+      const base = { organizationId: org, createdByUserId: viewer.userId, companyId: company.id, mailboxId: mailbox._id, description: 'deals', lastScanAt: new Date(Date.now() - 60_000), lastScanOk: false, lastScanError: 'Google access was revoked or expired.' };
+      const watch = await ContentWatch.create({ ...base, name: 'Inbox scanner', lastScanLog: [{ at: base.lastScanAt, step: 'error', detail: base.lastScanError }] });
+      const paused = await ContentWatch.create({ ...base, name: 'Paused scanner', active: false });
+      await ContentWatch.create({ ...base, name: 'Other scan error', lastScanError: 'Gmail returned 503' });
+      const otherBox = await WatchMailbox.create({ organizationId: org, emailAddress: 'other@example.org', refreshTokenSealed: 'old', status: 'needs_reauth' });
+      await ContentWatch.create({ ...base, name: 'Other inbox', mailboxId: otherBox._id });
+      const outsider = await WatchMailbox.create({ organizationId: new Types.ObjectId(), emailAddress, refreshTokenSealed: 'private', status: 'needs_reauth' });
+      expect((await listActivity(viewer)).find(i => i.title === watch.name)).toMatchObject({ group: 'failed', status: 'Reconnect inbox' });
+      const owner = { ...viewer, userId: String(org), role: 'Administrator' as const };
+      expect((await attentionFor(owner)).some(i => i.title === watch.name)).toBe(true);
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ access_token: 'test-access', refresh_token: 'test-refresh', scope: WATCH_GMAIL_SCOPE })).mockResolvedValueOnce(Response.json({ emailAddress }));
+      expect(await completeWatchMailbox(viewer, { code: 'test-code', redirectUri: 'https://nucleas.app/api/os/content/gmail/callback' }, fetcher)).toEqual({ ok: true, emailAddress });
+      const items = await listActivity(viewer);
+      expect(items.find(i => i.title === watch.name)).toMatchObject({ group: 'set', status: 'Reconnected' });
+      expect(items.find(i => i.title === 'Other scan error')).toMatchObject({ group: 'failed', status: 'Scan failed' });
+      expect(items.find(i => i.title === 'Other inbox')).toMatchObject({ group: 'failed', status: 'Reconnect inbox' });
+      expect(items.find(i => i.title === paused.name)).toBeUndefined();
+      const attention = await attentionFor(owner);
+      expect(attention.some(i => i.title === watch.name)).toBe(false);
+      expect(attention.some(i => i.title === 'Other scan error')).toBe(true);
+      expect(await ContentWatch.findById(paused._id).lean()).toMatchObject({ active: false });
+      expect(await ContentWatch.findById(watch._id).lean()).toMatchObject({ lastScanOk: false, lastScanError: base.lastScanError, lastScanAt: base.lastScanAt, lastScanLog: [{ detail: base.lastScanError }] });
+      expect((await listWatches(viewer))?.find(w => w.id === String(watch._id))).toMatchObject({ mailboxStatus: 'connected', scanRecoveryPending: true });
+      expect(await WatchMailbox.findById(outsider._id).lean()).toMatchObject({ status: 'needs_reauth' });
+      await ContentWatch.updateOne({ _id: watch._id }, { $set: { lastScanAt: new Date(Date.now() + 1000), lastScanNeedsReauth: false, lastScanError: 'Google token endpoint returned 500' } });
+      expect((await listActivity(viewer)).find(i => i.title === watch.name)).toMatchObject({ group: 'failed', status: 'Scan failed' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('shows roundup work and reviews in All jobs with company context and hides published history', async () => {
     await ReleaseRoundup.create({ organizationId: org, companyId: company.id, createdByUserId: viewer.userId, status: 'draft', title: 'Update ready', idempotencyKey: 'review' });
     await ReleaseRoundup.create({ organizationId: new Types.ObjectId(), companyId: company.id, createdByUserId: viewer.userId, status: 'draft', title: 'Other organization', idempotencyKey: 'private' });

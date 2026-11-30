@@ -14,7 +14,15 @@ function Inbox() {
   const load = useCallback(async (signal: AbortSignal) => {
     try { const response = await fetch('/api/os/attention', { signal }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setLoaded(true); setInterval(data.intervalMinutes); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
   }, []);
-  useEffect(() => { const c = new AbortController(); void load(c.signal); const stop = visibleInterval(() => { void load(c.signal); }, 60_000); return () => { stop(); c.abort(); }; }, [load]);
+  useEffect(() => {
+    const c = new AbortController();
+    const refresh = () => { void load(c.signal); };
+    refresh();
+    const stop = visibleInterval(refresh, 60_000);
+    window.addEventListener('nucleas:jobs-changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { stop(); c.abort(); window.removeEventListener('nucleas:jobs-changed', refresh); window.removeEventListener('focus', refresh); };
+  }, [load]);
   return <div className="h-full overflow-y-auto p-5 space-y-4"><h2 className="text-xl font-semibold">Inbox</h2><p className="text-sm text-text-secondary">Decisions and interventions assigned to you. Open an item to review it here.</p>
     <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm">Notification preferences</summary>
     <label className="block text-sm">Email summary<select aria-label="Email summary frequency" disabled={saving} value={interval} className="ui-control ml-3" onChange={async e => { const minutes = Number(e.target.value) as DigestMinutes; setSaving(true); try { const r = await fetch('/api/os/attention', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intervalMinutes: minutes }) }); if (!r.ok) throw Error('Could not save email settings.'); setInterval(minutes); setError(''); } catch (e) { setError((e as Error).message); } finally { setSaving(false); } }}>{DIGEST_MINUTES.map(m => <option key={m} value={m}>{DIGEST_LABELS[m]}</option>)}</select></label>

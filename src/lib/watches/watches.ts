@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { ContentWatch, WatchItem, WatchMailbox, WatchPost } from '@/lib/models/Watch';
 import { getCompanyProfile, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { canUseWatches, WATCHES_FORBIDDEN } from './access';
+import { scanRecoveredAfterReconnect } from './scanHealth';
 import { cleanFields, FIELD_KINDS, legacyMode, MAX_DISCOUNT_PCT, MAX_FIELDS, WATCH_RANKS, watchSettings, type WatchField, type WatchRank } from './settings';
 
 /** Creating, changing, listing and reading watches. Everything is limited to the viewer's organization. */
@@ -52,6 +53,9 @@ export interface WatchView {
   name: string;
   mailboxId: string;
   mailboxEmail: string;
+  mailboxStatus: 'connected' | 'needs_reauth' | 'missing';
+  /** The last scan failed on an old connection; a new scan is due, without human intervention. */
+  scanRecoveryPending: boolean;
   companyId: string | null;
   companyName: string | null;
   brief: string;
@@ -115,6 +119,7 @@ type WatchLean = {
   lastScanAt?: Date;
   lastScanOk?: boolean;
   lastScanError?: string;
+  lastScanNeedsReauth?: boolean;
   lastScanStats?: { fresh?: number; flagged?: number; partial?: boolean; modelFailures?: number; durationMs?: number };
   lastScanLog?: { at?: Date; step?: string; detail?: string }[];
   scanProgress?: string;
@@ -122,8 +127,8 @@ type WatchLean = {
 };
 
 async function toViews(viewer: CompanyViewer, rows: WatchLean[]): Promise<WatchView[]> {
-  const mailboxes = await WatchMailbox.find({ organizationId: viewer.organizationId, _id: { $in: rows.map((r) => r.mailboxId) } }).select('emailAddress').lean<{ _id: Types.ObjectId; emailAddress: string }[]>();
-  const emails = new Map(mailboxes.map((m) => [String(m._id), m.emailAddress]));
+  const mailboxes = await WatchMailbox.find({ organizationId: viewer.organizationId, _id: { $in: rows.map((r) => r.mailboxId) } }).select('emailAddress status connectedAt').lean<{ _id: Types.ObjectId; emailAddress: string; status?: 'connected' | 'needs_reauth'; connectedAt?: Date }[]>();
+  const byMailbox = new Map(mailboxes.map((m) => [String(m._id), m]));
   const companies = new Map((await listCompanyProfiles(viewer)).map((c) => [c.id, c.name]));
   const counts = await WatchItem.aggregate<{ _id: Types.ObjectId; scanned: number; flagged: number }>([
     { $match: { organizationId: viewer.organizationId, watchId: { $in: rows.map((r) => r._id) }, skipReason: { $exists: false } } },
@@ -133,11 +138,14 @@ async function toViews(viewer: CompanyViewer, rows: WatchLean[]): Promise<WatchV
   const destinations = await Job.find({ organizationId: viewer.organizationId, 'publishing.source.watchId': { $in: rows.map((r) => String(r._id)) }, status: { $nin: ['archived', 'rejected', 'done', 'paused'] } }).select('publishing status').lean<{ _id: Types.ObjectId; status?: string; publishing?: { source?: { watchId?: string }; channels?: { platform?: string }[] } }[]>();
   return rows.map((r) => {
     const settings = watchSettings(r);
+    const mailbox = byMailbox.get(String(r.mailboxId));
     return {
     id: String(r._id),
     name: r.name,
     mailboxId: String(r.mailboxId),
-    mailboxEmail: emails.get(String(r.mailboxId)) ?? 'Removed mailbox',
+    mailboxEmail: mailbox?.emailAddress ?? 'Removed mailbox',
+    mailboxStatus: mailbox ? mailbox.status ?? 'connected' : 'missing',
+    scanRecoveryPending: scanRecoveredAfterReconnect(r, mailbox),
     companyId: r.companyId ? String(r.companyId) : null,
     companyName: r.companyId ? companies.get(String(r.companyId)) ?? null : null,
     brief: r.brief ?? '',

@@ -88,11 +88,12 @@ async function tellPeople(mailbox: MailboxRef, reason: string, send: SendFn): Pr
 }
 
 /** Marks a mailbox as needing reconnection. Only the call that changes the status sends the email. */
-export async function markMailboxDisconnected(mailboxId: Types.ObjectId, reason: string, options: { send?: SendFn; now?: number } = {}): Promise<boolean> {
+export async function markMailboxDisconnected(mailboxId: Types.ObjectId, reason: string, options: { send?: SendFn; now?: number; expectedConnectedAt?: Date | null } = {}): Promise<boolean> {
   const current = await WatchMailbox.findById(mailboxId).select('connectedAt').lean<{ connectedAt?: Date }>();
   const message = disconnectMessage(reason, current?.connectedAt, options.now);
   const changed = await WatchMailbox.findOneAndUpdate(
-    { _id: mailboxId, status: { $ne: 'needs_reauth' } },
+    // A failed request using old credentials must not undo a reconnection completed while it was running.
+    { _id: mailboxId, status: { $ne: 'needs_reauth' }, ...(options.expectedConnectedAt !== undefined ? { connectedAt: options.expectedConnectedAt } : {}) },
     { $set: { status: 'needs_reauth', lastError: message, disconnectedAt: new Date(options.now ?? Date.now()) }, $unset: { reauthNotifiedAt: '' } },
     { new: true }
   ).select('organizationId emailAddress connectedByUserId').lean<MailboxRef>();
@@ -120,19 +121,19 @@ export async function checkMailboxConnections(deps: MailboxCheckDeps = {}): Prom
   const due = await WatchMailbox.find({ status: 'connected', $or: [{ lastTokenCheckAt: { $exists: false } }, { lastTokenCheckAt: { $lt: new Date(now - CHECK_EVERY_MS) } }] })
     .sort({ lastTokenCheckAt: 1 })
     .limit(deps.limit ?? 10)
-    .select('+refreshTokenSealed organizationId emailAddress')
-    .lean<(MailboxRef & { refreshTokenSealed: string })[]>();
+    .select('+refreshTokenSealed organizationId emailAddress connectedAt')
+    .lean<(MailboxRef & { refreshTokenSealed: string; connectedAt?: Date })[]>();
   for (const mailbox of due) {
     const purpose = watchMailboxPurpose(mailbox.emailAddress);
     try {
       const tokens = await refresh(openSecret(purpose, mailbox.refreshTokenSealed), watchGoogleCredentials());
       result.checked += 1;
       // Google may issue a replacement refresh token; the old one then stops working.
-      await WatchMailbox.updateOne({ _id: mailbox._id }, { $set: { lastTokenCheckAt: new Date(now), ...(tokens.refreshToken ? { refreshTokenSealed: sealSecret(purpose, tokens.refreshToken) } : {}) } });
+      await WatchMailbox.updateOne({ _id: mailbox._id, connectedAt: mailbox.connectedAt ?? null }, { $set: { lastTokenCheckAt: new Date(now), ...(tokens.refreshToken ? { refreshTokenSealed: sealSecret(purpose, tokens.refreshToken) } : {}) } });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown error';
       if (error instanceof GmailAuthError) {
-        if (await markMailboxDisconnected(mailbox._id, message, { send: deps.send, now })) result.disconnected += 1;
+        if (await markMailboxDisconnected(mailbox._id, message, { send: deps.send, now, expectedConnectedAt: mailbox.connectedAt ?? null })) result.disconnected += 1;
       } else {
         result.failed += 1;
         console.error(`[watches] token check for ${mailbox.emailAddress} failed; the mailbox stays connected: ${message}`);

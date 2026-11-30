@@ -28,6 +28,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
     useConnectionFinished((result) => {
         setConnectResult(result);
         refresh();
+        if (!result.error) window.dispatchEvent(new Event('nucleas:jobs-changed'));
     });
 
     // Google sign-in happens in the browser: show the result when the person comes back.

@@ -234,7 +234,7 @@ export default function WatchFeed({ watch, onScanned }: { watch: WatchView; onSc
             {watch.socialJobId || watch.adminJobId ? <p className="text-xs text-text-secondary">This inbox collects items. Review and delivery happen in Marketing{watch.socialJobId ? '; social drafts use the job’s own eligibility rule' : ''}. Preparing an admin card does not save it.</p> : null}
             {notice ? <p role="status" className="text-xs text-emerald-400">{notice}</p> : null}
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
-            {watch.lastScanError ? <p className="text-xs text-amber-400">Last scan failed: {watch.lastScanError}</p> : null}
+            {watch.scanRecoveryPending ? <p role="status" className="text-xs text-emerald-400">Inbox reconnected. {watch.active ? 'Scanning resumes on the next check, or choose Scan now.' : 'This watch is still paused.'} The previous failure is kept in the scan log below.</p> : watch.lastScanError ? <p className="text-xs text-amber-400">Last scan failed: {watch.lastScanError}</p> : null}
             {watch.digest.lastError ? <p className="text-xs text-amber-400">Last digest: {watch.digest.lastError}</p> : null}
             {watch.lastScanLog.length ? (
                 <details className="text-xs">

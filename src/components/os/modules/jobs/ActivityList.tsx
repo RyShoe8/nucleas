@@ -37,8 +37,15 @@ export function useActivity(reloadKey: number, enabled = true): Activity | null 
     }, [reloadKey, tick, enabled]);
     useEffect(() => {
         if (!enabled) return;
-        const stopPolling = visibleInterval(() => setTick((t) => t + 1), state?.busy ? 5000 : 60_000);
-        return stopPolling;
+        const refresh = () => setTick((t) => t + 1);
+        const stopPolling = visibleInterval(refresh, state?.busy ? 5000 : 60_000);
+        window.addEventListener('nucleas:jobs-changed', refresh);
+        window.addEventListener('focus', refresh);
+        return () => {
+            stopPolling();
+            window.removeEventListener('nucleas:jobs-changed', refresh);
+            window.removeEventListener('focus', refresh);
+        };
     }, [state?.busy, enabled]);
     return state;
 }

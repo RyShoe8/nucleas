@@ -55,6 +55,8 @@ async function watchItems(viewer: CompanyViewer, complete = false): Promise<Acti
   return watches.filter((w) => w.active).map((w): ActivityItem => {
     const base = { id: `watch:${w.id}`, kind: 'watch' as const, category: 'marketing' as const, title: w.name, companyId: w.companyId, companyName: w.companyName, open: { window: 'marketing', payload: { view: 'inboxes', watchId: w.id, ...(w.companyId ? { companyId: w.companyId } : {}) } } };
     if (w.scanning) return { ...base, group: 'working', status: 'Scanning', detail: `Inbox watch · ${w.scanProgress ?? `scanning ${w.mailboxEmail}`}` };
+    if (w.mailboxStatus === 'needs_reauth' || w.mailboxStatus === 'missing') return { ...base, group: 'failed', status: 'Reconnect inbox', detail: `Inbox watch · ${w.mailboxStatus === 'missing' ? 'the connected mailbox was removed' : `reconnect ${w.mailboxEmail} to resume scanning`}` };
+    if (w.scanRecoveryPending) return { ...base, group: 'set', status: 'Reconnected', detail: 'Inbox watch · connection restored; scanning resumes on the next check. No action needed.' };
     if (w.lastScanOk === false) return { ...base, group: 'failed', status: 'Scan failed', detail: `Inbox watch · last scan failed ${ago(w.lastScanAt)}: ${w.lastScanError ?? 'unknown error'}` };
     const found = w.lastScanStats ? ` · ${w.lastScanStats.fresh} new, ${w.lastScanStats.flagged} flagged` : '';
     return { ...base, group: 'set', status: 'Watching', detail: `Inbox watch · last scan ${ago(w.lastScanAt)}${found} · next ${nextIn(w.lastScanAt, w.intervalMinutes)}${w.digest.enabled ? ` · ${w.digest.cadence} digest` : ''}` };
