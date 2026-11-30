@@ -2,8 +2,45 @@ import {describe,it,expect} from 'vitest';
 import {buildOffice} from './officeState';
 import {makeWorld,chooseDestinations,routeBetween} from './officeSimulation';
 import {sceneObjects,objectDestination} from './officeSceneObjects';
+import {officeTheme} from './officeTheme';
+import {studioStyle} from './officeSimulation';
 const rooms=()=>buildOffice({companies:[{id:'a',name:'PlayBound',relationship:'owned'},{id:'b',name:'Home End',relationship:'client'}],jobs:[],activity:[],today:[],assignments:['a','b'].flatMap(companyId=>(['design','creative','engineering','marketing'] as const).map(role=>({companyId,role,active:true,displayName:role})))});
 describe('interactive studio inventory',()=>{
+ it.each([
+  ['Frugal Gambler', 'Casino reviews, sweepstakes gaming and sports betting guides', 'casino'],
+  ['Betting Review', 'A sportsbook comparison platform', 'casino'],
+  ['Independent Site', 'Casino affiliate marketing and content', 'casino'],
+  ['PlayBound', 'Free PC games, gaming guides and community content', 'arcade'],
+  ['Retro Sports League', 'A multiplayer video game platform', 'arcade'],
+  ['Weekend Football', 'Sports news and football reporting', 'awards'],
+  ['Tailnote', 'Email signature software', 'printer'],
+  ['Connect Pay', 'Payment processing platform', 'printer'],
+  ["Dwight’s Gutters", 'Gutter installation and home maintenance', 'model'],
+  ['The Media Shop', 'Marketing and creative services', 'easel'],
+  ['Nucleas', 'A software platform for operating companies', 'awards'],
+  ['Display Works', '', 'awards'],
+  ['Happy Tools', '', 'awards'],
+  ['PlayBound', 'An unrelated payment processing company', 'printer'],
+ ])('uses the actual vertical for %s, consistently in style and interactions', (name,description,feature)=>{
+  const room={...rooms()[0],name,description};
+  expect(officeTheme(room).feature).toBe(feature);
+  expect(studioStyle(room).theme.feature).toBe(feature);
+  const objects=sceneObjects(makeWorld([room]));
+  expect(objects.some(o=>o.kind===feature)).toBe(true);
+  if(feature!=='arcade')expect(objects.some(o=>o.kind==='arcade')).toBe(false);
+ });
+ it('keeps the casino display interactive, with research activities and the existing object identity',()=>{
+  const room={...rooms().find(r=>r.companyId==='a')!,name:'Frugal Gambler',description:'Casino reviews and gambling guides'};
+  const world=makeWorld([room]),objects=sceneObjects(world),display=objects.find(o=>o.kind==='casino')!;
+  expect(display.id).toBe('a:1');
+  expect(display.name).toBe('Casino research display');
+  expect(objects.find(o=>o.kind==='books')?.name).toBe('Casino reference library');
+  const visitor=world.people[0];
+  const target=`object:${display.id}` as const;
+  expect(chooseDestinations(world,0,{[visitor.id]:target}).get(visitor.id)).toEqual(display.destination);
+  expect(objectDestination(world,target,room.companyId)).toEqual(display.destination);
+  expect(display.destination.label).toContain('casino guides');
+ });
  it('has themed, uniquely addressable objects with accessible routes inside each studio',()=>{
   const world=makeWorld(rooms()),objects=sceneObjects(world);
   expect(new Set(objects.map(o=>o.id)).size).toBe(objects.length);

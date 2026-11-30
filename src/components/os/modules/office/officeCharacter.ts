@@ -6,7 +6,7 @@ const shade = (hex: string, factor: number) => '#' + [1, 3, 5].map(i => Math.min
 /** Original pixel clusters, not a scaled vector figure. Frames are baked and reused. */
 export function characterFrame(id: string, facing: DeskFacing, pose: CharacterPose, frame: number) {
   const canvas = document.createElement('canvas'); canvas.width = 40; canvas.height = 56;
-  const c = canvas.getContext('2d')!, a = employeeAppearance(id);
+  const c = canvas.getContext('2d')!, a = employeeAppearance(id), head = a.fallbackHead;
   const ink = '#302833', skin = a.skin, sh = shade(skin, .75), hi = shade(skin, 1.12);
   const hair = a.hair, hairDark = shade(hair, .63), hairLight = shade(hair, 1.25);
   const shirt = `hsl(${a.shirtHue} 43% 49%)`, light = `hsl(${a.shirtHue} 43% 62%)`, dark = `hsl(${a.shirtHue} 38% 31%)`;
@@ -38,12 +38,12 @@ export function characterFrame(id: string, facing: DeskFacing, pose: CharacterPo
   else if (side) { r(28, 16, 5, 4, skin); r(31, 18, 2, 2, sh); r(25, 14, 4, 1, hairDark); r(26, 16, 3, 3, '#fff0d5'); r(28, 16, 2, 3, ink); r(27, 22, 4, 1, '#8c4b46'); }
   else { r(14, 14, 5, 1, hairDark); r(23, 14, 4, 1, hairDark); r(14, 16, 5, 3, '#fff2dd'); r(23, 16, 4, 3, '#fff2dd'); r(16, 16, 2, 3, ink); r(24, 16, 2, 3, ink); r(16, 16, 1, 1, '#fff'); r(24, 16, 1, 1, '#fff'); r(20, 18, 2, 3, sh); r(18, 23, 6, 1, '#884c44'); r(19, 24, 4, 1, hi); }
   r(12, 5, 16, 5, hairDark); r(10, 8, 20, 4, hair); r(13, 5, 13, 4, hair); r(13, 6, 8, 1, hairLight);
-  if (a.head === 0) { r(11, 10, 4, 4, hair); r(13, 9, 9, 3, hair); r(25, 11, 4, 3, hairDark); }
-  if (a.head === 1) { r(9, 10, 4, 18, hair); r(29, 10, 3, 20, hairDark); r(9, 25, 6, 5, hair); r(10, 12, 1, 14, hairLight); }
-  if (a.head === 2) { for (let i = 0; i < 5; i++) { r(10 + i * 4, 4 + i % 2, 4, 6, hair); r(11 + i * 4, 4 + i % 2, 2, 1, hairLight); } r(9, 10, 3, 6, hair); }
-  if (a.head === 3) { r(17, 1, 8, 5, ink); r(18, 2, 6, 4, hair); r(19, 2, 3, 1, hairLight); r(10, 10, 3, 3, hair); }
-  if (a.head === 4) { r(11, 8, 4, 4, hairDark); r(15, 7, 12, 3, hairLight); r(12, 10, 4, 3, hair); }
-  if (a.head === 5) { r(13, 8, 15, 3, hairLight); r(11, 10, 3, 5, hair); r(27, 10, 3, 5, hairDark); }
+  if (head === 0) { r(11, 10, 4, 4, hair); r(13, 9, 9, 3, hair); r(25, 11, 4, 3, hairDark); }
+  if (head === 1) { r(9, 10, 4, 18, hair); r(29, 10, 3, 20, hairDark); r(9, 25, 6, 5, hair); r(10, 12, 1, 14, hairLight); }
+  if (head === 2) { for (let i = 0; i < 5; i++) { r(10 + i * 4, 4 + i % 2, 4, 6, hair); r(11 + i * 4, 4 + i % 2, 2, 1, hairLight); } r(9, 10, 3, 6, hair); }
+  if (head === 3) { r(17, 1, 8, 5, ink); r(18, 2, 6, 4, hair); r(19, 2, 3, 1, hairLight); r(10, 10, 3, 3, hair); }
+  if (head === 4) { r(11, 8, 4, 4, hairDark); r(15, 7, 12, 3, hairLight); r(12, 10, 4, 3, hair); }
+  if (head === 5) { r(13, 8, 15, 3, hairLight); r(11, 10, 3, 5, hair); r(27, 10, 3, 5, hairDark); }
   if (a.accessory === 0 && !rear) { r(side ? 24 : 13, 15, 7, 1, ink); r(side ? 24 : 13, 19, 7, 1, ink); r(side ? 24 : 13, 16, 1, 3, ink); r(side ? 30 : 19, 16, 1, 3, ink); if (!side) { r(22, 15, 7, 1, ink); r(22, 19, 7, 1, ink); r(22, 16, 1, 3, ink); r(28, 16, 1, 3, ink); r(20, 16, 2, 1, ink); } }
   if (a.accessory === 1) { r(9, 14, 2, 5, '#d2b15d'); r(10, 18, 2, 2, '#f6d887'); }
   if (a.accessory === 3 && !rear) { r(side ? 26 : 15, 23, side ? 4 : 12, 2, hairDark); r(18, 25, 7, 1, hairDark); }

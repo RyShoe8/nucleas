@@ -5,11 +5,14 @@ import { sceneObjects, type SceneObject } from './officeSceneObjects';
 import { OfficeSpriteAtlas, ART } from './officeSpriteAtlas';
 import { characterFrame, type CharacterPose } from './officeCharacter';
 import { OfficeStaffSprites } from './officeStaffSprites';
+import { casinoDisplaySprite } from './officeCasinoDisplay';
+import { buildingArchitecture, suiteArchitecture, suiteBackWall, type Wall, type Doorway } from './officeArchitecture';
+import { OfficeBrandSigns, companySignBounds } from './officeBrandSigns';
 import { BALL_COLORS, simulateShot, type Recreation, type Ball } from '@/lib/office/recreation';
 
 export type Selection = { kind: 'company' | 'person' | 'amenity' | 'object'; id: string };
 export type Hit = { target: Selection; x: number; y: number; w: number; h: number };
-type Prop = { point: Point; art: number; width: number; height: number; target?: Selection; facing?: DeskFacing; chair?: boolean; window?: boolean };
+type Prop = { point: Point; art: number; width: number; height: number; target?: Selection; facing?: DeskFacing; chair?: boolean; wallObject?: 'window' | 'noticeboard'; casino?: boolean };
 const COMMON: Record<Amenity, { point: Point; art: number; width: number; height: number }> = {
   conference: { point: { x: 285, y: 385 }, art: ART.conference, width: 235, height: 150 },
   projector: { point: { x: 285, y: 190 }, art: ART.projector, width: 165, height: 130 },
@@ -34,13 +37,14 @@ export class OfficeGameRenderer {
   private props: Prop[] = [];
   private objects: SceneObject[] = [];
   private floor: HTMLCanvasElement | null = null;
+  private casinoDisplay: HTMLCanvasElement | null = null;
   private floorKey = '';
   private frames = new Map<string, HTMLCanvasElement>();
-  private logos = new Map<string, HTMLImageElement>();
+  private brands: OfficeBrandSigns;
   private shotAt = -1;
   private shots: Ball[][] = [];
   private disposed = false;
-  constructor(private invalidate: () => void = () => {}) { this.atlas = new OfficeSpriteAtlas(invalidate); this.staff = new OfficeStaffSprites(()=>{for(const frame of this.frames.values())frame.width=frame.height=0;this.frames.clear();invalidate();}); }
+  constructor(private invalidate: () => void = () => {}) { this.brands = new OfficeBrandSigns(invalidate); this.atlas = new OfficeSpriteAtlas(invalidate); this.staff = new OfficeStaffSprites(()=>{for(const frame of this.frames.values())frame.width=frame.height=0;this.frames.clear();invalidate();}); }
   private point(p: Point, z = 0) { return iso(p, z, Boolean(this.camera.portrait)); }
   private rect(x: number, y: number, w: number, h: number, color: string) { this.ctx.fillStyle = color; this.ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
   private plane(x: number, y: number, w: number, h: number, color: string) { const p = this.point({ x, y }); this.rect(p.x, p.y, this.camera.portrait ? h : w, this.camera.portrait ? w : h, color); }
@@ -64,9 +68,8 @@ export class OfficeGameRenderer {
       this.props.push({ point: { x: center.x, y: center.y + 27 }, art: DESK_ART[facing], facing, width: p.room.relationship === 'client' ? 112 : 135, height: 100, target: { kind: 'person', id: p.id } });
       this.props.push({ point: { ...p.home.point }, art: CHAIR_ART[facing], facing, chair: true, width: 43, height: 59, target: { kind: 'person', id: p.id } });
     }
-    for (const o of this.objects) this.props.push({ point: o.point, art: o.kind === 'window' ? 0 : ART[o.kind], window: o.kind === 'window', width: o.width, height: o.height, target: { kind: 'object', id: o.id } });
-    const wanted = new Set(world.suites.map(s => s.room.logo));
-    for (const [url, image] of this.logos) if (!wanted.has(url)) { image.onload = null; this.logos.delete(url); }
+    for (const o of this.objects) this.props.push({ point: o.point, art: o.kind === 'window' || o.kind === 'noticeboard' || o.kind === 'casino' ? 0 : ART[o.kind], wallObject: o.kind === 'window' || o.kind === 'noticeboard' ? o.kind : undefined, casino: o.kind === 'casino', width: o.width, height: o.height, target: { kind: 'object', id: o.id } });
+    this.brands.retain(new Set(world.suites.map(s => s.room.logo)));
   }
   private boards(x: number, y: number, w: number, h: number, base: string, wood = true) {
     this.plane(x, y, w, h, base);
@@ -86,36 +89,72 @@ export class OfficeGameRenderer {
     for (let yy = 20; yy < h - 15; yy += 18) { this.plane(x + 10, y + yy, 2, 4, trim); this.plane(x + w - 12, y + yy, 2, 4, trim); }
   }
   private wall(x: number, y: number, w: number, color: string) {
-    const p = this.point({ x, y });
-    if (this.camera.portrait) { this.plane(x, y, w, 9, '#574438'); return; }
-    this.rect(p.x, p.y - 36, w, 47, '#463d3c'); this.rect(p.x + 3, p.y - 33, w - 6, 36, color);
-    this.rect(p.x + 3, p.y - 33, w - 6, 3, '#fff2ce'); this.rect(p.x + 3, p.y + 3, w - 6, 6, '#996e48'); this.rect(p.x + 3, p.y + 3, w - 6, 1, '#d2a371');
-    for (let i = 16; i < w - 4; i += 26) this.rect(p.x + i, p.y - 29, 1, 29, '#59493e0e');
+    this.plane(x, y - 36, w, 47, '#463d3c'); this.plane(x + 3, y - 33, w - 6, 36, color);
+    this.plane(x + 3, y - 33, w - 6, 3, '#fff2ce'); this.plane(x + 3, y + 3, w - 6, 6, '#996e48'); this.plane(x + 3, y + 3, w - 6, 1, '#d2a371');
+    for (let i = 16; i < w - 4; i += 26) this.plane(x + i, y - 29, 1, 29, '#59493e0e');
   }
   private window(x: number, y: number) {
-    const p = this.point({ x, y }); this.rect(p.x, p.y - 33, 80, 35, '#5f443c'); this.rect(p.x + 4, p.y - 30, 72, 27, '#9bd0d5');
-    this.rect(p.x + 7, p.y - 28, 27, 11, '#c2e6e3'); this.rect(p.x + 45, p.y - 27, 25, 7, '#e5ecce'); this.rect(p.x + 38, p.y - 30, 3, 27, '#ece0ba');
-    this.rect(p.x + 3, p.y - 3, 75, 3, '#e8c68f'); this.rect(p.x - 3, p.y - 34, 7, 38, '#c89562'); this.rect(p.x + 77, p.y - 34, 7, 38, '#c89562');
+    this.plane(x, y - 33, 80, 35, '#5f443c'); this.plane(x + 4, y - 30, 72, 27, '#aed6df');
+    // One consistent exterior view: sky, neighboring rooftops and a planted courtyard.
+    this.plane(x + 7, y - 27, 24, 5, '#e7eff0'); this.plane(x + 44, y - 19, 29, 14, '#899eaa');
+    for (let i = 0; i < 3; i++) this.plane(x + 48 + i * 8, y - 16, 3, 4, '#dbe8e7');
+    this.plane(x + 12, y - 17, 17, 13, '#6b956d'); this.plane(x + 17, y - 21, 8, 17, '#7da777');
+    this.plane(x + 4, y - 7, 72, 4, '#a0b284'); this.plane(x + 38, y - 30, 3, 27, '#ece0ba');
+    this.plane(x + 3, y - 3, 75, 3, '#e8c68f'); this.plane(x - 3, y - 34, 7, 38, '#c89562'); this.plane(x + 77, y - 34, 7, 38, '#c89562');
+  }
+  private noticeboard(x: number, y: number) {
+    this.plane(x - 3, y - 34, 86, 38, '#594c43'); this.plane(x, y - 31, 80, 32, '#c2a677');
+    for (let i = 0; i < 4; i++) {
+      const px = x + 5 + i * 18, py = y - 26 + i % 2 * 3;
+      this.plane(px, py, 13, 20, i % 2 ? '#efe8d5' : '#d9e4d9'); this.plane(px + 5, py - 1, 3, 3, '#a36350');
+      for (let line = 0; line < 3; line++) this.plane(px + 2, py + 6 + line * 4, 8 - line, 1, '#8b9993');
+    }
+  }
+  private partition(wall: Wall) {
+    if (wall.tall) { this.wall(wall.x, wall.y, wall.w, '#e0d8c6'); return; }
+    this.plane(wall.x + 4, wall.y + 5, wall.w, wall.h, '#28363826');
+    this.plane(wall.x, wall.y, wall.w, wall.h, '#6b706b');
+    this.plane(wall.x, wall.y, wall.w > wall.h ? wall.w : 3, wall.w > wall.h ? 3 : wall.h, '#ebe7da');
+  }
+  private doorway(door: Doorway) {
+    const horizontal = door.axis === 'x', x = door.x - (horizontal ? door.width / 2 : 0), y = door.y - (horizontal ? 0 : door.width / 2);
+    this.plane(x, y, horizontal ? door.width : 8, horizontal ? 8 : door.width, '#d8c4a4');
+    for (const offset of [0, door.width - 4]) {
+      this.plane(x + (horizontal ? offset : -2), y + (horizontal ? -2 : offset), horizontal ? 4 : 12, horizontal ? 12 : 4, '#87745c');
+    }
   }
   private architecture(world: World) {
-    this.boards(10, 10, world.width - 20, world.height - 20, '#b78e65');
-    this.rug(120, 200, 450, 290, '#456b81', '#d6b572'); this.rug(660, 260, 590, 250, '#b1684f', '#e1bd80');
-    this.boards(665, 40, 585, 200, '#ded4b6', false); this.wall(10, 42, world.width - 20, '#e0d4b5');
-    for (let x = 70; x < world.width - 80; x += 250) this.window(x, 42);
-    this.plane(12, 10, 8, world.height - 20, '#655042'); this.plane(world.width - 20, 10, 8, world.height - 20, '#655042');
+    // Continuous stone circulation floor, with warmer floors inside the enclosed rooms.
+    this.boards(12, 42, world.width - 24, world.height - 54, '#b7bdb9', false);
+    this.plane(30, 50, 5, world.height - 76, '#859792');
+    this.boards(138, 50, 452, 480, '#bd9976'); this.boards(658, 50, 592, 480, '#c5a17a');
+    this.rug(144, 200, 432, 290, '#456b81', '#d6b572'); this.rug(665, 260, 574, 250, '#b1684f', '#e1bd80');
+    this.boards(665, 50, 580, 190, '#ded4b6', false);
     for (const s of world.suites) {
       const style = studioStyle(s.room), floors = ['#c79a70', '#cab798', '#b49377', '#b3b4ae'];
-      this.boards(s.x, s.y + 20, s.w, s.h - 20, floors[style.seed % floors.length], style.seed % 4 !== 3);
-      this.wall(s.x, s.y + 35, s.w, '#e4d7b9');
-      // Cutaway partitions leave doors and the connected circulation aisles visible.
-      this.plane(s.x, s.y + 35, 6, s.h - 120, '#776254'); this.plane(s.x + s.w - 6, s.y + 35, 6, s.h - 120, '#776254');
-      this.plane(s.x + 7, s.y + 42, s.w - 14, 5, style.accent);
+      const back = suiteBackWall(s);
+      this.boards(s.x, back + 8, s.w, s.y + s.h - back - 8, floors[style.seed % floors.length], style.seed % 4 !== 3);
+      // A continuous paneled brand wall supports the signs; the entry band stays clear of desks.
+      this.plane(s.x + 8, back + 10, s.w - 8, 154, '#ddd5c2');
+      for (let x = s.x + 25; x < s.x + s.w - 8; x += 60) this.plane(x, back + 13, 1, 147, '#c5bcaa');
+      this.plane(s.x + 8, back + 160, s.w - 8, 4, '#88785d');
+      this.plane(s.x + 8, back + 10, s.w - 16, 5, style.accent);
       this.rug(s.x + 22, s.y + s.h - 153, s.w - 50, 133, style.rug, style.trim);
       for (const p of world.people.filter(p => p.room.companyId === s.room.companyId)) {
         const v = DESK_VECTOR[p.home.facing ?? 'north'], d = p.room.relationship === 'client' ? 42 : 56;
         this.rug(p.home.point.x + v.x * d - 65, p.home.point.y + v.y * d - 58, 130, 128, style.rug, style.trim);
       }
     }
+    const building = buildingArchitecture(world);
+    for (const wall of building.walls) this.partition(wall);
+    for (const s of world.suites) {
+      const architecture = suiteArchitecture(s);
+      for (const wall of architecture.walls) this.partition(wall);
+      for (const door of architecture.doors) this.doorway(door);
+    }
+    for (const door of building.doors) this.doorway(door);
+    // Commons windows share the same facade as exterior company windows.
+    for (const x of [180, 420, 700, 1000, 1140]) this.window(x, 42);
     this.rug(170, 540, 205, 58, '#79664b', '#dec28a');
   }
   private actorSprite(id: string, f: DeskFacing, pose: CharacterPose, time: number) {
@@ -160,9 +199,15 @@ export class OfficeGameRenderer {
       const p = this.point(prop.point); if (!this.visible(p)) continue;
       entities.push({ depth: p.y - (prop.chair ? 3 : 0), paint: () => {
         const art = prop.facing ? (prop.chair ? CHAIR_ART : DESK_ART)[this.facing(prop.facing)] : prop.art;
-        if(prop.window)this.window(prop.point.x-(camera.portrait?0:40),prop.point.y-(camera.portrait?40:0));
+        if(prop.wallObject) { if (prop.wallObject === 'window') this.window(prop.point.x - 40, prop.point.y); else this.noticeboard(prop.point.x - 40, prop.point.y); }
+        else if (prop.casino) { this.casinoDisplay ??= casinoDisplaySprite(); ctx.drawImage(this.casinoDisplay, Math.round(p.x - prop.width / 2), Math.round(p.y - prop.height), prop.width, prop.height); }
         else this.atlas.draw(ctx, art, p.x, p.y, prop.width, prop.height);
-        if (prop.target) { hits.push({ target: prop.target, x: p.x - prop.width / 2, y: p.y - prop.height, w: prop.width, h: prop.height }); if (selected?.kind === prop.target.kind && selected.id === prop.target.id) { ctx.strokeStyle = '#f3d38c'; ctx.lineWidth = 2; ctx.strokeRect(p.x - prop.width / 2 - 3, p.y - prop.height - 3, prop.width + 6, prop.height + 6); } }
+        if (prop.target) {
+          const corner = this.point({ x: prop.point.x - 43, y: prop.point.y - 34 });
+          const box = prop.wallObject ? { x: corner.x, y: corner.y, w: camera.portrait ? 38 : 86, h: camera.portrait ? 86 : 38 } : { x: p.x - prop.width / 2, y: p.y - prop.height, w: prop.width, h: prop.height };
+          hits.push({ target: prop.target, ...box });
+          if (selected?.kind === prop.target.kind && selected.id === prop.target.id) { ctx.strokeStyle = '#f3d38c'; ctx.lineWidth = 2; ctx.strokeRect(box.x - 3, box.y - 3, box.w + 6, box.h + 6); }
+        }
         if (prop.target?.kind === 'amenity') this.action(prop.target.id as Amenity, p, actors, time, motion, recreation);
       } });
     }
@@ -174,7 +219,7 @@ export class OfficeGameRenderer {
       const facing: DeskFacing = direction ? Math.abs(direction.x) > Math.abs(direction.y) ? direction.x < 0 ? 'west' : 'east' : direction.y < 0 ? 'north' : 'south'
         : this.facing(actor.destination.facing ?? (actor.destination.view === 'rear' ? 'north' : actor.destination.amenity === 'pool' ? actor.point.x < 770 ? 'east' : 'west' : ['coffee', 'water', 'projector', 'plant'].includes(actor.destination.amenity ?? '') ? 'north' : 'south'));
       const object = actor.destination.objectId ? this.objects.find(o => o.id === actor.destination.objectId) : undefined;
-      const pose: CharacterPose = !actor.arrived ? 'walk' : object ? object.kind === 'window' ? 'idle' : object.kind === 'plant' ? 'water' : object.kind === 'easel' ? 'draw' : object.kind === 'arcade' ? 'arcade' : 'read'
+      const pose: CharacterPose = !actor.arrived ? 'walk' : object ? object.kind === 'window' ? 'idle' : object.kind === 'noticeboard' ? 'present' : object.kind === 'plant' ? 'water' : object.kind === 'easel' ? 'draw' : object.kind === 'arcade' ? 'arcade' : 'read'
         : actor.destination.amenity === 'gaming' ? 'game' : actor.destination.amenity === 'plant' ? 'water' : actor.destination.amenity === 'projector' ? 'present'
         : actor.destination.pose === 'seated' ? person.desk.state === 'working' ? 'type' : 'sit' : actor.destination.pose;
       entities.push({ depth: p.y + 1, paint: () => {
@@ -187,10 +232,9 @@ export class OfficeGameRenderer {
     }
     entities.sort((a, b) => a.depth - b.depth).forEach(e => e.paint());
     for (const suite of world.suites) {
-      const room = suite.room, p = this.point(camera.portrait?{x:suite.x+38,y:suite.y+suite.h/2}:{ x: suite.x + suite.w / 2, y: suite.y + 38 }); if (!this.visible(p, 250)) continue;
-      const status = room.waiting ? `${room.waiting} need you` : room.working ? `${room.working} working` : `${room.desks.length} people`;
-      const box = this.label(p.x, p.y, camera.zoom<.4?room.name:`${room.name} · ${status}`, room.waiting ? '#ffe0a0' : '#f5e6c8', '#342e35', 12, (camera.portrait?suite.h:suite.w)-24); hits.push({ target: { kind: 'company', id: room.companyId }, ...box });
-      if (room.logo) { let logo = this.logos.get(room.logo); if (!logo) { logo = new Image(); logo.onload = () => { if (!this.disposed) this.invalidate(); }; logo.src = room.logo; this.logos.set(room.logo, logo); } if (logo.complete && logo.naturalWidth) { const size = Math.min(30, 22 / camera.zoom); this.rect(box.x - size - 8, box.y, size, size, '#f4e7ca'); const k = Math.min((size - 4) / logo.width, (size - 4) / logo.height); ctx.drawImage(logo, box.x - size - 6, box.y + 2, logo.width * k, logo.height * k); } }
+      const bounds = companySignBounds(suite, camera.portrait); if (!this.visible({ x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }, 300)) continue;
+      const box = this.brands.draw(ctx, suite, camera, studioStyle(suite.room).accent);
+      hits.push({ target: { kind: 'company', id: suite.room.companyId }, ...box });
     }
     const occupied = hits.filter(h => h.target.kind === 'company');
     for (const b of badges) {
@@ -199,11 +243,14 @@ export class OfficeGameRenderer {
       if (camera.zoom < .32 && !focus && !b.waiting) continue;
       const name = (camera.zoom > .7 || focus ? b.name : b.name.split(' ')[0]) + (b.waiting ? ` · ${b.waiting}` : '');
       const font = Math.max(10, 10 / camera.zoom); ctx.font = `600 ${font}px ui-monospace, Consolas, monospace`; const w = ctx.measureText(name).width + 14;
-      let y = b.p.y - 94; for (let i = 0; i < 3 && occupied.some(h => b.p.x - w / 2 < h.x + h.w && b.p.x + w / 2 > h.x && y > h.y && y - font - 12 < h.y + h.h); i++) y -= font + 14;
+      let y = b.p.y - 94;
+      const overlaps = (h: Omit<Hit, 'target'>) => b.p.x - w / 2 < h.x + h.w && b.p.x + w / 2 > h.x && y > h.y && y - font - 12 < h.y + h.h;
+      if (occupied.some(h => h.target.kind === 'company' && overlaps(h))) y = b.p.y + font + 20;
+      for (let i = 0; i < 3 && occupied.some(overlaps); i++) y += font + 14;
       const box = this.label(b.p.x, y, name, b.waiting ? '#ffe0a0' : '#f7e9ca', '#38313c', 10); const hit = { target: { kind: 'person' as const, id: b.actor.id }, ...box }; occupied.push(hit); hits.push(hit);
       if (focus) this.label(b.p.x, b.p.y + 27, b.actor.arrived ? b.actor.destination.label : 'Walking to ' + b.actor.destination.label, '#39303f', '#f6e7c7', 11);
     }
     ctx.restore(); return hits;
   }
-  dispose() { this.disposed = true; this.atlas.dispose(); this.staff.dispose(); for (const image of this.frames.values()) image.width = image.height = 0; this.frames.clear(); for (const logo of this.logos.values()) logo.onload = null; this.logos.clear(); if (this.floor) this.floor.width = this.floor.height = 0; this.floor = null; this.props = []; this.objects = []; this.shots = []; this.world = null; }
+  dispose() { this.disposed = true; this.atlas.dispose(); this.staff.dispose(); this.brands.dispose(); for (const image of this.frames.values()) image.width = image.height = 0; this.frames.clear(); if (this.floor) this.floor.width = this.floor.height = 0; this.floor = null; if (this.casinoDisplay) this.casinoDisplay.width = this.casinoDisplay.height = 0; this.casinoDisplay = null; this.props = []; this.objects = []; this.shots = []; this.world = null; }
 }

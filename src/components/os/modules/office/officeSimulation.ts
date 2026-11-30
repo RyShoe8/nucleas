@@ -2,6 +2,9 @@ import type { Desk, Room } from './officeState';
 import { CHARACTER_ROLES } from './characters';
 import { AMENITIES, type Amenity } from './officeActivities';
 import { sceneObjects, type ObjectVisit } from './officeSceneObjects';
+import { officeTheme } from './officeTheme';
+import { FIRST_DESK_ROW } from './officeArchitecture';
+export { officeTheme } from './officeTheme';
 
 export type Point = { x: number; y: number };
 export type Suite = { room: Room; x: number; y: number; w: number; h: number; door: Point; lane: number };
@@ -11,7 +14,7 @@ export type Person = { id: string; room: Room; desk: Desk; home: Destination };
 export type World = { width: number; height: number; suites: Suite[]; people: Person[]; layoutVersion?: number };
 export const personId = (company: string, role: string) => `${company}:${role}`;
 export const SPINE = 90;
-export const OFFICE_LAYOUT_VERSION = 5;
+export const OFFICE_LAYOUT_VERSION = 6;
 export const DESK_VECTOR:Record<DeskFacing,Point>={north:{x:0,y:-1},east:{x:1,y:0},south:{x:0,y:1},west:{x:-1,y:0}};
 export const AMENITY_POSITION: Record<Amenity, Point & { size: number }> = {
     conference: { x: 285, y: 320, size: 230 }, projector: { x: 285, y: 140, size: 150 },
@@ -30,7 +33,7 @@ export function makeWorld(rooms: Room[]): World {
       const rows=Math.ceil(count/(room.relationship==='client'?2:3));
       // Reserve a clear wall/header band above rear-facing staff, plus a separate
       // activity strip below every team's last desk (including Management).
-      return Math.max(475,205+Math.max(0,rows-1)*165+295);
+      return Math.max(475,FIRST_DESK_ROW+Math.max(0,rows-1)*165+295);
     };
     const minimum=owned.some(r=>r.kind==='management')?3:2;
     const candidates=Array.from({length:Math.max(1,Math.min(6,owned.length+2)-minimum+1)},(_,i)=>{
@@ -57,7 +60,7 @@ export function makeWorld(rooms: Room[]): World {
         const role=desk.role;
         const client = suite.room.relationship === 'client';
         const columns=client?2:3;
-        const center={x:suite.x+(client?90:125)+(index%columns)*(client?165:190),y:suite.y+205+Math.floor(index/columns)*165};
+        const center={x:suite.x+(client?90:125)+(index%columns)*(client?165:190),y:suite.y+FIRST_DESK_ROW+Math.floor(index/columns)*165};
         const facing:DeskFacing=(['north','east','south','west'] as const)[(hash(suite.room.companyId)+index)%4];
         const distance=client?42:56;
         const vector=DESK_VECTOR[facing],point={x:center.x-vector.x*distance,y:center.y-vector.y*distance};
@@ -80,6 +83,7 @@ export function amenityDestination(amenity: Amenity, slot: number): Destination 
     else if(amenity==='gaming'||amenity==='couch') point={x:1055+slot*45,y:440};
     else if(amenity==='coffee') point={x:730+slot*65,y:205};
     else if(amenity==='water') point={x:930+slot*55,y:218};
+    else if(amenity==='reception') point={x:480,y:610};
     else point={x:pos.x,y:pos.y+60};
     const left=amenity==='conference'||amenity==='projector';
     const door={x:left?530:980,y:520};
@@ -178,19 +182,6 @@ export function moveActor(actor:Actor, destination:Destination, seconds:number):
     next.arrived=next.route.length===0;
     if(next.arrived && next.pending) { const pending=next.pending; next={...next,destination:pending,route:routeBetween(next.destination,pending),pending:undefined,arrived:false}; }
     return next;
-}
-
-export function officeTheme(room:Pick<Room,'name'|'description'|'domain'>):{label:string; objects:string[]} {
-    const text=`${room.description??''} ${room.name} ${room.domain??''}`.toLowerCase();
-    if(/management|human team/.test(text)) return {label:'Team leadership',objects:['books','chart','globe']};
-    if(/casino|gambl|betting/.test(text)) return {label:'Odds & discovery',objects:['trophy','chart','globe']};
-    if(/game|gaming|sports|playbound/.test(text)) return {label:'Play & community',objects:['controller','trophy','arcade']};
-    if(/bank|payment|finance|pay\b/.test(text)) return {label:'Commerce & payments',objects:['chart','globe','safe']};
-    if(/media|marketing|creative|design|content|cinema|demo/.test(text)) return {label:'Creative studio',objects:['camera','palette','books']};
-    if(/home|property|hearth|gutter|construction|service/.test(text)) return {label:'Places & services',objects:['house','tools','plant']};
-    if(/email|signature|tailnote/.test(text)) return {label:'Identity & correspondence',objects:['mail','palette','books']};
-    if(/software|app|nucleas|platform/.test(text)) return {label:'Product studio',objects:['laptop','chart','globe']};
-    return {label:'Company studio',objects:['books','globe','plant']};
 }
 
 /** Stable per-company finishes: adding staff never changes the company's identity. */
