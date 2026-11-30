@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import JobComposer from './JobComposer';
 
 /**

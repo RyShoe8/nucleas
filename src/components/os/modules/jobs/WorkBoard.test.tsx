@@ -78,8 +78,15 @@ describe('the Work board', () => {
     const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'run', id: 'older' }, onChange: () => {} }));
     expect(html).toContain('Six pages skipped after a site change');
     expect(html).not.toContain('A newer warning');
-    expect(html).toContain('View full results');
-    expect(html).toContain('>Accept<');
-    expect(html).toContain('>Reject<');
+    expect(html).toContain('Evidence &amp; history');
+    expect(html).toContain('>Approve result<');
+    expect(html).toContain('>Decline result<');
   });
+  it('keeps a historical link submission visible when opened from a notification', () => {
+    const current = job({ opportunities: [{ id: 'old-opportunity', runId: 'older-run', status: 'submitted', opportunityUrl: 'https://directory.example/old', values: { opportunity_type: 'Resource listing' }, sources: [], targetUrl: null, liveLinkUrl: null }] });
+    const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'opportunity', id: 'old-opportunity' }, onChange: () => {} }));
+    expect(html).toContain('data-opportunity-id="old-opportunity"');
+    expect(html).toContain('https://directory.example/old');
+  });
+
 });

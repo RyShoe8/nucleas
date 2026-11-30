@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { PublishPlan } from '@/lib/publishing/setup';
 import type { Understanding } from '@/lib/jobs/understand-client';
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import PublishPlanCard from './publishing/PublishPlanCard';
 import PublishingImagePicker, { type SocialImage } from './publishing/PublishingImagePicker';
 

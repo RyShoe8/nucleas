@@ -27,6 +27,7 @@ import { evidenceOnlyLinkFailure, linkRetryBrief } from './linkRetry';
 import { affordableLinkReview, LINK_REVIEW_TOKENS, LINK_WORK_CALLS } from './linkRunPolicy';
 import { VOICE_TRAIT_GUIDANCE } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
+import { listingCostProblems, withLinkListingScope } from './linkSettings';
 import { manualArtifact, replyProblem, parseJobOutput } from './output';
 import { preserveCandidateEvidence } from './researchRecovery';
 import { brandVoiceContext, generatedVoice } from '@/lib/brandVoice/service';
@@ -431,6 +432,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     workAgreement?: import('@/lib/work/agreements').WorkAgreement;
     design?: unknown;
     completion?: 'review' | 'automatic';
+    linkBuilding?: import('./linkSettings').LinkBuildingSettings;
     level?: 'free' | 'low' | 'medium' | 'high';
     monthlyBudgetMicros?: number;
     publishing?: unknown;
@@ -472,7 +474,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     }
     return;
   }
-  const activeDesign = currentDesign(design.data);
+  const activeDesign = withLinkListingScope(currentDesign(design.data), job.linkBuilding?.listings ?? 'free_only');
   const agreement = workAgreementSchema.safeParse(job.workAgreement);
   if (agreement.success) {
     const requirements = agreementRequirements(agreement.data);
@@ -1014,8 +1016,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const excluded = await missingLinkOpportunityUrls(job.organizationId, job.companyId, output.records.map((record) => String(record.values.opportunity_url ?? '')));
       const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
-        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), supportingUrls: record.sources, company: { name: profile.name, description: profile.description } }, { judge })));
+        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: record.sources, company: { name: profile.name, description: profile.description } }, { judge })));
       for (const [index, result] of found.entries()) {
+        result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
         const rejected = result.hard.filter(problem => /Independent page check failed/.test(problem));
         if (rejected.length && /directory|profile/i.test(String(output.records[index].values.opportunity_type ?? ''))) await rememberProspectOutcome(job, String(output.records[index].values.opportunity_url ?? ''), rejected.join(' '), 'ineligible');
         if (result.missing && !excluded.has(normalizeUrl(output.records[index].values.opportunity_url) ?? '')) {
@@ -1290,7 +1293,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     let reviewCalls = 0;
     let researchRepairUsed = false;
     let reviewUserText = freeResearch
-      ? [`Company: ${profile.name}. ${profile.description ?? ''}`, directionContext, voiceContext, 'Check this sourced directory/forum recommendation for truthful eligibility, a free public link-placement path and useful submission copy. General directories with suitable categories are allowed. Do not invent prohibitions. Authority and metrics may be unknown.', `Result: ${JSON.stringify(output).slice(0, 7000)}`, `Checks: ${JSON.stringify(issues).slice(0, 1000)}`].join('\n')
+      ? [`Company: ${profile.name}. ${profile.description ?? ''}`, directionContext, voiceContext, `Check this sourced directory/forum recommendation for truthful eligibility, ${job.linkBuilding?.listings === 'include_paid' ? 'a verified free or paid listing path with exact pricing, currency and payment terms' : 'a free public link-placement path'} and useful submission copy. Paid placements always need a person to pay. General directories with suitable categories are allowed. Do not invent prohibitions. Authority and metrics may be unknown.`, `Result: ${JSON.stringify(output).slice(0, 7000)}`, `Checks: ${JSON.stringify(issues).slice(0, 1000)}`].join('\n')
       : [`# Instructions\n${activeDesign.instructions}`, voiceContext, directionContext, marketingPlan ? `# Approved Marketing Plan\n${marketingPlanContext(marketingPlan)}` : seoBrief ? `# Approved legacy SEO brief\n${seoBriefContext(seoBrief)}` : '', `# Source policy\n${activeDesign.sourcePolicy}`, `# Result\n${JSON.stringify(output).slice(0, 30000)}`, issues.length ? `# Problems found by code\n${issues.map((i) => `- ${i.problem}`).join('\n')}` : ''].join('\n\n');
     if (activeDesign.whatCounts) reviewUserText += `\n\n# What counts\n${activeDesign.whatCounts}`;
     if (pagesOpened.length) reviewUserText += `\n\n${describeChecks(pagesOpened)}`.slice(0, 12_000);

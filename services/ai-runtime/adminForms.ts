@@ -85,13 +85,15 @@ type Page = {
 };
 type Route = { request: () => { postDataJSON: () => unknown; method: () => string; url: () => string; headers: () => Record<string, string> }; abort: () => Promise<void>; continue: (o?: { headers: Record<string, string> }) => Promise<void> };
 
-interface Options {
+export interface Options {
   allowInsecure?: boolean;
   executablePath?: string;
+  /** Public submission tools supply a stricter policy, including read requests. */
+  requestPolicy?: (url: string, method: string) => Promise<boolean>;
 }
 
 /** Opens the page with the session. `writesToSite` lets non-GET requests reach the site's own origin only. */
-async function openPage<T>(input: AdminSession, options: Options, writesToSite: boolean, work: (page: Page, origin: URL) => Promise<T>): Promise<T> {
+export async function openPage<T>(input: AdminSession, options: Options, writesToSite: boolean, work: (page: Page, origin: URL) => Promise<T>): Promise<T> {
   const origin = new URL(input.baseUrl);
   const target = new URL(input.url);
   if (target.origin !== origin.origin) throw new Error('The page is outside the account’s site.');
@@ -125,6 +127,7 @@ async function openPage<T>(input: AdminSession, options: Options, writesToSite: 
     await context.route('**/*', async (route) => {
       const request = route.request();
       const method = request.method();
+      if (options.requestPolicy) return await options.requestPolicy(request.url(), method) ? route.continue(withSiteHeader(request, host)) : route.abort();
       if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return route.continue(withSiteHeader(request, host));
       let sameOrigin = false;
       try {

@@ -46,6 +46,11 @@ const jobSchema = new Schema(
     answers: { type: Schema.Types.Mixed, default: {} },
     /** Review each run's result, or complete automatically when every check passes. */
     completion: { type: String, enum: ['review', 'automatic'] },
+    linkBuilding: { type: new Schema({
+      submission: { type: String, enum: ['manual', 'automatic'], default: 'manual' },
+      listings: { type: String, enum: ['free_only', 'include_paid'], default: 'free_only' },
+      enabledAt: Date,
+    }, { _id: false }), default: undefined },
     level: { type: String, enum: ['free', 'low', 'medium', 'high'] },
     /** Hard cap on AI spend per calendar month (micro-USD). */
     monthlyBudgetMicros: { type: Number, default: 2_000_000 },
@@ -112,6 +117,8 @@ const runSchema = new Schema(
     /** Persisted milestone shown after reloads and across clients. */
     progressState: { type: runProgressSchema },
     output: { type: Schema.Types.Mixed },
+    editorRevision: { type: Number, min: 0, default: 0 },
+    editHistory: { type: [Schema.Types.Mixed], default: [] },
     quality: { type: Schema.Types.Mixed },
     /** Deterministic check problems and the reviewer's notes. */
     issues: { type: Schema.Types.Mixed, default: [] },

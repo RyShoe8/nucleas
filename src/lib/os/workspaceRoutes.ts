@@ -9,5 +9,5 @@ export function workspaceTarget(moduleId: string, options?: OpenWindowOptions) {
     return { moduleId, payload };
 }
 export function companySection(section?: string): string {
-    return ({ performance: 'overview', team: 'people', setup: 'connections' } as Record<string, string>)[section ?? ''] ?? section ?? 'overview';
+    return ({ performance: 'overview', team: 'people', setup: 'settings', connections: 'settings', activity: 'settings', about: 'library' } as Record<string, string>)[section ?? ''] ?? section ?? 'overview';
 }

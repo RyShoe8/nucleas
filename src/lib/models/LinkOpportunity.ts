@@ -44,6 +44,17 @@ const linkOpportunitySchema = new Schema(
     lastVerifiedAt: { type: Date },
     nextVerificationAt: { type: Date },
     verificationMessage: { type: String, maxlength: 500 },
+    submission: { type: new Schema({
+      state: { type: String, enum: ['queued', 'submitting', 'manual', 'uncertain', 'submitted'], required: true },
+      key: String,
+      automatic: Boolean,
+      requestedAt: Date,
+      startedAt: Date,
+      finishedAt: Date,
+      message: { type: String, maxlength: 1000 },
+      requestedBy: Schema.Types.ObjectId,
+      receipt: Schema.Types.Mixed,
+    }, { _id: false }), default: undefined },
     history: { type: [historySchema], default: [] },
   },
   { timestamps: true }
@@ -52,6 +63,9 @@ const linkOpportunitySchema = new Schema(
 linkOpportunitySchema.index({ jobId: 1, fingerprint: 1 }, { unique: true });
 linkOpportunitySchema.index({ organizationId: 1, companyId: 1, updatedAt: -1 });
 linkOpportunitySchema.index({ status: 1, nextVerificationAt: 1 });
+linkOpportunitySchema.index({ 'submission.state': 1, 'submission.requestedAt': 1 });
+// One destination/target attempt across this company's jobs; keep the key after uncertain writes.
+linkOpportunitySchema.index({ organizationId: 1, companyId: 1, 'submission.key': 1 }, { unique: true, partialFilterExpression: { 'submission.key': { $type: 'string' } } });
 
 export type LinkOpportunityDoc = InferSchemaType<typeof linkOpportunitySchema>;
 export const LinkOpportunity: Model<LinkOpportunityDoc> =

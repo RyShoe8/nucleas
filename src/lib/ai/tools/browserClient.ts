@@ -203,7 +203,11 @@ export async function browserObserve(
  * A call to the browser worker's interactive login (/login/*). Errors carry the worker's own short message
  * (timeouts, bad input); nothing from the page is included, and no request body is logged.
  */
-export async function browserWorkerCall<T>(path: '/signature/capture' | '/login/start' | '/login/frame' | '/login/input' | '/login/finish' | '/login/cancel' | '/admin/inspect' | '/admin/fill' | '/admin/intake', body: Record<string, unknown>, options: { signal?: AbortSignal; fetcher?: typeof fetch; timeoutMs?: number } = {}): Promise<T> {
+export class BrowserWorkerError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = 'BrowserWorkerError'; }
+}
+
+export async function browserWorkerCall<T>(path: '/signature/capture' | '/login/start' | '/login/frame' | '/login/input' | '/login/finish' | '/login/cancel' | '/admin/inspect' | '/admin/fill' | '/admin/intake' | '/submissions/listing', body: Record<string, unknown>, options: { signal?: AbortSignal; fetcher?: typeof fetch; timeoutMs?: number } = {}): Promise<T> {
   if (!isBrowserWorkerConfigured()) throw new Error('Browser worker is not configured.');
   const workerUrl = assertSafePublicHttpsUrl(`${process.env.NUCLEAS_BROWSER_WORKER_URL!.replace(/\/+$/, '')}${path}`);
   const controller = new AbortController();
@@ -220,7 +224,7 @@ export async function browserWorkerCall<T>(path: '/signature/capture' | '/login/
       body: JSON.stringify(body),
     });
     const parsed = (await response.json().catch(() => ({}))) as T & { error?: string };
-    if (!response.ok) throw new Error(typeof parsed.error === 'string' ? parsed.error : 'The browser worker could not do that (is it up to date?).');
+    if (!response.ok) throw new BrowserWorkerError(typeof parsed.error === 'string' ? parsed.error : 'The browser worker could not do that (is it up to date?).', response.status);
     return parsed;
   } finally {
     clearTimeout(timeout);

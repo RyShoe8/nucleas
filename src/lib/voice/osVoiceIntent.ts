@@ -13,7 +13,7 @@ const destinations: Record<string, { moduleId: string; section?: string; tool?: 
     overview: { moduleId: 'company', section: 'overview' }, analytics: { moduleId: 'company', section: 'overview' },
     revenue: { moduleId: 'company', section: 'overview' }, performance: { moduleId: 'company', section: 'overview' },
     people: { moduleId: 'company', section: 'people' }, team: { moduleId: 'company', section: 'people' },
-    library: { moduleId: 'company', section: 'library' }, connections: { moduleId: 'company', section: 'connections' },
+    library: { moduleId: 'company', section: 'library' }, 'company settings': { moduleId: 'company', section: 'settings' }, 'company knowledge': { moduleId: 'company', section: 'about' }, connections: { moduleId: 'company', section: 'connections' },
     integrations: { moduleId: 'company', section: 'connections' },
     marketing: { moduleId: 'marketing' }, growth: { moduleId: 'growth' }, content: { moduleId: 'content' },
     'brand voice': { moduleId: 'brand-voice' }, building: { moduleId: 'building' }, code: { moduleId: 'building' },
@@ -88,7 +88,7 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
     if (moduleId === 'company' && !company) { deps.open('companies'); return { success: true, message: 'Choose a company to open its workspace.' }; }
     deps.open(moduleId, {
         ...(companyScoped && company ? { companyId: company.id, companyName: company.name } : {}),
-        ...(moduleId === 'company' && ['overview', 'work', 'people', 'library', 'connections'].includes(s.section) ? { section: s.section } : {}),
+        ...(moduleId === 'company' && ['overview', 'work', 'people', 'library', 'connections', 'settings', 'about'].includes(s.section) ? { section: s.section } : {}),
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
         ...(moduleId === 'work' && s.create === '1' ? { create: '1' } : {}),
         ...(moduleId === 'tools' && ['screenshot', 'recording', 'recent'].includes(s.tool) ? { tool: s.tool } : {}),

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 import JobCard, { jobFacts, type JobView } from './JobCard';
 
 function render(headerShownAbove: boolean, overrides: Partial<JobView> = {}) {
@@ -18,20 +19,20 @@ const count = (html: string, text: string) => html.split(text).length - 1;
 describe('the job card header', () => {
   it('shows the name when nothing above it does', () => {
     expect(count(render(false), 'Tailnote signature spotlight')).toBeGreaterThan(0);
-    expect(render(false)).toContain('Rename responsibility');
+    expect(render(false)).toContain('Work settings');
   });
 
-  it('does not repeat the name when the row above shows it, and can still be renamed', () => {
+  it('uses the same detail navigation from a legacy job entry point', () => {
     const html = render(true);
     expect(html).not.toContain('font-medium leading-snug');
-    expect(html).toContain('Rename responsibility');
+    expect(html).toContain('Work settings');
     expect(html).toContain('Schedule');
     expect(html).not.toContain('Company</dt>');
   });
 
   it('still says when a dry run failed, which the row above does not', () => {
     const failed = render(true, { status: 'proposed', runs: [{ id: 'r', status: 'failed', dryRun: true, createdAt: '2026-11-05T00:00:00Z' }] } as never);
-    expect(failed).toContain('Dry run failed');
+    expect(failed).toContain('Blocked');
   });
 
   it('labels each detail instead of running them together', () => {
@@ -52,9 +53,10 @@ describe('the job card header', () => {
     expect(jobFacts(base as unknown as JobView, { showCompany: false }).find((fact) => fact.label === 'Spent this month')?.value).toBe('$3.00');
   });
 
-  it('draws the rename icon as an icon, centred in its button', () => {
+  it('does not put secondary settings controls in front of the result', () => {
     const html = render(true);
-    expect(html).not.toContain('✎');
-    expect(html).toMatch(/inline-flex h-6 w-6[^"]*items-center justify-center/);
+    expect(html).not.toContain('Job name');
+    expect(html).not.toContain('Monthly AI budget in dollars');
+    expect(html).toContain('Evidence &amp; history');
   });
 });

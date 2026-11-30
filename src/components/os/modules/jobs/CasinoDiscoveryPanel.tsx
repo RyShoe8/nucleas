@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import type { CasinoResearch } from '@/lib/casinoDiscovery/schema';
 import ReadyPostCard from './publishing/ReadyPostCard';
 type Candidate={id:string;name:string;domain:string;status:string;research:CasinoResearch;sources:string[];blockers:string[];note:string;error:string|null;siteUrl:string|null;decidedAt:string|null;social?:{social_states:Record<string,string>;social_errors:Record<string,string>}|null};

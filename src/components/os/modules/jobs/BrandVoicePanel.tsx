@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 
 type Voice = { persona: string; examples: string; status: 'draft' | 'approved'; revision: number; sources: string[] };
 const EMPTY: Voice = { persona: '', examples: '', status: 'draft', revision: 0, sources: [] };

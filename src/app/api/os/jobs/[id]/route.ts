@@ -14,6 +14,7 @@ import {
   pauseJob,
   renameJob,
   setJobCompletion,
+  setLinkBuildingSettings,
   publishingAction,
   rejectJob,
   resumeJob,
@@ -22,6 +23,8 @@ import {
   type ActionResult,
 } from '@/lib/jobs/jobs';
 import { updateLinkOpportunity, verifyLinkOpportunity, viewerOwnsOpportunity } from '@/lib/jobs/linkOpportunities';
+import { editWorkResult } from '@/lib/jobs/resultEdits';
+import { executeLinkSubmission, requestLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 
 export const dynamic = 'force-dynamic';
 // Runs and redesigns continue after the response.
@@ -70,6 +73,8 @@ async function performAction(request: NextRequest, { params }: Context) {
     completion?: unknown;
     monthlyBudgetUsd?: unknown;
     runId?: unknown;
+    revision?: unknown;
+    changes?: unknown;
     note?: unknown;
     opportunityId?: unknown;
     status?: unknown;
@@ -78,7 +83,7 @@ async function performAction(request: NextRequest, { params }: Context) {
     postedUrl?: unknown;
     settings?: unknown;
     title?: unknown;
-    instructions?: unknown;
+    instructions?: unknown; schedule?: unknown;
     body?: unknown;
   };
   const note = typeof body.note === 'string' ? body.note : undefined;
@@ -107,14 +112,29 @@ async function performAction(request: NextRequest, { params }: Context) {
       break;
     case 'accept_run':
     case 'reject_run':
-      result = await decideRun(viewer, id, typeof body.runId === 'string' ? body.runId : '', body.action === 'accept_run' ? 'accept' : 'reject', note);
+      result = await decideRun(viewer, id, typeof body.runId === 'string' ? body.runId : '', body.action === 'accept_run' ? 'accept' : 'reject', note, typeof body.revision === 'number' && Number.isSafeInteger(body.revision) && body.revision >= 0 ? body.revision : undefined);
+      break;
+    case 'edit_result':
+      result = await editWorkResult(viewer, id, body);
       break;
     case 'edit_work':
-      result = await editResponsibility(viewer, id, { title: body.title, instructions: body.instructions });
+      result = await editResponsibility(viewer, id, { title: body.title, instructions: body.instructions, schedule: body.schedule });
       break;
     case 'completion':
       result = await setJobCompletion(viewer, id, body.completion);
       break;
+    case 'link_building_settings':
+      result = await setLinkBuildingSettings(viewer, id, body.settings);
+      break;
+    case 'submit_opportunity': {
+      const queued = await requestLinkSubmission(viewer, id, typeof body.opportunityId === 'string' ? body.opportunityId : '');
+      if (!queued.ok) return NextResponse.json({ error: queued.error }, { status: queued.status });
+      after(() => executeLinkSubmission(queued.opportunityId));
+      const job = await getJob(viewer, id);
+      if (!job) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
+      result = { ok: true, job };
+      break;
+    }
     case 'rename':
       result = await renameJob(viewer, id, body.title);
       break;

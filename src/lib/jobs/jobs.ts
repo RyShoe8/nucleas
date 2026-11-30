@@ -1,3 +1,4 @@
+import { resultRevisionMatch } from '@/lib/work/resultDraft';
 import { withWorkBudget, WorkBudgetUnavailable } from '@/lib/work/budgets';
 import { WorkBudget } from '@/lib/models/WorkBudget';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
@@ -25,6 +26,7 @@ import { executeJobRun, monthSpendMicros } from './runner';
 import { DELIVERY_LABEL, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
 import { nextScheduledAt } from './schedule';
 import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
+import { DEFAULT_LINK_SETTINGS, type LinkBuildingSettings } from './linkSettings';
 import { signatureOutreachDesign } from './templates/signatureOutreach';
 import { seoBriefConfigSchema, seoBriefDesign } from './templates/seoBrief';
 import { approvedSeoBrief, saveGeneratedSeoBrief } from './seoBriefs';
@@ -50,6 +52,8 @@ const OPEN: JobStatus[] = ['designing', 'needs_answers', 'proposed', 'testing', 
 const STUCK_MS = 20 * 60 * 1000;
 
 export interface JobRunView {
+  editorRevision?: number;
+  editHistory?: ({ revision: number; output: JobRunOutput; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
   quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
   adminDraftLinks?: string[];
   id: string;
@@ -72,6 +76,7 @@ export interface JobRunView {
 }
 
 export interface JobView {
+  responsibilityId?: string;
   assignedMemberId?: string;
   ownerName?: string;
   workAgreement?: import('@/lib/work/agreements').WorkAgreement;
@@ -91,6 +96,7 @@ export interface JobView {
   design: JobDesign | null;
   answers: Record<string, { option?: string; text?: string }>;
   completion: 'review' | 'automatic' | null;
+  linkBuilding?: LinkBuildingSettings;
   level: CostLevel | null;
   monthlyBudgetMicros: number;
   spentThisMonthMicros: number;
@@ -128,6 +134,7 @@ type JobLean = {
   design?: unknown;
   answers?: Record<string, { option?: string; text?: string }>;
   completion?: 'review' | 'automatic';
+  linkBuilding?: LinkBuildingSettings & { enabledAt?: Date };
   level?: CostLevel;
   monthlyBudgetMicros?: number;
   designCostMicros?: number;
@@ -153,6 +160,8 @@ type RunLean = {
   progress?: string[];
   progressState?: { stage: JobRunProgressStage; label: string; percent: number; updatedAt: Date };
   output?: JobRunOutput;
+  editorRevision?: number;
+  editHistory?: (Omit<NonNullable<JobRunView['editHistory']>[number], 'editedAt'> & { editedAt: Date })[];
   issues?: RecordIssue[];
   review?: { verdict: 'pass' | 'fail'; notes: string; model: string };
   costMicros?: number;
@@ -162,7 +171,7 @@ type RunLean = {
   error?: string;
 };
 
-function runView(r: RunLean): JobRunView {
+function runView(r: RunLean, includeHistory = false): JobRunView {
   const terminal = r.status !== 'running';
   const fallbackLabel = r.status === 'needs_review' ? 'Ready for review' : r.status === 'completed' ? 'Complete' : r.status === 'failed' ? 'Stopped' : r.status === 'rejected' ? 'Rejected' : r.progress?.at(-1) ?? 'Starting';
   const progressState = r.progressState ?? { stage: terminal ? 'complete' : 'preparing', label: fallbackLabel, percent: terminal ? 100 : 5, updatedAt: r.finishedAt ?? r.startedAt };
@@ -178,6 +187,8 @@ function runView(r: RunLean): JobRunView {
     progress: r.progress ?? [],
     progressState: { ...progressState, updatedAt: progressState.updatedAt.toISOString() },
     output: r.output ?? null,
+    editorRevision: r.editorRevision ?? 0,
+    editHistory: includeHistory ? r.editHistory?.map(h => ({ revision: h.revision, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality, editedAt: new Date(h.editedAt).toISOString() })) : undefined,
     quality: r.quality,
     issues: r.issues ?? [],
     review: r.review?.verdict ? r.review : null,
@@ -200,10 +211,11 @@ async function monthSpendByJob(ids: Types.ObjectId[]): Promise<Map<string, numbe
   return new Map(rows.map((row) => [String(row._id), row.total]));
 }
 
-async function toView(job: JobLean, company: { name: string; subreddit?: string }, canManage: boolean, runs: RunLean[], runSpendMicros?: number, focus?: {deliveryId?:string;opportunityId?:string}): Promise<JobView> {
+async function toView(job: JobLean, company: { name: string; subreddit?: string }, canManage: boolean, runs: RunLean[], runSpendMicros?: number, focus?: {deliveryId?:string;opportunityId?:string}, includeHistory = false): Promise<JobView> {
   const parsed = jobDesignSchema.safeParse(job.design);
   const design = parsed.success ? parsed.data : null;
   return {
+    responsibilityId: job.responsibilityId ? String(job.responsibilityId) : undefined,
     workAgreement: job.workAgreement,
     ownerName: job.ownerName,
     assignedMemberId: job.assignedMemberId ? String(job.assignedMemberId) : undefined,
@@ -220,6 +232,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     design,
     answers: job.answers ?? {},
     completion: job.completion ?? null,
+    ...(design?.skill === 'link_building' ? { linkBuilding: { submission: job.linkBuilding?.submission ?? 'manual', listings: job.linkBuilding?.listings ?? 'free_only' } } : {}),
     level: job.level ?? null,
     monthlyBudgetMicros: job.monthlyBudgetMicros ?? 0,
     spentThisMonthMicros: (runSpendMicros ?? (await monthSpendMicros(job._id))) + (job.createdAt >= new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)) ? job.designCostMicros ?? 0 : 0),
@@ -230,7 +243,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     lastRunAt: job.lastRunAt?.toISOString() ?? null,
     nextRunAt: job.nextRunAt?.toISOString() ?? null,
     error: job.error ?? null,
-    runs: runs.map(runView),
+    runs: runs.map(r => runView(r, includeHistory)),
     canManage,
     // One job's extras failing to load must not take the whole Work list down with it.
     opportunities: design?.skill === 'link_building' ? await listLinkOpportunities(job._id,focus?.opportunityId).catch((error: unknown) => { console.error('[jobs] link opportunities unavailable', { jobId: String(job._id), error }); return []; }) : [],
@@ -267,6 +280,7 @@ export async function listJobs(viewer: CompanyViewer, options: { includeClosed?:
   const [recent, spend, members] = await Promise.all([
     JobRun.aggregate<{ _id: Types.ObjectId; runs: RunLean[] }>([
       { $match: { jobId: { $in: ids } } },
+      { $project: { editHistory: 0 } },
       { $group: { _id: '$jobId', runs: { $topN: { n: 5, sortBy: { createdAt: -1 }, output: '$$ROOT' } } } },
     ]),
     monthSpendByJob(ids),
@@ -288,12 +302,20 @@ export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: str
   if (!job) return null;
   const profile = await getCompanyProfile(viewer, String(job.companyId));
   if (!profile) return null;
-  const runs = await JobRun.find({ jobId: job._id }).sort({ createdAt: -1 }).limit(20).lean<RunLean[]>();
+  const runs = await JobRun.find({ jobId: job._id }).sort({ createdAt: -1 }).limit(20).select('-editHistory').lean<RunLean[]>();
   if (focusRunId && Types.ObjectId.isValid(focusRunId) && !runs.some(r=>String(r._id)===focusRunId)) {
     const focus=await JobRun.findOne({_id:new Types.ObjectId(focusRunId),jobId:job._id,organizationId:viewer.organizationId}).lean<RunLean>();
-    if(focus)runs.unshift(focus);
+    if(focus)runs.push(focus);
   }
-  return toView(job, { name: profile.name, subreddit: profile.subreddit }, isCompanyManager(viewer), runs,undefined,focus);
+  const selected = runs.find(r => String(r._id) === focusRunId) ?? runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? runs[0];
+  if (selected && !selected.editHistory) {
+    const history = await JobRun.findById(selected._id).select('editHistory').lean();
+    selected.editHistory = history?.editHistory;
+  }
+  const primary = await CompanyTeam.findOne({ organizationId: viewer.organizationId, companyId: job.companyId, role: teamRoleFor(job) }).select('displayName identityName specialists').lean();
+  const specialist = primary?.specialists?.find(m => String(m._id) === String(job.assignedMemberId));
+  job.ownerName = specialist?.displayName || primary?.displayName || primary?.identityName || undefined;
+  return toView(job, { name: profile.name, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true);
 }
 
 // ---------- Designing ----------
@@ -455,8 +477,8 @@ async function managed(viewer: CompanyViewer, id: string, options: { anyMember?:
   return { ok: true, job };
 }
 
-async function done(viewer: CompanyViewer, id: string): Promise<ActionResult> {
-  const view = await getJob(viewer, id);
+async function done(viewer: CompanyViewer, id: string, runId?: string): Promise<ActionResult> {
+  const view = await getJob(viewer, id, runId);
   return view ? { ok: true, job: view } : { ok: false, status: 404, error: 'Job not found.' };
 }
 
@@ -548,7 +570,7 @@ export async function runNow(viewer: CompanyViewer, id: string): Promise<ActionR
 }
 
 /** Accepts or rejects a run that is waiting for review. Accepting the dry run readies the job. */
-export async function decideRun(viewer: CompanyViewer, jobId: string, runId: string, decision: 'accept' | 'reject', note?: string): Promise<ActionResult> {
+export async function decideRun(viewer: CompanyViewer, jobId: string, runId: string, decision: 'accept' | 'reject', note?: string, expectedRevision?: number): Promise<ActionResult> {
   const found = await managed(viewer, jobId);
   if (!found.ok) return found;
   if (!Types.ObjectId.isValid(runId)) return { ok: false, status: 404, error: 'Run not found.' };
@@ -560,7 +582,7 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
       note = `Frugal Gambler admin: ${links.join(' ')}`;
       if (pending.status === 'completed') {
         await JobRun.updateOne({ _id: pending._id }, { $set: { decisionNote: note } });
-        return done(viewer, jobId);
+        return done(viewer, jobId, runId);
       }
     } catch (error) { return { ok: false, status: 409, error: error instanceof Error ? error.message : 'Admin import failed. Retry this result.' }; }
   }
@@ -571,11 +593,11 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
     catch { return { ok: false, status: 400, error: 'This result is not a valid brand profile. Reject it and retry with more writing samples.' }; }
   }
   const run = await JobRun.findOneAndUpdate(
-    { _id: new Types.ObjectId(runId), jobId: found.job._id, status: 'needs_review' },
+    { _id: new Types.ObjectId(runId), jobId: found.job._id, status: 'needs_review', ...resultRevisionMatch(expectedRevision ?? 0) },
     { $set: { status: decision === 'accept' ? 'completed' : 'rejected', decidedByUserId: new Types.ObjectId(viewer.userId), ...(note ? { decisionNote: note.slice(0, 500) } : {}) } },
     { new: true }
   ).lean<RunLean>();
-  if (!run) return { ok: false, status: 409, error: 'That run is not waiting for review.' };
+  if (!run) return { ok: false, status: 409, error: 'This result changed or is no longer waiting for review. Refresh and review its current version.' };
   await bulkDecideRunOpportunities(run._id, decision, viewer, note);
   const design = jobDesignSchema.safeParse(found.job.design);
   if (decision === 'accept' && design.success && design.data.skill === 'brand_voice' && run.output) {
@@ -613,7 +635,7 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
   } else {
     await Job.updateOne({ _id: found.job._id }, { $push: { events: event(viewer, decision === 'accept' ? 'run_accepted' : 'run_rejected', note) } });
   }
-  return done(viewer, jobId);
+  return done(viewer, jobId, runId);
 }
 
 /** Renames a job (the name shown in lists and on its card). It changes nothing about what the job does. */
@@ -624,6 +646,25 @@ export async function renameJob(viewer: CompanyViewer, id: string, title: unknow
   if (name.length < 3 || name.length > 120) return { ok: false, status: 400, error: 'Give the job a name of 3 to 120 characters.' };
   if (!found.job.design) return { ok: false, status: 409, error: 'This job has no design yet, so it has no name to change.' };
   await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId }, { $set: { 'design.title': name }, $push: { events: event(viewer, 'renamed', name) } });
+  return done(viewer, id);
+}
+
+/** Research cost scope and submission authorization are separate from result approval. */
+export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string, input: unknown): Promise<ActionResult> {
+  const found = await managed(viewer, id);
+  if (!found.ok) return found;
+  if ((found.job.design as { skill?: string })?.skill !== 'link_building') return { ok: false, status: 400, error: 'These settings apply to link building only.' };
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, status: 400, error: 'Choose valid link-building settings.' };
+  const raw = input as Partial<LinkBuildingSettings>;
+  if (raw.submission !== undefined && !['manual', 'automatic'].includes(raw.submission) || raw.listings !== undefined && !['free_only', 'include_paid'].includes(raw.listings) || raw.submission === undefined && raw.listings === undefined) return { ok: false, status: 400, error: 'Choose manual or automatic submission, and free-only or including paid listings.' };
+  const current = found.job.linkBuilding ?? DEFAULT_LINK_SETTINGS;
+  const next = { submission: raw.submission ?? current.submission, listings: raw.listings ?? current.listings };
+  const enabledAt = next.submission === 'automatic' ? found.job.linkBuilding?.enabledAt ?? new Date() : undefined;
+  const saved = await Job.updateOne({ _id: found.job._id, updatedAt: found.job.updatedAt }, {
+    $set: { linkBuilding: { submission: next.submission, listings: next.listings, ...(enabledAt ? { enabledAt } : {}) } },
+    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}. Payments remain manual.`) },
+  });
+  if (!saved.modifiedCount) return { ok: false, status: 409, error: 'This responsibility changed. Refresh and try again.' };
   return done(viewer, id);
 }
 
@@ -640,21 +681,29 @@ export async function setJobCompletion(viewer: CompanyViewer, id: string, comple
 }
 
 /** Editing the brief invalidates approval, but never rewrites historical results. */
-export async function editResponsibility(viewer: CompanyViewer, id: string, input: { title?: unknown; instructions?: unknown }): Promise<ActionResult> {
+export async function editResponsibility(viewer: CompanyViewer, id: string, input: { title?: unknown; instructions?: unknown; schedule?: unknown }): Promise<ActionResult> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
   const parsed = jobDesignSchema.safeParse(found.job.design);
   if (!parsed.success) return { ok: false, status: 409, error: 'Wait for the first plan before editing this responsibility.' };
   if (parsed.data.skill === 'social_publish' || parsed.data.skill === 'property_overview') return { ok: false, status: 409, error: 'Use this responsibility’s source and publishing settings to edit its configuration.' };
-  const changed = jobDesignSchema.safeParse({ ...parsed.data, title: input.title, instructions: input.instructions });
+  const changed = jobDesignSchema.safeParse({ ...parsed.data, title: input.title, instructions: input.instructions, schedule: manualArtifact(parsed.data.skill) || found.job.responsibilityId ? { kind: 'once' } : input.schedule ?? parsed.data.schedule });
   if (!changed.success) return { ok: false, status: 400, error: changed.error.issues[0].message };
+  if (input.schedule !== undefined && changed.data.schedule.kind !== 'once') {
+    const schedule = changed.data.schedule;
+    if (schedule.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time)) return { ok: false, status: 400, error: 'Choose a valid local time.' };
+    if (schedule.kind === 'weekly' && !schedule.weekdays?.length && schedule.weekday === undefined) return { ok: false, status: 400, error: 'Choose at least one weekday.' };
+    try { if (!schedule.timezone) throw Error(); new Intl.DateTimeFormat('en', { timeZone: schedule.timezone }); }
+    catch { return { ok: false, status: 400, error: 'Choose a valid timezone.' }; }
+  }
+
   const result = await aiTransaction(async session => {
     const current = await Job.findOne({ _id: found.job._id, organizationId: viewer.organizationId }).session(session).lean();
     if (!current || !['proposed', 'ready', 'active', 'paused', 'done', 'failed'].includes(current.status)) return false;
     const pending = await JobRun.exists({ jobId: current._id, status: { $in: ['running', 'needs_review'] } }).session(session);
     if (pending) return false;
     const update = await Job.updateOne({ _id: current._id, updatedAt: found.job.updatedAt }, {
-      $set: { design: changed.data, status: 'proposed' },
+      $set: { design: changed.data, status: 'proposed', ...(current.workAgreement && !current.responsibilityId ? { 'workAgreement.schedule': changed.data.schedule, 'workAgreement.mode': changed.data.schedule.kind === 'once' ? 'once' : 'repeating' } : {}) },
       $unset: { nextRunAt: '', completion: '', completedAt: '', error: '', teamAdvice: '' },
       $push: { events: event(viewer, 'responsibility_edited', 'Brief edited. New approval and dry run required; historical results retained.') },
     }, { session });

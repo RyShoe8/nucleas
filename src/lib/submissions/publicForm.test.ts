@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { preparePublicForm, submissionConfirmation, type PublicForm, type PublicSubmissionInput } from './publicForm';
+
+const input: PublicSubmissionInput = { url: 'https://directory.org/add', targetUrl: 'https://business.org/', companyName: 'Business', description: 'A factual description.', fields: [] };
+const form: PublicForm = { selector: 'form', action: 'https://directory.org/submit', method: 'post', button: 'button', text: 'Submit your website. Free listing.', blocked: [], fields: [
+    { label: 'Company name', name: 'company', type: 'text', selector: '#name', required: true, options: [] },
+    { label: 'Website', name: 'website', type: 'url', selector: '#url', required: true, options: [] },
+    { label: 'Description', name: 'description', type: 'textarea', selector: '#description', required: true, options: [] },
+] };
+
+describe('public listing submission checks', () => {
+    it('fills only known business details and maps exact choice labels', () => {
+        const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Category', name: 'category', type: 'select', selector: '#category', required: true, options: [{ label: 'Business tools', value: 'tools' }] }] }, { ...input, fields: [{ label: 'Category', value: 'Business tools' }] });
+        expect(prepared.problems).toEqual([]);
+        expect(prepared.values.map(field => field.value)).toEqual(['Business', input.targetUrl, input.description, 'tools']);
+    });
+    it('does not guess a person, contact email or a choice', () => {
+        const fields = [...form.fields, { label: 'Your name', name: 'name', selector: '#person', type: 'text', required: true, options: [] }, { label: 'Contact', name: 'email', selector: '#email', type: 'email', required: true, options: [] }];
+        expect(preparePublicForm({ ...form, fields }, input).problems).toHaveLength(2);
+    });
+    it('hands consent, files, passwords, CAPTCHA and payments back to a person', () => {
+        for (const type of ['password', 'checkbox', 'radio', 'file']) expect(preparePublicForm({ ...form, fields: [...form.fields, { label: type, name: type, selector: '#control', type, required: false, options: [] }] }, input).problems.join(' ')).toContain('requires a person');
+        expect(preparePublicForm({ ...form, blocked: ['CAPTCHA'] }, input).problems).toContain('CAPTCHA');
+        expect(preparePublicForm({ ...form, text: 'Free listing trial. Payment required: $29' }, input).problems.join(' ')).toContain('payment step');
+        expect(preparePublicForm({ ...form, action: 'https://directory.org/checkout' }, input).problems.join(' ')).toContain('purchase');
+    });
+    it('rejects cross-site destinations, GET forms, ambiguous options and no link field', () => {
+        expect(preparePublicForm({ ...form, action: 'https://other.org/add' }, input).problems).not.toHaveLength(0);
+        expect(preparePublicForm({ ...form, method: 'get' }, input).problems).not.toHaveLength(0);
+        expect(preparePublicForm({ ...form, fields: form.fields.filter(field => field.type !== 'url') }, input).problems).toContain('The form has no verified company website field.');
+    });
+    it('requires a new confirmation; a click or old success text is not proof', () => {
+        expect(submissionConfirmation('Add your listing', 'Your listing has been submitted for review.')).toBe('Your listing has been submitted');
+        expect(submissionConfirmation('Submission received', 'Submission received')).toBeNull();
+        expect(submissionConfirmation('', 'Something went wrong. Please try again.')).toBeNull();
+    });
+});

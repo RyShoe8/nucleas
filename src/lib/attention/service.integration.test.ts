@@ -11,6 +11,7 @@ import {AttentionPreference} from '@/lib/models/AttentionPreference';
 import User from '@/lib/models/User';
 import {CompanyTeam} from '@/lib/models/CompanyTeam';
 import {Job,JobRun} from '@/lib/models/Job';
+import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
 import {PublishDelivery} from '@/lib/models/Publishing';
 import Employee from '@/lib/models/Employee';
 import {companyAssignments,availableReviewers,ensureEmployeeIdentity} from '@/lib/companies/teamAssignments';
@@ -38,6 +39,15 @@ it('routes every outstanding run to the assigned human, with no history display 
  const items=await attentionFor(colleague);expect(items).toHaveLength(25);expect(items.every(i=>i.employeeName==='Growth editor')).toBe(true);
  expect(JSON.parse(new URL(items[0].href).searchParams.get('payload')!).runId).toBe(String(runs[0]._id));
  await JobRun.updateMany({jobId:job._id},{$set:{status:'completed'}});expect(await attentionFor(colleague)).toEqual([]);
+});
+it('notifies about manual and uncertain submissions, not submissions still in flight',async()=>{
+ const job=await createJob();
+ await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:new Types.ObjectId(),fingerprint:'link',opportunityUrl:'https://directory.org/add',status:'approved',values:{},submission:{state:'queued'}});
+ expect(await attentionFor(owner)).toEqual([]);
+ await LinkOpportunity.updateMany({jobId:job._id},{$set:{'submission.state':'manual'}});
+ expect((await attentionFor(owner))[0]?.detail).toMatch(/prepared link submission/i);
+ await LinkOpportunity.updateMany({jobId:job._id},{$set:{'submission.state':'uncertain'}});
+ expect((await attentionFor(owner))[0]?.detail).toMatch(/received the listing/i);
 });
 it('never leaks another organization or inaccessible company through assignments or links',async()=>{
  const job=await createJob({status:'proposed'});

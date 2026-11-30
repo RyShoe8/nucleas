@@ -1,3 +1,8 @@
+import { editResponsibility } from './jobs';
+import { NextRequest } from 'next/server';
+import { GET as runHistory } from '@/app/api/os/jobs/[id]/runs/route';
+vi.mock('@/lib/companies/osRouteContext', () => ({ requireCompanyViewer: async () => admin }));
+import { editWorkResult } from './resultEdits';
 import { PublishItem, PublishDelivery } from '@/lib/models/Publishing';
 import { WorkBudget } from '@/lib/models/WorkBudget';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,6 +61,7 @@ import { replaceCompanyOverview } from '@/lib/propertyOverview/storage';
 import { claimJobRunExecution, heartbeatJobRun, initialRunLease, nextQueuedRunId, queueIfBusy, wakeJobQueue } from './runLifecycle';
 import { updateMarketingPlan } from './marketingPlans';
 import { ResearchEvidence } from './researchEvidence';
+import { setLinkBuildingSettings } from './jobs';
 import { setCompanyArchived } from '@/lib/companies/archive';
 
 let replica: MongoMemoryReplSet;
@@ -145,6 +151,17 @@ async function proposed(design: JobDesign = DESIGN) {
 }
 
 describe('ongoing job settings', () => {
+  it('saves link cost and submission policies independently, preserving defaults and requiring management access', async () => {
+    const record = await Job.create({ organizationId: org, companyId: new Types.ObjectId(companyId), createdByUserId: new Types.ObjectId(admin.userId), request: 'Find relevant listings', status: 'active', design: { ...DESIGN, skill: 'link_building' } });
+    expect((await getJob(admin, String(record._id)))?.linkBuilding).toEqual({ submission: 'manual', listings: 'free_only' });
+    expect(await setLinkBuildingSettings(member, String(record._id), { listings: 'include_paid' })).toMatchObject({ ok: false, status: 403 });
+    expect(await setLinkBuildingSettings(admin, String(record._id), { listings: 'include_paid' })).toMatchObject({ ok: true, job: { linkBuilding: { submission: 'manual', listings: 'include_paid' } } });
+    expect(await setLinkBuildingSettings(admin, String(record._id), { submission: 'automatic' })).toMatchObject({ ok: true, job: { linkBuilding: { submission: 'automatic', listings: 'include_paid' } } });
+    expect((await Job.findById(record._id).lean())?.linkBuilding?.enabledAt).toBeInstanceOf(Date);
+    expect(await setLinkBuildingSettings(admin, String(record._id), { submission: 'pay_any_price' })).toMatchObject({ ok: false, status: 400 });
+    await setLinkBuildingSettings(admin, String(record._id), { submission: 'manual' });
+    expect((await Job.findById(record._id).lean())?.linkBuilding?.enabledAt).toBeUndefined();
+  });
   it('retains deep review when an ongoing responsibility compiles to a one-time research job', async () => {
     const job = await proposed();
     const responsibilityId = new Types.ObjectId();
@@ -172,7 +189,9 @@ describe('ongoing job settings', () => {
     const runs=await JobRun.insertMany(Array.from({length:25},(_,i)=>({organizationId:org,companyId,jobId:job.id,status:'needs_review',startedAt:new Date(),createdAt:new Date(100000+i*1000)})));
     const id=String(runs[0]._id);
     expect((await getJob(admin,job.id))!.runs.some(r=>r.id===id)).toBe(false);
-    expect((await getJob(admin,job.id,id))!.runs[0].id).toBe(id);
+    const focused = (await getJob(admin,job.id,id))!;
+    expect(focused.runs.some(r => r.id === id)).toBe(true);
+    expect(focused.runs[0].id).toBe(String(runs[24]._id));
     const foreign=await JobRun.create({organizationId:org,companyId,jobId:new Types.ObjectId(),status:'needs_review',startedAt:new Date()});
     expect((await getJob(admin,job.id,String(foreign._id)))!.runs.some(r=>r.id===String(foreign._id))).toBe(false);
     expect(await getJob({...admin,organizationId:new Types.ObjectId()},job.id,id)).toBeNull();
@@ -1438,5 +1457,68 @@ describe('real runs', () => {
     expect(await archiveJob(admin, job.id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('still active') });
     await JobRun.updateOne({ _id: approved.dryRunId }, { $set: { status: 'failed', error: 'Previous deployment timed out.', finishedAt: new Date() } });
     expect(await archiveJob(admin, job.id)).toMatchObject({ ok: true, job: { status: 'archived' } });
+  });
+});
+
+
+describe('shared work result editing', () => {
+  async function editable() {
+    const job = await Job.create({ organizationId: org, companyId, createdByUserId: admin.userId, request: 'Prepare a sourced draft', status: 'active', design: DESIGN });
+    const run = await JobRun.create({ organizationId: org, companyId, jobId: job._id, status: 'needs_review', startedAt: new Date(), output: JSON.parse(GOOD), issues: [], review: { verdict: 'pass', notes: 'Original review', model: 'review-model' } });
+    return { jobId: String(job._id), runId: String(run._id), revision: 0, changes: [{ record: 0, field: 'name', value: 'Edited Deadlock draft' }] };
+  }
+  it('retains sources and original review, invalidates old review, and binds approval to the saved revision', async () => {
+    const edit = await editable();
+    expect(await editWorkResult(admin, edit.jobId, edit)).toMatchObject({ ok: true });
+    const run = await JobRun.findById(edit.runId).lean();
+    expect(run?.editorRevision).toBe(1);
+    expect(run?.output.records[0].sources).toEqual(JSON.parse(GOOD).records[0].sources);
+    expect(run?.editHistory[0]).toMatchObject({ revision: 0, review: { verdict: 'pass', notes: 'Original review' } });
+    expect(run?.review?.verdict).toBe('fail');
+    expect(await editWorkResult(admin, edit.jobId, edit)).toMatchObject({ ok: false, status: 409 });
+    expect(await decideRun(admin, edit.jobId, edit.runId, 'accept', undefined, 0)).toMatchObject({ ok: false, status: 409 });
+    expect(await decideRun(admin, edit.jobId, edit.runId, 'accept', undefined, 1)).toMatchObject({ ok: true });
+    expect((await JobRun.findById(edit.runId).lean())?.status).toBe('completed');
+  });
+  it('rejects foreign organizations, nonmanagers, invented fields, and invalid required values', async () => {
+    const edit = await editable();
+    expect(await editWorkResult({ ...admin, organizationId: new Types.ObjectId() }, edit.jobId, edit)).toMatchObject({ ok: false, status: 404 });
+    expect(await editWorkResult(member, edit.jobId, edit)).toMatchObject({ ok: false, status: 403 });
+    expect(await editWorkResult(admin, edit.jobId, { ...edit, changes: [{ record: 0, field: 'sources', value: 'invented' }] })).toMatchObject({ ok: false, status: 400 });
+    expect(await editWorkResult(admin, edit.jobId, { ...edit, changes: [{ record: 0, field: 'name', value: '' }] })).toMatchObject({ ok: false, status: 400 });
+    expect((await JobRun.findById(edit.runId).lean())?.editorRevision).toBe(0);
+  });
+  it('allows only one concurrent save and preserves historical result identity after a decision', async () => {
+    const edit = await editable();
+    const outcomes = await Promise.all([editWorkResult(admin, edit.jobId, edit), editWorkResult(admin, edit.jobId, edit)]);
+    expect(outcomes.filter(o => o.ok)).toHaveLength(1);
+    expect(outcomes.filter(o => !o.ok && o.status === 409)).toHaveLength(1);
+    for (let i = 0; i < 7; i++) await JobRun.create({ organizationId: org, companyId, jobId: edit.jobId, status: 'completed', startedAt: new Date(Date.now() + i * 1000) });
+    const decision = await decideRun(admin, edit.jobId, edit.runId, 'reject', 'Keep the current version', 1);
+    expect(decision.ok && decision.job.runs.some(r => r.id === edit.runId && r.status === 'rejected')).toBe(true);
+    const list = await listJobs(admin, { companyId });
+    expect(list.flatMap(j => j.runs).every(r => r.editHistory === undefined)).toBe(true);
+  });
+});
+
+
+describe('work settings and history', () => {
+  it('requires renewed approval for a changed schedule and validates local time', async () => {
+    const record = await Job.create({ organizationId: org, companyId, createdByUserId: admin.userId, request: 'Prepare a sourced draft', status: 'active', design: DESIGN, nextRunAt: new Date() });
+    const change = { title: DESIGN.title, instructions: DESIGN.instructions, schedule: { kind: 'weekly', weekdays: [1,3,5], time: '09:00', timezone: 'America/Chicago' } };
+    expect(await editResponsibility(admin, String(record._id), { ...change, schedule: { ...change.schedule, time: '99:99' } })).toMatchObject({ ok: false, status: 400 });
+    expect(await editResponsibility(admin, String(record._id), change)).toMatchObject({ ok: true, job: { status: 'proposed', nextRunAt: null, design: { schedule: change.schedule } } });
+  });
+  it('paginates all run history without returning full outputs or another organization’s records', async () => {
+    const record = await Job.create({ organizationId: org, companyId, createdByUserId: admin.userId, request: 'Read history', status: 'active', design: DESIGN });
+    await JobRun.insertMany(Array.from({ length: 25 }, () => ({ organizationId: org, companyId, jobId: record._id, status: 'completed', startedAt: new Date(), output: JSON.parse(GOOD) })));
+    await JobRun.create({ organizationId: new Types.ObjectId(), companyId, jobId: record._id, status: 'completed', startedAt: new Date(), output: { summary: 'Foreign result' } });
+    const context = { params: Promise.resolve({ id: String(record._id) }) };
+    const first = await (await runHistory(new NextRequest(`http://localhost/api/os/jobs/${record._id}/runs`), context)).json();
+    expect(first.runs).toHaveLength(20); expect(first.runs[0]).not.toHaveProperty('output');
+    const second = await (await runHistory(new NextRequest(`http://localhost/api/os/jobs/${record._id}/runs?before=${first.next}`), context)).json();
+    expect(second.runs).toHaveLength(5); expect(second.next).toBeNull();
+    expect(new Set([...first.runs,...second.runs].map(r => r.id)).size).toBe(25);
+    expect(JSON.stringify(first)).not.toContain('Foreign result');
   });
 });

@@ -15,10 +15,10 @@ import { approveJob, executeJobRun, runDesign } from '@/lib/jobs/jobs';
 import { agreementBrief, workAgreementSchema, type WorkAgreement } from './agreements';
 import { targetRecheckTime } from './maintenance';
 
-export async function listResponsibilities(viewer: CompanyViewer, companyId?: string, includeClosed = false) {
+export async function listResponsibilities(viewer: CompanyViewer, companyId?: string, includeClosed = false, responsibilityId?: string) {
     const profiles = companyId ? [await getCompanyProfile(viewer, companyId)].filter(Boolean) : await listCompanyProfiles(viewer);
     const ids = profiles.map(p => new Types.ObjectId(p!.id));
-    const rows = await WorkResponsibility.find({ organizationId: viewer.organizationId, companyId: { $in: ids }, ...(!includeClosed ? { status: { $ne: 'archived' } } : {}) }).sort({ updatedAt: -1 }).lean();
+    const rows = await WorkResponsibility.find({ organizationId: viewer.organizationId, companyId: { $in: ids }, ...(responsibilityId ? { _id: responsibilityId } : {}), ...(!includeClosed ? { status: { $ne: 'archived' } } : {}) }).sort({ updatedAt: -1 }).lean();
     const budgets = await WorkBudget.find({ organizationId: viewer.organizationId, responsibilityId: { $in: rows.map(r => r._id) } }).lean();
     const itemCap = rows.length ? await readItemCapMicros(String(viewer.organizationId)) : 0;
     return rows.map(row => ({ ...row, ...summarizeWorkBudgets(budgets.filter(b => String(b.responsibilityId) === String(row._id))), effectiveUnitBudgetMicros: Math.min(row.unitBudgetMicros, itemCap), id: String(row._id), companyId: String(row.companyId), companyName: profiles.find(p => p!.id === String(row.companyId))?.name, canManage: isCompanyManager(viewer), leaseToken: undefined }));

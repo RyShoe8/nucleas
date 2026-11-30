@@ -1,0 +1,320 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useWindowManager } from '@/hooks/os/useWindowManager';
+import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
+import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, type PublishPlatform } from '@/lib/publishing/config';
+import { manualArtifact } from '@/lib/jobs/output';
+import ResultReview from '../workspace/ResultReview';
+import RunHistory from '../workspace/RunHistory';
+import WorkSurface, { type WorkSection } from '../workspace/WorkSurface';
+import WorkReferences from '../workspace/WorkReferences';
+import { workState } from '@/lib/work/presentation';
+import { LiveExchange } from '../CompanyTeamPanel';
+import MarketingPlanEditor from './MarketingPlanEditor';
+import ResponsibilityEditor from './ResponsibilityEditor';
+import CasinoDiscoveryPanel from './CasinoDiscoveryPanel';
+import ReadyPostCard from './publishing/ReadyPostCard';
+import RotationEditor from './publishing/RotationEditor';
+import PublishingImagePicker from './publishing/PublishingImagePicker';
+import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
+import { NotifyPicker } from './publishing/Pickers';
+import { Approve, DesignSummary, OpportunityTracker, Questions, Results, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, usd, type JobRunView, type JobView } from './JobPrimitives';
+import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
+import { fetchJob } from './jobApi';
+
+/**
+ * The Work window: what needs you first, as one list across every job, then each company's team members
+ * and the jobs they own. A job opens to three tabs: what is waiting (one at a time), its settings (each
+ * saved as you change it), and how it went (history, then the deeper detail one click further).
+ */
+
+function Pill({ tone, children }: { tone: 'wait' | 'on' | 'off' | 'busy' | 'bad'; children: React.ReactNode }) {
+    const cls = { wait: 'border-amber-400/40 text-amber-300', on: 'border-emerald-400/40 text-emerald-300', off: 'border-border text-text-secondary', busy: 'border-sky-400/40 text-sky-300', bad: 'border-red-400/40 text-red-300' }[tone];
+    return <span className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] ${cls}`}>{children}</span>;
+}
+
+// ---------- One job, opened ----------
+
+
+
+function Segmented<T extends string>({ value, options, onChange, disabled, label }: { value: T; options: { value: T; label: string; title?: string }[]; onChange: (value: T) => void; disabled?: boolean; label: string }) {
+    return (
+        <div role="radiogroup" aria-label={label} className="flex w-full flex-wrap overflow-hidden rounded border border-border text-xs sm:inline-flex sm:w-auto">
+            {options.map((option) => (
+                <button key={option.value} type="button" role="radio" aria-checked={value === option.value} title={option.title} disabled={disabled} onClick={() => value !== option.value && onChange(option.value)}
+                    className={`min-h-[36px] flex-1 px-2.5 py-1.5 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:flex-none sm:py-1 ${value === option.value ? 'bg-primary text-white' : 'hover:bg-background-card'}`}>
+                    {option.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+    return (
+        <div className="flex flex-col gap-2 border-b border-border py-2.5 last:border-b-0 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-1">
+            <div className="min-w-0 sm:min-w-[160px] sm:flex-1"><p className="text-sm">{label}</p>{hint ? <p className="text-[11px] text-text-secondary">{hint}</p> : null}</div>
+            <div className="flex flex-wrap items-center gap-2">{children}</div>
+        </div>
+    );
+}
+
+/** Waiting posts, one at a time: the one asked for first, then Next and Previous. */
+function DeliveryStepper({ job, focusId, onChange }: { job: JobView; focusId?: string; onChange: (job: JobView) => void }) {
+    const ready = (job.publishing?.ready ?? []).filter((d) => d.status === 'ready' || d.status === 'publishing' || d.id === focusId);
+    const focusAt = focusId ? ready.findIndex((d) => d.id === focusId) : -1;
+    // Remounted (by key) when a different waiting post is asked for, so it starts there.
+    const [index, setIndex] = useState(Math.max(0, focusAt));
+    if (focusId && focusAt < 0) return <p role="alert">The linked delivery is not available. Refresh this work to load its saved result.</p>;
+    if (!ready.length) return null;
+    const at = Math.min(index, ready.length - 1);
+    const delivery = ready[at];
+    return (
+        <section className="space-y-2">
+            <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <span className="min-w-0 flex-1 truncate">{ready.length > 1 ? `${at + 1} of ${ready.length} · ` : ''}{delivery.itemTitle}</span>
+                {ready.length > 1 ? <>
+                    <button type="button" className="ui-button" disabled={at === 0} onClick={() => setIndex(at - 1)} aria-label="Previous waiting post">Previous</button>
+                    <button type="button" className="ui-button" disabled={at === ready.length - 1} onClick={() => setIndex(at + 1)} aria-label="Next waiting post">Next</button>
+                </> : null}
+            </div>
+            <ReadyPostCard key={delivery.id} jobId={job.id} delivery={delivery} subreddit={job.companySubreddit ?? null} formUrl={job.publishing?.admin?.formUrl ?? null} onChange={onChange} />
+        </section>
+    );
+}
+
+function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onViewRun: (run: JobRunView) => void }) {
+    const d = job.design;
+    const publishing = d?.skill === 'social_publish';
+    const [pinnedRun, setPinnedRun] = useState<string | undefined>();
+    const reviewRun = (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : job.runs.find(r => r.id === pinnedRun)) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
+    if (!pinnedRun && reviewRun) setPinnedRun(reviewRun.id);
+    const refresh = () => { void fetchJob(job.id).then((fresh) => { if (fresh) onChange(fresh); }); };
+    // A publishing job being set up keeps its own step-by-step flow: approve, trial posts, switch on.
+    if (publishing && ['proposed', 'testing', 'designing'].includes(job.status)) return <PublishingJobBody job={job} onChange={onChange} />;
+    const waiting = queueFor(job).length;
+    return (
+        <div className="space-y-4">
+            {job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
+            {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
+            {job.status === 'proposed' && d ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
+            {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
+            {reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
+            {!focus && job.runs[0] && job.runs[0].id !== reviewRun?.id ? <button className="ui-button" onClick={() => setPinnedRun(job.runs[0].id)}>Open latest result</button> : null}
+            {d?.skill === 'link_building' ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} /> : null}
+            {d?.skill === 'signature_outreach' ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={() => refresh()} /> : null}
+            {d?.skill === 'casino_discovery' ? <CasinoDiscoveryPanel job={job} onChange={refresh} /> : null}
+            {d?.skill === 'seo_brief' ? <SeoBriefEditor job={job} /> : null}
+            {d?.skill === 'marketing_plan' ? <MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} /> : null}
+            {!waiting && !reviewRun && !['designing', 'needs_answers', 'proposed'].includes(job.status) ? (
+                <p className="text-sm text-text-secondary">Nothing is waiting for you.{job.status === 'active' && job.nextRunAt ? ` Next run ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
+            ) : null}
+        </div>
+    );
+}
+
+export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: JobView) => void }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [name, setName] = useState(job.design?.title ?? '');
+    const wm = useWindowManager();
+    const [employees, setEmployees] = useState<{ id: string; role: TeamRole; name: string; active: boolean }[]>([]);
+    useEffect(() => { const c = new AbortController(); void fetch(`/api/os/companies/${job.companyId}/team`, { signal: c.signal }).then(r => r.ok ? r.json() : null).then(b => { if (b && !c.signal.aborted) setEmployees([...(b.members ?? []), ...(b.specialists ?? [])].filter(m => m.active)); }).catch(() => {}); return () => c.abort(); }, [job.companyId]);
+    const [people, setPeople] = useState<{ userId: string; name: string }[]>([]);
+    const view = job.publishing;
+    useEffect(() => {
+        if (!view) return;
+        let cancelled = false;
+        void loadPeople().then((list) => !cancelled && setPeople(list));
+        return () => { cancelled = true; };
+    }, [view]);
+    const save = async (label: string, body: Record<string, unknown>) => {
+        setBusy(label);
+        setError(null);
+        const res = await post(job.id, body).catch(() => ({ error: 'Could not save this change. Check your connection and try again.', job: undefined }));
+        setBusy(null);
+        if (res.error || !res.job) return setError(res.error ?? 'Could not save this change.');
+        onChange(res.job);
+        window.dispatchEvent(new Event('nucleas:jobs-changed'));
+    };
+    const assign = async (role: TeamRole, assignedMemberId?: string) => {
+        setBusy('owner');
+        setError(null);
+        const res = await fetch(`/api/os/companies/${job.companyId}/team`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'assign', role, assignedMemberId, jobId: job.id }) }).catch(() => null);
+        setBusy(null);
+        if (!res?.ok) return setError('Could not change the owner.');
+        const fresh = await fetchJob(job.id);
+        if (fresh) onChange(fresh);
+        window.dispatchEvent(new Event('nucleas:jobs-changed'));
+    };
+    const d = job.design;
+    const can = job.canManage;
+    const switchable = ['ready', 'active', 'paused'].includes(job.status);
+    const channelMode = (platform: PublishPlatform): 'auto' | 'manual' | 'off' => view?.channels.find((c) => c.platform === platform)?.mode ?? 'off';
+    const setChannel = (platform: PublishPlatform, mode: 'auto' | 'manual' | 'off') => {
+        if (!view) return;
+        const next = platformsFor(view).flatMap((p) => {
+            const current = p === platform ? mode : channelMode(p);
+            return current === 'off' ? [] : [{ platform: p, mode: current }];
+        });
+        if (!next.length) return setError('Keep at least one place to post. Pause the job to stop it instead.');
+        void save(`channel:${platform}`, { action: 'publishing_settings', settings: { channels: next } });
+    };
+    return (
+        <div className="space-y-3">
+            <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />
+            <div className="rounded-lg border border-border px-3">
+                {switchable ? (
+                    <SettingRow label="Schedule & execution" hint={job.status === 'paused' ? 'Paused: nothing runs until you switch it on.' : d && d.schedule.kind !== 'once' ? `Runs ${scheduleLabel(d.schedule).toLowerCase()}.` : undefined}>
+                        <Segmented label="Work enabled or paused" value={job.status === 'paused' ? 'paused' : 'on'} disabled={!can || busy !== null} options={[{ value: 'on', label: 'On' }, { value: 'paused', label: 'Paused' }]} onChange={(v) => void save('state', { action: v === 'paused' ? 'pause' : 'resume' })} />
+                    </SettingRow>
+                ) : null}
+                {view ? platformsFor(view).map((platform) => {
+                    const manualOnly = MANUAL_ONLY.includes(platform);
+                    const note = view.notes[platform];
+                    return (
+                        <SettingRow key={platform} label={platform === 'admin' ? 'Adding to the admin' : PLATFORM_LABEL[platform]} hint={note ?? (manualOnly ? 'No posting API: it always waits for you to post it.' : undefined)}>
+                            <Segmented label={`${PLATFORM_LABEL[platform]} posting`} value={channelMode(platform)} disabled={!can || busy !== null}
+                                options={[
+                                    ...(manualOnly ? [] : [{ value: 'auto' as const, label: platform === 'admin' ? 'Add automatically' : 'Post automatically' }]),
+                                    { value: 'manual' as const, label: 'Ask me first' },
+                                    ...(platform === 'admin' ? [] : [{ value: 'off' as const, label: 'Off' }]),
+                                ]}
+                                onChange={(mode) => setChannel(platform, mode)} />
+                        </SettingRow>
+                    );
+                }) : null}
+                {d?.skill === 'link_building' ? <>
+                    <SettingRow label="Link submissions" hint="Automatic applies to future approved, checked results. Supported free public forms are submitted once and checked for confirmation. Everything else comes back with a prepared package.">
+                        <Segmented label="Link submission mode" value={job.linkBuilding?.submission ?? 'manual'} disabled={!can || busy !== null}
+                            options={[{ value: 'manual', label: 'Let me submit' }, { value: 'automatic', label: 'Submit automatically when supported' }]}
+                            onChange={submission => void save('link_submission', { action: 'link_building_settings', settings: { submission } })} />
+                    </SettingRow>
+                    <SettingRow label="Listing cost" hint="Applies to future research. Paid listings show their verified price and terms; payments are always manual.">
+                        <Segmented label="Listing cost scope" value={job.linkBuilding?.listings ?? 'free_only'} disabled={!can || busy !== null}
+                            options={[{ value: 'free_only', label: 'Free listings only' }, { value: 'include_paid', label: 'Include paid listings' }]}
+                            onChange={listings => void save('link_listings', { action: 'link_building_settings', settings: { listings } })} />
+                    </SettingRow>
+                </> : null}
+                {!view && d && !manualArtifact(d.skill) && d.skill !== 'signature_outreach' && switchable ? (
+                    <SettingRow label={d.skill === 'link_building' ? 'Approve recommendations' : 'When a run finishes'} hint={d.skill === 'link_building' ? 'Choose whether to review each recommendation first. Approved results follow the separate submission setting above. Failed checks always wait for you.' : 'Applies to later runs. Runs that fail a check always wait for you.'}>
+                        <Segmented label="How results finish" value={job.completion ?? 'review'} disabled={!can || busy !== null} options={[{ value: 'review', label: 'Wait for my review' }, { value: 'automatic', label: d.skill === 'link_building' ? 'Approve when checks pass' : 'Count it automatically' }]} onChange={(v) => void save('completion', { action: 'completion', completion: v })} />
+                    </SettingRow>
+                ) : null}
+                <SettingRow label="Accountable employee">
+                    <select className="ui-control max-w-full" aria-label="Accountable employee" value={job.assignedMemberId ?? memberOf(job)} disabled={!can || busy !== null} onChange={e => { const employee = employees.find(p => p.id === e.target.value); void assign(employee?.role ?? e.target.value as TeamRole, employee?.id); }}>
+                        {TEAM_ROLES.filter(r => TEAM[r].active).map(r => <option key={r} value={r}>{TEAM[r].name} lead</option>)}
+                        {employees.map(m => <option key={m.id} value={m.id}>{m.name} · {TEAM[m.role].name}</option>)}
+                    </select>
+                </SettingRow>
+                <SettingRow label="AI spending" hint={`${usd(job.spentThisMonthMicros)} recorded this month. Organization budgets and the per-work spending limit control new runs.`}>
+                    {can && <button className="ui-button" onClick={() => wm.open('ai-budgets')}>Manage AI budgets</button>}
+                </SettingRow>
+                {view ? (
+                    <SettingRow label="Notify" hint="When a post or record needs a person.">
+                        <NotifyPicker people={people.length ? people : view.notifyUserIds.map((userId) => ({ userId, name: '…' }))} value={view.notifyUserIds} disabled={!can || busy !== null} onChange={(next) => void save('notify', { action: 'publishing_settings', settings: { notifyUserIds: next } })} />
+                    </SettingRow>
+                ) : null}
+                {d ? (
+                    <SettingRow label="Name">
+                        <form className="flex w-full items-center gap-2 sm:w-auto" onSubmit={(e) => { e.preventDefault(); if (name.trim() !== d.title) void save('rename', { action: 'rename', title: name }); }}>
+                            <input className="ui-control h-8 w-full min-w-0 text-xs sm:w-56" value={name} maxLength={120} disabled={!can} aria-label="Work name" onChange={(e) => setName(e.target.value)} />
+                            {name.trim() !== d.title ? <button type="submit" className="ui-button" disabled={busy !== null}>Save</button> : null}
+                        </form>
+                    </SettingRow>
+                ) : null}
+            </div>
+            {view?.source.type === 'site' && view.source.rotation ? <RotationEditor jobId={job.id} canManage={can} /> : null}
+            {view && !view.admin && can ? (
+                <details className="rounded-lg border border-border p-3 text-sm">
+                    <summary className="cursor-pointer">Image used when a post has none</summary>
+                    <div className="mt-2"><PublishingImagePicker companyId={job.companyId} image={view.image ?? null} onBusy={() => {}} onChange={(image) => void save('image', { action: 'publishing_settings', settings: { imageId: image?.id ?? null } })} /></div>
+                </details>
+            ) : null}
+            {busy ? <p className="text-xs text-text-secondary" role="status">Saving…</p> : null}
+            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {can && !job.runs.some((r) => r.status === 'running') ? (
+                <button type="button" className="min-h-[36px] text-xs text-text-secondary underline hover:text-red-300 sm:min-h-0" disabled={busy !== null} onClick={() => window.confirm('Archive this job? It stops running and leaves this list. Its history is kept.') && void save('archive', { action: 'archive' })}>Archive work</button>
+            ) : null}
+        </div>
+    );
+}
+
+function HistoryTab({ job, onViewRun }: { job: JobView; onViewRun: (runId: string) => Promise<void> }) {
+    const d = job.design;
+    const done = job.runs.filter((r) => r.status === 'completed');
+    const recent = job.publishing?.recent ?? [];
+    const live = job.runs.some((r) => r.status === 'running');
+    return (
+        <div className="space-y-3 text-sm">
+            <p className="text-xs text-text-secondary">
+                {[job.lastRunAt ? `Last run ${new Date(job.lastRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not run yet',
+                    job.status === 'active' && job.nextRunAt ? `next ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : null,
+                    job.publishing?.postedThisWeek ? `${job.publishing.postedThisWeek} posted this week` : null,
+                    `${usd(job.spentThisMonthMicros)} spent this month`].filter(Boolean).join(' · ')}
+            </p>
+            {recent.length ? (
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                    {recent.map((d2) => (
+                        <li key={d2.id} className="flex items-center gap-2 px-3 py-2 text-xs">
+                            <span className="w-16 shrink-0 text-text-secondary">{PLATFORM_LABEL[d2.platform]}</span>
+                            <span className="min-w-0 flex-1 truncate">{d2.itemTitle}</span>
+                            {d2.status === 'posted' ? (d2.postedUrl ? <a href={d2.postedUrl} target="_blank" rel="noreferrer" className="text-primary underline">View ↗</a> : <Pill tone="on">{d2.platform === 'admin' ? 'Added' : 'Posted'}</Pill>) : <Pill tone={d2.status === 'failed' ? 'bad' : 'off'}>{d2.status === 'skipped' ? 'Skipped' : 'Failed'}</Pill>}
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+            <RunHistory jobId={job.id} updatedAt={job.updatedAt} onOpen={onViewRun} />
+            <div className="divide-y divide-border rounded-lg border border-border">
+                {job.teamLog?.length || live ? <details className="p-3" open={live}><summary className="cursor-pointer">How {memberName(memberOf(job))} worked on it</summary><div className="mt-2"><LiveExchange log={job.teamLog ?? []} live={live} /></div></details> : null}
+                {d ? <details className="p-3"><summary className="cursor-pointer">The plan this job follows</summary><div className="mt-2"><DesignSummary job={job} /></div></details> : null}
+                <details className="p-3"><summary className="cursor-pointer">What was asked for</summary><p className="mt-2 whitespace-pre-wrap text-text-secondary">{job.request}</p></details>
+                {done.length && d ? <div className="p-3"><a className="ui-button" href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv(d.fields, done))}`} download={`${d.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`}>Download results as CSV</a></div> : null}
+            </div>
+        </div>
+    );
+}
+
+export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
+    const [section, setSection] = useState<WorkSection>('result');
+    const [viewRunId, setViewRunId] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [notice, setNotice] = useState('');
+    const [resultRunId, setResultRunId] = useState<string>();
+    const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : focus;
+    const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : undefined) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
+    const changed = (next: JobView) => {
+        const decided = job.runs.find(r => r.status === 'needs_review' && next.runs.some(n => n.id === r.id && ['completed', 'rejected'].includes(n.status)));
+        if (decided) {
+            const accepted = next.runs.find(r => r.id === decided.id)?.status === 'completed';
+            setNotice(accepted ? `Decision saved.${next.nextRunAt ? ` Next scheduled run: ${new Date(next.nextRunAt).toLocaleString()}.` : ' The result remains available below.'}` : 'Result declined. The decision is recorded in history.');
+        }
+        onChange(next); window.dispatchEvent(new Event('nucleas:jobs-changed'));
+    };
+    const runNow = async () => {
+        setBusy(true); setError(null);
+        try { const res = await post(job.id, { action: 'run_now' }); if (res.error || !res.job) throw Error(res.error ?? 'Could not start a run.'); changed(res.job); setNotice('Run requested. Progress will appear here.'); setSection('result'); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
+    };
+    const canRun = job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
+    const schedule = job.design?.schedule;
+    const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
+    const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
+    return <WorkSurface title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+        notice={<>{notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
+        result={<div className="space-y-4">
+            {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
+            {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
+            {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
+        </div>}
+        evidence={<div className="space-y-5">{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
+            {selectedRun && <><p className="text-sm text-text-secondary">{new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.status.replaceAll('_', ' ')}</p><Results job={job} run={selectedRun} view="evidence" />{viewRunId && <details><summary className="cursor-pointer">Result from this run</summary><div className="mt-4"><Results job={job} run={selectedRun} view="content" /></div></details>}</>}
+            {selectedRun && <button className="ui-button" onClick={() => { setResultRunId(selectedRun.id); setSection('result'); }}>Open this result</button>}
+            {selectedRun?.editHistory?.length ? <details><summary className="cursor-pointer">Draft versions · {selectedRun.editHistory.length} retained revisions</summary><div className="mt-4 space-y-4">{selectedRun.editHistory.map(h => <details key={h.revision}><summary className="cursor-pointer text-sm">Version {h.revision} · replaced {new Date(h.editedAt).toLocaleString()}</summary><div className="mt-3"><Results job={job} run={{ ...selectedRun, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality }} /></div></details>)}</div></details> : null}
+            <HistoryTab job={job} onViewRun={async id => { const res = await fetch(`/api/os/jobs/${job.id}?runId=${id}`, { cache: 'no-store' }); const body = await res.json(); if (!res.ok || !body.job) throw Error(body.error ?? 'Could not load this run.'); onFocusRun?.(id); changed(body.job); setViewRunId(id); }} />
+        </div>}
+        settings={<SettingsTab job={job} onChange={changed} />}
+    />;
+}

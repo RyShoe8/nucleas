@@ -30,11 +30,15 @@ import WorkModule from './WorkModule';
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
     // The screen can move to another company in place, keeping the tab you are on.
     const [companyId, setCompanyId] = useState(payload?.companyId);
-    const [section, setSection] = useState(payload?.jobId ? 'work' : companySection(payload?.section));
+    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create ? 'work' : companySection(payload?.section));
+    const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
+    const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
+    const openKnowledge = () => { setLibraryView('about'); setSection('library'); };
     const [detail, setDetail] = useState<OsCompanyDetail | null>(null);
     useVoiceWorkspace({ moduleId: 'company', companyId: companyId ?? '', companyName: detail && detail.company.id === companyId ? detail.company.name : payload?.companyName, section });
     const [error, setError] = useState<string | null>(null);
     const [activityKey, setActivityKey] = useState(0);
+    const [workTarget, setWorkTarget] = useState(payload);
     const [focusJobId, setFocusJobId] = useState<string | undefined>(typeof payload?.jobId === 'string' ? payload.jobId : undefined);
     // In its own desktop window the company picker lives in the title bar, so the page does not repeat the name.
     const titleSlot = useTitleSlot(windowId);
@@ -83,7 +87,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     if (!detail) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
 
     const { company, projects, connections } = detail;
-    const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setFocusJobId(undefined); setSite(null); setCompanyId(next.id); }} />;
+    const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setFocusJobId(undefined); setWorkTarget(undefined); setSite(null); setCompanyId(next.id); }} />;
     const websites = company.websites?.length ? company.websites : company.domain ? [company.domain] : [];
     if (titleSlot && typeof document !== 'undefined') document.title = company.name;
 
@@ -98,7 +102,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                         : <span aria-hidden className="h-5 w-5 rounded-full" style={{ backgroundColor: company.color ?? '#64748b' }} />}
                 </button>
                 <div className="min-w-0 flex-1">
-                    {titleSlot ? createPortal(switcher(true), titleSlot) : switcher(false)}
+                    {titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}<AskButton companyId={company.id} companyName={company.name} /></div>, titleSlot) : switcher(false)}
                     {/* The websites, each opening the site: the name is already in the title bar. */}
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         {websites.length ? websites.map((host, i) => (
@@ -109,31 +113,27 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                                     : <span className="font-medium">{host}</span>}
                                 <a href={`https://${host}`} target="_blank" rel="noreferrer" className="text-xs text-text-secondary hover:text-primary" title={`Open ${host}`} aria-label={`Open ${host}`}>↗</a>
                             </span>
-                        )) : <button type="button" className="text-xs text-text-secondary hover:text-text-primary" onClick={() => setSection('about')}>Add a website</button>}
+                        )) : <button type="button" className="text-xs text-text-secondary hover:text-text-primary" onClick={() => { setSettingsView('basics'); setSection('settings'); }}>Add a website</button>}
                         <span className="text-xs text-text-secondary">{RELATIONSHIP_LABEL[company.relationship]}{company.devUrl ? ` · dev ${company.devUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : ''}</span>
                     </p>
-                    <button type="button" className="mt-1 block text-left text-sm text-text-secondary hover:text-text-primary" onClick={() => setSection('about')} title="Open About: what it does, who it is for, competitors and key facts">
+                    <button type="button" className="mt-1 block text-left text-sm text-text-secondary hover:text-text-primary" onClick={openKnowledge} title="Open About: what it does, who it is for, competitors and key facts">
                         <span className="line-clamp-2">{company.description || 'Add what this company does, who it is for and what the team should know.'}</span>
                         <span className="text-xs text-primary">About →</span>
                     </button>
                     <SocialLinks links={company.socialLinks ?? []} />
                 </div>
-                <div className="col-span-2 grid grid-cols-2 gap-2 sm:flex sm:flex-col">
-                    <AskButton companyId={company.id} companyName={company.name} />
-                    <button className="ui-button" onClick={() => setSection('work')}>Work →</button>
-                </div>
+                {!titleSlot && <div className="col-span-2 flex sm:shrink-0"><AskButton companyId={company.id} companyName={company.name} /></div>}
             </header>
 
             <nav aria-label="Company workspace" className="sticky top-0 z-10 flex gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
-                {[['overview', 'Overview'], ['work', 'Work'], ['people', 'People'], ['library', 'Library'], ['connections', 'Connections']].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm sm:flex-1 ${section === id ? 'bg-primary/15 text-primary font-medium' : 'text-text-secondary hover:bg-background-card'}`}>{label}</button>)}
+                {[['overview', 'Overview'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library']].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm sm:flex-1 ${section === id ? 'bg-primary/15 text-primary font-medium' : 'text-text-secondary hover:bg-background-card'}`}>{label}</button>)}
+                <button type="button" aria-label="Company settings" aria-pressed={section === 'settings'} onClick={() => setSection('settings')} className={`shrink-0 rounded-lg px-3 py-2 text-sm ${section === 'settings' ? 'bg-primary/15 text-primary' : 'text-text-secondary'}`}>Settings</button>
             </nav>
-            {['about', 'activity'].includes(section) && <button className="ui-button" onClick={() => setSection('overview')}>← Overview</button>}
-            {section === 'overview' && <div className="flex flex-wrap gap-2"><button className="ui-button" onClick={() => setSection('about')}>About & brand</button><button className="ui-button" onClick={() => setSection('activity')}>Activity & receipts</button></div>}
-            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule key={`${company.id}:${focusJobId ?? ''}`} payload={{ companyId: company.id, companyName: company.name, ...(focusJobId ? { jobId: focusJobId } : {}), ...(payload?.runId ? { runId: payload.runId } : {}), ...(payload?.deliveryId ? { deliveryId: payload.deliveryId } : {}) }} /></RetainedSection>
-            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} /></RetainedSection>
-            <RetainedSection key={company.id + 'about'} active={section === 'about'}><CompanyAbout key={company.id} companyId={company.id} companyName={company.name}
-                overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} />}
-                basics={<>
+            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
+            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} />} />} /></RetainedSection>
+            {section === 'settings' && <nav aria-label="Company settings sections" className="flex flex-wrap gap-2">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} className="ui-button" aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
+            <RetainedSection key={company.id + 'basics'} active={section === 'settings' && settingsView === 'basics'}><section className="space-y-5"><h2 className="font-semibold">Company details</h2><button className="ui-button" onClick={openKnowledge}>Open company knowledge & brand</button>
+
                     <SubredditEditor
                         companyId={company.id}
                         subreddit={company.subreddit}
@@ -162,7 +162,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                             setActivityKey((key) => key + 1);
                         }}
                     />
-                </>} /></RetainedSection>
+                </section></RetainedSection>
             <RetainedSection key={company.id + 'people'} active={section === 'people'}><CompanyPeople key={company.id} companyId={company.id} companyName={company.name} /></RetainedSection>
             <RetainedSection key={company.id + 'overview'} active={section === 'overview'}><CompanySnapshot
                 key={company.id}
@@ -175,7 +175,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
                 onActivity={() => setActivityKey((k) => k + 1)}
             /></RetainedSection>
-            <RetainedSection key={company.id + 'connections'} active={section === 'connections'}><section className="ui-card p-3">
+            <RetainedSection key={company.id + 'connections'} active={section === 'settings' && settingsView === 'connections'}><section className="ui-card p-3">
             <h3 className="text-sm font-medium">Connections and setup</h3>
             <div className="mt-3 space-y-4">
             <ProjectsSection projects={projects} />
@@ -186,7 +186,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <AccountWebsites companyId={company.id} websites={websites} connections={connections} canManage={detail.canManage} onSaved={() => void load()} />
             </div>
             </section></RetainedSection>
-            <RetainedSection key={company.id + 'activity'} active={section === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={(jobId) => { setFocusJobId(jobId); setSection('work'); }} /></RetainedSection>
+            <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={(jobId) => { setWorkTarget(undefined); setFocusJobId(jobId); setSection('work'); }} /></RetainedSection>
         </div></WorkspaceNavigation>
     );
 }

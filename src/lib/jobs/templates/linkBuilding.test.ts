@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { jobDesignSchema } from '../schema';
-import { LINK_DISCOVERY_FOCUS, linkBuildingConfigSchema, linkBuildingDesign, withLinkDiscoveryFocus } from './linkBuilding';
+import { LINK_DISCOVERY_FOCUS, LINK_SUBMISSION_BRIEF, linkBuildingConfigSchema, linkBuildingDesign, withLinkDiscoveryFocus } from './linkBuilding';
 
 describe('link-building skill', () => {
   it('creates a recommendation-only recurring design with browser fallback', () => {
@@ -24,6 +24,25 @@ describe('link-building skill', () => {
     expect(upgraded.instructions).toContain(LINK_DISCOVERY_FOCUS);
     expect(upgraded.schedule).toEqual(saved.schedule);
     expect(withLinkDiscoveryFocus(upgraded)).toBe(upgraded);
+    expect(upgraded.instructions).toContain(LINK_SUBMISSION_BRIEF);
+    expect(upgraded.fields.map(field => field.key)).toEqual(expect.arrayContaining(['submission_url', 'submission_fields', 'submission_steps', 'submission_assets', 'submission_missing']));
+    expect(upgraded.delivery.detail).toContain('A person submits');
     expect(design.fields.map((field) => field.key)).toEqual(expect.arrayContaining(['strategic_reason', 'strategy_evidence', 'relevance_score', 'relevance_evidence', 'estimated_authority', 'target_keywords', 'target_url', 'submission_copy']));
+  });
+
+  it('keeps saved custom instructions and schedules, adding submission details only to link building', () => {
+    const design = linkBuildingDesign(linkBuildingConfigSchema.parse({ projectId: 'project-1', schedule: {} }));
+    const saved = { ...design, instructions: 'Find relevant communities. Preserve our custom exclusions.', fields: design.fields.filter(field => !field.key.startsWith('submission_')) };
+    const upgraded = withLinkDiscoveryFocus(saved);
+    expect(upgraded.instructions).toContain(saved.instructions);
+    expect(upgraded.schedule).toEqual(saved.schedule);
+    expect(new Set(upgraded.fields.map(field => field.key)).size).toBe(upgraded.fields.length);
+    expect(withLinkDiscoveryFocus(upgraded)).toBe(upgraded);
+    const differentSkill = { ...saved, skill: 'social_media' as const };
+    expect(withLinkDiscoveryFocus(differentSkill)).toBe(differentSkill);
+  });
+  it('accepts the maximum supported company exclusions without exceeding the design budget', () => {
+    const config = linkBuildingConfigSchema.parse({ projectId: 'project-1', schedule: {}, country: 'A'.repeat(80), language: 'B'.repeat(80), exclusions: 'C'.repeat(1000) });
+    expect(jobDesignSchema.safeParse(linkBuildingDesign(config)).success).toBe(true);
   });
 });

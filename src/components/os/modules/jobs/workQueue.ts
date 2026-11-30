@@ -47,10 +47,13 @@ export function queueFor(job: JobView): QueueItem[] {
         add(`delivery:${delivery.id}`, label, delivery.createdAt, { kind: 'delivery', id: delivery.id });
     }
     for (const opportunity of job.opportunities) {
+        if (['queued', 'submitting'].includes(opportunity.submission?.state ?? '')) continue;
         if (!linkNeedsAction(opportunity.status)) continue;
         const what = String(opportunity.values.opportunity_type ?? '').trim();
         const label = opportunity.status === 'recommended' ? `Approve or skip a link opportunity${what ? `: ${what}` : ''}`
-            : opportunity.status === 'approved' ? 'Submit an approved link, then mark it submitted'
+            : opportunity.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'
+            : opportunity.submission?.state === 'manual' ? 'Complete the listing with its prepared submission package'
+            : opportunity.status === 'approved' ? 'Submit an approved link or use its prepared package'
                 : 'Update a link opportunity';
         add(`link:${opportunity.id}`, label, opportunity.updatedAt, { kind: 'opportunity', id: opportunity.id });
     }

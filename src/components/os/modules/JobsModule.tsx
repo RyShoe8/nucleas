@@ -3,7 +3,7 @@
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOsCompanies } from './CompaniesModule';
-import { jobIsBusy, type JobView } from './jobs/JobCard';
+import { jobIsBusy, type JobView } from './jobs/JobPrimitives';
 import WorkBoard from './jobs/WorkBoard';
 import ArtifactHistory from './jobs/ArtifactHistory';
 import MarketingPlanEditor from './jobs/MarketingPlanEditor';

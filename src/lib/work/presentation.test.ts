@@ -1,0 +1,17 @@
+import { expect, it } from 'vitest';
+import { workState, resultDecision } from './presentation';
+import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
+const job = (overrides: Record<string, unknown> = {}) => ({ status: 'active', runs: [], error: null, publishing: null, ...overrides }) as unknown as JobView;
+it('does not confuse an enabled schedule with execution or a failed result', () => {
+    expect(workState(job()).label).toBe('Ready for next run');
+    expect(workState(job({ runs: [{ status: 'failed' }] })).label).toContain('failed');
+    expect(workState(job({ runs: [{ status: 'running' }] })).label).toBe('Working');
+    expect(workState(job({ runs: [{ status: 'completed' }] })).label).toBe('Latest result completed');
+    expect(workState(job({ runs: [{ status: 'needs_review' }] })).label).toBe('Needs your review');
+});
+it('names the actual effect of decisions rather than a generic accept button', () => {
+    expect(resultDecision(job({ design: { skill: 'brand_voice' } }), true).label).toBe('Save Voice draft');
+    expect(resultDecision(job({ design: { skill: 'marketing_plan' } }), true).label).toBe('Save marketing plan draft');
+    expect(resultDecision(job({ design: { schedule: { kind: 'weekly' } } }), true).label).toContain('enable schedule');
+    expect(resultDecision(job({ design: { schedule: { kind: 'once' } } }), true).label).toBe('Approve result');
+});

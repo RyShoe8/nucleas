@@ -4,7 +4,7 @@ import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker
 import { charCount } from '@/lib/publishing/compose';
 import { useEffect, useMemo, useState } from 'react';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, sourceLabel, type PublishPlatform } from '@/lib/publishing/config';
-import type { JobRunView, JobView } from '../JobCard';
+import type { JobRunView, JobView } from '../JobPrimitives';
 import ReadyPostCard from './ReadyPostCard';
 import { postJobAction as post } from '../jobApi';
 import RotationEditor from './RotationEditor';

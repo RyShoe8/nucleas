@@ -1,0 +1,109 @@
+import 'server-only';
+import { Types } from 'mongoose';
+import { createHash } from 'node:crypto';
+import { BrowserWorkerError, browserWorkerCall } from '@/lib/ai/tools/browserClient';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
+import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
+import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { Job, JobRun } from '@/lib/models/Job';
+import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
+import { publicSubmissionSchema, type PublicSubmissionResult } from '@/lib/submissions/publicForm';
+import { linkSubmissionPacket } from './linkSubmission';
+
+type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+
+export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string, opportunityId: string): Promise<Result> {
+    if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can submit listings.' };
+    if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    const job = await Job.findOne({ _id: jobId, organizationId: viewer.organizationId }).lean();
+    if (!job || !await getCompanyProfile(viewer, String(job.companyId))) return { ok: false, status: 404, error: 'Job not found.' };
+    if ((job.design as { skill?: string })?.skill !== 'link_building' || ['archived', 'rejected'].includes(job.status)) return { ok: false, status: 409, error: 'This responsibility cannot submit listings.' };
+    return queueSubmission(jobId, opportunityId, false, viewer.userId);
+}
+
+async function queueSubmission(jobId: string, opportunityId: string, automatic: boolean, userId?: string): Promise<Result> {
+    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId }).lean();
+    if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    if (!['approved', 'submission_rejected'].includes(row.status)) return { ok: false, status: 409, error: 'Approve this opportunity before submitting it.' };
+    if (row.submission && (automatic || row.submission.state !== 'manual')) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
+    const page = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values: row.values, sources: row.sources }).page;
+    if (!page) return { ok: false, status: 400, error: 'No verified submission destination is available.' };
+    const destination = new URL(page);
+    const key = createHash('sha256').update(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`).digest('hex');
+    try {
+        const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual'] } }, {
+            $set: { submission: { state: 'queued', key, automatic, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
+            $push: { history: { at: new Date(), status: row.status, note: automatic ? 'Queued under automatic submission policy.' : 'Submission requested by a manager.', ...(userId ? { userId: new Types.ObjectId(userId) } : {}) } },
+        });
+        return changed.modifiedCount ? { ok: true, opportunityId } : { ok: false, status: 409, error: 'The opportunity changed. Refresh before submitting.' };
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) {
+            const message = 'Another job has already queued or sent this company listing to the same destination.';
+            if (automatic) await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: { submission: { state: 'manual', message, requestedAt: new Date(), finishedAt: new Date() } } });
+            return { ok: false, status: 409, error: message };
+        }
+        throw error;
+    }
+}
+
+/** Claims exactly once. A lost response is uncertain, never permission to send again. */
+export async function executeLinkSubmission(opportunityId: string): Promise<void> {
+    const row = await LinkOpportunity.findOneAndUpdate({ _id: opportunityId, 'submission.state': 'queued' }, {
+        $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(), 'submission.message': 'Inspecting the form and preparing the verified fields.' },
+    }, { new: true }).lean();
+    if (!row) return;
+    let dispatched = false;
+    let receipt: PublicSubmissionResult = { status: 'manual', url: row.opportunityUrl, message: 'Use the prepared submission package.' };
+    try {
+        const job = await Job.findOne({ _id: row.jobId, organizationId: row.organizationId, companyId: row.companyId }).lean();
+        const run = await JobRun.findOne({ _id: row.runId, jobId: row.jobId }).lean();
+        if (!job || !run || !['approved', 'submission_rejected'].includes(row.status) || ['archived', 'rejected'].includes(job.status)) throw Error('The responsibility or opportunity is no longer eligible to submit.');
+        if (row.submission?.automatic && (job.linkBuilding?.submission !== 'automatic' || !job.linkBuilding.enabledAt || run.startedAt < job.linkBuilding.enabledAt || !['active', 'ready'].includes(job.status) || run.dryRun || run.status !== 'completed' || run.review?.verdict !== 'pass' || (Array.isArray(run.issues) && run.issues.length > 0))) throw Error('Automatic submission is no longer enabled or this run still needs review.');
+        const values = row.values as Record<string, unknown>;
+        if (values.listing_cost === 'paid') throw Error('This is a paid listing. Review the price and complete payment on the destination site yourself.');
+        if (!isBrowserWorkerConfigured()) throw Error('The browser submission worker is unavailable. Use the prepared package.');
+        const packet = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values, sources: row.sources });
+        if (!packet.page || !row.targetUrl || !isSafePublicHttpsUrl(packet.page) || !isSafePublicHttpsUrl(row.targetUrl)) throw Error('A public submission page and company target URL are required.');
+        // Use the canonical company, never an inferred business identity from the destination page.
+        const company = await getCompanyProfile({ organizationId: row.organizationId, userId: String(job.createdByUserId), employeeId: null, role: 'Administrator' }, String(row.companyId));
+        if (!company) throw Error('The company is no longer available.');
+        const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
+        const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
+        if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
+        const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, description: packet.copy, fields: packet.fields.filter(field => field.value) });
+        dispatched = true;
+        const returned = await browserWorkerCall<PublicSubmissionResult>('/submissions/listing', input, { timeoutMs: 120_000 });
+        if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
+        receipt = returned;
+    } catch (error) {
+        const refused = error instanceof BrowserWorkerError && [400, 401, 403, 404, 405, 413, 422].includes(error.status);
+        const uncertain = dispatched && !refused;
+        receipt = { status: uncertain ? 'uncertain' : 'manual', url: row.opportunityUrl, message: uncertain ? 'The worker response was interrupted. Check the destination before resubmitting; no automatic retry will occur.' : refused && error.status === 404 ? 'The browser worker needs the listing-submission update. The prepared package is available meanwhile.' : error instanceof Error ? error.message.slice(0, 1000) : 'This opportunity needs manual submission.' };
+    }
+    const submitted = receipt.status === 'submitted';
+    const now = new Date();
+    await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting' }, {
+        $set: { 'submission.state': receipt.status, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
+        ...(receipt.status === 'manual' ? { $unset: { 'submission.key': '' } } : {}),
+        $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },
+    });
+}
+
+/** Cron safety net: future clean runs only. Turning auto on never publishes an old backlog. */
+export async function processLinkSubmissions(limit = 2): Promise<number> {
+    await LinkOpportunity.updateMany({ 'submission.state': 'submitting', 'submission.startedAt': { $lt: new Date(Date.now() - 5 * 60_000) } }, {
+        $set: { 'submission.state': 'uncertain', 'submission.message': 'The submission worker stopped reporting. Check the destination before retrying.', 'submission.finishedAt': new Date() },
+    });
+    const jobs = await Job.find({ 'design.skill': 'link_building', 'linkBuilding.submission': 'automatic', status: { $in: ['ready', 'active'] } }).select('_id linkBuilding organizationId companyId').limit(100).lean();
+    let queued = 0;
+    for (const job of jobs) {
+        if (queued >= limit) break;
+        if (!job.linkBuilding?.enabledAt) continue;
+        const runs = await JobRun.find({ jobId: job._id, dryRun: false, status: 'completed', 'review.verdict': 'pass', issues: { $size: 0 }, startedAt: { $gte: job.linkBuilding.enabledAt } }).select('_id').sort({ startedAt: -1 }).limit(20).lean();
+        const rows = await LinkOpportunity.find({ jobId: job._id, organizationId: job.organizationId, companyId: job.companyId, runId: { $in: runs.map(run => run._id) }, status: 'approved', 'submission.state': { $exists: false } }).select('_id').limit(limit - queued).lean();
+        for (const row of rows) { if ((await queueSubmission(String(job._id), String(row._id), true)).ok) queued++; }
+    }
+    const pending = await LinkOpportunity.find({ 'submission.state': 'queued' }).sort({ 'submission.requestedAt': 1 }).select('_id').limit(limit).lean();
+    for (const row of pending) await executeLinkSubmission(String(row._id));
+    return pending.length;
+}

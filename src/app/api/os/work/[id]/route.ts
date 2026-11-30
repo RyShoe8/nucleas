@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
-import { updateResponsibility, advanceResponsibility } from '@/lib/work/responsibilities';
+import { updateResponsibility, advanceResponsibility, listResponsibilities } from '@/lib/work/responsibilities';
 import { getCompanyProfile, isCompanyManager } from '@/lib/companies/companyProfile';
 import { Types } from 'mongoose';
 import { WorkResponsibility, WorkAssessment, WorkAgreementVersion } from '@/lib/models/WorkResponsibility';
@@ -28,5 +28,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!row || !(await getCompanyProfile(viewer, String(row.companyId)))) return NextResponse.json({ error: 'Work not found.' }, { status: 404 });
     const assessments = await WorkAssessment.find({ responsibilityId: id, organizationId: viewer.organizationId, ...(request.nextUrl.searchParams.get('targetKey') ? { targetKey: request.nextUrl.searchParams.get('targetKey') } : {}) }).sort({ checkedAt: -1 }).limit(50).lean();
     const versions = await WorkAgreementVersion.find({ responsibilityId: id, organizationId: viewer.organizationId }).sort({ version: -1 }).limit(20).lean();
-    return NextResponse.json({ assessments, versions }, { headers: { 'Cache-Control': 'no-store' } });
+    const [responsibility] = await listResponsibilities(viewer, String(row.companyId), true, id);
+    return NextResponse.json({ responsibility, assessments, versions }, { headers: { 'Cache-Control': 'no-store' } });
 }

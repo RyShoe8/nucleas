@@ -8,10 +8,12 @@ import { isCompanyManager, type CompanyViewer } from '@/lib/companies/companyPro
 import { Job } from '@/lib/models/Job';
 import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import type { JobRunOutput } from './schema';
+import type { LinkSubmissionView } from './linkSettings';
 
 const VERIFY_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface LinkOpportunityView {
+  submission?: LinkSubmissionView;
   id: string;
   runId: string;
   status: LinkOpportunityStatus;
@@ -29,6 +31,7 @@ export interface LinkOpportunityView {
 }
 
 type OpportunityLean = {
+  submission?: LinkSubmissionView;
   _id: Types.ObjectId;
   runId: Types.ObjectId;
   status: LinkOpportunityStatus;
@@ -50,6 +53,7 @@ function view(row: OpportunityLean): LinkOpportunityView {
     id: String(row._id),
     runId: String(row.runId),
     status: row.status,
+    ...(row.submission ? { submission: { state: row.submission.state, message: row.submission.message, receipt: row.submission.receipt } } : {}),
     opportunityUrl: row.opportunityUrl,
     targetUrl: row.targetUrl ?? null,
     liveLinkUrl: row.liveLinkUrl ?? null,
@@ -203,6 +207,7 @@ export async function updateLinkOpportunity(
   if (!LINK_OPPORTUNITY_STATUSES.includes(input.status as LinkOpportunityStatus)) return { ok: false, status: 400, error: 'Invalid opportunity status.' };
   const row = await LinkOpportunity.findOne({ _id: new Types.ObjectId(opportunityId), jobId: new Types.ObjectId(jobId), organizationId: viewer.organizationId });
   if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+  if (row.submission && ['queued', 'submitting'].includes(row.submission.state)) return { ok: false, status: 409, error: 'Wait for the pending submission to finish before changing its status.' };
   const status = input.status as LinkOpportunityStatus;
   if (!TRANSITIONS[row.status as LinkOpportunityStatus].includes(status)) return { ok: false, status: 409, error: `A ${row.status.replace('_', ' ')} opportunity cannot move directly to ${status.replace('_', ' ')}.` };
   const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 1000) : undefined;
@@ -214,6 +219,7 @@ export async function updateLinkOpportunity(
     return { ok: false, status: 400, error: 'Add the submitted or live page URL so Nucleas can verify it.' };
   }
   const now = new Date();
+  const previousStatus = row.status;
   row.status = status;
   if (note) row.note = note;
   if (liveLinkUrl) row.liveLinkUrl = liveLinkUrl;
@@ -221,8 +227,10 @@ export async function updateLinkOpportunity(
   if ((status === 'submitted' || status === 'live') && row.liveLinkUrl) row.nextVerificationAt = now;
   else row.nextVerificationAt = undefined;
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
-  await row.save();
-  return { ok: true };
+  const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
+    $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history },
+  });
+  return changed.modifiedCount ? { ok: true } : { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
 }
 
 function targetMatches(links: string[], targetUrl: string): boolean {
@@ -278,7 +286,7 @@ export async function bulkDecideRunOpportunities(runId: Types.ObjectId, decision
   const from = decision === 'accept' ? ['recommended', 'saved'] : ['recommended', 'saved', 'approved'];
   const status: LinkOpportunityStatus = decision === 'accept' ? 'approved' : 'rejected';
   await LinkOpportunity.updateMany(
-    { runId, status: { $in: from } },
+    { runId, status: { $in: from }, 'submission.state': { $nin: ['queued', 'submitting'] } },
     {
       $set: { status, ...(note ? { note: note.slice(0, 1000) } : {}) },
       $push: { history: { at: new Date(), status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note: note.slice(0, 1000) } : {}) } },

@@ -5,7 +5,7 @@ import { slugifyTitle } from '@/lib/blog/slugify';
 import { PLATFORM_RULES, manualPostText } from '@/lib/publishing/compose';
 import { PLATFORM_LABEL, MANUAL_ONLY } from '@/lib/publishing/config';
 import type { DeliveryView } from '@/lib/publishing/engine';
-import type { JobView } from '../JobCard';
+import type { JobView } from '../JobPrimitives';
 import { postJobAction as act } from '../jobApi';
 
 

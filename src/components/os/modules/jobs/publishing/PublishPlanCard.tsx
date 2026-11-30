@@ -4,7 +4,7 @@ import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker
 import { useState } from 'react';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import type { PublishPlan } from '@/lib/publishing/setup';
-import type { JobView } from '../JobCard';
+import type { JobView } from '../JobPrimitives';
 import { ChannelPicker, NotifyPicker, type ChannelChoice } from './Pickers';
 
 /**

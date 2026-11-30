@@ -1,5 +1,6 @@
 'use client';
 import AnalyticsBreakdown from './workspace/AnalyticsBreakdown';
+import AnalyticsDateSelector from './workspace/AnalyticsDateSelector';
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
@@ -266,7 +267,7 @@ export default function CompanySnapshot({
     const [result, setResult] = useState<{ key: string; data: MetricsResponse | null; error: string | null } | null>(null);
     const [period, setPeriod] = useState([7, 14, 28, 90].includes(initialPeriod) ? initialPeriod : 7);
     const [exploring, setExploring] = useState(false), [selectedMetric, setSelectedMetric] = useState<string | null>(null), [category, setCategory] = useState('All');
-    const [start, setStart] = useState(''), [end, setEnd] = useState(''), [range, setRange] = useState<{ start: string; end: string } | null>(null);
+    const [range, setRange] = useState<{ start: string; end: string } | null>(null);
     const explore = (key: string) => { setExploring(true); setSelectedMetric(key); };
     const [reloadKey, setReloadKey] = useState(0);
     const [serviceBusiness, setServiceBusiness] = useState(false);
@@ -356,9 +357,9 @@ export default function CompanySnapshot({
             <div className="flex flex-wrap justify-between gap-2">{exploring ? <button className="ui-button" onClick={() => { setExploring(false); setSelectedMetric(null); }}>← Summary</button> : <button className="ui-button-primary" onClick={() => setExploring(true)}>Explore analytics →</button>}{exploring && <button className="ui-button" disabled={!data} onClick={exportData}>Export observed data</button>}</div>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h3 className="font-medium">{site ? `${site} performance` : 'Company performance'}</h3><p className="text-xs text-text-secondary">Completed reporting days · compare with the preceding equal period. Source timezones may differ.</p></div>
-                <label className="text-xs">Timeframe <select aria-label="Performance timeframe" value={range ? 'custom' : period} onChange={e => { if (e.target.value === 'custom') return; setRange(null); setPeriod(Number(e.target.value)); }} className="ml-2 rounded-lg border border-border bg-background-card p-2">{range && <option value="custom">{range.start} → {range.end}</option>}{[7, 14, 28, 90].map(days => <option value={days} key={days}>{days} days</option>)}</select></label>
+                <AnalyticsDateSelector period={period} range={range} onChange={(nextPeriod, nextRange) => { setPeriod(nextPeriod); setRange(nextRange); setSelectedMetric(null); }} />
             </div>
-            {exploring && <><form className="flex gap-2 flex-wrap items-end" onSubmit={e => { e.preventDefault(); setSelectedMetric(null); setRange({ start, end }); }}><label className="text-xs">From<input required type="date" className="ui-control block" value={start} onChange={e => setStart(e.target.value)} /></label><label className="text-xs">Through<input required type="date" className="ui-control block" value={end} onChange={e => setEnd(e.target.value)} /></label><button className="ui-button">Apply dates</button></form><div className="flex flex-wrap gap-2">{['All', 'Traffic', 'Audience', 'Revenue', 'Social'].map(c => <button key={c} aria-pressed={category === c} className={category === c ? 'ui-button-primary' : 'ui-button'} onClick={() => { setCategory(c); setSelectedMetric(null); }}>{c}</button>)}</div></>}
+            {exploring && <div className="flex flex-wrap gap-2">{['All', 'Traffic', 'Audience', 'Revenue', 'Social'].map(c => <button key={c} aria-pressed={category === c} className={category === c ? 'ui-button-primary' : 'ui-button'} onClick={() => { setCategory(c); setSelectedMetric(null); }}>{c}</button>)}</div>}
             {site ? <p className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
                 <span>Showing <strong>{site}</strong> only.</span>
                 {data?.companyWideOnly?.length ? <span className="text-text-secondary">Kept for the whole company, not per site: {data.companyWideOnly.slice(0, 6).join(', ')}{data.companyWideOnly.length > 6 ? '…' : ''}.</span> : null}

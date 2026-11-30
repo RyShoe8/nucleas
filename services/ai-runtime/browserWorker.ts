@@ -40,6 +40,8 @@ import { isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
 import { contextIdentity, HIDE_AUTOMATION_SCRIPT, IGNORE_DEFAULT_ARGS, LAUNCH_ARGS, withSiteHeader } from './browserIdentity';
 import { cancelLogin, finishLogin, loginFrame, loginInput, startLogin, type LoginInput } from './loginSessions';
 import { fillAdminForm, inspectAdminPage, postIntakeJson, type AdminSession, type FormField } from './adminForms';
+import { submitPublicListing } from './publicSubmission';
+import { publicSubmissionSchema } from '../../src/lib/submissions/publicForm';
 
 
 async function navigate(url: string, maxChars: number) {
@@ -294,10 +296,10 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission'] }));
         return;
       }
-      if (req.method !== 'POST' || !['/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? '')) {
+      if (req.method !== 'POST' || !['/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? '')) {
         res.writeHead(404);
         res.end();
         return;
@@ -338,6 +340,18 @@ export function startBrowserWorkerServer() {
           res.end(JSON.stringify({ error: error instanceof Error ? error.message.slice(0, 200) : 'Login failed' }));
           return;
         }
+      }
+      if (req.url === '/submissions/listing') {
+        const input = publicSubmissionSchema.safeParse(JSON.parse(await readBody(req, 450_000)));
+        if (!input.success) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Invalid submission package.' }));
+          return;
+        }
+        const result = await submitPublicListing(input.data);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+        return;
       }
       if (req.url === '/admin/intake') {
         const b = JSON.parse(await readBody(req, 300_000)) as Partial<AdminSession> & { path?: string; body?: unknown };

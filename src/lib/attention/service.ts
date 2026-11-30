@@ -51,7 +51,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   const [reviews, deliveries, links, latestRuns] = await Promise.all([
     JobRun.find({ ...scope, jobId: { $in: ids }, status: 'needs_review' }).select('jobId updatedAt dryRun').lean(),
     PublishDelivery.find({ ...scope, jobId: { $in: ids }, $or:[{status:'ready',heldFor:{$ne:'reddit'}},{status:'failed'}] }).select('jobId platform status createdAt error').lean(),
-    LinkOpportunity.find({ ...scope, jobId: { $in: ids }, status: { $in: ['recommended', 'approved'] } }).select('jobId status updatedAt').lean(),
+    LinkOpportunity.find({ ...scope, jobId: { $in: ids }, status: { $in: ['recommended', 'approved'] }, 'submission.state': { $nin: ['queued', 'submitting'] } }).select('jobId status submission.state updatedAt').lean(),
     JobRun.aggregate<{ _id: Types.ObjectId; run: { _id: Types.ObjectId; status: string; updatedAt: Date; dryRun: boolean } }>([
       { $match: { ...scope, jobId: { $in: ids } } }, { $sort: { createdAt: -1 } },
       { $group: { _id: '$jobId', run: { $first: { _id: '$_id', status: '$status', updatedAt: '$updatedAt', dryRun: '$dryRun' } } } },
@@ -67,7 +67,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   }
   for (const r of reviews) jobItem(String(r.jobId), `run:${r._id}`, r.dryRun ? 'Review the trial result' : 'Review the finished result', r.updatedAt, { runId: String(r._id) });
   for (const d of deliveries) jobItem(String(d.jobId), `delivery:${d._id}`, d.status === 'failed' ? `Resolve the ${d.platform} delivery failure` : `Review or complete the ${d.platform} post`, d.createdAt, { deliveryId: String(d._id) });
-  for (const l of links) jobItem(String(l.jobId), `link:${l._id}`, l.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity', l.updatedAt, {opportunityId:String(l._id)});
+  for (const l of links) jobItem(String(l.jobId), `link:${l._id}`, l.submission?.state === 'uncertain' ? 'Check whether the destination received the listing' : l.submission?.state === 'manual' ? 'Complete the prepared link submission' : l.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity', l.updatedAt, {opportunityId:String(l._id)});
   for (const r of latestRuns) if (r.run.status === 'failed' && !r.run.dryRun && ['active', 'ready'].includes(byJob.get(String(r._id))?.status ?? '')) jobItem(String(r._id), `run:${r.run._id}`, 'The latest run failed and needs help', r.run.updatedAt);
   for (const b of builds) add(`build:${b._id}:${b.status}`, String(b.companyId), b.teamRole ?? 'engineering', b.title, b.status === 'failed' ? b.error || 'The build needs help' : b.status === 'proposed' ? 'Review the implementation plan' : 'Review the completed code change', b.updatedAt, 'team', { jobId: String(b._id), ...(b.assignedMemberId ? { assignedMemberId: String(b.assignedMemberId) } : {}) });
   for(const v of voices)add(`voice:${v._id}`,String(v.companyId),'marketing','Approve brand voice','Review the saved voice before it is used in content',v.updatedAt,'brand-voice');
