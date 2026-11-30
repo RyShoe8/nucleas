@@ -22,6 +22,7 @@ import { NotifyPicker } from './publishing/Pickers';
 import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, usd, type JobRunView, type JobView } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
+import { useReviewPresence } from '../office/useReviewPresence';
 
 /**
  * The Work window: what needs you first, as one list across every job, then each company's team members
@@ -286,6 +287,8 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const [notice, setNotice] = useState('');
     const [resultRunId, setResultRunId] = useState<string>();
     const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : focus;
+    const needsPerson = queueFor(job).some(item => !resultFocus || item.target.kind === resultFocus.kind && item.target.id === resultFocus.id);
+    useReviewPresence(job.id, section !== 'settings' && needsPerson);
     const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : undefined) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
     const changed = (next: JobView) => {
         const decided = job.runs.find(r => r.status === 'needs_review' && next.runs.some(n => n.id === r.id && ['completed', 'rejected'].includes(n.status)));

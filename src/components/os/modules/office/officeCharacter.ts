@@ -1,6 +1,6 @@
 import { employeeAppearance } from '@/lib/companies/employeeIdentity';
 import type { DeskFacing } from './officeSimulation';
-export type CharacterPose = 'walk' | 'sit' | 'type' | 'pool' | 'coffee' | 'idle' | 'game' | 'arcade' | 'read' | 'water' | 'draw' | 'present';
+export type CharacterPose = 'walk' | 'sit' | 'type' | 'pool' | 'coffee' | 'idle' | 'game' | 'arcade' | 'read' | 'water' | 'draw' | 'present' | 'discuss';
 export const CHARACTER_SIZE = { width: 40, height: 56 };
 const shade = (hex: string, factor: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * factor)).toString(16).padStart(2, '0')).join('');
 /** Original pixel clusters, not a scaled vector figure. Frames are baked and reused. */
@@ -49,6 +49,7 @@ export function characterFrame(id: string, facing: DeskFacing, pose: CharacterPo
   if (a.accessory === 3 && !rear) { r(side ? 26 : 15, 23, side ? 4 : 12, 2, hairDark); r(18, 25, 7, 1, hairDark); }
   if (pose === 'coffee') { r(28, 24 + frame % 2 * 4, 6, 7, ink); r(29, 25 + frame % 2 * 4, 4, 5, '#f3e4bd'); r(33, 26 + frame % 2 * 4, 2, 3, '#e4cca1'); }
   if (pose === 'read') { r(10, 34, 21, 9, '#3c3543'); r(11, 35, 9, 6, '#f2dfb4'); r(21, 35, 9, 6, '#e5cfa0'); r(20, 35, 1, 7, '#927756'); r(13, 37, 5, 1, '#ab9471'); }
+  if (pose === 'discuss') { r(10, 33, 12, 10, '#454453'); r(11, 34, 10, 8, '#eddfb7'); r(13, 36, 6, 1, '#aa997b'); r(29, 29 - frame % 2 * 3, 6, 3, skin); }
   if (pose === 'game') { r(12, 36, 18, 5, '#282a3c'); r(13, 37, 4, 1, '#d3d8d2'); r(15, 36, 1, 3, '#d3d8d2'); r(25, 37, 2, 2, '#dc8b62'); }
   if (pose === 'water') { r(28, 34, 7, 7, '#769da9'); r(34, 32, 4, 3, '#b5d1c9'); r(28, 32, 4, 2, '#a1bec3'); r(37, 34 + frame % 2, 1, 4, '#a8d9e1'); }
   if (pose === 'draw' || pose === 'present') { r(31, 28 - frame % 2 * 2, 1, 12, '#e0ba6d'); r(31, 27 - frame % 2 * 2, 1, 2, '#d86f51'); }

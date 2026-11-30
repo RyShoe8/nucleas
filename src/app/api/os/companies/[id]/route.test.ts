@@ -26,6 +26,7 @@ vi.mock('@/lib/companies/companyProfile', () => ({
 vi.mock('@/lib/models/Client', () => ({ default: { findOne: (...args: unknown[]) => mocks.findCompany(...args) } }));
 vi.mock('@/lib/models/Project', () => ({ default: { aggregate: (...args: unknown[]) => mocks.projects(...args) } }));
 vi.mock('@/lib/models/BrandVoice', () => ({ BrandVoice: { findOne: () => ({ select: () => ({ lean: () => mocks.voice() }) }) } }));
+vi.mock('@/lib/models/BrandAsset', () => ({ BrandAsset: { findOne: () => ({ select: () => ({ lean: async () => null }) }) } }));
 vi.mock('@/lib/models/CompanyAssistantTurn', () => ({ CompanyAssistantTurn: { aggregate: (...args: unknown[]) => mocks.citations(...args) } }));
 vi.mock('@/lib/integrations/connections', () => ({ listCompanyConnections: (...args: unknown[]) => mocks.connections(...args) }));
 vi.mock('@/lib/companies/connectedSocialLinks', async () => ({ ...(await vi.importActual<object>('@/lib/companies/connectedSocialLinks')), connectedSocialLinks: () => mocks.connected() }));

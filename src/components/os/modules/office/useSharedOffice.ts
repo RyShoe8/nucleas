@@ -44,7 +44,8 @@ export function useSharedOffice() {
     document.addEventListener('visibilitychange',visibility);
     window.addEventListener('nucleas:jobs-changed',refresh);
     window.addEventListener('nucleas:employees-changed',refresh);
-    return()=>{stopped=true;alive.current=false;controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('nucleas:jobs-changed',refresh);window.removeEventListener('nucleas:employees-changed',refresh);};
+    window.addEventListener('nucleas:office-presence',refresh);
+    return()=>{stopped=true;alive.current=false;controller.abort();clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('nucleas:jobs-changed',refresh);window.removeEventListener('nucleas:employees-changed',refresh);window.removeEventListener('nucleas:office-presence',refresh);};
   },[accept]);
   const visit=useCallback(async(companyId:string,role:string,target:VisitTarget,memberId?:string)=>{
     if(saving||!frame)return false;

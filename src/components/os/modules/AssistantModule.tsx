@@ -8,6 +8,7 @@ import AnswerDetails from './assistant/AnswerDetails';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AnswerPresentation from './assistant/AnswerPresentation';
+import PrivateConversation from './assistant/PrivateConversation';
 import { copyAskSelection } from './assistant/copyAnswer';
 import BuildCard, { type BuildView } from './building/BuildCard';
 import JobCard, { type JobView } from './jobs/JobCard';
@@ -152,6 +153,10 @@ const ACTION_TONE: Record<string, string> = {
  * (set from a company window) is a starting point, not a limit.
  */
 export default function AssistantModule({ payload }: { payload?: Record<string, string> }) {
+    return <PrivateConversation>{userId => <PrivateAssistant key={userId} payload={payload} />}</PrivateConversation>;
+}
+
+function PrivateAssistant({ payload }: { payload?: Record<string, string> }) {
     const focus = useSyncExternalStore(subscribeAssistantFocus, getAssistantFocus, () => null);
     useVoiceWorkspace({ moduleId: 'assistant', companyId: focus?.companyId ?? '', companyName: focus?.companyName });
     const wm = useWindowManager();
@@ -174,7 +179,7 @@ export default function AssistantModule({ payload }: { payload?: Record<string, 
         setStoredSelection(readDirectSelection(SELECTION_KEY));
         void (async () => {
             try {
-                const historyRes = await fetch('/api/os/assistant', { signal: controller.signal });
+                const historyRes = await fetch('/api/os/assistant', { signal: controller.signal, cache: 'no-store' });
                 if (!historyRes.ok) throw new Error('History unavailable');
                 const history = await historyRes.json() as { turns?: Turn[] };
                 if (!cancelled) setTurns(current => current ?? history.turns ?? []);

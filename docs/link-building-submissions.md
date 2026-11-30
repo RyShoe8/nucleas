@@ -12,11 +12,11 @@ An opportunity decision replaces the generic run-review step. Saving or rejectin
 
 ## Submission tool
 
-`POST /submissions/listing` on the existing authenticated browser worker opens an isolated public session with no stored account cookies. The tool supports a single conventional, same-origin POST listing form with an identifiable website field, explicit free-submission wording, complete prepared values and one submit button. It maps exact labels and choices deterministically; it makes no additional model calls.
+`POST /submissions/listing` on the existing authenticated browser worker opens an isolated public session with no stored account cookies. The tool follows up to six verified steps, including GET website lookups, conventional POST continuations and client-side Next buttons. The first step establishes the company website; later steps reuse that verified context and fill only supplied values. Free-submission wording must be confirmed before the final submission, and payment/consent checks are repeated on each step. It maps exact labels and choices deterministically; it makes no additional model calls.
 
 Login, CAPTCHA, consent checkboxes, file uploads, payment steps, ambiguous controls, JavaScript-only submission endpoints and unsupported forms return a manual fallback. The tool never registers accounts, makes payments, bypasses challenges or decides legal consent. The research model remains read-only.
 
-The worker blocks write requests until the selected form is ready, permits at most one POST to that exact form action, and looks for a new acknowledgement afterward. A click or navigation alone is not success. Confirmed receipt sets **submitted**, not **live**; existing link verification handles publication separately when a live URL is known.
+The worker blocks write requests until the selected step is ready, permits at most one POST to that exact form action per step, and verifies that a continuation changes the form before progressing. Repeated steps, unfamiliar controls and cross-site form actions stop the flow. A per-step receipt records the fields completed. A click or navigation alone is not success. Confirmed receipt sets **submitted**, not **live**; existing link verification handles publication separately when a live URL is known. If a later step needs manual intervention after an earlier POST, the result stays **uncertain** so a retry cannot silently duplicate a partial submission.
 
 ## Delivery state
 

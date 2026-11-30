@@ -220,6 +220,7 @@ export class OfficeGameRenderer {
         : this.facing(actor.destination.facing ?? (actor.destination.view === 'rear' ? 'north' : actor.destination.amenity === 'pool' ? actor.point.x < 770 ? 'east' : 'west' : ['coffee', 'water', 'projector', 'plant'].includes(actor.destination.amenity ?? '') ? 'north' : 'south'));
       const object = actor.destination.objectId ? this.objects.find(o => o.id === actor.destination.objectId) : undefined;
       const pose: CharacterPose = !actor.arrived ? 'walk' : object ? object.kind === 'window' ? 'idle' : object.kind === 'noticeboard' ? 'present' : object.kind === 'plant' ? 'water' : object.kind === 'easel' ? 'draw' : object.kind === 'arcade' ? 'arcade' : 'read'
+        : actor.destination.review === 'host' ? 'type' : actor.destination.review === 'guest' ? 'discuss'
         : actor.destination.amenity === 'gaming' ? 'game' : actor.destination.amenity === 'plant' ? 'water' : actor.destination.amenity === 'projector' ? 'present'
         : actor.destination.pose === 'seated' ? person.desk.state === 'working' ? 'type' : 'sit' : actor.destination.pose;
       entities.push({ depth: p.y + 1, paint: () => {
@@ -249,6 +250,15 @@ export class OfficeGameRenderer {
       for (let i = 0; i < 3 && occupied.some(overlaps); i++) y += font + 14;
       const box = this.label(b.p.x, y, name, b.waiting ? '#ffe0a0' : '#f7e9ca', '#38313c', 10); const hit = { target: { kind: 'person' as const, id: b.actor.id }, ...box }; occupied.push(hit); hits.push(hit);
       if (focus) this.label(b.p.x, b.p.y + 27, b.actor.arrived ? b.actor.destination.label : 'Walking to ' + b.actor.destination.label, '#39303f', '#f6e7c7', 11);
+    }
+    // Place a single shared activity badge after names, so it cannot cover either colleague.
+    for (const b of badges) if (b.actor.arrived && b.actor.destination.review === 'host' && camera.zoom > .5 && selected?.id !== b.actor.id) {
+      const font = Math.max(10, Math.min(40, 10 / camera.zoom)); ctx.font = `600 ${font}px ui-monospace, Consolas, monospace`;
+      const w = ctx.measureText('Reviewing together').width + 14, h = font + 12;
+      let y = b.p.y + 26;
+      for (let i = 0; i < 8 && occupied.some(box => b.p.x - w / 2 < box.x + box.w && b.p.x + w / 2 > box.x && y > box.y && y - h < box.y + box.h); i++) y += h + 5;
+      const box = this.label(b.p.x, y, 'Reviewing together', '#d4eadc', '#2e4940', 10);
+      occupied.push({ target: { kind: 'person', id: b.actor.id }, ...box });
     }
     ctx.restore(); return hits;
   }

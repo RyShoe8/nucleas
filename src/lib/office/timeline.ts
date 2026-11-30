@@ -1,4 +1,4 @@
-import {chooseDestinations,makeWorld,routeBetween,type Actor,type World} from '@/components/os/modules/office/officeSimulation';
+import {chooseDestinations,makeWorld,routeBetween,type Actor,type World,type DeskCollaboration} from '@/components/os/modules/office/officeSimulation';
 import type {Room} from '@/components/os/modules/office/officeState';
 import type {Amenity} from '@/components/os/modules/office/officeActivities';
 import type {ObjectVisit} from '@/components/os/modules/office/officeSceneObjects';
@@ -14,6 +14,7 @@ export interface OfficeScene {
   overrides:Record<string,VisitTarget>;
   recreation?:Recreation;
   ambientAt?:number;
+  reviews?:DeskCollaboration[];
 }
 export interface OfficeSnapshot {revision:number;serverTime:number;scene:OfficeScene}
 
@@ -21,7 +22,7 @@ export interface OfficeSnapshot {revision:number;serverTime:number;scene:OfficeS
 export function projectActor(actor:Actor,seconds:number):Actor {
   if(actor.arrived||seconds<=0)return actor;
   const next={...actor,point:{...actor.point},route:[...actor.route]};
-  let remaining=seconds*58;
+  let remaining=seconds*(actor.destination.review||actor.privateCompanyId?170:58);
   while(next.route.length) {
     const point=next.route[0],dx=point.x-next.point.x,dy=point.y-next.point.y,length=Math.hypot(dx,dy);
     if(Math.abs(dx)>1)next.facing=dx<0?-1:1;
@@ -32,7 +33,7 @@ export function projectActor(actor:Actor,seconds:number):Actor {
   return next;
 }
 
-export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,now:number,command?:{personId:string;target:VisitTarget}):OfficeScene {
+export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,now:number,command?:{personId:string;target:VisitTarget},reviews:DeskCollaboration[]=previous?.reviews??[]):OfficeScene {
   const world=rooms?makeWorld(rooms):previous!.world;
   const overrides={...previous?.overrides};
   const people=new Map(world.people.map(p=>[p.id,p]));
@@ -41,7 +42,8 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
     if(!person||person.desk.state==='working')delete overrides[id];
   }
   if(command)overrides[command.personId]=command.target;
-  const desired=chooseDestinations(world,now/1000,overrides);
+  reviews=reviews.filter(r=>r.expiresAt>now);
+  const desired=chooseDestinations(world,now/1000,overrides,reviews);
   const old=new Map(previous?.actors.map(actor=>[actor.id,actor]));
   const previousHomes=new Map(previous?.world.people.map(p=>[p.id,p.home.point]));
   const actors=world.people.map(person=>{
@@ -55,6 +57,10 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
         const route=routeBetween(actor.destination,destination);
         actor={...actor,destination,route,arrived:route.length===0,pending:undefined};
       } else actor={...actor,destination,pending:undefined};
+    }
+    if(person.desk.human) {
+      actor.privateCompanyId=actor.destination.companyId??actor.privateCompanyId;
+      if(actor.arrived&&actor.destination.key===person.home.key)delete actor.privateCompanyId;
     }
     return actor;
   });
@@ -79,7 +85,7 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
       recreation=changeRecreation(recreation,{kind:'object-use',revision:recreation.revision,object},now);
     ambientAt=now;
   }
-  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation,ambientAt};
+  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation,ambientAt,reviews};
 }
 
 /** Filter after allocation: permissions must never reposition shared studios or reshuffle seats. */
@@ -89,5 +95,10 @@ export function visibleSnapshot(snapshot:OfficeSnapshot,allowed:Set<string>):Off
   const cleanRoom=(room:Room):Room=>room.kind!=='management'?room:{...room,desks:room.desks.map(d=>({...d,reports:d.reports?.filter(r=>allowed.has(r.companyId)),jobs:d.reports?.filter(r=>allowed.has(r.companyId)).length??0}))};
   const people=world.people.filter(p=>permitted(p.room)).map(p=>p.desk.human?{...p,room:cleanRoom(p.room),desk:{...p.desk,reports:p.desk.reports?.filter(r=>allowed.has(r.companyId)),jobs:p.desk.reports?.filter(r=>allowed.has(r.companyId)).length??0}}:p);
   const ids=new Set(people.map(p=>p.id));
-  return {...snapshot,scene:{...snapshot.scene,world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors:snapshot.scene.actors.filter(a=>ids.has(a.id)),overrides:{}}};
+  const actors=snapshot.scene.actors.filter(a=>ids.has(a.id)).map(actor=>{
+    if(!actor.privateCompanyId||allowed.has(actor.privateCompanyId))return actor;
+    const person=people.find(p=>p.id===actor.id)!;
+    return {id:actor.id,point:person.home.point,destination:person.home,route:[],arrived:true,facing:1};
+  });
+  return {...snapshot,scene:{...snapshot.scene,reviews:snapshot.scene.reviews?.filter(r=>allowed.has(r.companyId)),world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors,overrides:{}}};
 }

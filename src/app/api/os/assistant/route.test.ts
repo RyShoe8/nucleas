@@ -20,7 +20,13 @@ vi.mock('@/lib/ai/company/companyAssistant', () => ({
   },
 }));
 
-import { POST } from './route';
+import { GET, POST } from './route';
+
+it('never permits shared caching of private history', async () => {
+  const response = await GET(new NextRequest('https://os.nucleas.test/api/os/assistant?userId=someone-else'));
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(response.headers.get('Vary')).toBe('Cookie');
+});
 
 const request = (accept?: string) =>
   new NextRequest('https://os.nucleas.test/api/os/assistant', {

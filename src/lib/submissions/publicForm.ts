@@ -15,6 +15,7 @@ export interface PublicFormField {
 export interface PublicForm {
     selector: string; action: string; method: string; button: string;
     text: string; fields: PublicFormField[]; blocked: string[];
+    step?: 'continue' | 'submit';
 }
 export interface PublicSubmissionResult {
     status: 'submitted' | 'manual' | 'uncertain';
@@ -23,14 +24,17 @@ export interface PublicSubmissionResult {
     actionUrl?: string;
     confirmation?: string;
     fields?: { label: string; value: string }[];
+    steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[] }[];
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput) {
+export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {}) {
     const problems = [...form.blocked];
-    if (form.method !== 'post' || new URL(form.action).origin !== new URL(input.url).origin) problems.push('This form does not submit directly to this site.');
+    const continuing = form.step === 'continue';
+    if (!(continuing ? ['get', 'post'] : ['post']).includes(form.method) || new URL(form.action).origin !== new URL(input.url).origin) problems.push('This form does not submit directly to this site.');
     if (/\b(?:checkout|payment|billing|subscribe|purchase|order)\b/i.test(new URL(form.action).pathname)) problems.push('The form points to a purchase or subscription action.');
-    if (!/\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text)) problems.push('A free submission was not explicitly confirmed on this form.');
+    const freeConfirmed = /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
+    if (!continuing && !freeConfirmed && !context.freeConfirmed) problems.push('A free submission was not explicitly confirmed in these steps.');
     if (/[$€£]\s*[1-9]|\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
     if (!form.button) problems.push('No single submission button could be identified.');
     const values: { selector: string; label: string; name: string; type: string; value: string }[] = [];
@@ -62,8 +66,8 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         if (website) linksToCompany = true;
         values.push({ selector: field.selector, label: field.label, name: field.name, type: field.type, value });
     }
-    if (!linksToCompany) problems.push('The form has no verified company website field.');
-    return { values, problems: [...new Set(problems)] };
+    if (!linksToCompany && !context.websiteVerified) problems.push('The form has no verified company website field.');
+    return { values, problems: [...new Set(problems)], websiteVerified: linksToCompany || Boolean(context.websiteVerified), freeConfirmed: freeConfirmed || Boolean(context.freeConfirmed) };
 }
 
 export function submissionConfirmation(before: string, after: string): string | null {

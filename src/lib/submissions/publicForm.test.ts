@@ -9,6 +9,12 @@ const form: PublicForm = { selector: 'form', action: 'https://directory.org/subm
 ] };
 
 describe('public listing submission checks', () => {
+    it('allows a same-site GET continuation, carries verified website/free terms, and rechecks later payment fields', () => {
+        expect(preparePublicForm({ ...form, method: 'get', step: 'continue', text: 'Submit your website. Next' }, input).problems).toEqual([]);
+        expect(preparePublicForm({ ...form, fields: [], text: 'Review listing.' }, input, { websiteVerified: true, freeConfirmed: true }).problems).toEqual([]);
+        expect(preparePublicForm({ ...form, fields: [], text: 'Payment required: $29' }, input, { websiteVerified: true, freeConfirmed: true }).problems.join(' ')).toContain('payment step');
+        expect(preparePublicForm({ ...form, step: 'continue', method: 'get', action: 'https://other.org/next' }, input).problems.join(' ')).toContain('directly');
+    });
     it('fills only known business details and maps exact choice labels', () => {
         const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Category', name: 'category', type: 'select', selector: '#category', required: true, options: [{ label: 'Business tools', value: 'tools' }] }] }, { ...input, fields: [{ label: 'Category', value: 'Business tools' }] });
         expect(prepared.problems).toEqual([]);

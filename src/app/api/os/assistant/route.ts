@@ -15,7 +15,7 @@ const LAST_RESORT_MS = 785_000;
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  return NextResponse.json({ turns: await listAssistantTurns(viewer) });
+  return NextResponse.json({ turns: await listAssistantTurns(viewer) }, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } });
 }
 
 /**
@@ -102,13 +102,13 @@ export async function POST(request: NextRequest) {
         }
       },
     });
-    return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });
+    return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'private, no-store', Vary: 'Cookie', 'X-Accel-Buffering': 'no' } });
   }
 
   try {
     const result = await askAssistant(viewer, input);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-    return NextResponse.json(result.reply);
+    return NextResponse.json(result.reply, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } });
   } catch (error) {
     console.error('[os/assistant] failed', error instanceof Error ? `${error.name}: ${error.message}` : 'unknown');
     return NextResponse.json({ error: failureMessage(error, viewer) }, { status: 500 });

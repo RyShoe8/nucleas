@@ -12,6 +12,7 @@ import {chooseDestinations,OFFICE_LAYOUT_VERSION} from '@/components/os/modules/
 import {advanceScene,type OfficeScene,type OfficeSnapshot,type VisitTarget} from './timeline';
 import {changeRecreation,newRecreation,type RecreationAction} from './recreation';
 import {officeRosterFilter} from './roster';
+import {activeDeskCollaborations} from './collaboration';
 
 export class OfficeConflict extends Error {}
 type Command={personId:string;target:VisitTarget}|{recreation:RecreationAction};
@@ -43,19 +44,22 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
   for(let attempt=0;attempt<4;attempt++) {
     const current=await OfficeSceneModel.findById(viewer.organizationId).lean();
     const previous=current?.scene?.world.layoutVersion===OFFICE_LAYOUT_VERSION?current.scene:null;
-    if(!command&&previous&&previous.contextAt>0&&Date.now()-previous.at<5000)return {revision:current!.revision,serverTime:Date.now(),scene:previous};
-    const refresh=!previous||Date.now()-previous.contextAt>=20000||Boolean(command&&'personId' in command);
+    const reviews=await activeDeskCollaborations(viewer.organizationId);
+    const reviewsChanged=JSON.stringify(reviews)!==JSON.stringify(previous?.reviews??[]);
+    if(!command&&!reviewsChanged&&previous&&previous.contextAt>0&&Date.now()-previous.at<5000)return {revision:current!.revision,serverTime:Date.now(),scene:previous};
+    const refresh=!previous||Date.now()-previous.contextAt>=20000||Boolean(command&&'personId' in command)||reviews.some(r=>!previous.world.people.some(p=>p.id===r.humanId)||!previous.world.people.some(p=>p.id===r.virtualId));
     const context=refresh?await loadRooms(viewer,previous):null;
     const now=Date.now();
     // Rebuild positions for new layouts, retaining shared games and explicit visits.
     const seed=previous??(current?.scene?{...current.scene,actors:[]}:null);
-    let scene=advanceScene(seed,context?.rooms,now);
+    let scene=advanceScene(seed,context?.rooms,now,undefined,reviews);
     if(context?.metricsDue)scene.metricsAt=now;
     if(command&&'recreation' in command){
       try{scene.recreation=changeRecreation(scene.recreation??newRecreation(now),command.recreation,now);}catch(error){throw new OfficeConflict(error instanceof Error?error.message:'Could not update the game.');}
     }else if(command) {
       const person=scene.world.people.find(p=>p.id===command.personId);
       if(!person)throw new OfficeConflict('This employee is no longer in the office.');
+      if(reviews.some(r=>r.virtualId===person.id))throw new OfficeConflict('This employee is reviewing work with a teammate.');
       if(person.desk.state==='working')throw new OfficeConflict('This employee is working. They can take a break when the run finishes.');
       const destinations=chooseDestinations(scene.world,now/1000,{...scene.overrides,[command.personId]:command.target});
       const chosen=destinations.get(command.personId);

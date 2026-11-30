@@ -31,6 +31,7 @@ export class OfficeStaffSprites {
     const r=(x:number,y:number,w:number,h:number,color:string)=>{c.fillStyle=color;c.fillRect(x,y,w,h);};
     const hand=frame%2;
     if(pose==='read'){r(18,59,28,12,'#3c3543');r(19,60,12,9,'#f2dfb4');r(33,60,12,9,'#e5cfa0');r(32,60,1,10,'#927756');r(21,63,7,1,'#ab9471');}
+    if(pose==='discuss'){const skin=['#aa6c47','#f0c49a','#96603e','#c68d5f','#efccaf','#e5ae7d'][appearance.head];r(17,57,18,16,'#454453');r(19,59,14,12,'#eddfb7');r(21,62,10,1,'#aa997b');r(facing==='west'?8:45,51-hand*4,10,4,skin);}
     if(pose==='coffee'){r(42,48+hand*3,9,11,'#39343f');r(43,49+hand*3,7,8,'#f5dfb4');r(50,50+hand*3,3,6,'#dab785');}
     if(pose==='game'){r(22,67,23,6,'#282a3c');r(24,69,5,1,'#ddd7c4');r(26,67,1,5,'#ddd7c4');r(39,68,2,2,'#d37859');}
     if(pose==='type'||pose==='arcade'){const skin=['#aa6c47','#f0c49a','#96603e','#c68d5f','#efccaf','#e5ae7d'][appearance.head];r(facing==='west'?12:43,65+hand,6,3,skin);r(facing==='west'?14:41,69-hand,6,3,skin);}

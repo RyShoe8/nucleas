@@ -9,7 +9,8 @@ export { officeTheme } from './officeTheme';
 export type Point = { x: number; y: number };
 export type Suite = { room: Room; x: number; y: number; w: number; h: number; door: Point; lane: number };
 export type DeskFacing='north'|'east'|'south'|'west';
-export type Destination = { key: string; point: Point; exit: Point[]; pose: 'idle' | 'seated' | 'pool' | 'coffee'; label: string; amenity?: Amenity; objectId?: string; collaboration?: boolean; view?: 'rear'; depth?: number; facing?:DeskFacing };
+export type Destination = { key: string; point: Point; exit: Point[]; pose: 'idle' | 'seated' | 'pool' | 'coffee'; label: string; amenity?: Amenity; objectId?: string; collaboration?: boolean; review?: 'host' | 'guest'; companyId?: string; view?: 'rear'; depth?: number; facing?:DeskFacing };
+export interface DeskCollaboration { humanId: string; virtualId: string; companyId: string; jobId: string; title: string; expiresAt: number }
 export type Person = { id: string; room: Room; desk: Desk; home: Destination };
 export type World = { width: number; height: number; suites: Suite[]; people: Person[]; layoutVersion?: number };
 export const personId = (company: string, role: string) => `${company}:${role}`;
@@ -108,16 +109,33 @@ export function routeBetween(from: Destination,to: Destination): Point[] {
 const hash=(value:string)=>[...value].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0);
 
 /** Real work wins. Only live consultations occupy collaboration spaces; idle life is explicitly ambient. */
-export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit>={}):Map<string,Destination> {
+export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit>={}, reviews:DeskCollaboration[]=[]):Map<string,Destination> {
     const result=new Map<string,Destination>();
     const occupied=new Map<Amenity,number>();
     const objects=sceneObjects(world),occupiedObjects=new Set<string>();
     let sofaSeats=0;
     const meetingGroups=new Set<string>();
+    const reviewers = new Map<string, Person[]>();
+    for (const review of reviews) {
+        const human = world.people.find(p => p.id === review.humanId && p.desk.human);
+        const host = world.people.find(p => p.id === review.virtualId && !p.desk.human && p.room.companyId === review.companyId);
+        if (!human || !host || review.expiresAt <= elapsedSeconds * 1000 || result.has(human.id)) continue;
+        const guests = reviewers.get(host.id) ?? [];
+        // Two people can comfortably work alongside a desk; later arrivals wait at Management.
+        if (guests.length >= 2) { result.set(human.id, { ...human.home, label: 'Waiting for space at a review desk' }); continue; }
+        const vector = DESK_VECTOR[host.home.facing ?? 'north'], side = guests.length ? -1 : 1;
+        const point = { x: host.home.point.x - vector.y * 54 * side - vector.x * 12, y: host.home.point.y + vector.x * 54 * side - vector.y * 12 };
+        const back = { x: point.x - vector.x * 17, y: point.y - vector.y * 17 };
+        result.set(human.id, { ...host.home, key: `review:${host.id}:${human.id}`, point, exit: [back, ...host.home.exit.slice(1)], pose: 'idle',
+            collaboration: true, review: 'guest', companyId: host.room.companyId, label: `Reviewing with ${host.desk.name}: ${review.title}` });
+        guests.push(human); reviewers.set(host.id, guests);
+        result.set(host.id, { ...host.home, collaboration: true, review: 'host', companyId: host.room.companyId, label: `Reviewing with ${guests.map(p => p.desk.name).join(' & ')}: ${review.title}` });
+    }
     for(const p of world.people) {
+        if(result.has(p.id)) continue;
         const group=p.desk.collaboration;
         if(!group || p.desk.state==='waiting') continue;
-        const participants=world.people.filter(other=>other.room.companyId===p.room.companyId && other.desk.collaboration?.id===group.id && other.desk.state!=='waiting');
+        const participants=world.people.filter(other=>!result.get(other.id)?.review && other.room.companyId===p.room.companyId && other.desk.collaboration?.id===group.id && other.desk.state!=='waiting');
         if(participants.length>=3) {
             if(meetingGroups.size && !meetingGroups.has(group.id)) continue;
             meetingGroups.add(group.id);
@@ -162,7 +180,7 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
     return result;
 }
 
-export type Actor = { id:string; point:Point; destination:Destination; route:Point[]; arrived:boolean; facing:number; pending?:Destination };
+export type Actor = { id:string; point:Point; destination:Destination; route:Point[]; arrived:boolean; facing:number; pending?:Destination; privateCompanyId?:string };
 export function moveActor(actor:Actor, destination:Destination, seconds:number):Actor {
     if(actor.arrived&&actor.destination.key===destination.key&&!actor.pending) return actor.destination===destination?actor:{...actor,destination};
     let next={...actor,point:{...actor.point},route:[...actor.route]};

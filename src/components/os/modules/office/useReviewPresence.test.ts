@@ -1,0 +1,22 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { startReviewPresence } from './useReviewPresence';
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+it('ends a hidden or closed review, resumes a visible review, and stops all heartbeats on cleanup', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
+    const doc = Object.assign(new EventTarget(), { hidden: false }) as unknown as Document;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ active: true }));
+    const stop = startReviewPresence('a'.repeat(24), doc, fetcher);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const actions = () => fetcher.mock.calls.map(([, opts]) => JSON.parse(opts!.body as string).action);
+    expect(actions()).toEqual(['begin', 'heartbeat']);
+    Object.assign(doc, { hidden: true }); doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(actions()).toEqual(['begin', 'heartbeat', 'end']);
+    Object.assign(doc, { hidden: false }); doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(actions().at(-1)).toBe('begin');
+    stop(); await vi.advanceTimersByTimeAsync(120_000);
+    expect(actions().at(-1)).toBe('end');
+    expect(actions().filter(a => a === 'heartbeat')).toHaveLength(1);
+});
