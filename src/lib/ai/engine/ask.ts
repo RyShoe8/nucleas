@@ -1,4 +1,5 @@
 import 'server-only';
+import { Types } from 'mongoose';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
 import { readEngineSettings, selectModel, type CostLevel, type Need, type ModelChoice } from './select';
@@ -21,7 +22,8 @@ export interface EngineAnswer {
   costMicros?: number;
 }
 
-type AskInput = { organizationId: string; userId: string; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
+export interface EngineAttempt { model: string; free: boolean; costMicros: number | null; error?: string; source?: 'auto' | 'pinned' }
+type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
 
 /** The shared AI budget said no. Another paid model would be refused the same way, so nothing else is tried. */
 export function budgetRefusal(reason: string): boolean {
@@ -52,7 +54,7 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
   const turn = await attemptCompanyCredentialChat({
     systemPrompt: input.system,
     organizationId: input.organizationId,
-    projectId: assistantLedgerProjectId(input.organizationId),
+    projectId: input.projectId ? new Types.ObjectId(input.projectId) : assistantLedgerProjectId(input.organizationId),
     userId: input.userId,
     userText: input.user,
     priorTurns: [],
@@ -66,15 +68,25 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     maxOutputTokensOverride: input.maxTokens,
     signal: signal ?? undefined,
   }).catch((error: unknown) => {
-    input.onFailure?.({ model: choice.model, reason: signal?.aborted ? timedOut() : error instanceof Error ? error.message : 'The model call failed.' });
+    const reason = signal?.aborted ? timedOut() : error instanceof Error ? error.message : 'The model call failed.';
+    input.onFailure?.({ model: choice.model, reason });
+    input.onAttempt?.({ model: choice.model, free: choice.free, costMicros: choice.free ? 0 : null, error: reason });
     return undefined;
   });
   if (turn === undefined) return null;
   if (turn?.costMicros) input.onCost?.(turn.costMicros);
   if (turn?.standInFor && turn.model) input.onStandIn?.(turn.model);
-  if (turn && turn.role === 'assistant' && turn.text.trim()) return turn.text.trim();
+  if (turn && turn.role === 'assistant' && turn.text.trim()) {
+    let invalid: string | null = null;
+    try { invalid = input.validate?.(turn.text.trim()) ?? null; } catch { invalid = 'The response did not match the required format.'; }
+    input.onAttempt?.({ model: turn.model ?? choice.model, free: choice.free && !turn.standInFor, costMicros: turn.costMicros ?? (choice.free ? 0 : null), ...(invalid ? { error: invalid } : {}) });
+    if (!invalid) return turn.text.trim();
+    input.onFailure?.({ model: choice.model, reason: invalid });
+    return null;
+  }
   const reason = signal?.aborted ? timedOut() : turn?.role === 'assistant' ? 'The model returned an empty answer.' : `${turn?.text ?? 'No answer.'}${turn?.failureCategory ? ` (${turn.failureCategory}${turn.debugHint ? `: ${turn.debugHint}` : ''})` : ''}`;
   input.onFailure?.({ model: choice.model, reason: reason.slice(0, 300) });
+  input.onAttempt?.({ model: turn?.model ?? choice.model, free: choice.free && !turn?.standInFor, costMicros: turn?.costMicros ?? (choice.free ? 0 : null), error: reason.slice(0,300) });
   return null;
 }
 
@@ -84,13 +96,15 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  * signal: an overall limit or cancellation on top of that (and frees the shared free-model queue).
  * onFailure: told about each model that gave no answer and why, so callers can record it.
  */
-export async function askEngine(input: { organizationId: string; userId: string; need: Need; level?: CostLevel; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; interactive?: boolean; onFailure?: (failure: EngineFailure) => void }): Promise<EngineAnswer | null> {
+export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean }): Promise<EngineAnswer | null> {
   const settings = await readEngineSettings(input.organizationId);
   const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings });
   if (!pick.primary) {
     input.onFailure?.({ model: 'none', reason: `No model is available for "${input.need}" work. Check AI settings.` });
     return null;
   }
+  const onAttempt = input.onAttempt;
+  input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
   // A person is waiting and the free model is busy with background work: the level's paid fallback answers
   // now instead of queueing. Background work keeps queueing for the free model, which does the bulk of it.
   if (input.interactive && pick.primary.free && pick.fallback && (await freeModelBusy().catch(() => false))) {

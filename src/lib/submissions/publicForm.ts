@@ -10,12 +10,15 @@ export const publicSubmissionSchema = z.object({
 export type PublicSubmissionInput = z.infer<typeof publicSubmissionSchema>;
 export interface PublicFormField {
     label: string; name: string; type: string; selector: string; required: boolean;
-    options: { value: string; label: string }[];
+    options: { value: string; label: string; selector?: string }[];
+    selected?: boolean;
+    selectedLabels?: string[];
 }
 export interface PublicForm {
     selector: string; action: string; method: string; button: string;
     text: string; fields: PublicFormField[]; blocked: string[];
     step?: 'continue' | 'submit';
+    buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit' }[];
 }
 export interface PublicSubmissionResult {
     status: 'submitted' | 'manual' | 'uncertain';
@@ -25,21 +28,29 @@ export interface PublicSubmissionResult {
     confirmation?: string;
     fields?: { label: string; value: string }[];
     steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[] }[];
+    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[] };
+    modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
+    costMicros?: number;
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {}) {
+export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean; mappedValues?: Record<string, string> } = {}) {
     const problems = [...form.blocked];
     const continuing = form.step === 'continue';
     if (!(continuing ? ['get', 'post'] : ['post']).includes(form.method) || new URL(form.action).origin !== new URL(input.url).origin) problems.push('This form does not submit directly to this site.');
     if (/\b(?:checkout|payment|billing|subscribe|purchase|order)\b/i.test(new URL(form.action).pathname)) problems.push('The form points to a purchase or subscription action.');
-    const freeConfirmed = /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
+    const selectedButton = form.buttons?.find(button => button.selector === form.button);
+    const freeButton = !!selectedButton && /^(?:free|submit (?:for )?free|free (?:listing|submission))(?:\s*[→>»])?$/i.test(selectedButton.label.trim());
+    const freeConfirmed = freeButton || /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
     if (!continuing && !freeConfirmed && !context.freeConfirmed) problems.push('A free submission was not explicitly confirmed in these steps.');
-    if (/[$€£]\s*[1-9]|\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
-    if (!form.button) problems.push('No single submission button could be identified.');
+    if (/\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text) || !freeButton && /[$€£]\s*[1-9]/.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
+    if (!form.button) problems.push(form.buttons?.length ? `Choose between these submission buttons: ${form.buttons.map(button => button.label).join(', ')}.` : 'No usable submission button was found.');
     const values: { selector: string; label: string; name: string; type: string; value: string }[] = [];
     let linksToCompany = false;
     for (const field of form.fields) {
+        if (field.type === 'combobox') { if (field.required && !field.selected) problems.push(`${field.label || field.name}: choose a verified option in the dynamic picker.`); continue; }
+        // Optional opt-ins are left untouched. Required consent still needs a person.
+        if (field.type === 'checkbox' && !field.required) continue;
         if (['password', 'file', 'checkbox', 'radio'].includes(field.type)) {
             problems.push(`${field.label || field.name}: requires a person (${field.type}).`);
             continue;
@@ -51,7 +62,7 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         const matching = input.fields.filter(candidate => norm(candidate.label) === norm(field.label) || norm(candidate.label) === norm(field.name));
         const distinct = [...new Set(matching.map(candidate => candidate.value.trim()).filter(Boolean))];
         if (distinct.length > 1) { problems.push(`${field.label}: more than one prepared value.`); continue; }
-        let value = distinct[0];
+        let value = context.mappedValues?.[field.selector] ?? distinct[0];
         const names = [norm(field.label), norm(field.name)];
         const website = names.some(name => ['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(name));
         if (website) value = input.targetUrl;
@@ -63,7 +74,7 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
             if (options.length !== 1) { problems.push(`${field.label}: no unique matching option.`); continue; }
             value = options[0].value;
         }
-        if (website) linksToCompany = true;
+        if (website || field.type === 'url' && value === input.targetUrl) linksToCompany = true;
         values.push({ selector: field.selector, label: field.label, name: field.name, type: field.type, value });
     }
     if (!linksToCompany && !context.websiteVerified) problems.push('The form has no verified company website field.');

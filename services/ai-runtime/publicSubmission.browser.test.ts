@@ -3,6 +3,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { submitPublicListing } from './publicSubmission';
+import { startFormSession, advanceFormSession } from './formSessions';
+import type { FormDecision, FormObservation } from '../../src/lib/submissions/formAgent';
 
 const chrome = process.env.TEST_CHROME_PATH;
 let available = Boolean(chrome && fs.existsSync(chrome));
@@ -18,6 +20,17 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path === '/guided/mixed') {
+                res.end(`${heading}<form method="post" action="/submit"><label>What should visitors call you?<input name="brand" required></label><label>Your home on the web<input type="url" name="homepage" required></label><label>Introduce yourself<textarea name="intro" required></textarea></label><p>Priority listing $75 includes newsletter promotion.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form>`); return;
+            }
+            if (req.method === 'GET' && path === '/guided/picker') {
+                res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><div class="selectize-control"><input aria-label="Category" placeholder="Search categories" onclick="this.parentElement.querySelector('.selectize-dropdown').style.display='block'"><input type="hidden" name="category"><div class="selectize-dropdown" style="display:none"><div data-selectable data-value="tools" onclick="this.closest('.selectize-control').querySelector('[name=category]').value='tools';this.closest('.selectize-control').insertAdjacentHTML('beforeend','<span class=item data-value=tools>Business tools</span>');this.parentElement.style.display='none'">Business tools</div></div></div><button>Submit listing</button></form>`); return;
+            }
+            if (req.method === 'GET' && path === '/guided/aria-picker') {
+                res.end(`${heading}<form method="post" action="/submit"><p>Free listing. Choose two categories.</p><label>Website<input name="website" type="url" required></label><div><label>Categories</label><div class="react-select__control"><input role="combobox" aria-required="true" aria-controls="category-options" onclick="document.getElementById('category-options').hidden=false"></div></div><label><input type="checkbox" name="subscribe">Send marketing emails</label><button>Submit listing</button></form><div role="listbox" id="category-options" hidden><div role="option" onclick="pick(this,'Business tools')">Business tools</div><div role="option" onclick="pick(this,'Productivity')">Productivity</div></div><script>function pick(el,label){const token=document.createElement('span');token.className='react-select__multi-value';token.textContent=label;document.querySelector('.react-select__control').append(token);el.remove();document.getElementById('category-options').hidden=true;}</script>`); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/login-start') { res.end(stepOne('/login')); return; }
+            if (req.method === 'GET' && path === '/login') { res.end('<h1>Sign in to continue</h1><form><label>Password<input type="password" value="do-not-record"></label><button>Sign in</button></form>'); return; }
             if (req.method === 'GET' && path === '/wizard') { res.end(stepOne('/wizard/details')); return; }
             if (req.method === 'GET' && path === '/wizard/details') { res.end(`${heading}<form method="post" action="/wizard/review"><p>Free listing.</p><label>Description<textarea name="description" required></textarea></label><button>Continue</button></form>`); return; }
             if (req.method === 'GET' && path === '/wizard/captcha-start') { res.end(stepOne('/captcha')); return; }
@@ -60,6 +73,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
 
     it('submits the actual form once, preserves CSRF, blocks other writes and reads its acknowledgement', async () => {
         const count = posts.length;
@@ -77,7 +91,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     it('keeps an unconfirmed send uncertain rather than calling it successful', async () => {
         const count = posts.length;
-        expect((await submit('/uncertain')).status).toBe('uncertain');
+        const result = await submit('/uncertain');
+        expect(result.status).toBe('uncertain');
+        expect(result.stop?.step).toBe(1);
         expect(posts.slice(count)).toHaveLength(1);
     });
     it('follows a URL lookup, detail form and final review without requiring every step to repeat the website', async () => {
@@ -122,5 +138,81 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         const count = posts.length, result = await submit('/wizard/unrelated');
         expect(result.status, result.message).toBe('manual');
         expect(posts).toHaveLength(count);
+    });
+    it('uses model mappings for unfamiliar labels and selects the free option on a mixed-pricing form', async () => {
+        const count = posts.length;
+        const result = await guided('/guided/mixed', async o => {
+            expect(o.forms).toHaveLength(1);
+            expect(o.forms[0].buttons?.map(b=>b.label)).toEqual(['$75','Free']);
+            return { action:'advance',form:0,button:1,mappings:[{field:0,source:0},{field:1,source:1},{field:2,source:2}],reason:'Use the free listing and approved business details.' };
+        });
+        expect(result.status,result.message).toBe('submitted'); expect(posts).toHaveLength(count+1);
+        const data = new URLSearchParams(posts.at(-1)!.body);
+        expect(data.get('plan')).toBe('free'); expect(data.get('brand')).toBe('Business'); expect(data.get('homepage')).toBe('https://business.org/');
+    });
+    it('opens a dynamic picker, selects an observed option and verifies the completed form', async () => {
+        const count = posts.length, actions: string[] = [];
+        const result = await guided('/guided/picker', async o => {
+            const field = o.forms[0].fields.findIndex(f=>f.type==='combobox'), picker = o.forms[0].fields[field];
+            if (!picker.selected) {
+                if (!picker.options.length) { actions.push('inspect'); return {action:'inspect',form:0,field,source:3,search:'Business',reason:'Search the approved category.'}; }
+                actions.push('choose'); return {action:'choose',form:0,field,option:0,reason:'The observed category matches the approved category.'};
+            }
+            actions.push('advance'); return {action:'advance',form:0,button:0,mappings:[],reason:'All fields and the category are ready.'};
+        });
+        expect(result.status,result.message).toBe('submitted'); expect(actions).toEqual(['inspect','choose','advance']);
+        expect(posts).toHaveLength(count+1); expect(new URLSearchParams(posts.at(-1)!.body).get('category')).toBe('tools');
+    });
+    it('rejects invented source indexes and never permits a model to pick a paid submit button', async () => {
+        const count = posts.length; let call = 0;
+        const result = await guided('/guided/mixed', async o => {
+            if (call++ === 0) return {action:'advance',form:0,button:1,mappings:[{field:0,source:99}],reason:'Bad mapping'};
+            if (call === 2) { expect(o.feedback).toContain('missing'); return {action:'advance',form:0,button:0,mappings:[{field:0,source:0},{field:1,source:1},{field:2,source:2}],reason:'Paid option'}; }
+            expect(o.feedback).toContain('payment'); return {action:'handoff',reason:o.feedback!};
+        });
+        expect(result.status).toBe('manual'); expect(result.stop?.reasons.join(' ')).toContain('payment'); expect(posts).toHaveLength(count);
+    });
+    it('reads ARIA options outside the form, tracks multiple selections and leaves optional opt-ins unchecked', async () => {
+        const count=posts.length;
+        const result=await guided('/guided/aria-picker',async o=>{
+            const field=o.forms[0].fields.findIndex(f=>f.type==='combobox'), picker=o.forms[0].fields[field];
+            expect(picker.label).toBe('Categories');
+            if ((picker.selectedLabels?.length??0)<2) return picker.options.length
+                ? {action:'choose',form:0,field,option:0,reason:'Choose the observed relevant category.'}
+                : {action:'inspect',form:0,field,reason:'Open the next category choice.'};
+            expect(picker.selectedLabels).toEqual(['Business tools','Productivity']);
+            return {action:'advance',form:0,button:0,mappings:[],reason:'Both categories are selected; leave optional marketing unchecked.'};
+        });
+        expect(result.status,result.message).toBe('submitted');
+        expect(posts).toHaveLength(count+1);
+        expect(new URLSearchParams(posts.at(-1)!.body).has('subscribe')).toBe(false);
+    });
+    it('explains a sign-in stop at step two without exposing a password value', async () => {
+        const result = await submit('/wizard/login-start');
+        expect(result.stop).toMatchObject({step:2,title:'',reasons:[expect.stringContaining('sign-in')]});
+        expect(JSON.stringify(result)).not.toContain('do-not-record');
+    });
+    it('reports the exact field and browser validation error before any send', async () => {
+        const count=posts.length;
+        const result=await guided('/missing',async()=>({action:'advance',form:0,button:0,mappings:[{field:3,source:0}],reason:'Use the supplied contact value.'}));
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons.join(' ')).toMatch(/Work email:.*@/);
+        expect(posts).toHaveLength(count);
+    });
+    it('closes a cancelled waiting session without performing its prepared action', async () => {
+        const count=posts.length;
+        const reply=await startFormSession({url:base+'/free',targetUrl:'https://business.org/',companyName:'Business',description:'Verified description',fields:[]},{allowInsecure:true,executablePath:chrome});
+        expect(reply.state).toBe('waiting');if(reply.state!=='waiting') throw Error('Missing observation');
+        const cancelled=await advanceFormSession({sessionId:reply.sessionId,cancel:true});
+        expect(cancelled).toMatchObject({state:'finished',result:{status:'manual',message:expect.stringContaining('stopped this browser session')}});
+        expect(posts).toHaveLength(count);
+    });
+    it('keeps a guided session across steps and ignores a replayed decision', async () => {
+        const count = posts.length;
+        let reply = await startFormSession({url:base+'/free',targetUrl:'https://business.org/',companyName:'Business',description:'Verified description',fields:[]},{allowInsecure:true,executablePath:chrome});
+        expect(reply.state).toBe('waiting'); if(reply.state!=='waiting') throw Error('Missing observation');
+        const command = {sessionId:reply.sessionId,revision:reply.revision,decision:{action:'advance',form:0,button:0,mappings:[],reason:'Use the verified free listing.'}};
+        reply = await advanceFormSession(command); expect(reply.state).toBe('finished');
+        expect((await advanceFormSession(command)).state).toBe('finished'); expect(posts).toHaveLength(count+1);
     });
 });

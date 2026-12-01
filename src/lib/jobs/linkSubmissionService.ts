@@ -1,7 +1,7 @@
 import 'server-only';
 import { Types } from 'mongoose';
 import { createHash } from 'node:crypto';
-import { BrowserWorkerError, browserWorkerCall } from '@/lib/ai/tools/browserClient';
+import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
 import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -11,6 +11,8 @@ import { publicSubmissionSchema, type PublicSubmissionResult } from '@/lib/submi
 import { linkSubmissionPacket } from './linkSubmission';
 import { settleLinkRunReview } from './linkOpportunities';
 import { linkSubmissionSupport } from './linkSubmissionSupport';
+import { guidedFormSubmission } from '@/lib/submissions/formPlanner';
+import { withWorkBudget } from '@/lib/work/budgets';
 
 type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
@@ -79,8 +81,13 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, description: packet.description, fields: packet.fields.filter(field => field.value) });
-        dispatched = true;
-        const returned = await browserWorkerCall<PublicSubmissionResult>('/submissions/listing', input, { timeoutMs: 120_000 });
+        const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
+            organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
+            projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
+            onAttempt: async step => { await JobRun.updateOne({ _id: run._id, jobId: job._id }, {
+                $push: { modelPath: step }, $inc: { costMicros: step.costMicros ?? 0 }, ...(step.costMicros === null && !step.free ? { $set: { costUnknown: true } } : {}),
+            }); },
+        }); });
         if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
         receipt = returned;
     } catch (error) {

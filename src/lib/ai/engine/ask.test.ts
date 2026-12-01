@@ -22,6 +22,14 @@ beforeEach(() => {
 });
 
 describe('askEngine', () => {
+  it('reports every structured attempt and applies the existing fallback policy to malformed plans', async () => {
+    engine.selection = { primary: free, fallback: paid };
+    chat.mockResolvedValueOnce({ ...ok('null'), costMicros: 0 }).mockResolvedValueOnce({ ...ok('{"action":"handoff"}'), costMicros: 1200 });
+    const onAttempt = vi.fn();
+    const result = await askEngine({ ...input, validate: text => text === 'null' ? 'Invalid plan' : null, onAttempt });
+    expect(result).toMatchObject({model:'paid-model',usedFallback:true,costMicros:1200});
+    expect(onAttempt.mock.calls.map(([step])=>step)).toEqual([{model:'free-model',free:true,costMicros:0,error:'Invalid plan',source:'auto'},{model:'paid-model',free:false,costMicros:1200,source:'auto'}]);
+  });
   it('uses the engine pick for the need and reports the model', async () => {
     engine.selection = { primary: free, fallback: null };
     chat.mockResolvedValueOnce(ok('hello'));

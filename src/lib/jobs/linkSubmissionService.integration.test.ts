@@ -3,6 +3,8 @@ import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
 const support = vi.hoisted(() => vi.fn());
+const ask = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: ask }));
 vi.mock('./linkSubmissionSupport', () => ({ linkSubmissionSupport: support }));
 vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ai/tools/browserClient')>(), browserWorkerCall: worker }));
 vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
@@ -22,8 +24,9 @@ beforeAll(async () => { database = await MongoMemoryServer.create(); await mongo
 afterAll(async () => { await mongoose.disconnect(); await database.stop(); });
 beforeEach(async () => {
     await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({})]);
-    worker.mockReset().mockResolvedValue({ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' });
+    worker.mockReset().mockResolvedValue({ state:'finished', result:{ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' } });
     support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
+    ask.mockReset();
 });
 async function fixture(options: { mode?: string; dryRun?: boolean; status?: string; cost?: string; target?: string; old?: boolean; issues?: unknown[] } = {}) {
     const job = await Job.create({ organizationId: org, companyId: company, createdByUserId: user, request: 'Find legitimate listings', status: 'active', design: { skill: 'link_building' }, linkBuilding: { submission: options.mode ?? 'manual', listings: 'include_paid', enabledAt: new Date(Date.now() - 60_000) } });
@@ -101,6 +104,21 @@ describe('durable link submission delivery', () => {
         expect(worker).toHaveBeenCalledTimes(1);
         expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ status: 'submitted', submission: { state: 'submitted', receipt: { confirmation: 'Your listing has been submitted' } } });
         expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: false, status: 409 });
+    });
+    it('persists form-model decisions and costs on the existing run before performing the browser action', async () => {
+        const f = await fixture();
+        worker.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:1,observation:{step:1,url:'https://directory.org/add',title:'Add a listing',headings:[],alerts:[],blockers:[],forms:[]}})
+            .mockImplementationOnce(async()=>{
+                expect(await JobRun.findById(f.runId).lean()).toMatchObject({costMicros:2300,modelPath:[expect.objectContaining({model:'planner',outcome:'handoff: Contact email is required.'})]});
+                return {state:'finished',result:{status:'manual',url:'https://directory.org/add',message:'Contact email is required.'}};
+            });
+        ask.mockImplementation(async opts=>{
+            opts.onAttempt({model:'planner',free:false,costMicros:2300});
+            return {text:JSON.stringify({action:'handoff',reason:'Contact email is required.'})};
+        });
+        await requestLinkSubmission(viewer,f.jobId,f.id);
+        await executeLinkSubmission(f.id);
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({submission:{state:'manual',receipt:{costMicros:2300,modelPath:[expect.objectContaining({model:'planner'})]}}});
     });
     it('prevents the same listing being sent by a second job, even with a different target page', async () => {
         const first = await fixture(), second = await fixture({ target: 'https://business.org/features' });

@@ -1,0 +1,62 @@
+/** Bounded public DOM evidence. Never returns cookies, hidden values or typed passwords. */
+export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
+  const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+  const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+  const headings = [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => clean(el.textContent).slice(0,180)).slice(0,8);
+  const alerts = [...document.querySelectorAll('[role="alert"],.alert-danger,.alert-error,.error-message,.invalid-feedback,#error_explanation')].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean).slice(0,6);
+  const blockers = [];
+  if ([...document.querySelectorAll('input[type="password"]')].some(visible) || headings.some(t => /^(?:sign in|log in|create (?:an? )?account)/i.test(t))) blockers.push('The page requires sign-in or account creation.');
+  if ([...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible) || /just a moment|security verification|verify you are human/i.test([document.title,...headings].join(' '))) blockers.push('The page is showing a CAPTCHA or security challenge.');
+  return {title:clean(document.title).slice(0,200),headings,alerts,blockers};
+})()`;
+
+export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
+ const inFlow = false;
+ const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+ const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+ document.querySelectorAll('[data-nucleas-public-option]').forEach(el=>el.removeAttribute('data-nucleas-public-option'));
+ const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' '));
+ const captcha = !!document.querySelector('[name*="captcha"],[class*="captcha"],iframe[src*="captcha"],[class*="turnstile"],[name="cf-turnstile-response"]');
+ const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
+ const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
+ const labelFor = el => {
+  let parent=el.parentElement, nearby='';
+  for(let i=0;i<5 && parent && parent.tagName!=='FORM';i++,parent=parent.parentElement) { const labels=parent.querySelectorAll('label'); if(labels.length===1){nearby=labels[0].textContent;break;} }
+  const described=(el.getAttribute('aria-describedby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ');
+  return clean([...(el.labels||[])].map(l=>l.textContent).join(' ') || el.getAttribute('aria-label') || nearby || el.placeholder || described || el.name || el.id).slice(0,200);
+ };
+ return [...document.forms].flatMap((form,index) => {
+  const text = heading + ' ' + clean(form.innerText).slice(0,16000);
+  const purpose = clean([form.id,form.name,form.getAttribute('aria-label')].join(' '));
+  // A product form may advertise newsletter promotion. That does not make it a newsletter signup.
+  const listingFields = !!form.querySelector('textarea,input[type="url"],input[name*="website"],input[name*="company"],input[name*="product"],input[name*="tagline"]');
+  if(form.closest('footer,nav,aside,[role="search"]') || /newsletter|mailing.?list|site.?search/i.test(purpose) && !listingFields) return [];
+  if(!listingFields && /\b(?:newsletter|mailing list|site search)\b/i.test(form.innerText)) return [];
+  if(!visible(form) || !inFlow && !/\b(?:add|submit|suggest|create)\b.{0,50}\b(?:site|website|listing|resource|business|product|service)\b|\bdirectory\s+(?:listing|submission)\b/i.test(text)) return [];
+  form.setAttribute('data-nucleas-public-form',String(index));
+  form.querySelectorAll('[data-nucleas-public-field],[data-nucleas-public-submit]').forEach(el=>{el.removeAttribute('data-nucleas-public-field');el.removeAttribute('data-nucleas-public-submit');});
+  const root = '[data-nucleas-public-form="'+index+'"]';
+  const controls = [...form.elements].filter(el=>/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !el.disabled && !['hidden','submit','button','reset','image'].includes(el.type) && (visible(el) || ['checkbox','radio'].includes(el.type) && [...(el.labels||[])].some(visible)));
+  const fields = controls.slice(0,40).map((el,n)=>{
+   el.setAttribute('data-nucleas-public-field',String(n));
+   const widget = widgetFor(el);
+   const dropdownId = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
+   const dropdown = dropdownId ? document.getElementById(dropdownId) : widget?.querySelector('.selectize-dropdown,.ts-dropdown,[role="listbox"]');
+   const options = el.tagName === 'SELECT' ? [...el.options].filter(o=>!o.disabled).slice(0,80).map(o=>({value:o.value,label:clean(o.text)}))
+    : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value]')].filter(visible).slice(0,30).map((o,i)=>{ const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
+   const selectedLabels = widget ? [...widget.querySelectorAll('.item[data-value],.react-select__multi-value,.react-select__single-value,[class$="-multiValue"],[class$="-singleValue"]')].map(el=>clean(el.textContent).slice(0,160)).slice(0,20) : [];
+   const selected = selectedLabels.length > 0;
+   return {label:labelFor(el),name:el.name,type:widget||dropdown?'combobox':el.tagName==='SELECT'?'select':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(widget||dropdown?{selected,selectedLabels}:{})};
+  });
+  const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).slice(0,180);
+  const buttonNodes = [...form.elements].filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && forward.test(buttonText(el))));
+  const buttons = buttonNodes.slice(0,10).map((el,i)=>{el.setAttribute('data-nucleas-public-submit',String(i));return {label:buttonText(el),selector:root+' [data-nucleas-public-submit="'+i+'"]',action:el.hasAttribute('formaction')?el.formAction:form.action,method:el.hasAttribute('formmethod')?el.formMethod:form.method,step:forward.test(buttonText(el))?'continue':'submit'};});
+  const button = buttons.length===1 ? buttons[0] : null;
+  const blocked = [];
+  if(controls.length>40) blocked.push('This form has too many controls for one supported submission.');
+  if([...form.elements].some(el=>el.type==='hidden' && /price|amount|payment|plan/i.test(el.name) && el.value && !/^(?:0(?:\.0+)?|free|basic)$/i.test(el.value))) blocked.push('The form contains a paid or unidentified plan selection.');
+  if(captcha) blocked.push('This page has a CAPTCHA or bot challenge.');
+  if(controls.some(el=>el.type==='password')) blocked.push('This page requires a login or account creation.');
+  return [{selector:root,action:form.action,method:form.method.toLowerCase(),step:button?.step||'submit',button:button?.selector||'',buttons,text,fields,blocked}];
+ }).slice(0,6);
+})()`;

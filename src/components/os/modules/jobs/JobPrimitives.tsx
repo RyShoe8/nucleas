@@ -513,7 +513,7 @@ function RedditPostPanel({ values, subreddit }: { values: Record<string, unknown
     );
 }
 
-function ModelPath({ run }: { run: JobRunView }) {
+export function ModelPath({ run }: { run: Pick<JobRunView, 'modelPath' | 'costMicros'> }) {
     const steps = run.modelPath ?? [];
     if (!steps.length) return <p className="text-xs text-text-secondary">No model calls were recorded for this run.</p>;
     const { unknownModels } = costSummary(steps);

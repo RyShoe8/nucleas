@@ -25,7 +25,7 @@ describe('public listing submission checks', () => {
         expect(preparePublicForm({ ...form, fields }, input).problems).toHaveLength(2);
     });
     it('hands consent, files, passwords, CAPTCHA and payments back to a person', () => {
-        for (const type of ['password', 'checkbox', 'radio', 'file']) expect(preparePublicForm({ ...form, fields: [...form.fields, { label: type, name: type, selector: '#control', type, required: false, options: [] }] }, input).problems.join(' ')).toContain('requires a person');
+        for (const type of ['password', 'checkbox', 'radio', 'file']) expect(preparePublicForm({ ...form, fields: [...form.fields, { label: type, name: type, selector: '#control', type, required: true, options: [] }] }, input).problems.join(' ')).toContain('requires a person');
         expect(preparePublicForm({ ...form, blocked: ['CAPTCHA'] }, input).problems).toContain('CAPTCHA');
         expect(preparePublicForm({ ...form, text: 'Free listing trial. Payment required: $29' }, input).problems.join(' ')).toContain('payment step');
         expect(preparePublicForm({ ...form, action: 'https://directory.org/checkout' }, input).problems.join(' ')).toContain('purchase');

@@ -13,8 +13,8 @@ export async function linkSubmissionSupport(fetcher: typeof fetch = fetch): Prom
         if (!response.ok) { await response.body?.cancel(); throw Error('Worker unavailable'); }
         const health = await response.json() as { ok?: boolean; features?: unknown };
         if (health.ok !== true) throw Error('Worker unhealthy');
-        return Array.isArray(health.features) && health.features.includes('public_listing_submission')
-            ? { available: true, message: 'Submit attempts a supported free form. If the site needs you, finish here with the same prepared entry.' }
+        return Array.isArray(health.features) && health.features.includes('public_listing_submission') && health.features.includes('model_guided_forms')
+            ? { available: true, message: 'Nucleas interprets the form through the AI engine, fills verified details and checks each step. Anything needing you stays with the same prepared entry.' }
             : { available: false, reason: 'update_required', message: 'Automatic submission needs a worker update. You can prepare and submit this entry manually here.' };
     } catch { return { available: false, reason: 'unreachable', message: 'Automatic submission is temporarily unavailable. You can still prepare this entry and submit manually.' }; }
 }
