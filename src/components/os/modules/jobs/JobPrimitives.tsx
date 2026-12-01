@@ -53,6 +53,7 @@ interface JobDesign {
 type LinkOpportunityStatus = 'recommended' | 'saved' | 'approved' | 'rejected' | 'submitted' | 'live' | 'submission_rejected' | 'removed' | 'expired' | 'nonexistent';
 export interface LinkOpportunityView {
     submission?: import('@/lib/jobs/linkSettings').LinkSubmissionView;
+    previousSubmissions?: import('@/lib/jobs/linkSettings').PreviousLinkSubmissionView[];
     id: string;
     runId: string;
     status: LinkOpportunityStatus;

@@ -1,6 +1,6 @@
 import 'server-only';
 import { Types } from 'mongoose';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
 import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
@@ -18,6 +18,23 @@ import { validateSubmissionContact } from '@/lib/submissions/inboxes';
 import { submissionContactSchema } from '@/lib/submissions/contact';
 
 type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+
+/** A manager's check unlocks one opportunity without queuing it or discarding the earlier receipt. */
+export async function allowLinkSubmissionRetry(viewer: CompanyViewer, jobId: string, opportunityId: string, input: { checked?: unknown; expectedUpdatedAt?: unknown }): Promise<Result> {
+    if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can allow another submission attempt.' };
+    if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    if (input.checked !== true || typeof input.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(input.expectedUpdatedAt))) return { ok: false, status: 400, error: 'Confirm that you checked the destination and want to allow another attempt.' };
+    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, organizationId: viewer.organizationId }).lean();
+    if (!row || !await getCompanyProfile(viewer, String(row.companyId))) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    const job = await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, companyId: row.companyId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } });
+    if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
+    if (row.submission?.state !== 'uncertain' || !['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'].includes(row.status) || row.values?.listing_cost === 'paid') return { ok: false, status: 409, error: 'Only an unconfirmed listing eligible for automatic submission can be reopened.' };
+    const changed = await LinkOpportunity.updateOne({ _id: row._id, organizationId: viewer.organizationId, jobId: row.jobId, status: row.status, updatedAt: new Date(input.expectedUpdatedAt), 'submission.state': 'uncertain' }, {
+        $set: { submission: { state: 'manual', key: row.submission.key, automatic: false, contact: row.submission.contact, message: 'Another attempt is allowed following your check. Choose Submit when ready; no new submission has been sent.' } },
+        $push: { history: { at: new Date(), status: row.status, userId: new Types.ObjectId(viewer.userId), note: 'Checked the destination and allowed another attempt. Previous submission preserved; nothing was queued or sent.', submission: row.submission } },
+    });
+    return changed.modifiedCount ? { ok: true, opportunityId } : { ok: false, status: 409, error: 'The opportunity changed after you viewed it. Refresh and check the latest attempt before allowing a retry.' };
+}
 
 export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string, opportunityId: string): Promise<Result> {
     if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can submit listings.' };
@@ -48,7 +65,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const key = createHash('sha256').update(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`).digest('hex');
     try {
         const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual'] } }, {
-            $set: { status: 'approved', submission: { state: 'queued', key, automatic, contact:identity.contact, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
+            $set: { status: 'approved', submission: { state: 'queued', attemptId: randomUUID(), key, automatic, contact:identity.contact, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
             $push: { history: { at: new Date(), status: 'approved', note: automatic ? 'Queued under automatic submission policy.' : 'Submission authorized and requested by a manager.', ...(userId ? { userId: new Types.ObjectId(userId) } : {}) } },
         });
         if (changed.modifiedCount && userId) await settleLinkRunReview(row.organizationId, row.jobId, row.runId, userId);
@@ -111,7 +128,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
     if (savedContact.success) receipt.submissionContact = savedContact.data;
     const submitted = receipt.status === 'submitted';
     const now = new Date();
-    await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting' }, {
+    await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.attemptId': row.submission?.attemptId ?? { $exists: false }, 'submission.startedAt': row.submission?.startedAt }, {
         $set: { 'submission.state': receipt.status, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
         ...(receipt.status === 'manual' ? { $unset: { 'submission.key': '' } } : {}),
         $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },

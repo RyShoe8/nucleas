@@ -9,12 +9,13 @@ import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import { jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
 import { nextScheduledAt } from './schedule';
-import type { LinkSubmissionView } from './linkSettings';
+import type { LinkSubmissionView, PreviousLinkSubmissionView } from './linkSettings';
 
 const VERIFY_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface LinkOpportunityView {
   submission?: LinkSubmissionView;
+  previousSubmissions?: PreviousLinkSubmissionView[];
   id: string;
   runId: string;
   status: LinkOpportunityStatus;
@@ -33,6 +34,7 @@ export interface LinkOpportunityView {
 
 type OpportunityLean = {
   submission?: LinkSubmissionView;
+  history?: { at: Date; userId?: Types.ObjectId; submission?: LinkSubmissionView & { startedAt?: Date; finishedAt?: Date } }[];
   _id: Types.ObjectId;
   runId: Types.ObjectId;
   status: LinkOpportunityStatus;
@@ -50,11 +52,13 @@ type OpportunityLean = {
 };
 
 function view(row: OpportunityLean): LinkOpportunityView {
+  const submissionView = (submission: LinkSubmissionView): LinkSubmissionView => ({ state: submission.state, message: submission.message, receipt: submission.receipt, contact: submission.contact });
   return {
     id: String(row._id),
     runId: String(row.runId),
     status: row.status,
-    ...(row.submission ? { submission: { state: row.submission.state, message: row.submission.message, receipt: row.submission.receipt, contact: row.submission.contact } } : {}),
+    ...(row.submission ? { submission: submissionView(row.submission) } : {}),
+    previousSubmissions: (row.history ?? []).flatMap(entry => entry.submission ? [{ retryAllowedAt: entry.at.toISOString(), retryAllowedBy: entry.userId ? String(entry.userId) : null, startedAt: entry.submission.startedAt?.toISOString() ?? null, finishedAt: entry.submission.finishedAt?.toISOString() ?? null, submission: submissionView(entry.submission) }] : []),
     opportunityUrl: row.opportunityUrl,
     targetUrl: row.targetUrl ?? null,
     liveLinkUrl: row.liveLinkUrl ?? null,

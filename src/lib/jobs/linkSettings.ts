@@ -8,6 +8,14 @@ export interface LinkSubmissionView {
     contact?: import('@/lib/submissions/contact').SubmissionContact;
 }
 
+export interface PreviousLinkSubmissionView {
+    retryAllowedAt: string;
+    retryAllowedBy: string | null;
+    startedAt: string | null;
+    finishedAt: string | null;
+    submission: LinkSubmissionView;
+}
+
 export interface LinkBuildingSettings {
     submission: 'manual' | 'automatic';
     listings: 'free_only' | 'include_paid';

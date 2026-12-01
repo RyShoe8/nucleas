@@ -4,16 +4,17 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
 const support = vi.hoisted(() => vi.fn());
 const ask = vi.hoisted(() => vi.fn());
+const profile = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: ask }));
 vi.mock('./linkSubmissionSupport', () => ({ linkSubmissionSupport: support }));
 vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ai/tools/browserClient')>(), browserWorkerCall: worker }));
 vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
-vi.mock('@/lib/companies/companyProfile', () => ({ isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: async () => ({ name: 'Business', websites: ['https://business.org/'] }) }));
+vi.mock('@/lib/companies/companyProfile', () => ({ isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: profile }));
 import { Job, JobRun } from '@/lib/models/Job';
 import { WatchMailbox } from '@/lib/models/Watch';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
-import { executeLinkSubmission, processLinkSubmissions, requestLinkSubmission } from './linkSubmissionService';
-import { updateLinkOpportunity } from './linkOpportunities';
+import { allowLinkSubmissionRetry, executeLinkSubmission, processLinkSubmissions, requestLinkSubmission } from './linkSubmissionService';
+import { listLinkOpportunities, updateLinkOpportunity } from './linkOpportunities';
 import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
@@ -31,6 +32,7 @@ beforeEach(async () => {
     worker.mockReset().mockResolvedValue({ state:'finished', result:{ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' } });
     support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
     ask.mockReset();
+    profile.mockReset().mockResolvedValue({ name: 'Business', websites: ['https://business.org/'] });
 });
 async function fixture(options: { mode?: string; dryRun?: boolean; status?: string; cost?: string; target?: string; old?: boolean; issues?: unknown[] } = {}) {
     const job = await Job.create({ organizationId: org, companyId: company, createdByUserId: user, request: 'Find legitimate listings', status: 'active', submissionContact, design: { skill: 'link_building' }, linkBuilding: { submission: options.mode ?? 'manual', listings: 'include_paid', enabledAt: new Date(Date.now() - 60_000) } });
@@ -40,6 +42,100 @@ async function fixture(options: { mode?: string; dryRun?: boolean; status?: stri
 }
 
 describe('durable link submission delivery', () => {
+    async function uncertainFixture(options: Parameters<typeof fixture>[0] = {}) {
+        const f = await fixture(options);
+        await requestLinkSubmission(viewer, f.jobId, f.id);
+        worker.mockResolvedValueOnce({ state: 'finished', result: { status: 'uncertain', url: 'https://directory.org/details', message: 'Receipt could not be confirmed.', stop: { step: 2, title: 'Select competitors', url: 'https://directory.org/details', reasons: ['Another step appeared.'], alerts: [], headings: [], buttons: [], nextAction: 'Check the destination.', browserSession: 'closed' }, fields: [{ label: 'Name', value: 'Business' }] } });
+        await executeLinkSubmission(f.id);
+        return { ...f, row: (await LinkOpportunity.findById(f.id).lean())! };
+    }
+    it.each(['approved', 'saved'] as const)('unlocks a checked %s attempt without sending, preserves its receipt, and waits for Submit', async status => {
+        const f = await uncertainFixture({ mode: 'automatic' });
+        if (status === 'saved') await updateLinkOpportunity(viewer, f.jobId, f.id, { status });
+        const before = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: before.updatedAt.toISOString() })).toMatchObject({ ok: true });
+        const unlocked = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(unlocked).toMatchObject({ status, submission: { state: 'manual', key: before.submission!.key, automatic: false }, history: expect.arrayContaining([expect.objectContaining({ userId: user, submission: before.submission })]) });
+        expect(unlocked.submission?.receipt).toBeUndefined();
+        const view = (await listLinkOpportunities(new Types.ObjectId(f.jobId)))[0];
+        expect(view.previousSubmissions).toHaveLength(1);
+        expect(view.previousSubmissions![0]).toMatchObject({ retryAllowedBy: String(user), submission: { state: 'uncertain', receipt: before.submission!.receipt, contact: submissionContact } });
+        expect(view.previousSubmissions![0].submission).not.toHaveProperty('key');
+        worker.mockClear();
+        await processLinkSubmissions();
+        expect(worker).not.toHaveBeenCalled();
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
+        await executeLinkSubmission(f.id);
+        expect(worker).toHaveBeenCalledTimes(1);
+        const final = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(final.submission?.state).toBe('submitted');
+        expect(final.submission?.attemptId).not.toBe(before.submission?.attemptId);
+        expect(final.history.find(entry => entry.submission)?.submission).toEqual(before.submission);
+    });
+    it('requires explicit checking and the current revision, and rejects repeated or stale retry requests', async () => {
+        const f = await uncertainFixture();
+        const expectedUpdatedAt = f.row.updatedAt.toISOString();
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { expectedUpdatedAt })).toMatchObject({ ok: false, status: 400 });
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: 'invalid' })).toMatchObject({ ok: false, status: 400 });
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: new Date(f.row.updatedAt.getTime() - 1000).toISOString() })).toMatchObject({ ok: false, status: 409 });
+        const requests = await Promise.all([0, 1].map(() => allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt })));
+        expect(requests.filter(result => result.ok)).toHaveLength(1);
+        expect((await LinkOpportunity.findById(f.id).lean())!.history.filter(entry => entry.submission)).toHaveLength(1);
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt })).toMatchObject({ ok: false, status: 409 });
+    });
+    it('requires management and company access in the same organization', async () => {
+        const f = await uncertainFixture(), input = { checked: true, expectedUpdatedAt: f.row.updatedAt.toISOString() };
+        expect(await allowLinkSubmissionRetry({ ...viewer, role: 'User' }, f.jobId, f.id, input)).toMatchObject({ ok: false, status: 403 });
+        expect(await allowLinkSubmissionRetry({ ...viewer, organizationId: new Types.ObjectId() }, f.jobId, f.id, input)).toMatchObject({ ok: false, status: 404 });
+        expect(await allowLinkSubmissionRetry(viewer, String(new Types.ObjectId()), f.id, input)).toMatchObject({ ok: false, status: 404 });
+        profile.mockResolvedValueOnce(null);
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, input)).toMatchObject({ ok: false, status: 404 });
+        await Job.updateOne({ _id: f.jobId }, { $set: { status: 'archived' } });
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, input)).toMatchObject({ ok: false, status: 409 });
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission?.state).toBe('uncertain');
+    });
+    it.each(['queued', 'submitting', 'manual', 'submitted'])('never reopens a %s attempt', async state => {
+        const f = await fixture();
+        await LinkOpportunity.updateOne({ _id: f.id }, { $set: { 'submission.state': state } });
+        const row = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: row.updatedAt.toISOString() })).toMatchObject({ ok: false, status: 409 });
+        expect(worker).not.toHaveBeenCalled();
+    });
+    it.each(['submitted', 'live'])('does not reopen an opportunity already marked %s', async status => {
+        const f = await uncertainFixture();
+        await LinkOpportunity.updateOne({ _id: f.id }, { $set: { status } });
+        const row = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: row.updatedAt.toISOString() })).toMatchObject({ ok: false, status: 409 });
+    });
+    it('retains the destination reservation so another job cannot submit the same listing', async () => {
+        const f = await uncertainFixture();
+        await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: f.row.updatedAt.toISOString() });
+        const other = await fixture();
+        expect(await requestLinkSubmission(viewer, other.jobId, other.id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('Another job') });
+    });
+    it('ignores a late response from an older attempt while the authorized replacement is running', async () => {
+        const f = await fixture();
+        let finishOld!: (value: unknown) => void, finishNew!: (value: unknown) => void;
+        let oldStarted!: () => void, newStarted!: () => void;
+        const oldReady = new Promise<void>(resolve => { oldStarted = resolve; }), newReady = new Promise<void>(resolve => { newStarted = resolve; });
+        worker.mockImplementationOnce(() => { oldStarted(); return new Promise(resolve => { finishOld = resolve; }); });
+        worker.mockImplementationOnce(() => { newStarted(); return new Promise(resolve => { finishNew = resolve; }); });
+        await requestLinkSubmission(viewer, f.jobId, f.id);
+        const oldRun = executeLinkSubmission(f.id); await oldReady;
+        await LinkOpportunity.updateOne({ _id: f.id }, { $set: { 'submission.state': 'uncertain' } });
+        const old = (await LinkOpportunity.findById(f.id).lean())!;
+        await allowLinkSubmissionRetry(viewer, f.jobId, f.id, { checked: true, expectedUpdatedAt: old.updatedAt.toISOString() });
+        await requestLinkSubmission(viewer, f.jobId, f.id);
+        const newRun = executeLinkSubmission(f.id); await newReady;
+        finishOld({ state: 'finished', result: { status: 'uncertain', url: 'https://directory.org/old', message: 'Late old receipt' } });
+        await oldRun;
+        const current = (await LinkOpportunity.findById(f.id).lean())!;
+        expect(current.submission?.state).toBe('submitting');expect(current.submission?.attemptId).not.toBe(old.submission?.attemptId);
+        expect(current.submission?.receipt).toBeUndefined();
+        finishNew({ state: 'finished', result: { status: 'submitted', url: 'https://directory.org/thanks', message: 'New receipt', confirmation: 'Your listing has been submitted' } });
+        await newRun;
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission?.message).toBe('New receipt');
+    });
     it('runs two queued submissions concurrently without sending either twice', async () => {
         const first = await fixture(), second = await fixture();
         await LinkOpportunity.updateOne({ _id: second.id }, { $set: { opportunityUrl: 'https://another-directory.org/add' } });

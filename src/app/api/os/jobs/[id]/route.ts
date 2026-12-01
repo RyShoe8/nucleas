@@ -24,7 +24,7 @@ import {
 } from '@/lib/jobs/jobs';
 import { updateLinkOpportunity, verifyLinkOpportunity, viewerOwnsOpportunity } from '@/lib/jobs/linkOpportunities';
 import { editWorkResult } from '@/lib/jobs/resultEdits';
-import { executeLinkSubmission, requestLinkSubmission } from '@/lib/jobs/linkSubmissionService';
+import { allowLinkSubmissionRetry, executeLinkSubmission, requestLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 
 export const dynamic = 'force-dynamic';
 // Runs and redesigns continue after the response.
@@ -77,6 +77,8 @@ async function performAction(request: NextRequest, { params }: Context) {
     changes?: unknown;
     note?: unknown;
     opportunityId?: unknown;
+    checked?: unknown;
+    expectedUpdatedAt?: unknown;
     status?: unknown;
     liveLinkUrl?: unknown;
     deliveryId?: unknown;
@@ -130,6 +132,14 @@ async function performAction(request: NextRequest, { params }: Context) {
       const queued = await requestLinkSubmission(viewer, id, typeof body.opportunityId === 'string' ? body.opportunityId : '');
       if (!queued.ok) return NextResponse.json({ error: queued.error }, { status: queued.status });
       after(() => executeLinkSubmission(queued.opportunityId));
+      const job = await getJob(viewer, id);
+      if (!job) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
+      result = { ok: true, job };
+      break;
+    }
+    case 'allow_submission_retry': {
+      const allowed = await allowLinkSubmissionRetry(viewer, id, typeof body.opportunityId === 'string' ? body.opportunityId : '', { checked: body.checked, expectedUpdatedAt: body.expectedUpdatedAt });
+      if (!allowed.ok) return NextResponse.json({ error: allowed.error }, { status: allowed.status });
       const job = await getJob(viewer, id);
       if (!job) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
       result = { ok: true, job };

@@ -14,6 +14,20 @@ export const LINK_OPPORTUNITY_STATUSES = [
 ] as const;
 export type LinkOpportunityStatus = (typeof LINK_OPPORTUNITY_STATUSES)[number];
 
+const submissionSchema = new Schema({
+  state: { type: String, enum: ['queued', 'submitting', 'manual', 'uncertain', 'submitted'], required: true },
+  attemptId: String,
+  key: String,
+  automatic: Boolean,
+  requestedAt: Date,
+  startedAt: Date,
+  finishedAt: Date,
+  message: { type: String, maxlength: 1000 },
+  requestedBy: Schema.Types.ObjectId,
+  contact: { type: new Schema({ email: String, inboxId: String, inboxKind: { type: String, enum: ['mail', 'watch'] } }, { _id: false }), default: undefined },
+  receipt: Schema.Types.Mixed,
+}, { _id: false });
+
 const historySchema = new Schema(
   {
     at: { type: Date, required: true },
@@ -21,6 +35,7 @@ const historySchema = new Schema(
     userId: { type: Schema.Types.ObjectId },
     note: { type: String, maxlength: 1000 },
     verification: { type: String, enum: ['found', 'not_found', 'unavailable'] },
+    submission: { type: submissionSchema, default: undefined },
   },
   { _id: false }
 );
@@ -44,18 +59,7 @@ const linkOpportunitySchema = new Schema(
     lastVerifiedAt: { type: Date },
     nextVerificationAt: { type: Date },
     verificationMessage: { type: String, maxlength: 500 },
-    submission: { type: new Schema({
-      state: { type: String, enum: ['queued', 'submitting', 'manual', 'uncertain', 'submitted'], required: true },
-      key: String,
-      automatic: Boolean,
-      requestedAt: Date,
-      startedAt: Date,
-      finishedAt: Date,
-      message: { type: String, maxlength: 1000 },
-      requestedBy: Schema.Types.ObjectId,
-      contact: {type:new Schema({email:String,inboxId:String,inboxKind:{type:String,enum:['mail','watch']}},{_id:false}),default:undefined},
-      receipt: Schema.Types.Mixed,
-    }, { _id: false }), default: undefined },
+    submission: { type: submissionSchema, default: undefined },
     history: { type: [historySchema], default: [] },
   },
   { timestamps: true }
