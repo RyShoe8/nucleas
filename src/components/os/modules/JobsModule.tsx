@@ -5,8 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOsCompanies } from './CompaniesModule';
 import { jobIsBusy, type JobView } from './jobs/JobPrimitives';
 import WorkBoard from './jobs/WorkBoard';
-import ArtifactHistory from './jobs/ArtifactHistory';
-import MarketingPlanEditor from './jobs/MarketingPlanEditor';
+import MarketingOverview, { useMarketingGeneration } from './jobs/MarketingOverview';
 import BrandAssetsPanel from './jobs/BrandAssetsPanel';
 import WatchesPanel from './content/WatchesPanel';
 import MarketingComposer from './jobs/MarketingComposer';
@@ -168,26 +167,11 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
     );
 }
 
-/** Overview: the company's Marketing plan to read or edit, its earlier versions, and a button to generate a new one. */
-function MarketingOverview({ companyId, busy, error, onGenerate }: { companyId: string; busy: boolean; error: string | null; onGenerate: () => void }) {
-    return (
-        <div className="space-y-3">
-            <div className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 text-sm font-medium">Marketing plan</span>
-                <button type="button" className="ui-button" disabled={busy} onClick={onGenerate} title="A one-time overview, updated only when you ask. Earlier versions are kept.">{busy ? 'Starting…' : 'Generate new version'}</button>
-            </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
-            <MarketingPlanEditor companyId={companyId} />
-            <ArtifactHistory companyId={companyId} kind="marketing_plan" />
-        </div>
-    );
-}
-
 /**
  * Jobs: non-code work Nucleas designs and runs for each company. The Marketing and Content windows
  * are this view filtered to their categories.
  */
-export default function JobsModule({ categories, title = 'Jobs', initialCompanyId, initialKind, initialView, initialWatchId, initialWatchBrief }: { categories?: string[]; title?: string; initialCompanyId?: string; initialKind?: string; initialView?: string; initialWatchId?: string; /** Open Inboxes with a new rule filled from a request understood elsewhere. */ initialWatchBrief?: string }) {
+export default function JobsModule({ categories, title = 'Jobs', initialCompanyId, initialKind, initialView, initialWatchId, initialWatchBrief, embedded = false }: { categories?: string[]; title?: string; initialCompanyId?: string; initialKind?: string; initialView?: string; initialWatchId?: string; /** Open Inboxes with a new rule filled from a request understood elsewhere. */ initialWatchBrief?: string; embedded?: boolean }) {
     const { companies: osCompanies } = useOsCompanies();
     const [jobs, setJobs] = useState<JobView[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -204,8 +188,6 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
     const marketing = title === 'Marketing';
     const [creating, setCreating] = useState(Boolean(initialCompanyId && initialKind && initialKind !== 'marketing_plan'));
     const [linkBuilding, setLinkBuilding] = useState(marketing && initialKind === 'link_building');
-    const [planBusy, setPlanBusy] = useState(false);
-    const [planError, setPlanError] = useState<string | null>(null);
     const [reloadKey, setReloadKey] = useState(0);
     const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -274,16 +256,9 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
         setCreating(false);
     }, []);
     const companyName = companies.find(([id]) => id === company)?.[1] ?? 'this company';
-    const generatePlan = async () => {
-        setPlanBusy(true);
-        setPlanError(null);
-        const res = await fetch('/api/os/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ companyId: company, template: 'marketing_plan', config: { companyName } }) });
-        const body = (await res.json().catch(() => ({}))) as { job?: JobView; error?: string };
-        setPlanBusy(false);
-        if (!res.ok || !body.job) return setPlanError(body.error ?? `Failed (${res.status})`);
-        created(body.job);
-        window.dispatchEvent(new Event('nucleas:jobs-changed'));
-    };
+    const { busy: planBusy, error: planError, generate: generatePlan } = useMarketingGeneration(company, companyName, (job) => {
+        created(job); setShowOverview(false);
+    });
     if (error && !jobs) return <div className="p-4 text-sm text-red-400">{error}</div>;
     if (!jobs) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
 
@@ -295,7 +270,7 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
               : 'e.g. Research Deadlock in detail — developer, release date, platforms, server requirements — and add it to the PlayBound catalog.';
 
     return (
-        <div className="touch-comfort h-full flex flex-col text-text-primary">
+        <div className={`touch-comfort ${embedded ? "" : "h-full min-h-0"} flex flex-col text-text-primary`}>
             <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border">
                 <select value={company} onChange={(e) => setCompany(e.target.value)} className="ui-control" aria-label="Company">
                     <option value="all">All companies</option>
@@ -320,24 +295,24 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
             <p className="border-b border-border px-3 py-2 text-xs text-text-secondary">{marketing ? 'Review and manage marketing work here. The same responsibilities appear under each company’s Team.' : title === 'Content' ? 'Content responsibilities also appear under each company’s Team. Create articles and update posts from the other Content tabs.' : 'All work in one place. Open an item to review results or manage its settings.'}</p>
 
             {showOverview && title === 'Marketing' && company !== 'all' ? (
-                <div className="flex-1 overflow-y-auto p-3">
+                <div className={`${embedded ? "" : "min-h-0 flex-1 overflow-y-auto"} p-3`}>
                     <MarketingOverview key={company} companyId={company} busy={planBusy} error={planError} onGenerate={() => void generatePlan()} />
                 </div>
             ) : null}
 
             {showInboxes && title === 'Marketing' ? (
-                <div className="flex-1 overflow-y-auto">
+                <div className={embedded ? "min-w-0" : "min-h-0 flex-1 overflow-y-auto"}>
                     <WatchesPanel key={watchBrief ?? 'inboxes'} initialWatchId={initialWatchId} companyId={company === 'all' ? undefined : company} newWatchBrief={watchBrief ?? undefined} />
                 </div>
             ) : null}
 
             {showAssets && title === 'Marketing' && company !== 'all' ? (
-                <div className="flex-1 overflow-y-auto p-3">
+                <div className={`${embedded ? "" : "min-h-0 flex-1 overflow-y-auto"} p-3`}>
                     <BrandAssetsPanel key={company} companyId={company} companyName={companies.find(([id]) => id === company)?.[1] ?? 'Company'} />
                 </div>
             ) : null}
 
-            <div className={`flex-1 overflow-y-auto p-3 space-y-4 ${(showAssets && title === 'Marketing' && company !== 'all') || (showOverview && title === 'Marketing' && company !== 'all') || (showInboxes && title === 'Marketing') ? 'hidden' : ''}`}>
+            <div className={`${embedded ? "" : "min-h-0 flex-1 overflow-y-auto"} p-3 space-y-4 ${(showAssets && title === 'Marketing' && company !== 'all') || (showOverview && title === 'Marketing' && company !== 'all') || (showInboxes && title === 'Marketing') ? 'hidden' : ''}`}>
                 {marketing && company !== 'all' && creating ? (
                     <div className="space-y-3" key={company}>
                         {linkBuilding ? (

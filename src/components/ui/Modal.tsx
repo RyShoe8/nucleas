@@ -14,6 +14,7 @@ interface ModalProps {
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl' | '6xl' | 'full';
   headerActions?: React.ReactNode;
+  footer?: React.ReactNode;
   hideCloseButton?: boolean;
   /** Use higher z-index so this modal appears above other overlays (e.g. when opened from another modal). */
   elevated?: boolean;
@@ -72,6 +73,7 @@ export default function Modal({
   children,
   maxWidth = '2xl',
   headerActions,
+  footer,
   hideCloseButton = false,
   elevated = false,
   stackAboveOverlays = false,
@@ -144,6 +146,7 @@ export default function Modal({
         >
           {header}
           <div className={`${themeClass} flex-1 min-h-0 overflow-hidden flex flex-col`}>{children}</div>
+          {footer && <div className="shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
         </div>
       </div>
     ) : (
@@ -159,6 +162,7 @@ export default function Modal({
         >
           {header}
           <div className={`${themeClass} ${bodyClass}`}>{children}</div>
+          {footer && <div className="shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
         </div>
       </div>
     );

@@ -16,6 +16,7 @@ import { companyAssignments } from './teamAssignments';
 import { TEAM, TEAM_ROLES, teamRoleFor, type TeamRole } from './teamRoles';
 import { PLAYBOOKS, playbookText } from './teamPlaybooks';
 import { addToBoard, evidenceFromFindings, splitPlanPoint, teamBoardContext } from './teamBoard';
+import type { MeetingParticipant } from './teamMeeting';
 
 /**
  * Team members asking each other, each with an intern.
@@ -36,6 +37,8 @@ const INTERN_CONTEXT_CHARS = 4500;
 
 export interface MemberAdvice {
   member: TeamRole;
+  memberId?: string;
+  name?: string;
   question: string;
   advice: string;
   model: string;
@@ -62,6 +65,8 @@ export interface TeamEvent {
 }
 
 export interface ConsultOptions {
+  /** Private planning is not approved company-wide guidance. */
+  remember?: boolean;
   level?: CostLevel;
   signal?: AbortSignal;
   /** A person is waiting: interns get less time. */
@@ -187,17 +192,23 @@ export async function internResearch(viewer: CompanyViewer, assignment: string, 
  * Each named member answers their question: the intern looks first, then the member reasons over what
  * was found and the company brief. Members work at the same time. One who gives no answer is left out.
  */
-export async function askMembers(viewer: CompanyViewer, companyId: string | null, asks: { member: TeamRole; question: string }[], situation: string, options: ConsultOptions = {}): Promise<MemberAdvice[]> {
+export async function askMembers(viewer: CompanyViewer, companyId: string | null, asks: { member: TeamRole; question: string; participant?: MeetingParticipant }[], situation: string, options: ConsultOptions = {}): Promise<MemberAdvice[]> {
   if (!asks.length) return [];
   const organizationId = String(viewer.organizationId);
   const [profiles, brief] = await Promise.all([memberProfiles(viewer.organizationId, companyId, asks.map((ask) => ask.member)), companyBrief(viewer, companyId)]);
   const answers = await Promise.all(asks.map(async (ask): Promise<MemberAdvice | null> => {
-    const name = TEAM[ask.member].name;
+    const name = ask.participant?.name ?? TEAM[ask.member].name;
+    const profile = ask.participant ? [
+      `You are ${name} on this company's team. ${ask.participant.remit}`,
+      `Specialty: ${ask.participant.specialty || TEAM[ask.member].name}`,
+      playbookText(ask.member, 'full'),
+      `Approved guidance (preferences, not facts): ${ask.participant.lessons.slice(0, 1500)}`,
+    ].join('\n') : profiles.get(ask.member)!;
     options.onProgress?.(`${name}'s intern is searching the web`);
     if (options.asker) options.onEvent?.({ kind: 'ask', from: options.asker, to: ask.member, text: ask.question });
     options.onEvent?.({ kind: 'searching', from: ask.member, text: `${name}'s intern is searching the web and opening pages. Looking first at: ${PLAYBOOKS[ask.member].sources}.` });
     const research = await internResearch(viewer, [
-      `Your specialist is ${name} (${TEAM[ask.member].remit})`,
+      `Your specialist is ${name} (${ask.participant?.remit ?? TEAM[ask.member].remit})`,
       `They need to answer: ${ask.question}`,
       `Look first in the places this field trusts: ${PLAYBOOKS[ask.member].sources}.`,
       `\n# What it is for\n${situation.slice(0, 2000)}`,
@@ -210,7 +221,7 @@ export async function askMembers(viewer: CompanyViewer, companyId: string | null
     }
     const answer = await askEngine({
       organizationId, userId: viewer.userId, need: PLAYBOOKS[ask.member].need, level: options.level, signal: options.signal, interactive: options.interactive,
-      system: advisorPrompt(profiles.get(ask.member)!),
+      system: advisorPrompt(profile),
       user: [
         `Question for you: ${ask.question}`,
         brief ? `\n# The company\n${brief}` : '',
@@ -223,10 +234,10 @@ export async function askMembers(viewer: CompanyViewer, companyId: string | null
     if (!answer) return null;
     // What the intern read and the point the member adds go onto the team's shared board, for every later piece of work.
     const { advice, point } = splitPlanPoint(answer.text);
-    if (companyId) await addToBoard(viewer.organizationId, companyId, { member: ask.member, about: ask.question, evidence: research ? evidenceFromFindings(research.findings) : [], point });
+    if (companyId && options.remember !== false) await addToBoard(viewer.organizationId, companyId, { member: ask.member, about: ask.question, evidence: research ? evidenceFromFindings(research.findings) : [], point });
     options.onEvent?.({ kind: 'answer', from: ask.member, to: options.asker, text: advice.slice(0, 1900) });
     if (point) options.onEvent?.({ kind: 'plan', from: ask.member, text: `Added to the team's working plan: ${point}` });
-    return { member: ask.member, question: ask.question, advice: advice.slice(0, 1900), model: answer.model, costMicros: (answer.costMicros ?? 0) + (research?.costMicros ?? 0), ...(research ? { research: research.findings.slice(0, 2900), researchModel: research.model, sources: research.sources } : {}) };
+    return { member: ask.member, ...(ask.participant ? { memberId: ask.participant.id, name } : {}), question: ask.question, advice: advice.slice(0, 1900), model: answer.model, costMicros: (answer.costMicros ?? 0) + (research?.costMicros ?? 0), ...(research ? { research: research.findings.slice(0, 2900), researchModel: research.model, sources: research.sources } : {}) };
   }));
   return answers.filter((answer): answer is MemberAdvice => answer !== null);
 }

@@ -135,6 +135,8 @@ export async function updateMarketingPlan(viewer: CompanyViewer, companyId: stri
   ).lean<MarketingPlanLean>();
   if (!row) return { ok: false, status: 404, error: 'Marketing Plan could not be saved.' };
   const plan = view(row);
-  if (approve) await createProposedJobs(viewer, plan);
+  // Editing strategy must not recreate archived work or reset the company's workflow.
+  // Proposing work is an explicit, separate choice, including on first approval.
+  if (approve && input.proposeWork === true) await createProposedJobs(viewer, plan);
   return { ok: true, plan };
 }

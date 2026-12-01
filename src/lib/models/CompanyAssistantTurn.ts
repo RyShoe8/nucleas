@@ -9,6 +9,8 @@ const turnSchema = new Schema(
     text: { type: String, required: true, maxlength: 40_000 },
     /** Companies this message focused on (explicit focus or detected in the question). */
     companyIds: { type: [Schema.Types.ObjectId], ref: 'Client', default: [] },
+    /** Private planning conversation; excluded from ordinary Ask's follow-up context. */
+    meetingCompanyId: { type: Schema.Types.ObjectId, ref: 'Client' },
     /** Capability receipts produced while answering. */
     invocationIds: { type: [Schema.Types.ObjectId], default: [] },
     runId: { type: Schema.Types.ObjectId, ref: 'AiRun' },

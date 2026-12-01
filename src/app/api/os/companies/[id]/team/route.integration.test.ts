@@ -1,0 +1,47 @@
+import { beforeAll, afterAll, beforeEach, expect, it, vi } from 'vitest';
+import mongoose, { Types } from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server-core';
+import { NextRequest } from 'next/server';
+const state = vi.hoisted(() => ({ userId: '1'.repeat(24), organizationId: '2'.repeat(24), role: 'Administrator', companyId: '3'.repeat(24) }));
+vi.mock('@/lib/companies/osRouteContext', () => ({ requireCompanyViewer: async () => ({ ...state, organizationId: new Types.ObjectId(state.organizationId) }) }));
+vi.mock('@/lib/companies/companyProfile', () => ({ getCompanyProfile: async (_viewer: unknown, id: string) => id === state.companyId ? { id, teamEmployeeIds: [] } : null, isCompanyManager: (v: { role: string }) => v.role === 'Administrator' }));
+vi.mock('@/lib/jobs/jobs', () => ({ createJob: vi.fn(), listJobs: vi.fn(), runDesign: vi.fn() }));
+vi.mock('@/lib/building/builds', () => ({ listBuilds: vi.fn(), startCodeChange: vi.fn() }));
+import { POST } from './route';
+import { CompanyTeam } from '@/lib/models/CompanyTeam';
+import { Job } from '@/lib/models/Job';
+import { WorkResponsibility } from '@/lib/models/WorkResponsibility';
+let db: MongoMemoryServer;
+const body = { action: 'staff', role: 'marketing', active: true, displayName: 'Finn', specialty: 'Search', reviewerEmployeeId: null, remit: 'Write complete and accurate reviews.', lessons: 'Use primary evidence.' };
+const post = (input = body) => POST(new NextRequest('https://nucleas.test/api/os/companies/' + state.companyId + '/team', { method: 'POST', body: JSON.stringify(input) }), { params: Promise.resolve({ id: state.companyId }) });
+beforeAll(async () => { db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri('team_profile')); await CompanyTeam.syncIndexes(); });
+afterAll(async () => { await mongoose.disconnect(); await db.stop(); });
+beforeEach(async () => { state.role = 'Administrator'; await Promise.all([CompanyTeam.deleteMany({}), Job.deleteMany({}), WorkResponsibility.deleteMany({})]); });
+it('saves a primary employee and their guidance together without creating an additional specialist', async () => {
+    expect((await post()).status).toBe(200);
+    const member = await CompanyTeam.findOne({ companyId: state.companyId }).lean();
+    expect(member).toMatchObject({ displayName: 'Finn', specialty: 'Search', remit: body.remit, lessons: body.lessons, active: true });
+    expect(member?.specialists?.length ?? 0).toBe(0);
+    expect((await post({ ...body, remit: 'Updated responsibilities and standards.', lessons: '' })).status).toBe(200);
+    expect(await CompanyTeam.countDocuments({})).toBe(1);
+    expect((await CompanyTeam.findById(member!._id).lean())?.lessons).toBe('');
+    expect((await post({ ...body, remit: 'bad', displayName: 'Must not save' })).status).toBe(400);
+    expect((await CompanyTeam.findById(member!._id).lean())?.displayName).toBe('Finn');
+});
+it('prevents removing the owner of ongoing work but does not confuse another specialist’s work with theirs', async () => {
+    await post();
+    const scope = { organizationId: state.organizationId, companyId: state.companyId, createdByUserId: state.userId };
+    await Job.create({ ...scope, status: 'active', request: 'Another specialist’s work', teamRole: 'marketing', assignedMemberId: new Types.ObjectId() });
+    expect((await post({ ...body, active: false })).status).toBe(200);
+    await post();
+    const responsibility = await WorkResponsibility.create({ ...scope, status: 'active', agreement: { role: 'marketing' } });
+    expect((await post({ ...body, active: false })).status).toBe(409);
+    expect((await CompanyTeam.findOne({ companyId: state.companyId }).lean())?.active).toBe(true);
+    await WorkResponsibility.updateOne({ _id: responsibility._id }, { $set: { status: 'paused' } });
+    expect((await post({ ...body, active: false })).status).toBe(200);
+});
+it('rejects profile changes from viewers without management access', async () => {
+    state.role = 'User';
+    expect((await post()).status).toBe(403);
+    expect(await CompanyTeam.countDocuments({})).toBe(0);
+});

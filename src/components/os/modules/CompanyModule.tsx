@@ -30,9 +30,10 @@ import WorkModule from './WorkModule';
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
     // The screen can move to another company in place, keeping the tab you are on.
     const [companyId, setCompanyId] = useState(payload?.companyId);
-    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create ? 'work' : companySection(payload?.section));
+    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : companySection(payload?.section));
     const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
     const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
+    const openWork = (jobId: string) => { setWorkTarget({ navigationKey: String(Date.now()) }); setFocusJobId(jobId); setSection('work'); };
     const openKnowledge = () => { setLibraryView('about'); setSection('library'); };
     const [detail, setDetail] = useState<OsCompanyDetail | null>(null);
     useVoiceWorkspace({ moduleId: 'company', companyId: companyId ?? '', companyName: detail && detail.company.id === companyId ? detail.company.name : payload?.companyName, section });
@@ -74,10 +75,12 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
         window.addEventListener('nucleas:voice-changed', load);
         window.addEventListener('nucleas:voice-generated', load);
         window.addEventListener('nucleas:companies-changed', load);
+        window.addEventListener('nucleas:company-facts-changed', load);
         return () => {
             window.removeEventListener('nucleas:voice-changed', load);
             window.removeEventListener('nucleas:voice-generated', load);
             window.removeEventListener('nucleas:companies-changed', load);
+            window.removeEventListener('nucleas:company-facts-changed', load);
         };
     }, [load]);
 
@@ -125,12 +128,11 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 {!titleSlot && <div className="col-span-2 flex sm:shrink-0"><AskButton companyId={company.id} companyName={company.name} /></div>}
             </header>
 
-            <nav aria-label="Company workspace" className="sticky top-0 z-10 flex gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
-                {[['overview', 'Overview'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library']].map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-sm sm:flex-1 ${section === id ? 'bg-primary/15 text-primary font-medium' : 'text-text-secondary hover:bg-background-card'}`}>{label}</button>)}
-                <button type="button" aria-label="Company settings" aria-pressed={section === 'settings'} onClick={() => setSection('settings')} className={`shrink-0 rounded-lg px-3 py-2 text-sm ${section === 'settings' ? 'bg-primary/15 text-primary' : 'text-text-secondary'}`}>Settings</button>
+            <nav aria-label="Company workspace" className="nucleas-company-nav sticky top-0 z-10 grid grid-flow-col auto-cols-[minmax(5.5rem,1fr)] gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
+                {[['overview', 'Overview'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']].map(([id, label]) => <button key={id} type="button" aria-label={id === 'settings' ? 'Company settings' : undefined} aria-pressed={section === id} onClick={() => setSection(id)} className="min-h-11 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors">{label}</button>)}
             </nav>
-            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
-            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} />} />} /></RetainedSection>
+            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule embedded key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(workTarget?.navigationKey ? { navigationKey: workTarget.navigationKey } : {}), ...(workTarget?.view === 'history' || workTarget?.view === 'decisions' ? { view: 'history' } : {}), ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
+            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} canManage={detail.canManage} onWork={openWork} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} onWork={openWork} />} />} /></RetainedSection>
             {section === 'settings' && <nav aria-label="Company settings sections" className="flex flex-wrap gap-2">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} className="ui-button" aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
             <RetainedSection key={company.id + 'basics'} active={section === 'settings' && settingsView === 'basics'}><section className="space-y-5"><h2 className="font-semibold">Company details</h2><button className="ui-button" onClick={openKnowledge}>Open company knowledge & brand</button>
 
@@ -186,7 +188,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <AccountWebsites companyId={company.id} websites={websites} connections={connections} canManage={detail.canManage} onSaved={() => void load()} />
             </div>
             </section></RetainedSection>
-            <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={(jobId) => { setWorkTarget(undefined); setFocusJobId(jobId); setSection('work'); }} /></RetainedSection>
+            <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={openWork} /></RetainedSection>
         </div></WorkspaceNavigation>
     );
 }

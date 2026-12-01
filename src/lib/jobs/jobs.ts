@@ -457,8 +457,10 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
     onProgress: (text) => { note({ kind: 'progress', from: owner, text }); options.onProgress?.(text); },
   });
   note({ kind: 'progress', from: owner, text: result.ok ? `${TEAM[owner].name} finished the plan. It is waiting for you.` : `${TEAM[owner].name} could not finish the plan: ${result.error}` });
+  // A plan already in flight still costs money, but must never revive deleted work.
+  await Job.updateOne({ _id: job._id }, { $inc: { designCostMicros: result.costMicros } });
   if (!result.ok) {
-    await Job.updateOne({ _id: job._id }, { $set: { status: 'failed', error: result.error }, $inc: { designCostMicros: result.costMicros }, $push: { events: event(null, 'design_failed', result.error) } });
+    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: result.error }, $push: { events: event(null, 'design_failed', result.error) } });
     return;
   }
   if (job.workAgreement) {
@@ -468,10 +470,9 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
   }
   const status: JobStatus = result.design.questions.length ? 'needs_answers' : 'proposed';
   await Job.updateOne(
-    { _id: job._id },
+    { _id: job._id, status: 'designing' },
     {
       $set: { status, design: result.design, error: null },
-      $inc: { designCostMicros: result.costMicros },
       $push: { events: event(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
     }
   );
@@ -756,11 +757,13 @@ export async function resumeJob(viewer: CompanyViewer, id: string): Promise<Acti
 export async function archiveJob(viewer: CompanyViewer, id: string): Promise<ActionResult> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
-  if (found.job.status === 'testing' && await JobRun.exists({ jobId: found.job._id, status: 'running' })) {
-    return { ok: false, status: 409, error: 'This dry run is still active. Wait for it to finish or time out before clearing the job.' };
-  }
-  const result = await transition(viewer, found.job, ['proposed', 'testing', 'ready', 'active', 'paused', 'done', 'failed', 'needs_answers'], { status: 'archived' }, 'archived');
-  if (result.ok) await cancelPropertyOverviewForJob(found.job._id, 'Cancelled because the job was archived.');
+  if (found.job.status === 'archived') return done(viewer, id);
+  const result = await transition(viewer, found.job, ['designing', 'proposed', 'testing', 'ready', 'active', 'paused', 'done', 'failed', 'needs_answers', 'rejected'], { status: 'archived' }, 'archived');
+  if (result.ok) await Promise.all([
+    Job.updateOne({ _id: found.job._id, status: 'archived' }, { $unset: { nextRunAt: '' } }),
+    JobRun.updateMany({ jobId: found.job._id, status: 'running', executionStartedAt: { $exists: false } }, { $set: { status: 'failed', finishedAt: new Date(), error: 'Cancelled because this responsibility was deleted.' }, $unset: { leaseExpiresAt: '', queueSlot: '' } }),
+    cancelPropertyOverviewForJob(found.job._id, 'Cancelled because the job was archived.'),
+  ]);
   return result.ok ? done(viewer, id) : result;
 }
 

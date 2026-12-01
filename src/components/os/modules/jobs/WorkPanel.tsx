@@ -11,7 +11,7 @@ import RunHistory from '../workspace/RunHistory';
 import WorkSurface, { type WorkSection } from '../workspace/WorkSurface';
 import WorkReferences from '../workspace/WorkReferences';
 import { workState } from '@/lib/work/presentation';
-import { LiveExchange } from '../CompanyTeamPanel';
+import { LiveExchange } from '../TeamEvidence';
 import MarketingPlanEditor from './MarketingPlanEditor';
 import ResponsibilityEditor from './ResponsibilityEditor';
 import CasinoDiscoveryPanel from './CasinoDiscoveryPanel';
@@ -240,9 +240,6 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
             ) : null}
             {busy ? <p className="text-xs text-text-secondary" role="status">Saving…</p> : null}
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
-            {can && !job.runs.some((r) => r.status === 'running') ? (
-                <button type="button" className="min-h-[36px] text-xs text-text-secondary underline hover:text-red-300 sm:min-h-0" disabled={busy !== null} onClick={() => window.confirm('Archive this job? It stops running and leaves this list. Its history is kept.') && void save('archive', { action: 'archive' })}>Archive work</button>
-            ) : null}
         </div>
     );
 }
@@ -316,10 +313,22 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
         catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
     };
     const canRun = job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
+    const deleteWork = async () => {
+        if (!window.confirm('Delete this responsibility from active work? Future runs stop. Results and history are kept. A run already in progress may finish.')) return;
+        setBusy(true); setError(null);
+        try {
+            const res = await post(job.id, { action: 'archive' });
+            if (res.error || !res.job) throw Error(res.error ?? 'Could not delete this responsibility.');
+            changed(res.job); setRequestedRunId(undefined);
+            setNotice('Removed from active work. Future runs are stopped; results remain in History.');
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not delete this responsibility.'); }
+        finally { setBusy(false); }
+    };
     const schedule = job.design?.schedule;
     const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
     return <WorkSurface title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+        actions={job.canManage && job.status !== 'archived' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}

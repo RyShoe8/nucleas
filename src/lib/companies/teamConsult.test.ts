@@ -55,6 +55,21 @@ describe('choosing teammates to ask', () => {
 });
 
 describe('a member answering with an intern', () => {
+  it('uses each invited employee’s own guidance, including two specialists in one field, without changing shared guidance', async () => {
+    engine.mockResolvedValue({ text: 'Discuss this first.\nPLAN: A private proposal.', model: 'paid-plan' });
+    const people = [
+      { id: 'a'.repeat(24), role: 'marketing' as const, name: 'Finn', specialty: 'Search', remit: 'Improve search relevance.', lessons: 'Prefer long-form reviews.' },
+      { id: 'b'.repeat(24), role: 'marketing' as const, name: 'Rose', specialty: 'Social', remit: 'Build the social audience.', lessons: 'Use short visual stories.' },
+    ];
+    const answers = await askMembers(viewer, companyId, people.map(participant => ({ member: participant.role, question: 'What should we do next?', participant })), 'Plan growth', { remember: false });
+    expect(answers.map(a => a.memberId)).toEqual(people.map(p => p.id));
+    expect(answers.map(a => a.name)).toEqual(['Finn', 'Rose']);
+    const prompts = engine.mock.calls.map(([input]) => input.system);
+    expect(prompts[0]).toContain('Finn'); expect(prompts[0]).toContain('Prefer long-form reviews.');
+    expect(prompts[1]).toContain('Rose'); expect(prompts[1]).toContain('Use short visual stories.');
+    expect(prompts[1]).not.toContain('Prefer long-form reviews.');
+    expect(board).not.toHaveBeenCalled();
+  });
   it('sends a free model to browse first, then answers with those findings, the company and its marketing plan', async () => {
     engine.mockResolvedValue({ text: 'Put the price above the button.\nPLAN: Show the price before the buy button on every checkout page.', model: 'paid-plan', usedFallback: false });
     const [answer] = await askMembers(viewer, companyId, [{ member: 'design', question: 'Where should the price sit?' }], 'Redesigning checkout.');

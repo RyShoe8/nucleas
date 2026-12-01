@@ -11,11 +11,11 @@ import { defaultWorkProposal, type WorkProposal } from '@/lib/work/proposal';
 import { useVoiceWorkspace } from '../../voice/VoiceWorkspace';
 import { scheduleLabel } from '../jobs/JobPrimitives';
 
-export default function GiveWork({ companyId: initial, initialRole, initialAssignedMemberId, onCancel, onCreated, onResponsibility, draft, draftTurnId }: { draftTurnId?: string; draft?: WorkDraft; companyId?: string; initialRole?: TeamRole; initialAssignedMemberId?: string; onCancel: () => void; onCreated: (id: string) => void; onResponsibility?: (id: string) => void }) {
+export default function GiveWork({ companyId: initial, initialRole, initialAssignedMemberId, initialRequest, onCancel, onCreated, onResponsibility, draft, draftTurnId }: { draftTurnId?: string; draft?: WorkDraft; companyId?: string; initialRole?: TeamRole; initialAssignedMemberId?: string; initialRequest?: string; onCancel: () => void; onCreated: (id: string) => void; onResponsibility?: (id: string) => void }) {
     const { companies } = useOsCompanies();
     const wm = useWindowManager();
     const [companyId, setCompanyId] = useState(initial ?? draft?.companyId ?? '');
-    const [step, setStep] = useState(0), [outcome, setOutcome] = useState(draft?.outcome ?? '');
+    const [step, setStep] = useState(0), [outcome, setOutcome] = useState(draft?.outcome ?? initialRequest ?? '');
     const [mode, setMode] = useState<WorkAgreement['mode']>(draft?.mode ?? 'once');
     const [role, setRole] = useState<TeamRole>(initialRole ?? draft?.role ?? 'marketing');
     const [owner, setOwner] = useState(initialAssignedMemberId ?? '');

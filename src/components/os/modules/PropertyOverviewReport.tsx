@@ -9,14 +9,14 @@ type Overview = { id: string; jobId?: string; rootUrl: string; status: 'queued' 
 type Page = { id: string; url: string; routePattern: string; statusCode?: number; title?: string; description?: string; canonical?: string; robots?: string; language?: string; h1?: string[]; h2?: string[]; h3?: string[]; wordCount?: number; internalLinks?: string[]; externalLinks?: string[]; incomingLinks?: number; imageCount?: number; imagesMissingAlt?: number; structuredDataTypes?: string[]; templateKey?: string; issues?: string[]; indexable?: boolean; datePublished?: string; dateModified?: string; renderMode?: 'html' | 'rendered'; renderedText?: string };
 type TemplatePages = { pages: Page[]; total: number; loading: boolean; error?: string };
 
-export default function PropertyOverviewButton({ companyId, companyName, canManage }: { companyId: string; companyName: string; canManage: boolean }) {
+export default function PropertyOverviewButton({ companyId, companyName, canManage, onWork }: { companyId: string; companyName: string; canManage: boolean; onWork?: (jobId: string) => void }) {
   const wm = useWindowManager();
   const [open, setOpen] = useState(false);
-  const started = () => { setOpen(false); window.dispatchEvent(new Event('nucleas:jobs-changed')); wm.open('team', { payload: { companyId, companyName } }); };
+  const started = (jobId: string) => { setOpen(false); window.dispatchEvent(new Event('nucleas:jobs-changed')); if (onWork) onWork(jobId); else wm.open('work', { payload: { companyId, companyName, jobId } }); };
   return <><button type="button" onClick={(event) => { event.stopPropagation(); setOpen(true); }} className="ui-button flex-shrink-0">Company overview</button>{open ? <PropertyOverviewModal companyId={companyId} companyName={companyName} canManage={canManage} onClose={() => setOpen(false)} onStarted={started} /> : null}</>;
 }
 
-function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onStarted }: { companyId: string; companyName: string; canManage: boolean; onClose: () => void; onStarted: () => void }) {
+function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onStarted }: { companyId: string; companyName: string; canManage: boolean; onClose: () => void; onStarted: (jobId: string) => void }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [pages, setPages] = useState<Page[]>([]);
   const [pageTotal, setPageTotal] = useState(0);
@@ -44,12 +44,16 @@ function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onS
   }, [overview, load]);
   async function run() {
     setBusy(true); setError(null);
-    const response = await fetch(`/api/os/companies/${companyId}/property-overview`, { method: 'POST' });
-    const data = await response.json().catch(() => ({})) as { overview?: Overview; jobId?: string; error?: string };
-    setBusy(false);
-    if (!response.ok || !data.overview) return setError(data.error ?? `Failed (${response.status})`);
-    setOverview(data.overview); setPages([]); setPageTotal(0); setExpandedTemplates(new Set()); setTemplatePages({}); onStarted();
+    try {
+      const response = await fetch(`/api/os/companies/${companyId}/property-overview`, { method: 'POST' });
+      const data = await response.json().catch(() => ({})) as { overview?: Overview; jobId?: string; error?: string };
+      const jobId = data.jobId ?? data.overview?.jobId;
+      if (!response.ok || !data.overview || !jobId) throw Error(data.error ?? `Could not start overview (${response.status}).`);
+      onStarted(jobId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not start overview.'); }
+    finally { setBusy(false); }
   }
+
   const loadTemplatePages = useCallback(async (templateKey: string, offset = 0) => {
     setTemplatePages((current) => ({ ...current, [templateKey]: { pages: offset ? current[templateKey]?.pages ?? [] : [], total: current[templateKey]?.total ?? 0, loading: true } }));
     const response = await fetch(`/api/os/companies/${companyId}/property-overview?templateKey=${encodeURIComponent(templateKey)}&offset=${offset}`, { cache: 'no-store' });
@@ -73,11 +77,11 @@ function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onS
       <div className="flex flex-wrap items-center gap-2">
         {(['summary', 'pages', 'templates', 'links'] as const).map((item) => <button key={item} type="button" onClick={() => setTab(item)} className={tab === item ? 'ui-button-primary' : 'ui-button'}>{item === 'summary' ? 'Overview' : item[0].toUpperCase() + item.slice(1)}</button>)}
         <span className="flex-1" />
-        {canManage ? <button type="button" onClick={() => void run()} disabled={busy || overview?.status === 'queued' || overview?.status === 'dispatching' || overview?.status === 'crawling'} className="ui-button-primary">{busy ? 'Starting job…' : overview ? 'Run new crawl as job' : 'Generate report as job'}</button> : null}
+        {canManage ? <button type="button" onClick={() => void run()} disabled={busy || overview?.status === 'queued' || overview?.status === 'dispatching' || overview?.status === 'crawling'} className="ui-button-primary">{busy ? 'Starting…' : overview ? 'Update overview' : 'Generate overview'}</button> : null}
       </div>
       {error ? <p className="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p> : null}
       {!overview ? <div className="ui-card p-8 text-center"><h3 className="font-medium">No company overview yet</h3><p className="mt-2 text-sm text-text-secondary">Crawl the production website to archive its pages, audit technical SEO, group templates, and map internal links.</p></div> : null}
-      {overview && ['queued', 'dispatching', 'crawling'].includes(overview.status) ? <div className="ui-card p-5"><p className="font-medium">{overview.status === 'queued' ? 'Queued' : overview.status === 'dispatching' ? 'Starting crawl' : 'Crawling'} · {overview.rootUrl}</p><p className="mt-1 text-sm text-text-secondary">This crawl is a background job. You can close this window and follow it in Jobs.</p><p className="mt-2 text-sm text-text-secondary">{overview.progress ?? 'Starting…'}</p></div> : null}
+      {overview && ['queued', 'dispatching', 'crawling'].includes(overview.status) ? <div className="ui-card p-5"><p className="font-medium">{overview.status === 'queued' ? 'Queued' : overview.status === 'dispatching' ? 'Starting crawl' : 'Crawling'} · {overview.rootUrl}</p><p className="mt-1 text-sm text-text-secondary">You can close this window and follow progress and results in Work.</p><p className="mt-2 text-sm text-text-secondary">{overview.progress ?? 'Starting…'}</p></div> : null}
       {overview?.status === 'failed' ? <div className="ui-card p-4"><p className="font-medium text-red-300">Crawl failed</p><p className="mt-1 text-sm text-text-secondary">{overview.error}</p></div> : null}
       {overview?.status === 'complete' && tab === 'summary' ? <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">{[[overview.pageCount, 'Pages archived'], [overview.edgeCount, 'Internal links'], [overview.issueCount, 'SEO findings'], [overview.summary.templates ?? 0, 'Templates'], [overview.summary.orphanPages ?? 0, 'Orphan pages']].map(([value, label]) => <div key={String(label)} className="ui-card p-4"><p className="text-2xl font-semibold">{value}</p><p className="mt-1 text-xs text-text-secondary">{label}</p></div>)}</div>
@@ -85,8 +89,8 @@ function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onS
         <div className="ui-card p-4"><h3 className="ui-kicker">Competitors</h3>{overview.competitors.length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{overview.competitors.map((competitor) => <div key={`${competitor.name}-${competitor.domain}`} className="rounded-lg border border-border bg-background-elevated/40 p-3"><div className="flex items-start justify-between gap-3"><p className="font-medium">{competitor.name}</p><a href={`https://${competitor.domain}`} target="_blank" rel="noreferrer" className="text-xs text-primary hover:underline">{competitor.domain}</a></div><p className="mt-2 text-xs leading-5 text-text-secondary">{competitor.reason}</p></div>)}</div> : <p className="mt-3 text-sm text-text-secondary">No direct competitors could be identified confidently from the available evidence.</p>}</div>
         <div className="ui-card p-4"><h3 className="ui-kicker">Crawl coverage</h3><dl className="mt-3 grid gap-3 text-sm md:grid-cols-2"><div><dt className="text-text-secondary">Website</dt><dd><a href={overview.rootUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">{overview.rootUrl}</a></dd></div><div><dt className="text-text-secondary">Completed</dt><dd>{overview.completedAt ? new Date(overview.completedAt).toLocaleString() : '—'}</dd></div><div><dt className="text-text-secondary">Pages with findings</dt><dd>{issuePages} of {overview.pageCount}</dd></div><div><dt className="text-text-secondary">Error pages</dt><dd>{overview.summary.errorPages ?? 0}</dd></div></dl></div>
       </div> : null}
-      {overview?.status === 'complete' && tab === 'pages' ? <div className="space-y-3"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter loaded URLs, titles, or issues…" className="ui-control w-full" /><p className="text-xs text-text-secondary">Showing {pages.length.toLocaleString()} of {pageTotal.toLocaleString()} archived pages</p><div className="max-h-[55vh] space-y-2 overflow-y-auto">{filtered.map((page) => <button type="button" key={page.id} onClick={() => setSelected(page)} className="ui-card block w-full p-3 text-left hover:border-primary/50"><div className="flex gap-2"><span className={`text-xs font-semibold ${(page.statusCode ?? 0) >= 400 ? 'text-red-300' : 'text-emerald-300'}`}>{page.statusCode ?? 'ERR'}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{page.title || page.url}</span><span className="text-xs text-text-secondary">{page.wordCount ?? 0} words · {page.incomingLinks ?? 0} in</span></div><p className="mt-1 truncate text-xs text-text-secondary">{page.url}</p>{page.issues?.length ? <p className="mt-2 text-xs text-amber-300">{page.issues.join(' · ')}</p> : null}</button>)}</div>{pages.length < pageTotal ? <button type="button" className="ui-button w-full" onClick={() => void load(pages.length)}>Load 200 more pages</button> : null}</div> : null}
-      {overview?.status === 'complete' && tab === 'templates' ? <div className="max-h-[60vh] space-y-2 overflow-y-auto">{overview.clusters.map((cluster, index) => {
+      {overview?.status === 'complete' && tab === 'pages' ? <div className="space-y-3"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter loaded URLs, titles, or issues…" className="ui-control w-full" /><p className="text-xs text-text-secondary">Showing {pages.length.toLocaleString()} of {pageTotal.toLocaleString()} archived pages</p><div className="space-y-2">{filtered.map((page) => <button type="button" key={page.id} onClick={() => setSelected(page)} className="ui-card block w-full p-3 text-left hover:border-primary/50"><div className="flex gap-2"><span className={`text-xs font-semibold ${(page.statusCode ?? 0) >= 400 ? 'text-red-300' : 'text-emerald-300'}`}>{page.statusCode ?? 'ERR'}</span><span className="min-w-0 flex-1 truncate text-sm font-medium">{page.title || page.url}</span><span className="text-xs text-text-secondary">{page.wordCount ?? 0} words · {page.incomingLinks ?? 0} in</span></div><p className="mt-1 truncate text-xs text-text-secondary">{page.url}</p>{page.issues?.length ? <p className="mt-2 text-xs text-amber-300">{page.issues.join(' · ')}</p> : null}</button>)}</div>{pages.length < pageTotal ? <button type="button" className="ui-button w-full" onClick={() => void load(pages.length)}>Load 200 more pages</button> : null}</div> : null}
+      {overview?.status === 'complete' && tab === 'templates' ? <div className="space-y-2">{overview.clusters.map((cluster, index) => {
         const expanded = expandedTemplates.has(cluster.templateKey); const batch = templatePages[cluster.templateKey];
         return <section key={cluster.templateKey} className="ui-card overflow-hidden">
           <button type="button" onClick={() => toggleTemplate(cluster.templateKey)} aria-expanded={expanded} className="flex w-full items-center gap-3 p-4 text-left hover:bg-background-elevated/40">
@@ -103,7 +107,7 @@ function PropertyOverviewModal({ companyId, companyName, canManage, onClose, onS
           </div> : null}
         </section>;
       })}</div> : null}
-      {overview?.status === 'complete' && tab === 'links' ? <div className="max-h-[60vh] space-y-2 overflow-y-auto">{pages.map((page) => <details key={page.id} className="ui-card p-3"><summary className="cursor-pointer text-sm font-medium">{page.routePattern} <span className="text-text-secondary">· {(page.internalLinks ?? []).length} outgoing · {page.incomingLinks ?? 0} incoming</span></summary><ul className="mt-2 space-y-1 pl-4 text-xs text-text-secondary">{(page.internalLinks ?? []).map((link) => <li key={link} className="truncate">→ {link}</li>)}</ul></details>)}</div> : null}
+      {overview?.status === 'complete' && tab === 'links' ? <div className="space-y-2">{pages.map((page) => <details key={page.id} className="ui-card p-3"><summary className="cursor-pointer text-sm font-medium">{page.routePattern} <span className="text-text-secondary">· {(page.internalLinks ?? []).length} outgoing · {page.incomingLinks ?? 0} incoming</span></summary><ul className="mt-2 space-y-1 pl-4 text-xs text-text-secondary">{(page.internalLinks ?? []).map((link) => <li key={link} className="truncate">→ {link}</li>)}</ul></details>)}</div> : null}
     </div>
     {selected ? <PageDetail page={selected} onClose={() => setSelected(null)} /> : null}
   </Modal>;

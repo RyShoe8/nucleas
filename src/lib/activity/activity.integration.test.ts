@@ -115,6 +115,12 @@ describe('activity', () => {
     expect(by('Company Overview · PlayBound')).toMatchObject({ kind: 'overview', group: 'working', detail: expect.stringContaining('40 pages') });
   });
 
+  it('links a tracked overview directly to its canonical work result', async () => {
+    const jobId = new Types.ObjectId();
+    await PropertyOverview.create({ organizationId: org, companyId: new Types.ObjectId(company.id), rootUrl: 'https://playbound.club', status: 'crawling', jobId });
+    expect((await listActivity(viewer)).find(i => i.kind === 'overview')?.open).toMatchObject({ window: 'company', payload: { section: 'work', jobId: String(jobId), companyId: company.id } });
+  });
+
   it('drops an old overview failure once a newer crawl of the same company runs', async () => {
     const companyId = new Types.ObjectId(company.id);
     await PropertyOverview.create({ organizationId: org, companyId, rootUrl: 'https://playbound.club', status: 'failed', error: 'timeout' });

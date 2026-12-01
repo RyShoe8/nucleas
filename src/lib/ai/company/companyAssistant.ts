@@ -21,6 +21,8 @@ import { emptyEvidence, finishEvidence, linksInText, mergeEvidence, type AnswerE
 import { addChecksToEvidence, checkAnswerLinks } from '@/lib/ai/research/pageChecks';
 import type { ExtraToolSet } from '@/lib/ai/tools/runToolLoop';
 import { readEngineSettings, type CostLevel } from '@/lib/ai/engine/select';
+import { companyAssignments } from '@/lib/companies/teamAssignments';
+import { meetingRequestSchema, type MeetingRequest, type TeamMeeting } from '@/lib/companies/teamMeeting';
 
 const HISTORY_TURNS = 12;
 
@@ -59,7 +61,7 @@ export type AssistantResult = { ok: true; reply: AssistantReply } | { ok: false;
 
 export async function askAssistant(
   viewer: CompanyViewer,
-  input: { text: string; focusCompanyId?: string; mode?: 'orchestrated' | 'direct'; level?: CostLevel; modelProfileId?: string; model?: string; attachments?: AttachmentRef[]; signal?: AbortSignal; onProgress?: (text: string) => void }
+  input: { text: string; focusCompanyId?: string; mode?: 'orchestrated' | 'direct'; level?: CostLevel; modelProfileId?: string; model?: string; attachments?: AttachmentRef[]; meeting?: MeetingRequest; signal?: AbortSignal; onProgress?: (text: string) => void }
 ): Promise<AssistantResult> {
   const mode = input.mode === 'direct' ? 'direct' : 'orchestrated';
   const refs = input.attachments ?? [];
@@ -68,9 +70,20 @@ export async function askAssistant(
   if (mode === 'direct' && (!input.modelProfileId || !input.model)) return { ok: false, status: 400, error: 'Choose a model for Direct mode.' };
 
   const context = await resolvePortfolioContext(viewer, { message: text, focusCompanyId: input.focusCompanyId });
+  let meeting: TeamMeeting | undefined;
+  if (input.meeting) {
+    const parsed = meetingRequestSchema.safeParse(input.meeting);
+    const company = context.companies.find(c => c.id === input.focusCompanyId);
+    if (!parsed.success || !company || mode !== 'orchestrated') return { ok: false, status: 400, error: 'Choose a company and its employees for this meeting.' };
+    const assigned = await companyAssignments(viewer.organizationId, [company.id]);
+    const participants = parsed.data.participants.map(id => assigned.find(p => p.id === id && p.active));
+    if (participants.some(p => !p)) return { ok: false, status: 400, error: 'An invited employee is no longer assigned to this company. Update the participants.' };
+    meeting = { companyId: company.id, participants: participants.map(p => ({ id: p!.id!, role: p!.role, name: p!.displayName, specialty: p!.specialty, remit: p!.remit, lessons: p!.lessons })) };
+  }
   const focusedCompanies = context.focused.map((id) => context.companies.find((c) => c.id === id)!).filter(Boolean);
   const uid = new Types.ObjectId(viewer.userId);
-  const priorRows = await CompanyAssistantTurn.find({ organizationId: viewer.organizationId, userId: uid })
+  const meetingScope = meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : { meetingCompanyId: { $exists: false } };
+  const priorRows = await CompanyAssistantTurn.find({ organizationId: viewer.organizationId, userId: uid, ...meetingScope })
     .sort({ createdAt: -1 })
     .limit(HISTORY_TURNS)
     .select('role text attachments')
@@ -100,6 +113,7 @@ export async function askAssistant(
     organizationId: viewer.organizationId,
     userId: uid,
     role: 'user',
+    ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : {}),
     text,
     companyIds,
     ...(files ? { attachments: files.items.map((a) => ({ ...a, text: a.text?.slice(0, 20_000) })) } : {}),
@@ -112,6 +126,7 @@ export async function askAssistant(
       projectId: assistantLedgerProjectId(String(viewer.organizationId)),
       history: prior.slice().reverse(),
       level,
+      meeting,
       attachments: files?.block,
       signal: input.signal,
       onProgress: input.onProgress,
@@ -122,6 +137,7 @@ export async function askAssistant(
       organizationId: viewer.organizationId,
       userId: uid,
       role: result.role,
+      ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : {}),
       text: (result.text || '(no answer)').slice(0, 40_000),
       companyIds,
       invocationIds: result.invocationIds.map((id) => new Types.ObjectId(id)),

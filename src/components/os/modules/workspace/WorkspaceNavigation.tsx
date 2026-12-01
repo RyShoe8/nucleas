@@ -36,7 +36,7 @@ function WorkspaceHost({ children, companyId, companyName }: { children: ReactNo
                 <span className="min-w-0 flex-1 text-sm">{current.payload?.companyName || companyName} · {ModuleRegistry.get(current.moduleId)?.title}</span>
                 <button className="ui-button text-xs" onClick={() => parent.open(current.moduleId, { payload: current.payload })}>Open separately ↗</button>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto">{stack.map((entry, index) => <Activity key={index} mode={index === stack.length - 1 ? 'visible' : 'hidden'}>{ModuleRegistry.get(entry.moduleId)?.render({ windowId: `workspace-${index}-${entry.moduleId}`, moduleId: entry.moduleId, payload: entry.payload })}</Activity>)}</div>
+            <div className="nucleas-module-viewport min-h-0 flex-1 overflow-auto">{stack.map((entry, index) => <Activity key={index} mode={index === stack.length - 1 ? 'visible' : 'hidden'}>{ModuleRegistry.get(entry.moduleId)?.render({ windowId: `workspace-${index}-${entry.moduleId}`, moduleId: entry.moduleId, payload: entry.payload })}</Activity>)}</div>
         </div>}
     </WindowManagerContext.Provider></InsideWorkspace.Provider>;
 }

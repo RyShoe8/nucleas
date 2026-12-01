@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Modal from '@/components/ui/Modal';
+import ArtifactHistory from './ArtifactHistory';
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';
 type MarketingPlanView = {
@@ -15,13 +16,19 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
     const [editing, setEditing] = useState(false);
     const [form, setForm] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
+    const [proposeWork, setProposeWork] = useState(false);
+    const [saved, setSaved] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [refresh, setRefresh] = useState(0);
     useEffect(() => {
         const reload = () => setRefresh((value) => value + 1);
         window.addEventListener('nucleas:jobs-changed', reload);
-        return () => window.removeEventListener('nucleas:jobs-changed', reload);
+        window.addEventListener('nucleas:marketing-plan-changed', reload);
+        return () => {
+            window.removeEventListener('nucleas:jobs-changed', reload);
+            window.removeEventListener('nucleas:marketing-plan-changed', reload);
+        };
     }, []);
     useEffect(() => {
         let cancelled = false;
@@ -34,20 +41,24 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
     }, [companyId, updatedAt, refresh]);
     const open = () => {
         if (!plan) return;
+        setProposeWork(false); setSaved(false); setError(null);
         setForm({ summary: plan.summary, audience: plan.audience, goals: plan.goals.join('\n'), positioning: plan.positioning, messagingPillars: plan.messagingPillars.join('\n'), primaryTopics: plan.primaryTopics.join('\n'), competitors: plan.competitors.join('\n'), excludedTopics: plan.excludedTopics.join('\n'), geographicTargets: plan.geographicTargets.join('\n'), priorityPages: JSON.stringify(plan.priorityPages, null, 2), seoStrategy: plan.seoStrategy, aiCitationStrategy: plan.aiCitationStrategy, aiTargetQuestions: plan.aiTargetQuestions.join('\n'), aiSourceTargets: plan.aiSourceTargets.join('\n'), socialStrategy: plan.socialStrategy, socialPlatforms: plan.socialPlatforms.join('\n'), socialContentPillars: plan.socialContentPillars.join('\n'), socialCadence: plan.socialCadence, kpis: plan.kpis.join('\n'), notes: plan.notes });
         setEditing(true);
     };
     const save = async (status: 'draft' | 'approved') => {
-        setBusy(true); setError(null);
+        setBusy(true); setError(null); setSaved(false);
         const list = (key: string) => (form[key] ?? '').split('\n').map((value) => value.trim()).filter(Boolean);
         let priorityPages: unknown = [];
         try { priorityPages = JSON.parse(form.priorityPages || '[]'); } catch { setBusy(false); setError('Priority pages must be valid JSON.'); return; }
-        const res = await fetch(`/api/os/marketing-plans/${companyId}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status, summary: form.summary, audience: form.audience, goals: list('goals'), positioning: form.positioning, messagingPillars: list('messagingPillars'), primaryTopics: list('primaryTopics'), competitors: list('competitors'), excludedTopics: list('excludedTopics'), geographicTargets: list('geographicTargets'), priorityPages, seoStrategy: form.seoStrategy, aiCitationStrategy: form.aiCitationStrategy, aiTargetQuestions: list('aiTargetQuestions'), aiSourceTargets: list('aiSourceTargets'), socialStrategy: form.socialStrategy, socialPlatforms: list('socialPlatforms'), socialContentPillars: list('socialContentPillars'), socialCadence: form.socialCadence, kpis: list('kpis'), notes: form.notes }) });
+        try {
+        const res = await fetch(`/api/os/marketing-plans/${companyId}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status, proposeWork: status === 'approved' && proposeWork, summary: form.summary, audience: form.audience, goals: list('goals'), positioning: form.positioning, messagingPillars: list('messagingPillars'), primaryTopics: list('primaryTopics'), competitors: list('competitors'), excludedTopics: list('excludedTopics'), geographicTargets: list('geographicTargets'), priorityPages, seoStrategy: form.seoStrategy, aiCitationStrategy: form.aiCitationStrategy, aiTargetQuestions: list('aiTargetQuestions'), aiSourceTargets: list('aiSourceTargets'), socialStrategy: form.socialStrategy, socialPlatforms: list('socialPlatforms'), socialContentPillars: list('socialContentPillars'), socialCadence: form.socialCadence, kpis: list('kpis'), notes: form.notes }) });
         const body = (await res.json().catch(() => ({}))) as { plan?: MarketingPlanView; error?: string };
-        setBusy(false);
         if (!res.ok || !body.plan) return setError(body.error ?? 'Could not save the Marketing Plan.');
-        setPlan(body.plan); setEditing(false);
-        window.dispatchEvent(new Event('nucleas:jobs-changed'));
+        setPlan(body.plan); setEditing(false); setSaved(true);
+        window.dispatchEvent(new Event('nucleas:marketing-plan-changed'));
+        if (status === 'approved' && proposeWork) window.dispatchEvent(new Event('nucleas:jobs-changed'));
+        } catch (err) { setError(err instanceof Error ? err.message : 'Could not save the Marketing Plan.'); }
+        finally { setBusy(false); }
     };
     if (!plan) {
         if (loading) return <p className="text-xs text-text-secondary">Loading marketing plan…</p>;
@@ -57,6 +68,7 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
     }
     const textarea = (key: string, label: string, rows = 3) => <label className="block space-y-1"><span className="text-xs font-medium">{label}</span><textarea value={form[key] ?? ''} onChange={(event) => setForm((value) => ({ ...value, [key]: event.target.value }))} rows={rows} className="ui-control w-full resize-y" /></label>;
     return <>
+        {saved && <p role="status" className="text-sm text-primary">Marketing plan saved.</p>}
         <div className="rounded border border-border p-3 flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium">Marketing Plan · {plan.companyName}</p><p className="text-[11px] text-text-secondary">{plan.status === 'approved' ? `Approved · revision ${plan.revision} · execution jobs use this strategy` : `Draft · revision ${plan.revision}`}</p></div><button type="button" className={PRIMARY} onClick={open}>{plan.status === 'approved' ? 'View or edit plan' : 'Edit and approve'}</button></div>
         <div className="rounded border border-border p-3 space-y-3 text-sm">
             <p className="whitespace-pre-wrap">{plan.summary}</p>
@@ -74,16 +86,23 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
                 ].filter(([, value]) => value).map(([label, value]) => <section key={label}><h4 className="ui-kicker">{label}</h4><p className="whitespace-pre-wrap break-words">{value}</p></section>)}
             </div></details>
         </div>
-        <Modal isOpen={editing} onClose={() => setEditing(false)} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme">
+        {plan.revision > 1 && <ArtifactHistory key={plan.revision} companyId={companyId} kind="marketing_plan" />}
+        <Modal isOpen={editing} onClose={() => { if (!busy) setEditing(false); }} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme" footer={<div className="space-y-2">
+            {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+            <div className="flex flex-wrap gap-2">
+                <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save(plan.status)}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
+                {plan.status === 'draft' && <button type="button" className={BUTTON} disabled={busy} onClick={() => void save('approved')}>Approve plan</button>}
+                <button type="button" className={BUTTON} disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
+            </div>
+        </div>}>
             <div className="space-y-5">
-                <p className="text-xs text-text-secondary">Approving this plan gives Marketing separate proposed responsibilities for link building, AI-citation opportunities, and social drafts. You still review and approve each one before it runs.</p>
+                <p className="text-sm text-text-secondary">Save your strategy here. Existing responsibilities use the approved strategy on their next run; saving does not restart or recreate them.</p>
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={proposeWork} disabled={busy} onChange={event => setProposeWork(event.target.checked)} /><span>Also propose any missing marketing work when approving or saving an approved plan<span className="block text-xs text-text-secondary">Link building, AI citations and social drafts. Each proposal still needs your approval.</span></span></label>
                 <section className="space-y-3"><h3 className="ui-kicker">Company strategy</h3>{textarea('summary', 'Company and offering', 4)}{textarea('audience', 'Target audience', 4)}<div className="grid gap-3 sm:grid-cols-2">{textarea('goals', 'Marketing goals (one per line)')}{textarea('messagingPillars', 'Messaging pillars (one per line)')}{textarea('positioning', 'Positioning', 4)}{textarea('kpis', 'KPIs (one per line)', 4)}</div></section>
                 <section className="space-y-3"><h3 className="ui-kicker">SEO</h3>{textarea('seoStrategy', 'SEO strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('primaryTopics', 'Primary topics (one per line)')}{textarea('competitors', 'Verified competitors (one per line)')}{textarea('excludedTopics', 'Excluded topics (one per line)')}{textarea('geographicTargets', 'Geographic targets (one per line)')}</div>{textarea('priorityPages', 'Priority pages (JSON: url, purpose, keywords[])', 8)}</section>
                 <section className="space-y-3"><h3 className="ui-kicker">AI citations</h3>{textarea('aiCitationStrategy', 'AI citation strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('aiTargetQuestions', 'Target questions (one per line)', 5)}{textarea('aiSourceTargets', 'Source targets (one per line)', 5)}</div></section>
                 <section className="space-y-3"><h3 className="ui-kicker">Social media</h3>{textarea('socialStrategy', 'Social strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('socialPlatforms', 'Platforms (one per line)')}{textarea('socialContentPillars', 'Content pillars (one per line)')}{textarea('socialCadence', 'Cadence and channel mix', 4)}</div></section>
                 {textarea('notes', 'Risks and evidence gaps', 4)}
-                {error ? <p className="text-xs text-red-400">{error}</p> : null}
-                <div className="flex gap-2"><button type="button" className={BUTTON} disabled={busy} onClick={() => void save('draft')}>Save draft</button><button type="button" className={PRIMARY} disabled={busy} onClick={() => void save('approved')}>{busy ? 'Saving…' : 'Approve plan and create proposed jobs'}</button></div>
             </div>
         </Modal>
     </>;

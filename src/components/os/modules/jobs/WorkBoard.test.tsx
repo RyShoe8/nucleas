@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
-vi.mock('../CompanyTeamPanel', () => ({ LiveExchange: () => null }));
+vi.mock('../TeamEvidence', () => ({ LiveExchange: () => null }));
 import type { JobView } from './JobCard';
 import WorkBoard, { JobPanel } from './WorkBoard';
 import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
@@ -31,7 +31,7 @@ describe('what a job needs from a person', () => {
       runs: [{ id: 'r1', status: 'needs_review', dryRun: false, startedAt: '2026-11-11T00:00:00Z', finishedAt: '2026-11-11T01:00:00Z' }],
       opportunities: [{ id: 'o1', status: 'recommended', values: { opportunity_type: 'Resource page' }, updatedAt: '2026-11-09T00:00:00Z' }, { id: 'o2', status: 'submitted', values: {}, updatedAt: '2026-11-09T00:00:00Z' }],
     }));
-    expect(items.map((i) => i.label)).toEqual(['Approve or skip a link opportunity: Resource page', 'Review a finished result']);
+    expect(items.map((i) => i.label)).toEqual(['Prepare, submit or skip a link opportunity: Resource page', 'Review a finished result']);
   });
 
   it('needs nothing from a quiet job', () => {

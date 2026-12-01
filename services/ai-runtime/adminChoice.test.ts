@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { noChoiceReason, uniqueChoiceLabel } from './adminForms';
 
 describe('casino admin choice', () => {
+  it('matches regional email names to one canonical casino without confusing markets', () => {
+    expect(uniqueChoiceLabel(['Moon Spin', 'Moozi'], 'Moonspin US', 'Casino')).toBe('Moon Spin');
+    expect(uniqueChoiceLabel(['Moon Spin'], 'Moonspin US Casino', 'Casino')).toBe('Moon Spin');
+    expect(uniqueChoiceLabel(['Moon Spin'], 'Moonspin Casino United States', 'Casino')).toBe('Moon Spin');
+    expect(uniqueChoiceLabel(['Moon Spin (US)', 'Moon Spin (UK)'], 'Moonspin US', 'Casino')).toBe('Moon Spin (US)');
+    expect(uniqueChoiceLabel(['Moon Spin (UK)'], 'Moonspin US', 'Casino')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Moon Spin (UK)'], 'Moonspin (US)', 'Casino')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Moon Spin US', 'Moon Spin UK'], 'Moonspin', 'Casino')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Moon Spin', 'Moonspin Casino'], 'Moonspin US', 'Casino')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Stake.com'], 'Stake US', 'Casino')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Moon Spin'], 'Moonspin US', 'Campaign')).toBeUndefined();
+    expect(uniqueChoiceLabel(['Moon Spin Rewards'], 'Moonspin US', 'Casino')).toBeUndefined();
+  });
   it('resolves a unique casino suffix and prefers an exact label', () => {
     expect(uniqueChoiceLabel(['Stackr Casino'], 'Stackr', 'Casino')).toBe('Stackr Casino');
     expect(uniqueChoiceLabel(['Stackr Casino', 'Stackr'], 'Stackr', 'Casino')).toBe('Stackr');

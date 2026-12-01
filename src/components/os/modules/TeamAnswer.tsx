@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AnswerEvidence } from '@/lib/ai/evidence';
 import AnswerDetails from './assistant/AnswerDetails';
 import AnswerPresentation from './assistant/AnswerPresentation';
+import type { MeetingRequest } from '@/lib/companies/teamMeeting';
 
 /** One question put to a company's team from its Team screen, and the answer as it forms. */
 export interface TeamQuestion {
@@ -23,11 +24,11 @@ export interface TeamQuestion {
 type Reply = Pick<TeamQuestion, 'text' | 'stages' | 'evidence' | 'contextSources' | 'costMicros'> & { role?: string };
 
 /** Asks the team through the same engine as Ask, focused on one company, reporting each step as it happens. */
-export async function askTeam(companyId: string, question: string, onProgress: (text: string) => void): Promise<{ reply?: Reply; error?: string }> {
+export async function askTeam(companyId: string, question: string, onProgress: (text: string) => void, meeting?: MeetingRequest): Promise<{ reply?: Reply; error?: string }> {
   const res = await fetch('/api/os/assistant', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
-    body: JSON.stringify({ text: question, focusCompanyId: companyId, mode: 'orchestrated' }),
+    body: JSON.stringify({ text: question, focusCompanyId: companyId, mode: 'orchestrated', meeting }),
   });
   if (!(res.headers.get('content-type') ?? '').includes('ndjson') || !res.body) {
     const body = (await res.json().catch(() => ({}))) as { turn?: Reply; error?: string };
@@ -72,17 +73,16 @@ function Elapsed({ since }: { since: number }) {
 }
 
 export default function TeamAnswer({ item, companyName, canManage, onHandOff, onFollowUp, onDismiss }: { item: TeamQuestion; companyName: string; canManage: boolean; onHandOff: (task: string) => void; onFollowUp: () => void; onDismiss: () => void }) {
-  const action = item.text ? recommendedAction(item.text) : null;
+  const action = item.text ? recommendedAction(item.text) ?? item.text : null;
   return <article className="rounded-2xl border border-border overflow-hidden">
     <header className="flex items-start justify-between gap-3 border-b border-border bg-background-card/40 px-4 py-3">
       <div className="min-w-0"><p className="text-[11px] uppercase tracking-wider text-text-secondary">You asked {companyName}&rsquo;s team</p><p className="mt-0.5 text-sm font-medium">{item.question}</p></div>
-      <button type="button" className="shrink-0 text-xs text-text-secondary underline" onClick={onDismiss}>{item.status === 'working' ? 'Hide' : 'Close'}</button>
+      {item.status !== 'working' && <button type="button" className="shrink-0 text-xs text-text-secondary underline" onClick={onDismiss}>Close</button>}
     </header>
 
     {item.status === 'working' && <div className="px-4 py-3" aria-live="polite">
       <p className="flex items-center gap-2 text-sm"><span className="h-2 w-2 rounded-full bg-sky-400 animate-pulse" aria-hidden />{item.progress.at(-1) ?? 'Reading the question'} <span className="text-xs text-text-secondary">· <Elapsed since={item.startedAt} /></span></p>
-      {item.progress.length > 1 && <ol className="mt-2 space-y-1 border-l border-border pl-3 text-xs text-text-secondary">{item.progress.slice(0, -1).map((line, index) => <li key={index}>{line}</li>)}</ol>}
-      <p className="mt-2 text-xs text-text-secondary">Members are being brought in and their interns are searching the web first, so this can take a few minutes. You can keep working; the answer stays here.</p>
+      {item.progress.length > 1 && <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">Progress details</summary><ol className="mt-2 space-y-1 border-l border-border pl-3">{item.progress.slice(0, -1).map((line, index) => <li key={index}>{line}</li>)}</ol></details>}
     </div>}
 
     {item.status === 'failed' && <p role="alert" className="px-4 py-3 text-sm text-amber-300">{item.error}</p>}
@@ -90,9 +90,8 @@ export default function TeamAnswer({ item, companyName, canManage, onHandOff, on
     {item.status === 'done' && item.text && <div className="px-4 py-3">
       <AnswerPresentation text={item.text} />
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {canManage && action ? <button type="button" className="ui-button-primary" onClick={() => onHandOff(action)}>Hand this to the team</button> : null}
+        {canManage && action ? <button type="button" className="ui-button-primary" onClick={() => onHandOff(action)}>Prepare work</button> : null}
         <button type="button" className="ui-button" onClick={onFollowUp}>Ask a follow-up</button>
-        {canManage && action ? <span className="text-xs text-text-secondary">Puts the recommendation in the box above for you to edit before handing it off.</span> : null}
       </div>
       {/* The depth, one click away: who was asked and what they said, what their interns read, the company figures used, and the cost. */}
       <AnswerDetails stages={item.stages} evidence={item.evidence} contextSources={item.contextSources} costMicros={item.costMicros} />

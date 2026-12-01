@@ -11,7 +11,7 @@ import {
   getAssetSessionContext,
 } from '@/lib/assets/assetAccess';
 
-/** Serve stored image bytes/URL for IDE lightbox and <img> tags. */
+/** Authorized image preview or attachment download; file bytes stay out of library listings. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await requireAuth(request);
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const orgUserIds = await getOrganizationUserIds(session.userId, user.organizationId);
     const asset = await Asset.findOne({ _id: id, userId: { $in: orgUserIds } })
-      .select('url fileUrl type userId linkedClientId linkedProjectId linkedContentItemId')
+      .select('name textContent url fileUrl type userId linkedClientId linkedProjectId linkedProjectTaskId linkedProjectTaskIndex linkedContentItemId')
       .lean();
     if (!asset) {
       return NextResponse.json({ error: 'Asset not found' }, { status: 404 });
@@ -47,8 +47,23 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const source = (asset.fileUrl || asset.url || '').trim();
+    if (request.nextUrl.searchParams.get('download') === '1') {
+      const stored = source.match(/^data:([a-zA-Z0-9.+/-]+);base64,([\s\S]+)$/);
+      const bytes = stored ? Buffer.from(stored[2]!, 'base64') : asset.textContent ? Buffer.from(asset.textContent, 'utf8') : null;
+      if (bytes) {
+        const mime = stored?.[1] ?? 'text/plain; charset=utf-8';
+        const extension = ({ 'application/pdf': '.pdf', 'text/plain': '.txt', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' } as Record<string, string>)[mime.split(';')[0]!] ?? '';
+        const name = (asset.name || 'asset').replace(/[\x00-\x1f\x7f\/\\]/g, '_');
+        const filename = name.includes('.') ? name : name + extension;
+        return new NextResponse(bytes, { headers: {
+          'Content-Type': mime, 'Content-Length': String(bytes.byteLength),
+          'Content-Disposition': `attachment; filename="download${extension}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`,
+          'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        } });
+      }
+    }
     if (!source) {
-      return NextResponse.json({ error: 'Asset has no image content.' }, { status: 404 });
+      return NextResponse.json({ error: 'Asset has no stored content.' }, { status: 404 });
     }
 
     if (source.startsWith('data:image/')) {

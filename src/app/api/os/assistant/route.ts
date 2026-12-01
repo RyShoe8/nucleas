@@ -4,6 +4,7 @@ import { isCostLevel } from '@/lib/ai/engine/select';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 import { parseAttachmentRefs } from '@/lib/ai/attachments/uploads';
+import { meetingRequestSchema } from '@/lib/companies/teamMeeting';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 800; // Vercel Pro with Fluid Compute allows up to 800 s; the plan budgets below are sized to it.
@@ -35,7 +36,9 @@ export async function POST(request: NextRequest) {
   if (limited) return limited;
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { text?: unknown; focusCompanyId?: unknown; mode?: unknown; level?: unknown; modelProfileId?: unknown; model?: unknown; attachments?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { text?: unknown; focusCompanyId?: unknown; mode?: unknown; level?: unknown; modelProfileId?: unknown; model?: unknown; attachments?: unknown; meeting?: unknown };
+  const meeting = body.meeting === undefined ? undefined : meetingRequestSchema.safeParse(body.meeting);
+  if (meeting && !meeting.success) return NextResponse.json({ error: 'Choose one to three different employees for this meeting.' }, { status: 400 });
   const attachments = parseAttachmentRefs(body.attachments, viewer.userId);
   if (!Array.isArray(attachments)) return NextResponse.json({ error: attachments.error }, { status: 400 });
   const input = {
@@ -46,6 +49,7 @@ export async function POST(request: NextRequest) {
     modelProfileId: typeof body.modelProfileId === 'string' ? body.modelProfileId : '',
     model: typeof body.model === 'string' ? body.model : '',
     attachments,
+    meeting: meeting?.success ? meeting.data : undefined,
     signal: request.signal,
   };
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { companySection, workspaceTarget } from './workspaceRoutes';
+import { companySection, workspaceTarget, libraryCollection } from './workspaceRoutes';
 it('keeps company bookmarks compatible without confusing build IDs with jobs', () => {
     expect(companySection('setup')).toBe('settings'); expect(companySection('performance')).toBe('overview'); expect(companySection('team')).toBe('people');
     expect(workspaceTarget('team', { payload: { companyId: 'c' } })).toEqual({ moduleId: 'company', payload: { companyId: 'c', section: 'people' } });
@@ -8,3 +8,9 @@ it('keeps company bookmarks compatible without confusing build IDs with jobs', (
 });
 
 it('preserves legacy routes into the new secondary navigation', () => { expect(companySection('about')).toBe('library'); expect(companySection('connections')).toBe('settings'); expect(companySection('activity')).toBe('settings'); });
+
+it('keeps old asset and research links useful and sends decision history to Work', () => {
+    for (const view of ['assets', 'research', 'resources']) expect(libraryCollection(view)).toBe('resources');
+    expect(libraryCollection('plan')).toBe('plan');
+    expect(workspaceTarget('company', { payload: { companyId: 'c', section: 'library', view: 'decisions' } })).toEqual({ moduleId: 'company', payload: { companyId: 'c', section: 'work', view: 'history' } });
+});

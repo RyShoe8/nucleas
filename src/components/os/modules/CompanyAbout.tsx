@@ -48,6 +48,7 @@ export default function CompanyAbout({ companyId, companyName, basics, overviewA
     const [editing, setEditing] = useState<FactKey | null>(null);
     const [draft, setDraft] = useState('');
     const [busy, setBusy] = useState(false);
+    const [saved, setSaved] = useState(false);
 
     const load = useCallback(async (signal?: AbortSignal) => {
         try {
@@ -60,12 +61,13 @@ export default function CompanyAbout({ companyId, companyName, basics, overviewA
     useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
 
     const save = async (key: FactKey, value: FactValues[FactKey] | null) => {
-        setBusy(true); setError('');
+        setBusy(true); setError(''); setSaved(false);
         try {
             const res = await fetch(`/api/os/companies/${companyId}/facts`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: value }) });
             const body = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(body.error ?? `Could not save (${res.status}).`);
-            setView(body as CompanyFactsView); setEditing(null);
+            setView(body as CompanyFactsView); setEditing(null); setSaved(true);
+            window.dispatchEvent(new Event('nucleas:company-facts-changed'));
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); }
         finally { setBusy(false); }
     };
@@ -79,6 +81,7 @@ export default function CompanyAbout({ companyId, companyName, basics, overviewA
             <div><h3 className="text-lg font-semibold">About {companyName}</h3><p className="text-sm text-text-secondary">What your team and Ask work from. The Company Overview drafts it from the live site; correct anything and your version stands.</p></div>
         </header>
         {error ? <p role="alert" className="text-sm text-amber-300">{error}</p> : null}
+        {saved && <p role="status" className="text-sm text-primary">Company details saved. Future work uses your updated information.</p>}
         <BrandAssetsPanel key={companyId} companyId={companyId} companyName={companyName}/>
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3">

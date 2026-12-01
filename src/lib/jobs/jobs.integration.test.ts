@@ -327,9 +327,22 @@ describe('designing', () => {
     expect(created).toMatchObject({ ok: true, job: { companyId, projectId: null, status: 'proposed', design: { skill: 'marketing_plan', title: 'Marketing plan · Playbound.club' } } });
   });
 
-  it('creates separate proposed execution jobs only after the Marketing Plan is approved', async () => {
+  it('saves approved strategy without creating work or reviving deleted jobs', async () => {
+    const original = await updateMarketingPlan(admin, companyId, { status: 'approved', summary: 'Original offering', audience: 'Our audience' });
+    expect(original.ok).toBe(true);
+    expect(await Job.countDocuments({ companyId })).toBe(0);
+    const archived = await Job.create({ organizationId: org, companyId, createdByUserId: admin.userId, status: 'archived', request: 'Old social work', design: { ...DESIGN, skill: 'social_media' } });
+    const active = await Job.create({ organizationId: org, companyId, createdByUserId: admin.userId, status: 'active', request: 'Current work', design: DESIGN, nextRunAt: new Date('2030-01-01') });
+    const before = await Job.findById(active._id).lean();
+    expect(await updateMarketingPlan(admin, companyId, { status: 'approved', summary: 'Updated offering', audience: 'Updated audience' })).toMatchObject({ ok: true, plan: { status: 'approved', revision: 2 } });
+    expect(await Job.countDocuments({ companyId })).toBe(2);
+    expect(await Job.findById(active._id).lean()).toEqual(before);
+    expect(await Job.findById(archived._id).lean()).toMatchObject({ status: 'archived' });
+  });
+
+  it('creates proposed execution jobs only when explicitly requested with approval', async () => {
     const saved = await updateMarketingPlan(admin, companyId, {
-      status: 'approved', summary: 'A game discovery and server hosting property.', audience: 'PC players and gaming communities.', goals: ['Grow qualified discovery'], positioning: 'Practical game discovery.', messagingPillars: ['Find games worth playing'],
+      status: 'approved', proposeWork: true, summary: 'A game discovery and server hosting property.', audience: 'PC players and gaming communities.', goals: ['Grow qualified discovery'], positioning: 'Practical game discovery.', messagingPillars: ['Find games worth playing'],
       primaryTopics: ['multiplayer games'], competitors: ['example.com'], excludedTopics: ['education'], geographicTargets: ['United States'], priorityPages: [{ url: 'https://playbound.club/games', purpose: 'Game discovery', keywords: ['multiplayer games'] }], seoStrategy: 'Build topic authority around game discovery.',
       aiCitationStrategy: 'Publish source-worthy game facts.', aiTargetQuestions: ['What free multiplayer game should I play?'], aiSourceTargets: ['Gaming publications'], socialStrategy: 'Share useful discoveries.', socialPlatforms: ['LinkedIn'], socialContentPillars: ['Game discoveries'], socialCadence: 'One daily post.', kpis: ['Organic clicks'], notes: '',
     });
@@ -1471,12 +1484,26 @@ describe('real runs', () => {
     expect(compact).toMatchObject({ forcePlain: true, forceToolLoop: false, includeRepoTools: false, toolProfile: 'none', maxOutputTokensOverride: 1800 });
   });
 
-  it('clears a failed legacy dry run but refuses to archive an active one', async () => {
+  it('deletes work during a queued dry run and prevents future scheduling', async () => {
     const job = await proposed();
     const approved = await approveJob(admin, job.id, { completion: 'review' });
-    expect(await archiveJob(admin, job.id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('still active') });
-    await JobRun.updateOne({ _id: approved.dryRunId }, { $set: { status: 'failed', error: 'Previous deployment timed out.', finishedAt: new Date() } });
+    expect(await archiveJob(admin, job.id)).toMatchObject({ ok: true, job: { status: 'archived', nextRunAt: null } });
+    expect(await JobRun.findById(approved.dryRunId).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('deleted') });
+    expect(await claimDueJobRuns(new Date(Date.now() + 7 * 86400000))).toHaveLength(0);
+    // Deletion is idempotent and the run history remains available.
     expect(await archiveJob(admin, job.id)).toMatchObject({ ok: true, job: { status: 'archived' } });
+  });
+
+  it('keeps deleted work stopped when an in-flight design returns', async () => {
+    mocks.design.mockImplementationOnce(async () => {
+      const designing = await Job.findOne({ companyId, status: 'designing' }).lean();
+      expect(await archiveJob(admin, String(designing!._id))).toMatchObject({ ok: true });
+      return { ok: true, design: DESIGN, costMicros: 500, model: 'fixture' };
+    });
+    const created = await createJob(admin, { companyId, request: 'Prepare a catalog research job' });
+    if (!created.ok) throw Error(created.error);
+    expect(await Job.findById(created.job.id).lean()).toMatchObject({ status: 'archived', designCostMicros: 500 });
+    expect(await claimDueJobRuns(new Date(Date.now() + 7 * 86400000))).toHaveLength(0);
   });
 });
 

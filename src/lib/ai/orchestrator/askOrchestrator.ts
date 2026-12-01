@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 import { z } from 'zod';
 import { ACTIVE_ROLES, askMembers } from '@/lib/companies/teamConsult';
 import { TEAM, TEAM_ROLES } from '@/lib/companies/teamRoles';
+import type { MeetingParticipant, TeamMeeting } from '@/lib/companies/teamMeeting';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 import type { TeamChatTurn } from '@/lib/ai/teamChat';
 import type { CompanyProfile, CompanyViewer } from '@/lib/companies/companyProfile';
@@ -474,6 +475,7 @@ async function runAskOrchestratorUncapped(
     level: CostLevel;
     /** Attached files, already turned into text (images described by a vision model). */
     attachments?: string;
+    meeting?: TeamMeeting;
     signal?: AbortSignal;
     fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
     /** Live progress lines for the person waiting. */
@@ -518,7 +520,7 @@ async function runAskOrchestratorUncapped(
       routing: { need: 'plan', level: input.level },
       viewer,
       projectId: input.projectId,
-      system: plannerPrompt(input.context, toolCatalog, today, codeCatalog),
+      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question. End with one recommendation, tradeoffs, open decisions and proposed next steps. Do not claim work was assigned or approved.` : ''].filter(Boolean).join('\n\n'),
       user: [
         input.text,
         input.attachments ? `\n# Attached files (the writer receives them in full)\n${input.attachments.slice(0, 6000)}${input.attachments.length > 6000 ? '\n[…]' : ''}` : '',
@@ -589,7 +591,7 @@ async function runAskOrchestratorUncapped(
     plan = recovered;
     stages.push({ stage: 'plan', free: true, costMicros: 0, note: 'recovered obvious code change from the request and connected repository' });
   }
-  if (shouldOverrideToCodeChange(plan, input.text)) {
+  if (!input.meeting && shouldOverrideToCodeChange(plan, input.text)) {
     const recovered = recoverObviousCodeChange(input.text, input.context.companies, new Set(repos.keys()));
     if (recovered) {
       plan = recovered;
@@ -598,6 +600,16 @@ async function runAskOrchestratorUncapped(
   }
   if (plan.kind === 'clarify' && plan.clarifyQuestion) {
     return { role: 'assistant', text: plan.clarifyQuestion, stages, invocationIds: [], costMicros, runId: planTurn.runId };
+  }
+
+  // A meeting can read and recommend, but cannot dispatch work or mutate providers.
+  // Enforced in code even if a planner ignores the meeting instructions.
+  if (input.meeting) {
+    plan.actions = [];
+    plan.job = undefined;
+    plan.codeChange = undefined;
+    plan.capabilityGap = undefined;
+    plan.scope = 'company';
   }
 
   // A one-time request for information is answered here. A model can call it a job, but it does not get to decide that alone.
@@ -907,18 +919,21 @@ async function runAskOrchestratorUncapped(
   const facts = factSheet(fetched);
 
   // The members the question needs. Each one's intern searches the web first, then the member weighs in with the company in view.
-  const teamAsks = [...new Map(plan.team.filter((ask) => TEAM[ask.member].active).map((ask) => [ask.member, ask])).values()].slice(0, MAX_TEAM);
+  const teamAsks: (AskPlan['team'][number] & { participant?: MeetingParticipant })[] = input.meeting
+    ? input.meeting.participants.map(participant => ({ member: participant.role, participant, ask: plan.team.find(a => a.member === participant.role)?.ask ?? `From your specialty, advise on this decision: ${input.text.slice(0, 600)}` }))
+    : [...new Map(plan.team.filter((ask) => TEAM[ask.member].active).map((ask) => [ask.member, ask])).values()].slice(0, MAX_TEAM);
   let teamInput: Awaited<ReturnType<typeof askMembers>> = [];
   if (teamAsks.length) {
-    say(`Asking ${teamAsks.map((ask) => TEAM[ask.member].name).join(', ')}`);
+    say(`Asking ${teamAsks.map((ask) => ask.participant?.name ?? TEAM[ask.member].name).join(', ')}`);
     const named = (name?: string) => (name ? input.context.companies.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) : undefined);
-    const company = named(teamAsks.find((ask) => ask.company)?.company) ?? named(plan.fetch[0]?.company) ?? (input.context.companies.length === 1 ? input.context.companies[0] : undefined);
+    const company = input.meeting ? input.context.companies.find(c => c.id === input.meeting!.companyId) : named(teamAsks.find((ask) => ask.company)?.company) ?? named(plan.fetch[0]?.company) ?? (input.context.companies.length === 1 ? input.context.companies[0] : undefined);
     const situation = [`The person asked: ${input.text}`, facts ? `\n# Figures Nucleas has\n${facts.slice(0, 4500)}` : '', research.length ? `\n# Research gathered so far\n${research.join('\n\n').slice(0, 4500)}` : ''].join('\n');
-    teamInput = await askMembers(viewer, company?.id ?? null, teamAsks.map((ask) => ({ member: ask.member, question: ask.ask })), situation, { level: input.level, signal: input.signal, interactive: true, onProgress: input.onProgress, onCost: (micros) => { costMicros += micros; } }).catch(() => []);
+    teamInput = await askMembers(viewer, company?.id ?? null, teamAsks.map((ask) => ({ member: ask.member, question: ask.ask, participant: ask.participant })), situation, { remember: !input.meeting, level: input.level, signal: input.signal, interactive: true, onProgress: input.onProgress, onCost: (micros) => { costMicros += micros; } }).catch(() => []);
     for (const ask of teamAsks) {
-      const answer = teamInput.find((item) => item.member === ask.member);
-      stages.push({ stage: 'team', model: answer?.model, costMicros: answer ? answer.costMicros ?? 0 : undefined, free: answer ? !answer.costMicros : undefined, note: `${TEAM[ask.member].name}: ${answer ? ask.ask : 'gave no answer'}${answer?.sources?.length ? ` (intern supplied ${answer.sources.length} source link${answer.sources.length === 1 ? '' : 's'})` : answer ? ' (intern found nothing usable)' : ''}` });
-      if (answer) evidence.data.push({ label: `${TEAM[ask.member].name} · asked: ${ask.ask}`, detail: [answer.advice, answer.research ? `\nWhat their intern found:\n${answer.research}` : ''].join('\n') });
+      const answer = teamInput.find((item) => ask.participant ? item.memberId === ask.participant.id : item.member === ask.member);
+      const name = ask.participant?.name ?? TEAM[ask.member].name;
+      stages.push({ stage: 'team', model: answer?.model, costMicros: answer ? answer.costMicros ?? 0 : undefined, free: answer ? !answer.costMicros : undefined, note: `${name}: ${answer ? ask.ask : 'gave no answer'}${answer?.sources?.length ? ` (intern supplied ${answer.sources.length} source link${answer.sources.length === 1 ? '' : 's'})` : answer ? ' (intern found nothing usable)' : ''}` });
+      if (answer) evidence.data.push({ label: `${name} · asked: ${ask.ask}`, detail: [answer.advice, answer.research ? `\nWhat their intern found:\n${answer.research}` : ''].join('\n') });
     }
   }
   for (const item of fetched) evidence.data.push({ label: `${item.company} · ${item.tool}`, detail: factSheet([item]) });
@@ -927,6 +942,7 @@ async function runAskOrchestratorUncapped(
   const coverage = [{ id: 'request', question: input.text.slice(0, 500), required: true, evidence: 'Answer the full user request using original sources or connected company data; distinguish facts, advertised claims and analysis.' }, ...requestedCoverage.filter(c => c.id !== 'request')].slice(0, 16);
   const workUser = [
     `Question: ${input.text}`,
+    ...(input.meeting ? [`Planning meeting. Produce a recommendation, tradeoffs, open decisions and proposed next steps. Nothing has been assigned, approved or executed. Invited: ${input.meeting.participants.map(p => p.name).join(', ')}. Actually answered: ${teamInput.map(p => p.name ?? TEAM[p.member].name).join(', ') || 'nobody; state that the meeting could not gather advice'}. Do not invent contributions or consensus.`] : []),
     ...(plan.deepResearch || plan.content ? [coverageBrief(coverage), CONTENT_STANDARD] : []),
     ...(plan.qualifies ? ['', `# What counts\n${plan.qualifies}`] : []),
     '',
@@ -937,7 +953,7 @@ async function runAskOrchestratorUncapped(
     research.length ? `\n# Web research\n${research.join('\n\n')}` : '',
     input.attachments ? `\n# Files the user attached\n${input.attachments}` : '',
     plan.scope !== 'general' && detail ? `\n# Company detail\n${detail}` : '',
-    teamInput.length ? `\n# Your team's input\n${teamInput.map((item) => `## ${TEAM[item.member].name}, asked: ${item.question}\n${item.advice}`).join('\n\n')}` : '',
+    teamInput.length ? `\n# Your team's input\n${teamInput.map((item) => `## ${item.name ?? TEAM[item.member].name}, asked: ${item.question}\n${item.advice}`).join('\n\n')}` : '',
   ].join('\n');
 
   // 3. Work (Rogly), with explicit-consent paid fallback only. Free models gather the research; after that much

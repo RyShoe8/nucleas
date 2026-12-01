@@ -25,6 +25,8 @@ const propose = vi.fn();
 vi.mock('@/lib/building/builds', () => ({ startCodeChange: (...args: unknown[]) => propose(...args) }));
 const createJob = vi.fn();
 vi.mock('@/lib/jobs/jobs', () => ({ createJob: (...args: unknown[]) => createJob(...args) }));
+const consult = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/companies/teamConsult', () => ({ ACTIVE_ROLES: ['design', 'marketing', 'engineering', 'support', 'operations', 'creative'], askMembers: consult }));
 
 import Client from '@/lib/models/Client';
 import { AiProjectRepository } from '@/lib/models/AiProjectRepository';
@@ -67,6 +69,8 @@ beforeEach(async () => {
   search.mockReset();
   propose.mockReset();
   createJob.mockReset();
+  consult.mockReset();
+  consult.mockResolvedValue([]);
   await Promise.all([Client.deleteMany({}), Project.deleteMany({}), AiProjectRepository.deleteMany({}), AiModelProfile.deleteMany({}), AiEngineSettings.deleteMany({}), AiModelCatalogSnapshot.deleteMany({}), MetricSnapshot.deleteMany({}), CapabilityInvocation.deleteMany({}), AiModelHealth.deleteMany({})]);
   const paid = await AiModelProfile.create({ key: 'anthropic', label: 'Anthropic', provider: 'openrouter', tier: 'commercial', protocol: 'openai-chat', endpoint: 'https://x.test/v1/chat/completions', secretCiphertext: 'x', secretLast4: '1234', enabled: true });
   const rogly = await AiModelProfile.create({ key: 'rogly', label: 'Rogly', provider: 'custom', tier: 'local_remote', protocol: 'openai-chat', endpoint: 'https://rogly.test/v1/chat/completions', secretCiphertext: 'x', secretLast4: '1234', enabled: true });
@@ -139,6 +143,28 @@ describe('SEO fact sheet', () => {
 });
 
 describe('engine selection in Ask', () => {
+  it('a meeting consults the invited identities and never dispatches work even when the planner requests writes', async () => {
+    chat.mockImplementation(async input => stageOf(input) === 'plan' ? reply(JSON.stringify({ kind: 'answer', scope: 'company', outline: [], review: false,
+      actions: [{ company: 'Frugal Gambler', tool: 'email_campaign_create' }],
+      job: { company: 'Frugal Gambler', request: 'Publish our campaign every day' },
+      codeChange: { company: 'Frugal Gambler', request: 'Redesign the homepage' },
+      capabilityGap: { need: 'A new workflow', proposal: 'Build a new workflow tool' },
+      team: [{ member: 'engineering', ask: 'An uninvited field should not run' }],
+    })) : reply('Discuss the options before assigning work.'));
+    const context = await resolvePortfolioContext(admin, { message: 'Frugal Gambler growth' });
+    const participants = [
+      { id: 'a'.repeat(24), role: 'marketing' as const, name: 'Finn', specialty: 'Search', remit: 'Search strategy', lessons: '' },
+      { id: 'b'.repeat(24), role: 'marketing' as const, name: 'Rose', specialty: 'Social', remit: 'Social strategy', lessons: '' },
+    ];
+    consult.mockResolvedValue(participants.map(p => ({ member: p.role, memberId: p.id, name: p.name, question: 'What next?', advice: p.specialty, model: 'test', costMicros: 0 })));
+    const result = await runAskOrchestrator(admin, { text: 'Publish our campaign daily and change the homepage.', context, projectId: new Types.ObjectId(), history: [], level: 'low', meeting: { companyId: context.companies[0].id, participants } });
+    expect(consult).toHaveBeenCalledOnce();
+    expect(consult.mock.calls[0][2].map((a: { participant: unknown }) => a.participant)).toEqual(participants);
+    expect(consult.mock.calls[0][4]).toMatchObject({ remember: false });
+    expect(propose).not.toHaveBeenCalled(); expect(createJob).not.toHaveBeenCalled();
+    expect(result.invocationIds).toEqual([]); expect(result.build).toBeUndefined(); expect(result.workDraft).toBeUndefined();
+    expect(result.stages.filter(s => s.stage === 'team').map(s => s.note)).toEqual([expect.stringContaining('Finn:'), expect.stringContaining('Rose:')]);
+  });
   it('low: #3 paid planner, Rogly writer; high: #1 paid planner and writer, always reviewed', async () => {
     const seen: Record<string, string[]> = {};
     chat.mockImplementation(async (input) => {

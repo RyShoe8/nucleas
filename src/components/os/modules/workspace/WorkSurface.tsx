@@ -4,15 +4,15 @@ import RetainedSection from './RetainedSection';
 export type WorkSection = 'result' | 'evidence' | 'settings';
 
 /** Shared hierarchy for scheduled work, one-off assignments and ongoing responsibilities. */
-export default function WorkSurface({ title, owner, cadence, status, section, onSection, result, evidence, settings, notice }: {
+export default function WorkSurface({ title, owner, cadence, status, section, onSection, result, evidence, settings, notice, actions }: {
     title: string; owner?: string; cadence: string; status: string;
     section: WorkSection; onSection: (section: WorkSection) => void;
-    result: ReactNode; evidence: ReactNode; settings: ReactNode; notice?: ReactNode;
+    result: ReactNode; evidence: ReactNode; settings: ReactNode; notice?: ReactNode; actions?: ReactNode;
 }) {
     const id = useId();
     return <section className="min-w-0 space-y-4" aria-label={title}>
         <header className="space-y-2">
-            <h2 className="break-words text-xl font-semibold">{title}</h2>
+            <div className="flex flex-wrap items-start justify-between gap-3"><h2 className="min-w-0 flex-1 break-words text-xl font-semibold">{title}</h2>{actions}</div>
             <p className="text-sm text-text-secondary">{[owner, cadence].filter(Boolean).join(' · ')}</p>
             <p className="text-sm font-medium" role="status">{status}</p>
         </header>

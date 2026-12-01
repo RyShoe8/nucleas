@@ -110,8 +110,8 @@ async function overviewItems(viewer: CompanyViewer, companies: Map<string, strin
   })
     .sort({ createdAt: -1 })
     .limit(complete ? 0 : 20)
-    .select('_id companyId rootUrl status progress error')
-    .lean<{ _id: Types.ObjectId; companyId: Types.ObjectId; rootUrl?: string; status: string; progress?: string; error?: string }[]>();
+    .select('_id companyId jobId rootUrl status progress error')
+    .lean<{ _id: Types.ObjectId; companyId: Types.ObjectId; jobId?: Types.ObjectId; rootUrl?: string; status: string; progress?: string; error?: string }[]>();
   // A failure is old news once a newer overview of the same company is running.
   const running = new Set(rows.filter((r) => r.status !== 'failed').map((r) => String(r.companyId)));
   return rows
@@ -125,7 +125,7 @@ async function overviewItems(viewer: CompanyViewer, companies: Map<string, strin
         title: `Company Overview${companyName ? ` · ${companyName}` : ''}`, status: failed ? 'Failed' : r.status === 'crawling' ? 'Crawling' : 'Starting',
         detail: failed ? `Crawl of ${r.rootUrl ?? 'the site'} failed: ${r.error ?? 'unknown error'}` : `Crawling ${r.rootUrl ?? 'the site'}${progress ? ` · ${progress}` : ''}`,
         companyId: String(r.companyId), companyName,
-        open: { window: 'company', payload: { companyId: String(r.companyId), companyName: companyName ?? 'Company' } },
+        open: { window: 'company', payload: { companyId: String(r.companyId), companyName: companyName ?? 'Company', ...(r.jobId ? { section: 'work', jobId: String(r.jobId) } : { section: 'library', view: 'about' }) } },
       } satisfies ActivityItem;
     });
 }

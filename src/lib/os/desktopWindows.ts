@@ -55,7 +55,7 @@ export function openPagesInOwnWindow(): () => void {
 }
 
 /** Events that tell other windows to refresh. On the web they share a page; desktop windows are separate processes. */
-const SHARED_EVENTS = ['nucleas:jobs-changed', 'nucleas:companies-changed', 'nucleas:voice-changed', 'nucleas:voice-generated'];
+const SHARED_EVENTS = ['nucleas:jobs-changed', 'nucleas:companies-changed', 'nucleas:company-facts-changed', 'nucleas:marketing-plan-changed', 'nucleas:voice-changed', 'nucleas:voice-generated'];
 
 /** Relays those events between desktop windows. Returns a function that stops relaying. */
 export function shareWindowEvents(target: Window = window, channel: BroadcastChannel = new BroadcastChannel('nucleas-desktop-events')): () => void {

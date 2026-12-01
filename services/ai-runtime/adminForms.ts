@@ -358,9 +358,35 @@ function withoutDecoration(label: string): string {
   return label.replace(/\s*[([][^)\]]*[)\]]\s*$/u, '').replace(/\s+[-–—|·•:]\s+.+$/u, '').trim() || label.trim();
 }
 
-/** A casino's brand without what people add or leave off: "The", "Casino", and a web ending such as ".com" or ".us". */
-function casinoBrand(text: string): string {
-  return plainName(withoutDecoration(text).trim().replace(/^the\s+/i, '').replace(/\.(?:com|us|net|io|gg|co|org|club|bet|casino)$/i, '').replace(/(?:\s+(?:social|sweepstakes|online))?\s+casinos?$/i, ''));
+/** Retain explicit markets: similarly branded regional casinos need not be the same operator. */
+function casinoIdentity(text: string): { brand: string; market?: string } {
+  const regions: Record<string, string> = { us: 'us', usa: 'us', 'u.s.': 'us', 'united states': 'us', uk: 'uk', 'united kingdom': 'uk', ca: 'ca', canada: 'ca', au: 'au', australia: 'au' };
+  let market: string | undefined;
+  const capture = (region: string) => { market = regions[region.toLowerCase()] ?? region.toLowerCase(); return ''; };
+  // Preserve a region supplied in a picker decoration, including an observed domain.
+  const decoratedRegion = text.match(/\((US|USA|UK|CA|Canada|AU|Australia|United States|United Kingdom)\)\s*$/i)
+    ?? text.match(/\s[-–—|·•:]\s.*\.(us|uk|ca|au)\/?\s*$/i);
+  if (decoratedRegion) capture(decoratedRegion[1]);
+  let name = withoutDecoration(text).trim().replace(/^the\s+/i, '');
+  // Peel known generic descriptors in either order: “Brand US Casino” / “Brand Casino US”.
+  for (let i = 0; i < 3; i++) name = name
+    .replace(/(?:\s+(?:social|sweepstakes|online))?\s+casinos?$/i, '')
+    .replace(/\s+(US|USA|U\.S\.|UK|CA|Canada|AU|Australia|United States|United Kingdom)$/i, (_, region: string) => capture(region))
+    .replace(/\.(com|us|net|io|gg|co|org|club|bet|casino|uk|ca|au)$/i, (_, tld: string) => {
+      if (['us', 'uk', 'ca', 'au'].includes(tld.toLowerCase())) capture(tld);
+      else if (tld.toLowerCase() === 'com' && !market) market = 'international';
+      return '';
+    }).trim();
+  return { brand: plainName(name), market };
+}
+function matchingCasinoChoices(choices: string[], value: string): string[] {
+  const requested = casinoIdentity(value);
+  if (!requested.brand) return [];
+  const sameBrand = choices.filter(label => casinoIdentity(label).brand === requested.brand);
+  if (!requested.market) return sameBrand;
+  const sameMarket = sameBrand.filter(label => casinoIdentity(label).market === requested.market);
+  if (sameMarket.length) return sameMarket;
+  return sameBrand.filter(label => !casinoIdentity(label).market);
 }
 
 /**
@@ -375,17 +401,18 @@ export function uniqueChoiceLabel(labels: string[], value: string, fieldLabel: s
   const only = (hits: string[]) => (hits.length === 1 ? hits[0] : undefined);
   const exact = choices.filter(label => plainName(label) === plainName(value));
   if (exact.length) return only(exact);
-  const undecorated = choices.filter(label => plainName(withoutDecoration(label)) === plainName(withoutDecoration(value)));
+  const casino = /^casino\s*\*?$/i.test(fieldLabel.trim());
+  const undecorated = choices.filter(label => plainName(withoutDecoration(label)) === plainName(withoutDecoration(value)) && (!casino || !casinoIdentity(value).market || !casinoIdentity(label).market || casinoIdentity(value).market === casinoIdentity(label).market));
   if (undecorated.length) return only(undecorated);
-  if (!/^casino\s*\*?$/i.test(fieldLabel.trim())) return undefined;
-  return casinoBrand(value) ? only(choices.filter(label => casinoBrand(label) === casinoBrand(value))) : undefined;
+  if (!casino) return undefined;
+  return only(matchingCasinoChoices(choices, value));
 }
 
 /** Why no choice was picked, in words a person can act on: what was looked for and what the site offered. */
 export function noChoiceReason(labels: string[], value: string, fieldLabel: string): string {
   const choices = [...new Set(labels.map(label => label.replace(/\s+/g, ' ').trim()).filter(Boolean))];
   if (!choices.length) return `The site has no "${value}" in its ${fieldLabel.replace(/\s*\*$/, '')} list. Add it on the site first, or correct the name.`;
-  const same = choices.filter(label => casinoBrand(label) === casinoBrand(value) || plainName(withoutDecoration(label)) === plainName(withoutDecoration(value)));
+  const same = /^casino\s*\*?$/i.test(fieldLabel.trim()) ? matchingCasinoChoices(choices, value) : choices.filter(label => plainName(withoutDecoration(label)) === plainName(withoutDecoration(value)));
   if (same.length > 1) return `The site lists "${value}" more than once (${same.slice(0, 4).join('; ')}), so it is not clear which to use. Remove or rename the duplicate on the site.`;
   return `The site has no "${value}". The closest it offered: ${choices.slice(0, 6).join('; ')}${choices.length > 6 ? '; …' : ''}.`;
 }
@@ -451,9 +478,18 @@ export async function fillAdminForm(
             await page.waitForTimeout(500);
           }
           if (!label) throw new Error(noChoiceReason([...offered], String(value), field.label));
-          await control.getByRole('option', { name: label, exact: true }).first().click({ timeout: 5000 });
+          const option = control.getByRole('option', { name: label, exact: true });
+          if (await option.count() !== 1) throw new Error(`The site shows more than one "${label}". Choose the correct record manually.`);
+          await option.click({ timeout: 5000 });
         }
-        else if (field.type === 'select') await control.selectOption({ value: String(value) }, { timeout: 5000 }).catch(() => control.selectOption({ label: String(value) }, { timeout: 5000 }));
+        else if (field.type === 'select') {
+          // Native selects need the same canonical-name matching as remote search pickers.
+          const labels = await control.locator('option').allTextContents();
+          const label = uniqueChoiceLabel(labels, String(value), field.label);
+          if (label && labels.filter(text => text.trim() === label).length === 1) await control.selectOption({ label }, { timeout: 5000 });
+          else if (field.options?.some(option => option.value === String(value))) await control.selectOption({ value: String(value) }, { timeout: 5000 });
+          else throw new Error(noChoiceReason(labels, String(value), field.label));
+        }
         else {
           // Blurring a previous control can trigger a reactive recalculation. Let
           // that finish before applying the next explicitly prepared value.

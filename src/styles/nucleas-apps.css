@@ -25,3 +25,11 @@ body.nucleas-os :where(dialog)::backdrop { background: color-mix(in srgb, var(--
 .nucleas-app-tabs button[aria-selected=true] { background: linear-gradient(110deg, var(--background-elevated), var(--background-elevated)); color: var(--text-primary); border-color: color-mix(in srgb, var(--primary) 18.8%, transparent); box-shadow: inset 0 1px #ffffff08; }
 @media (max-width: 520px) { .nucleas-app-section-header { padding: 14px 16px; gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { .nucleas-app-content *, .nucleas-app-content *::before, .nucleas-app-content *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Give full-height modules a bounded row; their own scroll region stays inside the window. */
+.nucleas-module-viewport { display: grid; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.nucleas-module-viewport > * { min-width: 0; min-height: 0; }
+.nucleas-company-nav button { color: var(--text-secondary); }
+.nucleas-company-nav button:hover { color: var(--text-primary); background: var(--background-card); }
+.nucleas-company-nav button[aria-pressed=true] { color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); }
+.nucleas-company-nav button[aria-pressed=true]:hover { background: color-mix(in srgb, var(--primary) 25%, transparent); }

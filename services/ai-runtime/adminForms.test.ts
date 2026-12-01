@@ -43,6 +43,16 @@ function admin(otherOrigin: string) {
       res.end(FORM.replace('OTHER', otherOrigin));
       return;
     }
+    if (req.method === 'GET' && req.url?.startsWith('/admin/deals/casino-')) {
+      const remote = req.url.endsWith('picker');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<h1>New deal</h1><form method="post" action="/admin/deals">
+        ${remote ? `<div id="casino" class="fi-select-input"><button class="fi-select-input-btn" type="button">Casino</button><input type="search"><div id="options"></div></div><input type="hidden" name="casino" id="selected">
+        <script>document.querySelector('input[type=search]').addEventListener('input', e => { const options = document.querySelector('#options'); options.replaceChildren(); if ('Moon Spin'.toLowerCase().includes(e.target.value.toLowerCase())) { const option = document.createElement('button'); option.type='button'; option.setAttribute('role','option'); option.textContent='Moon Spin'; option.onclick=()=>{document.querySelector('#selected').value='moon-spin-id';}; options.append(option); } });</script>`
+          : '<label>Casino<select id="casino" name="casino"><option value="">Choose a casino</option><option value="moon-spin-id">Moon Spin</option><option value="stake-intl">Stake.com</option></select></label>'}
+        <button type="submit" id="save">Save deal</button></form>`);
+      return;
+    }
     // A form that reloads itself once when typed in, and one that never stops.
     if (req.method === 'GET' && (req.url === '/admin/deals/reloads-once' || req.url === '/admin/deals/keeps-reloading')) {
       const once = req.url.endsWith('once');
@@ -94,6 +104,28 @@ describe.skipIf(!chrome || !playwrightAvailable)('admin forms (real browser, loc
   };
   const cookies = (value: string) => [{ name: 'session', value, domain: '127.0.0.1', path: '/' }];
   const opts = { allowInsecure: true, executablePath: chrome };
+
+  it.each(['native', 'picker'])('uses the canonical casino record through a %s select', async kind => {
+    await withSite('ok', async (base, site) => {
+      const result = await fillAdminForm({ baseUrl: base, url: `${base}/admin/deals/casino-${kind}`, cookies: cookies('ok'),
+        fields: [{ key: 'casino', label: 'Casino', type: 'select', selector: kind === 'picker' ? '#casino.fi-select-input' : '#casino', required: true }],
+        values: { casino: 'Moonspin US' }, submit: true, submitSelector: '#save' }, opts);
+      expect(result.errors).toEqual([]);
+      expect(result.submitted).toBe(true);
+      expect(site.deals).toEqual([{ casino: 'moon-spin-id' }]);
+    });
+  });
+
+  it('does not submit a deal against a different regional casino', async () => {
+    await withSite('ok', async (base, site) => {
+      const result = await fillAdminForm({ baseUrl: base, url: `${base}/admin/deals/casino-native`, cookies: cookies('ok'),
+        fields: [{ key: 'casino', label: 'Casino', type: 'select', selector: '#casino', required: true }],
+        values: { casino: 'Stake US' }, submit: true, submitSelector: '#save' }, opts);
+      expect(result.submitted).toBe(false);
+      expect(result.errors.join(' ')).toContain('Stake.com');
+      expect(site.deals).toEqual([]);
+    });
+  });
 
   it('reads the form a person sees: labels, types, choices, required fields and the save button', async () => {
     const snapshot = await withSite('ok', (base) => inspectAdminPage({ baseUrl: base, url: `${base}/admin/deals/new`, cookies: cookies('ok') }, opts));

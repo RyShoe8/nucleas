@@ -7,7 +7,7 @@ import JobCard, { jobIsBusy, type JobView } from './jobs/JobCard';
 import type { ModuleRenderContext } from '@/lib/os/types';
 
 /** A company's Voice: the persona every content tool writes in, plus the jobs that build it. Opens from the company window. */
-export default function BrandVoiceModule({ payload }: ModuleRenderContext) {
+export default function BrandVoiceModule({ payload, embedded = false }: ModuleRenderContext & { embedded?: boolean }) {
     const companyId = payload?.companyId ?? '';
     const [jobs, setJobs] = useState<JobView[]>([]);
     const [error, setError] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export default function BrandVoiceModule({ payload }: ModuleRenderContext) {
 
     if (!companyId) return <div className="p-4 text-sm text-text-secondary">Open Voice from a company.</div>;
     return (
-        <div className="h-full overflow-y-auto p-4 space-y-4 text-text-primary">
+        <div className={`${embedded ? "" : "h-full overflow-y-auto"} p-4 space-y-4 text-text-primary`}>
             <BrandVoicePanel
                 key={companyId}
                 companyId={companyId}
