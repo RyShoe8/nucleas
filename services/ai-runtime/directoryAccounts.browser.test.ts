@@ -11,6 +11,7 @@ try{await import(/* @vite-ignore */ 'playwright' as string);}catch{available=fal
 describe.skipIf(!available)('directory account browser flow',()=>{
     let server:http.Server,base:string;
     const posts:{path:string;body:string}[]=[];
+    const lookups:string[]=[];
     const password='N9!FixtureOnlyLongPassword123456789';
     const listing='<h1>Submit your website</h1><form method="post" action="/submit"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Submit listing</button></form>';
     beforeAll(async()=>{
@@ -18,6 +19,15 @@ describe.skipIf(!available)('directory account browser flow',()=>{
             res.setHeader('Content-Type','text/html');
             const path=new URL(req.url!,'http://fixture').pathname;
             const login=path==='/login';
+            if(req.method==='GET'&&(path==='/lookup-entry'||path==='/captcha-lookup-entry')){
+                const notice=new URL(req.url!,'http://fixture').searchParams.has('blocked')?'<div class="notice notice--warning">Please register to submit more than one product.</div>':'';
+                res.end(`<h1>Submit a product</h1>${notice}<a href="${path.startsWith('/captcha')?'/captcha':'/listing'}">Register</a><form method="get" action="${path.startsWith('/captcha')?'/captcha-lookup':'/lookup'}"><label>Website URL<input name="url" type="url"></label><button>Continue</button></form>`);return;
+            }
+            if(req.method==='GET'&&(path==='/lookup'||path==='/captcha-lookup')){
+                lookups.push(req.headers.cookie?.includes('directory_session=verified')?'authenticated':'anonymous');
+                if(req.headers.cookie?.includes('directory_session=verified'))res.end('<a href="/logout">Sign out</a>'+listing);
+                else{res.writeHead(302,{Location:path+'-entry?blocked=1'});res.end();}return;
+            }
             if(req.method==='GET'&&path==='/gate'){
                 if(req.headers.cookie?.includes('directory_session=verified'))res.end('<a href="/logout">Sign out</a>'+listing);
                 else res.end('<h1>Sign in to submit a listing</h1><a href="/listing">Create account</a>');
@@ -55,7 +65,7 @@ describe.skipIf(!available)('directory account browser flow',()=>{
             decide:async o=>{
                 observed.push(o);
                 const override=await decide?.(o);if(override)return override;
-                if(!o.forms.length&&o.account?.links.length)return {action:'open_account',link:0,reason:'Open the required observed registration.'};
+                if((!o.forms.length||o.account?.required)&&o.account?.links.length)return {action:'open_account',link:0,reason:'Open the required observed registration.'};
                 if(o.account?.verificationPending){
                     if(path==='/code'){secret={verification:{kind:'code',code:'482913'}};return {action:'verify_account',form:0,field:0,button:0,reason:'Use the emailed code.'};}
                     secret={verification:{kind:'link',url:base+'/verify?token=fixture-verification-token'}};
@@ -99,6 +109,45 @@ describe.skipIf(!available)('directory account browser flow',()=>{
         const start=posts.length,result=await run('/gate');
         expect(result.status,result.message).toBe('submitted');
         expect(posts.slice(start).map(p=>p.path)).toEqual(['/register','/submit']);
+    });
+    it('handles an account notice outside an unchanged lookup form, then resumes the GET only after verified access',async()=>{
+        const start=posts.length,lookupStart=lookups.length,observed:FormObservation[]=[];
+        const result=await run('/lookup-entry',async o=>{observed.push(o);return undefined;});
+        expect(result.status,result.message).toBe('submitted');
+        expect(observed.find(o=>o.account?.required)?.alerts).toContain('Please register to submit more than one product.');
+        expect(observed.find(o=>o.account?.required)?.account?.requirement).toBe('Please register to submit more than one product.');
+        expect(lookups.slice(lookupStart)).toEqual(['anonymous','authenticated']);
+        expect(posts.slice(start).map(p=>p.path)).toEqual(['/register','/submit']);
+        expect(result.steps?.[0].outcome).toBe('not_advanced');
+    },40000);
+    it('reports the actual CAPTCHA on the required account page without creating an account or a listing',async()=>{
+        const start=posts.length,lookupStart=lookups.length,result=await run('/captcha-lookup-entry');
+        expect(result.status).toBe('manual');
+        expect(result.stop?.url).toBe(base+'/captcha');
+        expect(result.stop?.reasons.join(' ')).toContain('CAPTCHA');
+        expect(result.confirmation).toBeUndefined();
+        expect(lookups.slice(lookupStart)).toEqual(['anonymous']);
+        expect(posts).toHaveLength(start);
+    });
+    it('rejects a model trying to repeat the lookup while registration is still required',async()=>{
+        const start=posts.length,lookupStart=lookups.length;
+        const result=await run('/lookup-entry',async o=>{
+            if(o.feedback?.startsWith('The directory requires'))return {action:'handoff',reason:o.feedback};
+            if(o.account?.required)return {action:'advance',form:0,button:0,mappings:[],reason:'Try the lookup again.'};
+        });
+        expect(result.status).toBe('manual');
+        expect(result.message).toContain('do not repeat');
+        expect(lookups.slice(lookupStart)).toEqual(['anonymous']);
+        expect(posts).toHaveLength(start);
+    });
+    it('explains the registration requirement when no connected submission account is available',async()=>{
+        const start=posts.length,lookupStart=lookups.length;
+        const result=await submitPublicListing({url:base+'/lookup-entry',targetUrl:'https://company.example/',companyName:'Company',description:'Approved copy',fields:[]},{allowInsecure:true,executablePath:chrome});
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons).toContain('Please register to submit more than one product.');
+        expect(result.steps?.[0].outcome).toBe('not_advanced');
+        expect(lookups.slice(lookupStart)).toEqual(['anonymous']);
+        expect(posts).toHaveLength(start);
     });
     it('confirms an existing partial listing through verification without starting a duplicate',async()=>{
         const start=posts.length,result=await run('/partial');

@@ -12,7 +12,7 @@ it('uses the opportunity decision rather than a second review and honors saved m
 });
 it('does not confuse an enabled schedule with execution or a failed result', () => {
     expect(workState(job()).label).toBe('Ready for next run');
-    expect(workState(job({ runs: [{ status: 'failed' }] })).label).toContain('failed');
+    expect(workState(job({ runs: [{ status: 'failed' }] })).label).toBe('Latest run failed');
     expect(workState(job({ runs: [{ status: 'running' }] })).label).toBe('Working');
     expect(workState(job({ runs: [{ status: 'completed' }] })).label).toBe('Latest result completed');
     expect(workState(job({ runs: [{ status: 'needs_review' }] })).label).toBe('Needs your review');

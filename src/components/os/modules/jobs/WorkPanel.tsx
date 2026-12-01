@@ -24,6 +24,7 @@ import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBloc
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
 import { useReviewPresence } from '../office/useReviewPresence';
+import { requestedRunNotice } from './runPresentation';
 
 /**
  * The Work window: what needs you first, as one list across every job, then each company's team members
@@ -288,10 +289,11 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState('');
     const [resultRunId, setResultRunId] = useState<string>();
+    const [requestedRunId, setRequestedRunId] = useState<string>();
     const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : focus;
     const needsPerson = queueFor(job).some(item => !resultFocus || item.target.kind === resultFocus.kind && item.target.id === resultFocus.id);
     useReviewPresence(job.id, section !== 'settings' && needsPerson);
-    const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : undefined) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
+    const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (resultFocus?.kind === 'run' ? job.runs.find(r => r.id === resultFocus.id) : undefined) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
     const changed = (next: JobView) => {
         const decided = job.runs.find(r => r.status === 'needs_review' && next.runs.some(n => n.id === r.id && ['completed', 'rejected'].includes(n.status)));
         if (decided) {
@@ -302,7 +304,15 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     };
     const runNow = async () => {
         setBusy(true); setError(null);
-        try { const res = await post(job.id, { action: 'run_now' }); if (res.error || !res.job) throw Error(res.error ?? 'Could not start a run.'); changed(res.job); setNotice('Run requested. Progress will appear here.'); setSection('result'); }
+        try {
+            const res = await post(job.id, { action: 'run_now' });
+            if (res.error || !res.job) throw Error(res.error ?? 'Could not start a run.');
+            const newRunId = res.runId ?? res.job.runs.find(run => run.status === 'running')?.id;
+            changed(res.job);
+            if (!newRunId) throw Error('The server did not identify the requested run. Refresh to check its status before trying again.');
+            setResultRunId(newRunId); setRequestedRunId(newRunId); setViewRunId(null); onFocusRun?.(newRunId);
+            setNotice(''); setSection('result');
+        }
         catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
     };
     const canRun = job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
@@ -310,7 +320,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
     return <WorkSurface title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
-        notice={<>{notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
+        notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}

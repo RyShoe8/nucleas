@@ -193,5 +193,5 @@ async function performAction(request: NextRequest, { params }: Context) {
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   const runId = result.runId ?? result.dryRunId;
   if (runId) after(() => executeJobRun(runId));
-  return NextResponse.json({ job: result.job });
+  return NextResponse.json({ job: result.job, ...(runId ? { runId } : {}) });
 }

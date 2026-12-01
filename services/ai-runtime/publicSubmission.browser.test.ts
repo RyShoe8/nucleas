@@ -119,6 +119,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             if (req.method === 'GET' && path === '/wizard/text-only') {
                 res.end(stepOne('/wizard/text-only').replace(heading, '<h1>Directory</h1>').replace('<label>', '<p>Submit your website</p><label>').replace('<form ', `<form onsubmit="event.preventDefault();document.querySelector('#feedback').textContent='Still preparing...'" `) + '<p id="feedback"></p><form><label>Find a member<input name="member"></label><button>Find</button></form>'); return;
             }
+            if (req.method === 'GET' && path === '/wizard/query-progress') {
+                res.end(stepOne('/wizard/details').replace('<form ', `<form onsubmit="event.preventDefault();history.replaceState({},'',location.pathname+'?loading=1');setTimeout(()=>location.href='/wizard/details',2200)" `)); return;
+            }
             if (req.method === 'GET' && path === '/contact-email') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Reply address<input type="email" name="email" required></label><button>Submit listing</button></form>`); return;
             }
@@ -421,6 +424,16 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(seen.map(o => o.step)).toEqual([1, 2]);
         expect(result.stop).toMatchObject({ step: 2, url: base + '/wizard/details', browserSession: 'closed' });
         expect(result.steps).toEqual([expect.objectContaining({ outcome: 'advanced' })]);
+        expect(posts).toHaveLength(count);
+    });
+    it('does not count a query-string change on unchanged controls as the next step', async () => {
+        const count=posts.length,seen:FormObservation[]=[];
+        const result=await guided('/wizard/query-progress',async o=>{
+            seen.push(o);
+            return o.step===1?{action:'advance',form:0,button:0,mappings:[],reason:'Look up the website.'}:{action:'handoff',reason:'Read-only test stops at the real details form.'};
+        });
+        expect(seen.map(o=>new URL(o.url).pathname)).toEqual(['/wizard/query-progress','/wizard/details']);
+        expect(result.steps).toHaveLength(1);
         expect(posts).toHaveLength(count);
     });
     it('captures the new page title, warning and HTTP error when a continuation is rejected', async () => {

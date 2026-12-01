@@ -28,7 +28,7 @@ export interface FormObservation {
     controlResult?: { action: 'inspect' | 'choose'; form: number; field: number; verified: boolean; searched?: boolean };
     /** A send reached a different form, without confirming receipt. Review it before taking any action. */
     continuation?: { afterStep: number; button: string; candidateForms: number[] };
-    account?: { enabled: boolean; managed?: boolean; verificationPending?: boolean; signedIn?: boolean; emailVerified?: boolean; links: { label: string; url: string }[]; receipt?: import('./accountFlow').DirectoryAccountReceipt };
+    account?: { enabled: boolean; managed?: boolean; required?: boolean; requirement?: string; verificationPending?: boolean; signedIn?: boolean; emailVerified?: boolean; links: { label: string; url: string }[]; receipt?: import('./accountFlow').DirectoryAccountReceipt };
 }
 /** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
 export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
@@ -44,6 +44,7 @@ export function validateFormDecision(action: FormDecision, observation: FormObse
         const form = observation.forms[action.form];
         return input.accountAccess && observation.account?.enabled && form?.buttons?.[action.button] ? null : 'Account access requires an observed form and the job’s connected submission inbox.';
     }
+    if (observation.account?.required) return 'The directory requires account access before this listing can continue. Use an observed account link or account form, or hand off; do not repeat the listing action.';
     if (observation.continuation) {
         if (action.action !== 'continue_flow') return 'First review whether the new form continues this same listing. Use continue_flow or handoff; do not send or fill it yet.';
         if (!observation.continuation.candidateForms.includes(action.form) || !observation.forms[action.form]) return 'Choose one of the observed new continuation forms, never the previous submission form.';

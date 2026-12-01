@@ -1,9 +1,11 @@
+/** Framework flash banners frequently live outside <main> and the form. */
+const NOTICE_SELECTOR = '[role="alert"],.alert-danger,.alert-error,.alert-warning,.flash-alert,.flash-error,.flash-warning,.error-message,.invalid-feedback,.field-error,#error_explanation,.notice,.flash,.flash-message';
 /** Bounded public DOM evidence. Never returns cookies, hidden values or typed passwords. */
 export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
   const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
   const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
   const headings = [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => clean(el.textContent).slice(0,180)).slice(0,8);
-  const alerts = [...new Set([...document.querySelectorAll('[role="alert"],.alert-danger,.alert-error,.alert-warning,.flash-alert,.flash-error,.flash-warning,.error-message,.invalid-feedback,.field-error,#error_explanation')].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean))].slice(0,6);
+  const alerts = [...new Set([...document.querySelectorAll(${JSON.stringify(NOTICE_SELECTOR)})].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean))].slice(0,6);
   const blockers = [];
   if ([...document.querySelectorAll('input[type="password"]')].some(visible) || headings.some(t => /^(?:sign in|log in|create (?:an? )?account)/i.test(t))) blockers.push('The page requires sign-in or account creation.');
   if ([...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible) || /just a moment|security verification|verify you are human/i.test([document.title,...headings].join(' '))) blockers.push('The page is showing a CAPTCHA or security challenge.');
@@ -13,12 +15,14 @@ export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
 export const ACCOUNT_EVIDENCE_SCRIPT = String.raw`(() => {
  const visible=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
  const clean=text=>String(text||'').replace(/\s+/g,' ').trim();
- const message=[...document.querySelectorAll('h1,h2,h3,[role="status"],[role="alert"],main p,form p')].filter(visible).map(el=>clean(el.innerText)).join(' ').slice(0,12000);
+ const messages=[...document.querySelectorAll(${JSON.stringify('h1,h2,h3,[role="status"],main p,form p,' + NOTICE_SELECTOR)})].filter(visible).map(el=>clean(el.innerText));
+ const message=messages.join(' ').slice(0,12000);
  const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
  const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&/^(?:sign ?out|log ?out)$/i.test(clean(el.innerText||el.value)));
+ const requirement=messages.find(text=>/\b(?:register|sign ?up|sign ?in|log ?in|create (?:an? )?account)\b.{0,80}\b(?:to|before|in order to)\b.{0,60}\b(?:submit|continue|proceed|add|list|complete)\b/i.test(text))?.slice(0,300);
  const emailVerified=/(?:your )?(?:email(?: address)?|account)\s+(?:(?:has been|is|was)\s+)?(?:successfully\s+)?(?:verified|confirmed|activated)\b/i.test(message)&&!/(?:not|isn't|wasn't)\s+(?:yet\s+)?(?:verified|confirmed|activated)/i.test(message);
  const verificationPending=!emailVerified&&(/(?:check|sent (?:to|an?|you)|verify|confirm).{0,60}(?:e-?mail|inbox)|(?:verification|confirmation|activation).{0,30}(?:link|code|e-?mail)/i.test(message));
- return {links,signedIn,emailVerified,verificationPending};
+ return {links,signedIn,emailVerified,verificationPending,required:!signedIn&&!!requirement,...(requirement?{requirement}:{})};
 })()`;
 
 export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {

@@ -44,11 +44,9 @@ function renderedGatewayError(snapshot: StepSnapshot, status: number): boolean {
     return !snapshot.forms.length && GATEWAY_ERRORS.has(status) && new RegExp(`\\b${status}\\b`).test(heading)
         && /bad gateway|gateway time.?out|service unavailable|temporarily unavailable|error(?:\s+code)?|\bHTTP\b/i.test(heading);
 }
-/** Text/spinners alone are not progress. Observe the actual URL and controls, without collecting hidden values. */
+/** Ignore filled values, picker announcements and transient DOM selectors when comparing steps. */
 function stepKey(state: Pick<StepSnapshot, 'url' | 'forms'>): string {
-    return JSON.stringify({ url: state.url, forms: state.forms.map(form => ({
-        action: form.action, method: form.method, fields: form.fields, buttons: form.buttons, blocked: form.blocked,
-    })) });
+    return JSON.stringify({ url: state.url, forms: state.forms.map(publicFormStepKey) });
 }
 async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapshot> {
     return page.evaluate<StepSnapshot>(`(() => {
@@ -62,7 +60,7 @@ async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapsho
 /** Turbo/SPA navigation can begin after the click and after networkidle. Never click twice to make it catch up. */
 async function waitForStep(page: FormPage, before: StepSnapshot, button: string, deadline: number, sent: () => boolean, continuing: boolean, hasHttpFailure: (snapshot: StepSnapshot) => boolean) {
     const until = Math.min(deadline - 1000, Date.now() + 12000);
-    const original = stepKey(before);
+    const previousForms = new Set(before.forms.map(publicFormStepKey));
     let latest = before, stable = '', stableSince = 0;
     while (Date.now() < until) {
         try {
@@ -70,7 +68,9 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
             const confirmation = sent() && !hasHttpFailure(latest) ? submissionConfirmation(before.text, latest.text) : null;
             if (confirmation) return { snapshot: latest, advanced: true, confirmation };
             const key = stepKey(latest);
-            const changed = key !== original && (latest.forms.length > 0 || latest.url !== before.url);
+            // A redirect adding ?url= to the same form is not a new wizard step.
+            const changed = latest.forms.some(form => !previousForms.has(publicFormStepKey(form)))
+                || latest.forms.length === 0 && latest.url !== before.url;
             const attention = hasHttpFailure(latest) || latest.blockers.length > 0 || latest.alerts.some(alert => !before.alerts.includes(alert));
             const settled = JSON.stringify([key, latest.alerts, latest.blockers]);
             if (!latest.busy && (changed && (continuing || latest.forms.length > 0) || attention)) {
@@ -207,6 +207,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           }
           let context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {};
           const visited = new Set<string>();
+          let authenticationBlockedLookup: string | undefined;
+          const resumedLookups = new Set<string>();
           let feedback = '';
           let controlResult: FormObservation['controlResult'];
           for (let turn = 0; turn < (options.decide ? input.accountAccess ? 28 : 18 : 6); turn++) {
@@ -221,6 +223,13 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (accountEvidence.emailVerified) account.status = 'verified';
                 else if (accountEvidence.verificationPending) account.status = 'verification_pending';
                 else if (accountEvidence.signedIn && account.status !== 'verified') account.status = 'signed_in';
+                // Only an observed authentication success can re-enable the exact blocked GET.
+                // POST fingerprints are never removed, even after registration or verification.
+                if (authenticationBlockedLookup && !accountEvidence.verificationPending && (accountEvidence.signedIn || accountEvidence.emailVerified)) {
+                    visited.delete(authenticationBlockedLookup);
+                    resumedLookups.add(authenticationBlockedLookup);
+                    authenticationBlockedLookup = undefined;
+                }
             }
             if (account && !listingSent && !returnedToListing && !forms.length && (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
                 returnedToListing = true; armedAction = ''; clicking = false;
@@ -432,6 +441,14 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             steps.push({ number: steps.length + 1, kind: form.step ?? 'submit', url: currentUrl, fields: values.map(v => v.label), outcome: confirmation ? 'confirmed' : form.step === 'continue' ? transition.advanced && !stoppedByPage ? 'advanced' : 'not_advanced' : 'unconfirmed' });
             if (transition.advanced && !stoppedByPage) observation.step = steps.length + 1;
             if (httpFailure) return handoff(failureMessage(httpFailure, retries), [failureMessage(httpFailure, retries), ...latest.blockers]);
+            const nextAccount = input.accountAccess ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
+            if (!selectedAccountMode && nextAccount?.required && options.decide && latest.blockers.every(accountBlocker)) {
+                if (resumedLookups.has(fingerprint)) return handoff(nextAccount.requirement || 'Account access did not resolve the submission requirement.');
+                if (form.method === 'get') authenticationBlockedLookup = fingerprint;
+                feedback = `${nextAccount.requirement} Resolve the account requirement before continuing; do not repeat the listing action. This notice does not confirm a saved listing.`;
+                continuation = undefined; approvedContinuation = undefined; clicking = false;
+                continue;
+            }
             if (selectedAccountMode) {
                 const auth = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
                 if (stepSent && account) account.status = auth.emailVerified ? 'verified' : auth.verificationPending ? 'verification_pending' : auth.signedIn ? 'signed_in' : selectedAccountMode === 'register' ? 'registration_sent' : 'needs_attention';
@@ -469,7 +486,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             context = { websiteVerified, freeConfirmed };
             clicking = false;
           }
-          return handoff(feedback || 'Reached the form-understanding action limit. Finish the remaining steps manually.');
+          return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));
         });
     } catch {
         return { ...handoff(sent || clicking ? `The browser could not finish trying to ${operating}. Check the destination before retrying.` : `The browser could not ${operating}. Use the recorded page and prepared entry.`), status: listingSent || clicking && !accountStep ? 'uncertain' : 'manual' };
