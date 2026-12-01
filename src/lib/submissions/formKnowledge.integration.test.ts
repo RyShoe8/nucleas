@@ -63,6 +63,13 @@ it('keeps verified earlier steps even when a later step needs a person',async()=
     expect(await learnFormAction(organizationId,input,observation,mapping,result)).toBe(true);
     expect(await readFormKnowledge(organizationId,observation,input)).toEqual([expect.objectContaining({mappings:[{field:0,source:0,verified:1}]})]);
 });
+it('does not learn an ambiguous send until the planner verifies its continuation',async()=>{
+    const next:FormObservation={...observation,step:3,continuation:{afterStep:2,button:'Free',candidateForms:[0]}};
+    const reply:GuidedSubmissionReply={state:'waiting',sessionId:'session',revision:3,observation:next};
+    expect(await learnFormAction(organizationId,input,observation,mapping,reply)).toBe(false);
+    delete next.continuation;
+    expect(await learnFormAction(organizationId,input,observation,mapping,reply)).toBe(true);
+});
 it('merges concurrent verified observations without losing counts',async()=>{
     await Promise.all(Array.from({length:5},()=>learnFormAction(organizationId,input,observation,mapping,success)));
     expect(await FormKnowledge.countDocuments()).toBe(1);

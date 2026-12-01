@@ -33,7 +33,7 @@ export interface PublicSubmissionResult {
     confirmation?: string;
     fields?: { label: string; value: string }[];
     steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[]; outcome?: 'advanced' | 'not_advanced' | 'confirmed' | 'unconfirmed' }[];
-    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[]; browserSession?: 'closed' };
+    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[]; browserSession?: 'closed'; pendingStep?: boolean };
     modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
     costMicros?: number;
     submissionContact?: import('./contact').SubmissionContact;
@@ -43,6 +43,23 @@ export interface PublicSubmissionResult {
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Identify the step, not its filled values, picker results, DOM indexes or transient messages. */
+export function publicFormStepKey(form: PublicForm): string {
+    return JSON.stringify({ action: form.action, method: form.method,
+        fields: form.fields.map(field => [field.name, field.label, field.type, field.required, field.constraints]),
+        buttons: form.buttons?.map(button => [button.label, button.action, button.method]),
+    });
+}
+/** New same-site controls may be another wizard step. The planner still has to establish relevance. */
+export function continuationFormIndexes(before: PublicForm[], after: PublicForm[], entryUrl: string): number[] {
+    const previous = new Set(before.map(publicFormStepKey));
+    return after.flatMap((form, index) => {
+        if (previous.has(publicFormStepKey(form)) || form.blocked.length || !form.buttons?.length) return [];
+        try { if (new URL(form.action).origin !== new URL(entryUrl).origin) return []; } catch { return []; }
+        if (form.fields.some(field => field.type === 'password')) return [];
+        return [index];
+    });
+}
 /** Only running usage counters are transient. Keep their upper limits and every other instruction. */
 function stableFormText(text: string): string {
     return text
@@ -127,5 +144,12 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
 export function submissionConfirmation(before: string, after: string): string | null {
     const pattern = /(?:your\s+)?(?:listing|submission|website|resource|entry)\s+(?:(?:has been|was|is)\s+)?(?:successfully\s+)?(?:submitted|received|added|saved|pending\s+(?:approval|review))|thank you for (?:your )?(?:submission|submitting)/gi;
     const existing = new Set((before.match(pattern) ?? []).map(norm));
-    return (after.match(pattern) ?? []).find(message => !existing.has(norm(message))) ?? null;
+    for (const match of after.matchAll(pattern)) {
+        if (existing.has(norm(match[0]))) continue;
+        const surrounding = after.slice(Math.max(0, match.index! - 45), match.index! + match[0].length + 100).split(/[.!?\n]/).find(part => part.includes(match[0])) ?? '';
+        // Saving a draft is not a receipt; unfinished verification/account steps must remain visible.
+        if (/\bdraft\b|\b(?:not yet|not been|not|never|until|once|if|when)\b|\bstill (?:need|require)|\b(?:complete|finish) .{0,35}\b(?:first|before)\b/i.test(surrounding)) continue;
+        return match[0];
+    }
+    return null;
 }

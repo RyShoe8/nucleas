@@ -43,6 +43,9 @@ describe('public listing submission checks', () => {
         expect(preparePublicForm({ ...form, fields: form.fields.filter(field => field.type !== 'url') }, input).problems).toContain('The form has no verified company website field.');
     });
     it('requires a new confirmation; a click or old success text is not proof', () => {
+        expect(submissionConfirmation('', 'Your listing was saved as a draft. Select competitors next.')).toBeNull();
+        expect(submissionConfirmation('', 'When your listing is submitted, we will send email.')).toBeNull();
+        expect(submissionConfirmation('', 'Your listing was not submitted.')).toBeNull();
         expect(submissionConfirmation('Add your listing', 'Your listing has been submitted for review.')).toBe('Your listing has been submitted');
         expect(submissionConfirmation('Submission received', 'Submission received')).toBeNull();
         expect(submissionConfirmation('', 'Something went wrong. Please try again.')).toBeNull();

@@ -55,7 +55,7 @@ export async function learnFormAction(organizationId:string,input:PublicSubmissi
     const inc:Record<string,number>={};
     let verified=false;
     if(action.action==='advance'){
-        verified=after.state==='waiting' ? after.observation.step>before.step && !after.observation.feedback
+        verified=after.state==='waiting' ? after.observation.step>before.step && !after.observation.feedback && !after.observation.continuation
             : after.result.steps?.some(step=>step.number===before.step&&['advanced','confirmed'].includes(step.outcome??''))===true;
         if(verified){
             const button=form.buttons?.[action.button];

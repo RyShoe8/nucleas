@@ -5,6 +5,7 @@ const index = z.number().int().min(0).max(100);
 const reason = z.string().min(1).max(600);
 /** Models select observed controls and approved source values. They cannot supply selectors, URLs or invented values. */
 export const formDecisionSchema = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('continue_flow'), form: index, reason }).strict(),
     z.object({ action: z.literal('advance'), form: index, button: index, mappings: z.array(z.object({ field: index, source: index, option: index.optional() }).strict()).max(40), reason }).strict(),
     z.object({ action: z.literal('inspect'), form: index, field: index, source: index.optional(), search: z.string().max(100).optional(), reason }).strict(),
     z.object({ action: z.literal('choose'), form: index, field: index, option: index, reason }).strict(),
@@ -22,10 +23,18 @@ export interface FormObservation {
     forms: PublicForm[];
     feedback?: string;
     controlResult?: { action: 'inspect' | 'choose'; form: number; field: number; verified: boolean; searched?: boolean };
+    /** A send reached a different form, without confirming receipt. Review it before taking any action. */
+    continuation?: { afterStep: number; button: string; candidateForms: number[] };
 }
 /** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
 export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
     if (action.action === 'wait' || action.action === 'handoff') return null;
+    if (observation.continuation) {
+        if (action.action !== 'continue_flow') return 'First review whether the new form continues this same listing. Use continue_flow or handoff; do not send or fill it yet.';
+        if (!observation.continuation.candidateForms.includes(action.form) || !observation.forms[action.form]) return 'Choose one of the observed new continuation forms, never the previous submission form.';
+        return null;
+    }
+    if (action.action === 'continue_flow') return 'There is no new submission step awaiting continuation review.';
     const form = observation.forms[action.form];
     if (!form) return 'Choose a form index shown in this observation.';
     const sources = formSources(input);

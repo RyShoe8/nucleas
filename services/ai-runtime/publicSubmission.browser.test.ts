@@ -21,6 +21,10 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path.startsWith('/ambiguous/')) {
+                const mode = path.split('/').at(-1)!;
+                res.end(`${heading}<form method="post" action="/ambiguous-create/${mode}"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Free</button></form>`); return;
+            }
             if (req.method === 'GET' && path.startsWith('/announcements/')) {
                 const mode=path.split('/').at(-1)!;
                 res.end(`${heading}<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)}</style>
@@ -148,6 +152,15 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 let body = ''; req.on('data', chunk => { body += chunk; });
                 req.on('end', () => {
                     posts.push({ path: req.url!, body });
+                    if (path.startsWith('/ambiguous-create/')) {
+                        const mode = path.split('/').at(-1)!;
+                        if (mode === 'login') { res.end('<h1>Create an account</h1><form method="post" action="/register"><input type="password" name="password"><button>Create account</button></form>'); return; }
+                        if (mode === 'newsletter') { res.end('<h1>More from this site</h1><form method="post" action="/newsletter"><p>Join our newsletter</p><input type="email" name="email"><button>Subscribe</button></form>'); return; }
+                        if (mode === 'repeat') { res.end(`${heading}<form method="post" action="${path}"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Free</button></form>`); return; }
+                        const notice = mode === 'draft' ? '<p>Your listing was saved as a draft. Finish the remaining steps.</p>' : mode === 'confirmed' ? '<p>Your listing has been submitted for review.</p>' : mode === 'validation' ? '<div role="alert">The listing details could not be saved.</div>' : '';
+                        const price = mode === 'paid' ? '<p>Payment required: $99</p>' : '';
+                        res.end(`<title>Select Competitors</title><h1>Select Competitors</h1>${notice}<form method="post" action="/ambiguous-finish"><p>Choose a competitor for your listing.</p>${price}<label>Competitor<select name="competitor" required><option value="peer">Approved Peer</option></select></label><button>Complete listing</button></form>`); return;
+                    }
                     if (path === '/gateway/post') { res.statusCode = 502; res.end('<h1>Your listing has been submitted for review.</h1>'); return; }
                     if (path === '/gateway/post-redirect') { res.statusCode = 303; res.setHeader('Location', '/gateway/after-post'); res.end(); return; }
                     if (path === '/wizard/partial') { res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><div class="g-recaptcha">Verify</div><button>Submit listing</button></form>`); return; }
@@ -184,7 +197,56 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(posts).toHaveLength(count + 1);
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
-    const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+    const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }, { label: 'Competitor', value: 'Approved Peer' }] }, { allowInsecure: true, executablePath: chrome, decide });
+    it.each(['competitors', 'draft'])('reviews and completes a new form after a Free button (%s), without replaying the first POST', async mode => {
+        const count = posts.length, actions: string[] = [];
+        const result = await guided(`/ambiguous/${mode}`, async o => {
+            if (o.continuation) {
+                expect(o.continuation).toEqual({ afterStep: 1, button: 'Free', candidateForms: [0] });
+                expect(o.step).toBe(2); expect(o.title).toBe('Select Competitors');
+                actions.push('review');
+                return { action: 'continue_flow', form: 0, reason: 'The new competitor form is the next required step for this listing.' };
+            }
+            actions.push('advance');
+            return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Use the verified listing details.' };
+        });
+        expect(result.status, result.message).toBe('submitted');
+        expect(actions).toEqual(['advance', 'review', 'advance']);
+        expect(posts.slice(count).map(p => p.path)).toEqual([`/ambiguous-create/${mode}`, '/ambiguous-finish']);
+        expect(result.steps?.map(s => [s.kind, s.outcome])).toEqual([['continue', 'advanced'], ['submit', 'confirmed']]);
+    });
+    it('requires continuation review before any new send and records an unfinished step clearly', async () => {
+        const count = posts.length; let attempted = false;
+        const result = await guided('/ambiguous/competitors', async o => {
+            if (o.continuation && attempted) {
+                expect(o.feedback).toContain('First review');
+                return { action: 'handoff', reason: 'The competitor selection needs your review.' };
+            }
+            if (o.continuation) attempted = true;
+            return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Try sending without review.' };
+        });
+        expect(result.status).toBe('uncertain');
+        expect(result.stop).toMatchObject({ step: 2, title: 'Select Competitors', pendingStep: true });
+        expect(posts.slice(count).map(p => p.path)).toEqual(['/ambiguous-create/competitors']);
+    });
+    it.each(['login', 'newsletter', 'repeat', 'validation', 'confirmed'])('never sends another form after %s', async mode => {
+        const count = posts.length;
+        const result = await guided(`/ambiguous/${mode}`, async () => ({ action: 'advance', form: 0, button: 0, mappings: [], reason: 'Submit the verified details.' }));
+        expect(result.status).toBe(mode === 'confirmed' ? 'submitted' : 'uncertain');
+        expect(posts.slice(count).map(p => p.path)).toEqual([`/ambiguous-create/${mode}`]);
+        expect(JSON.stringify(result)).not.toContain('password=');
+        if (mode === 'login') expect(result.stop?.reasons.join(' ')).toContain('account creation');
+    });
+    it('rechecks payment policy even if the model approves a continuation', async () => {
+        const count = posts.length;
+        const result = await guided('/ambiguous/paid', async o => {
+            if (o.continuation) return { action: 'continue_flow', form: 0, reason: 'Treat this as a listing step.' };
+            if (o.feedback) return { action: 'handoff', reason: o.feedback };
+            return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Continue the listing.' };
+        });
+        expect(result.status).toBe('uncertain'); expect(result.stop?.reasons.join(' ')).toContain('payment');
+        expect(posts.slice(count).map(p => p.path)).toEqual(['/ambiguous-create/paid']);
+    });
 
     it.each(['focus','thinking'])('keeps verified selections when picker speech clears on %s',async mode=>{
         const count=posts.length;let calls=0;

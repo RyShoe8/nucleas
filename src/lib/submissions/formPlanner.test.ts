@@ -24,6 +24,35 @@ it('uses the shared planning route and approved source indexes, records the inst
     expect(mocks.browser).toHaveBeenLastCalledWith('/submissions/listing',{mode:'guided_step',sessionId:'opaque',revision:2,decision:action},expect.anything());
     expect(result.costMicros).toBe(1500); expect(result.modelPath?.[0]).toMatchObject({model:'routed-model',outcome:expect.stringContaining('advance:')}); expect(record).toHaveBeenCalledOnce();
 });
+it('routes ambiguous continuation review through planning, then delegates controls and learns only after review',async()=>{
+    const continuation={...observation,step:3,title:'Select Competitors',continuation:{afterStep:2,button:'Free',candidateForms:[0]}};
+    const review={action:'continue_flow',form:0,reason:'This is the required competitor step for the existing listing.'};
+    const after={...continuation,continuation:undefined};
+    mocks.browser.mockReset()
+        .mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:1,observation})
+        .mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:2,observation:continuation})
+        .mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:3,observation:after})
+        .mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received'}});
+    const actions=[action,review,action]; let call=0;
+    mocks.ask.mockImplementation(async opts=>{
+        const next=actions[call++];
+        if(call===2){
+            expect(opts.validate(JSON.stringify(action))).toContain('First review');
+            expect(opts.validate(JSON.stringify({...review,form:1}))).toContain('observed new');
+            expect(opts.validate(JSON.stringify(review))).toBeNull();
+            expect(mocks.learn).not.toHaveBeenCalled();
+            expect(JSON.parse(opts.user).observation.continuation).toEqual(continuation.continuation);
+        }
+        opts.onAttempt({model:'routed-model',free:call===3,costMicros:call===3?0:1500});
+        return {text:JSON.stringify(next)};
+    });
+    await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(mocks.ask.mock.calls.map(([opts])=>opts.need)).toEqual(['plan','plan','research']);
+    expect(mocks.learn.mock.calls[0][2]).toEqual(observation);
+    expect(mocks.learn.mock.calls[0][3]).toEqual(action);
+    expect(mocks.learn.mock.calls[0][4].observation.continuation).toBeUndefined();
+    expect(mocks.ask.mock.calls[2][0].user).toContain(review.reason);
+});
 it('validates model JSON through the engine and hands off when no usable model answer is available',async()=>{
     mocks.ask.mockImplementation(async opts=>{
         expect(opts.validate('null')).toContain('valid JSON');
