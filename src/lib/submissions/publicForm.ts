@@ -15,6 +15,7 @@ export interface PublicFormField {
     selected?: boolean;
     selectedLabels?: string[];
     picker?: { open: boolean; loading: boolean; searchable: boolean; emptyText?: string };
+    constraints?: Partial<Record<'minlength' | 'maxlength' | 'min' | 'max' | 'step' | 'pattern', string>>;
 }
 export interface PublicForm {
     selector: string; action: string; method: string; button: string;
@@ -40,6 +41,38 @@ export interface PublicSubmissionResult {
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Only running usage counters are transient. Keep their upper limits and every other instruction. */
+function stableFormText(text: string): string {
+    return text
+        .replace(/\b(characters?|chars?|words?)\s*:\s*\d+\s*\/\s*(\d+)\b/gi, '$1: [count] / $2')
+        .replace(/\b\d+\s*\/\s*(\d+)\s+(characters?|chars?|words?)\b/gi, '[count] / $1 $2')
+        .replace(/\b\d+\s+(characters?|chars?|words?)\s+(remaining|left)\b/gi, '[count] $1 $2');
+}
+
+/** Recheck meaning after filling, without mistaking a live counter or closed menu for changed terms. */
+export function publicFormChanges(before: PublicForm | undefined, after: PublicForm | undefined): string[] {
+    if (!before || !after) return ['The submission form disappeared or was replaced during filling.'];
+    const changes: string[] = [];
+    if (before.action !== after.action || before.method !== after.method) changes.push('The form destination or request method changed during filling.');
+    if (JSON.stringify(before.buttons) !== JSON.stringify(after.buttons) || before.button !== after.button) changes.push('The available submission buttons or their prices changed during filling.');
+    if (JSON.stringify(before.blocked) !== JSON.stringify(after.blocked)) changes.push(...(after.blocked.length ? after.blocked : ['The form restrictions changed during filling.']));
+    // Unselected autocomplete results and menu visibility may change on blur. Selected chips may not.
+    const stableField = (field: PublicFormField) => ({ ...field, picker: undefined, options: field.type === 'combobox' ? undefined : field.options });
+    for (let i = 0; i < Math.max(before.fields.length, after.fields.length); i++) {
+        const previous = before.fields[i], current = after.fields[i];
+        if (!previous || !current) changes.push(`${(current ?? previous).label}: a field was added or removed during filling.`);
+        else if (JSON.stringify(stableField(previous)) !== JSON.stringify(stableField(current))) changes.push(`${current.label}: the field, required state, validation limits or selected choices changed during filling.`);
+    }
+    const previousText = stableFormText(before.text), currentText = stableFormText(after.text);
+    if (previousText !== currentText) {
+        let at = 0;
+        while (at < Math.min(previousText.length, currentText.length) && previousText[at] === currentText[at]) at++;
+        const excerpt = (text: string) => text.slice(Math.max(0, at - 35), at + 100);
+        changes.push(`The form instructions changed during filling. Before: “${excerpt(previousText)}”. Now: “${excerpt(currentText)}”.`);
+    }
+    return changes.slice(0, 6);
+}
+
 export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean; mappedValues?: Record<string, string> } = {}) {
     const problems = [...form.blocked];
     const continuing = form.step === 'continue';

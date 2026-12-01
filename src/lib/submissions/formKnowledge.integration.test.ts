@@ -32,6 +32,8 @@ it('ignores a changed form version and expired knowledge',async()=>{
     await learnFormAction(organizationId,input,observation,mapping,success);
     const changed=structuredClone(observation);changed.forms[0].fields[0].required=false;
     expect(await readFormKnowledge(organizationId,changed,input)).toEqual([]);
+    const constrained=structuredClone(observation);constrained.forms[0].fields[0].constraints={maxlength:'20'};
+    expect(await readFormKnowledge(organizationId,constrained,input)).toEqual([]);
     await FormKnowledge.updateMany({},{$set:{expiresAt:new Date(0)}});
     expect(await readFormKnowledge(organizationId,observation,input)).toEqual([]);
 });

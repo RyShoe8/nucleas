@@ -21,6 +21,21 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path.startsWith('/fill-change/')) {
+                const mode = path.split('/').at(-1)!;
+                res.end(`${heading}<form method="post" action="/submit"><p id="terms">Free listing.</p><label>Company name<input name="company" required></label><label>Website<input name="website" type="url" required></label><label>Description<textarea name="description" maxlength="250" required oninput="refresh(this)"></textarea></label><p id="usage">${mode === 'remaining' ? '250 characters remaining' : 'Characters: 0 / 250'}</p><button id="send">Submit listing</button></form><script>
+                function refresh(input){
+                  const mode=${JSON.stringify(mode)},form=input.form;
+                  document.getElementById('usage').textContent=mode==='remaining'?(250-input.value.length)+' characters remaining':'Characters: '+input.value.length+' / 250';
+                  if(mode==='limit')input.maxLength=100;
+                  if(mode==='price')document.getElementById('terms').textContent='Payment required. Listing fee $29.';
+                  if(mode==='terms')document.getElementById('terms').textContent='Free listing. You agree to license this content for resale.';
+                  if(mode==='button')document.getElementById('send').textContent='Pay $29';
+                  if(mode==='destination')form.action='/billing';
+                  if(mode==='required'){const label=document.createElement('label');label.textContent='Agree to license';const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.required=true;label.append(checkbox);form.append(label);}
+                }
+                </script>`); return;
+            }
             if(req.method==='GET'&&path==='/rich'){res.end(stepOne('/rich/details'));return;}
             if(req.method==='GET'&&path==='/rich/details'){
                 const picker=(id:string,label:string)=>`<div class="react-select__control" id="${id}-control"><input id="${id}-input" role="combobox" aria-required="true" aria-controls="${id}-list" aria-expanded="false" placeholder="${label}" onclick="openPicker('${id}')" oninput="searchPicker('${id}')"><input type="hidden" name="${id}"></div><div role="listbox" id="${id}-list" hidden></div>`;
@@ -149,6 +164,28 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+
+    it.each(['counter', 'remaining'])('allows a live %s update during filling and submits once', async mode => {
+        const count = posts.length;
+        const result = await submit('/fill-change/' + mode);
+        expect(result.status, result.message).toBe('submitted');
+        expect(posts.slice(count)).toHaveLength(1);
+        expect(new URLSearchParams(posts[count].body).get('description')).toBe('A verified company description.');
+    });
+    it.each([
+        ['limit', /Description:.*validation limits/],
+        ['price', /instructions changed.*Payment required/],
+        ['terms', /instructions changed.*license/],
+        ['button', /submission buttons or their prices changed/],
+        ['destination', /destination or request method changed/],
+        ['required', /Agree to license:.*added/],
+    ] as const)('stops an actual %s change during filling with a specific reason and no POST', async (mode, reason) => {
+        const count = posts.length;
+        const result = await submit('/fill-change/' + mode);
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons.join(' ')).toMatch(reason);
+        expect(posts).toHaveLength(count);
+    });
 
     it('completes the whole wizard with delayed portaled pickers, disappearing placeholders, reordered options and one verified final POST',async()=>{
         const count=posts.length, verified:NonNullable<FormObservation['controlResult']>[]=[];

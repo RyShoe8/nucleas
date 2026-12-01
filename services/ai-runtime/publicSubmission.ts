@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
-import { preparePublicForm, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
+import { preparePublicForm, publicFormChanges, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
 import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT } from './publicFormInspection';
@@ -13,7 +13,7 @@ type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 const addDiagnostic = (items: string[], value: string) => { if (items.length < 4 && !items.includes(value)) items.push(value); };
-const controlShape = (form: PublicForm) => JSON.stringify({action:form.action,method:form.method,blocked:form.blocked,buttons:form.buttons,fields:form.fields.map(field=>[field.selector,field.label,field.name,field.type,field.required])});
+const controlShape = (form: PublicForm) => JSON.stringify({action:form.action,method:form.method,blocked:form.blocked,buttons:form.buttons,fields:form.fields.map(field=>[field.selector,field.label,field.name,field.type,field.required,field.constraints])});
 /** Wait for actual option/selection state, not a fixed guess at an autocomplete's network latency. */
 async function settlePicker(page: FormPage, script: string, formSelector: string, fieldSelector: string, deadline: number, selectedLabel?: string) {
     const until=Math.min(deadline-15_000,Date.now()+5000);
@@ -285,8 +285,14 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             const current = await page.evaluate<PublicForm[]>(script);
             const original = forms.find(candidate => candidate.selector === form.selector);
-            if (JSON.stringify(current.find(candidate => candidate.selector === form.selector)) !== JSON.stringify(original)) return handoff('The form or its terms changed while it was being filled.');
-            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(form.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
+            const currentForm = current.find(candidate => candidate.selector === form.selector);
+            const changes = publicFormChanges(original, currentForm);
+            if (changes.length || !currentForm) return handoff(changes.join(' '), changes);
+            // Re-run policy against the current form, preserving the approved mapping and chosen button.
+            const refreshed = { ...currentForm, button: form.button, action: form.action, method: form.method, step: form.step };
+            const checked = preparePublicForm(refreshed, input, { ...context, mappedValues: Object.fromEntries(values.map(field => [field.selector, field.value])) });
+            if (checked.problems.length) return handoff(checked.problems.join(' '), checked.problems);
+            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
             lookupNavigation = null;

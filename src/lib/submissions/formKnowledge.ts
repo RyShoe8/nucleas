@@ -10,7 +10,7 @@ const descriptor = (field: PublicFormField) => ({ label: field.label.slice(0,200
 const pathOf = (url: string) => new URL(url).pathname;
 const buttonDescriptor = (button: NonNullable<PublicForm['buttons']>[number]) => ({ label: button.label, method: button.method, step: button.step, actionPath: pathOf(button.action) });
 const signature = (form: PublicForm) => hash({ version:1, action:pathOf(form.action), method:form.method,
-    fields:form.fields.map(field=>({...descriptor(field),required:field.required})),
+    fields:form.fields.map(field=>({...descriptor(field),required:field.required,constraints:field.constraints})),
     buttons:form.buttons?.map(button=>({label:button.label,method:button.method,step:button.step,action:pathOf(button.action)})),blocked:form.blocked });
 export const formKnowledgeKey=(observation:FormObservation)=>hash([new URL(observation.url).origin,pathOf(observation.url),observation.forms.map(signature)]);
 function scope(organizationId: string, observation: FormObservation, form: PublicForm) {
@@ -78,7 +78,7 @@ export async function learnFormAction(organizationId:string,input:PublicSubmissi
     if(verified)inc.verifiedSteps=1;
     else {
         const feedback=after.state==='waiting'?after.observation.feedback??'':after.result.stop?.reasons.join(' ')??'';
-        const code=/not (?:observed|shown)|option \d+ was not shown/i.test(feedback)?'unobserved_option':/no (?:verified )?choices|no options/i.test(feedback)?'search_needed':/no longer|page changed|form changed/i.test(feedback)?'changed_controls':/did not confirm.*selected/i.test(feedback)?'unconfirmed_selection':null;
+        const code=/not (?:observed|shown)|option \d+ was not shown/i.test(feedback)?'unobserved_option':/no (?:verified )?choices|no options/i.test(feedback)?'search_needed':/no longer|page changed|form changed|changed during filling/i.test(feedback)?'changed_controls':/did not confirm.*selected/i.test(feedback)?'unconfirmed_selection':null;
         if(!code)return false;
         inc[`failures.${code}`]=1;
     }
