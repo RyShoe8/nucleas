@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ ask: vi.fn(), browser: vi.fn() }));
+const mocks = vi.hoisted(() => ({ ask: vi.fn(), browser: vi.fn(),read:vi.fn(),learn:vi.fn() }));
+vi.mock('./formKnowledge',()=>({formKnowledgeKey:(o:{step:number})=>String(o.step),readFormKnowledge:mocks.read,learnFormAction:mocks.learn}));
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: mocks.ask }));
 vi.mock('@/lib/ai/engine/select', () => ({ readEngineSettings: async () => ({ defaultCostLevel:'medium' }) }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserWorkerCall: mocks.browser, BrowserWorkerError: class extends Error { status=500; } }));
@@ -10,6 +11,7 @@ const observation = {step:2,url:'https://directory.org/details?token=secret',tit
 const action = {action:'advance',form:0,button:0,mappings:[{field:0,source:0}],reason:'Map the approved business name to Company and use the free button.'};
 beforeEach(()=>{
     vi.resetAllMocks();
+    mocks.read.mockResolvedValue([]);mocks.learn.mockResolvedValue(false);
     mocks.browser.mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:2,observation}).mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received'}});
     mocks.ask.mockImplementation(async opts=>{opts.onAttempt({model:'routed-model',free:false,costMicros:1500});return {text:JSON.stringify(action),model:'routed-model',usedFallback:false,costMicros:1500};});
 });
@@ -99,4 +101,29 @@ it('bounds large page evidence without changing approved source indexes',async()
     expect(prompt.length).toBeLessThanOrEqual(18000);
     expect(JSON.parse(prompt).approvedSources[42].label).toBe('Field 39');
     expect(JSON.parse(prompt).observation.forms[0].fields).toHaveLength(40);
+});
+it('validates choices against the exact options the model saw, with explicit indexes',async()=>{
+    const picker={...observation,forms:[{...observation.forms[0],fields:[{...observation.forms[0].fields[0],type:'combobox',options:[{label:'Business tools',value:'tools'}]}]}]};
+    mocks.browser.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:1,observation:picker}).mockResolvedValue({state:'finished',result:{status:'manual',url:input.url,message:'Done'}});
+    mocks.ask.mockImplementation(async opts=>{
+        const seen=JSON.parse(opts.user);
+        expect(seen.observation.forms[0].fields[0].options[0]).toEqual({index:0,label:'Business tools'});
+        expect(seen.approvedSources[0].index).toBe(0);
+        expect(opts.validate(JSON.stringify({action:'choose',form:0,field:0,option:1,reason:'Wrong index'}))).toContain('option 1 was not shown');
+        return {text:JSON.stringify({action:'choose',form:0,field:0,option:0,reason:'Observed choice'})};
+    });
+    await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(mocks.browser.mock.calls[1][1].decision.option).toBe(0);
+});
+it('supplies matching directory knowledge, records verified learning, and reports it in the receipt',async()=>{
+    mocks.read.mockResolvedValue([{form:0,mappings:[{field:0,source:0,verified:2}]}]);mocks.learn.mockResolvedValue(true);
+    const result=await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(JSON.parse(mocks.ask.mock.calls[0][0].user).verifiedDirectoryKnowledge).toEqual([{form:0,mappings:[{field:0,source:0,verified:2}]}]);
+    expect(mocks.learn).toHaveBeenCalledWith('org',input,observation,action,expect.objectContaining({state:'finished'}));
+    expect(result.learning).toEqual({reused:1,learned:1,unavailable:false});
+});
+it('keeps a confirmed receipt if optional learning storage fails',async()=>{
+    mocks.read.mockRejectedValue(Error('Storage unavailable'));mocks.learn.mockRejectedValue(Error('Storage unavailable'));
+    const result=await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(result.status).toBe('submitted');expect(result.learning?.unavailable).toBe(true);
 });

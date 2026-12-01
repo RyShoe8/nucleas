@@ -14,6 +14,7 @@ export interface PublicFormField {
     options: { value: string; label: string; selector?: string }[];
     selected?: boolean;
     selectedLabels?: string[];
+    picker?: { open: boolean; loading: boolean; searchable: boolean; emptyText?: string };
 }
 export interface PublicForm {
     selector: string; action: string; method: string; button: string;
@@ -35,6 +36,7 @@ export interface PublicSubmissionResult {
     submissionContact?: import('./contact').SubmissionContact;
     /** Read-only main-document retries; URLs omit query strings. Never a replay of a submitted form. */
     navigationRetries?: { url: string; status: number }[];
+    learning?: { reused: number; learned: number; unavailable: boolean };
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');

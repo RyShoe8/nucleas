@@ -16,6 +16,18 @@ An opportunity decision replaces the generic run-review step. Saving or rejectin
 
 Decisions reference observed form, field, button and option indexes plus approved source indexes. The browser rejects nonexistent references, invented values, changed forms, cross-site actions, consent, and payments regardless of model output. Dynamic ARIA, React Select, Selectize and Tom Select pickers can be opened/searched and their observed options selected. A clearly labeled free button can be chosen when a form also advertises paid upgrades; hidden paid-plan selections and actual payment fields still block execution. No provider/domain-specific scripts are required.
 
+Picker decisions are validated against the exact bounded options shown to the model. An empty menu requires inspection/search, never an invented option index. Labels remain stable when a widget removes its placeholder during typing. The worker dismisses a previous menu before opening the next picker, waits for options/loading state to settle, and rebinds the chosen label/value to the current menu if results reorder. A selection counts only after the native value or selected chip confirms it. It never automatically chooses an option that creates a new category or product. A missing relevant option is reported separately from a broken control.
+
+## Learning from directories
+
+`FormKnowledge` retains verified form mechanics for the organization: semantic field-to-source mappings, successful continuation/free-submit controls, whether a picker needed a search, and selection confirmations. The next attempt loads this evidence as advisory context through the same model engine. Companies in the same organization share the mechanics, with sources rebound to the current company's approved values. No separate model or training pipeline is introduced.
+
+Knowledge is keyed by directory origin, page path, and the form's structure. Changed controls produce a different signature and are interpreted afresh. Entries and individual hints expire after 90 days without verified reuse. Stored knowledge contains no company field values, chosen categories/competitors, hidden values, browser selectors, credentials, URL queries, or raw page instructions. Failed actions retain only bounded failure categories; a model's claim or an unconfirmed click never becomes a successful recipe. Earlier verified steps can still be learned when a later step requires a person.
+
+Current browser checks, permissions, costs and submission confirmation always remain authoritative. Learning never replays a final send or turns a previously free path into permission to pay. Storage problems do not discard a confirmed submission or cause a retry. Receipt & tracking shows how many matching forms supplied knowledge, how many steps were learned, and whether learning storage was unavailable.
+
+## Guided execution
+
 The tool follows up to six verified submission steps and eighteen control actions in six minutes. A short-lived opaque session retains the same browser while the application asks its models for the next action. Revision checks prevent duplicate decisions from replaying clicks, and abandoned/cancelled sessions close automatically. The first step establishes the company website; later steps reuse that verified context. Free-submission wording must be confirmed before the final send.
 
 Login, CAPTCHA, required consent, file uploads, payment steps, ambiguous controls, JavaScript-only submission endpoints and unsupported forms return a manual fallback. Optional marketing opt-ins are left untouched. The tool never registers accounts, makes payments, bypasses challenges or decides legal consent. Models propose decisions; only the browser worker executes the verified actions.
@@ -48,8 +60,10 @@ The current VPS service is `browser-worker.service`, rooted at `/opt/browser-wor
 
 - `services/ai-runtime/{browserWorker,navigationRead,signatureCapture,browserIdentity,loginSessions,adminForms,adminLookups,publicSubmission,publicFormInspection,formSessions}.ts`
 - `src/lib/ai/tools/ssrf.ts`
-- `src/lib/submissions/{publicForm,formAgent}.ts`
+- `src/lib/submissions/{publicForm,formAgent,contact,timing}.ts`
 
 The worker requires Playwright, tsx and **zod** (the submission schema uses the application's Zod 3 API; this update was validated with 3.25.76). Stage the files and dependencies separately, preserving the installed Playwright/Chromium versions, and run a local-only form fixture before promotion. Back up the current code and dependency manifests; preserve the service's environment file, secret and browser cache. Restart only `browser-worker.service`, then verify both loopback and public HTTPS health advertise the feature and an unauthenticated POST to `/submissions/listing` returns 401 rather than 404. Keep the previous code available for rollback if health verification fails.
 
 The automated tests cover field mapping, cost policy, eligibility, permissions, concurrency, cross-job duplicates, uncertain outcomes, and dry-run/backlog exclusion. `publicSubmission.browser.test.ts` exercises a local fixture in real Chromium when Playwright and `TEST_CHROME_PATH` are available; it sends no requests to external submission sites.
+
+The full wizard fixture includes two delayed pickers, disappearing placeholders, reordered options, retained selections and a verified single final POST. Learning integration tests cover organization isolation, current-company source binding, stale/changed forms, verified versus uncertain outcomes, partial progress and concurrent updates. The learning store runs in the web application; the browser worker reports control verification without database access.

@@ -76,6 +76,7 @@ type PageRequest = { method: () => string; isNavigationRequest: () => boolean; f
 type PageResponse = { url: () => string; status: () => number; request: () => PageRequest; headers: () => Record<string, string> };
 export type PageNavigation = { url: string; status: number; method: string };
 type Page = {
+  keyboard: { press: (key: string) => Promise<void> };
   goto: (u: string, o: { waitUntil: string; timeout: number }) => Promise<PageResponse | null>;
   mainFrame: () => unknown;
   title: () => Promise<string>;

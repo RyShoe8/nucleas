@@ -21,6 +21,16 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if(req.method==='GET'&&path==='/rich'){res.end(stepOne('/rich/details'));return;}
+            if(req.method==='GET'&&path==='/rich/details'){
+                const picker=(id:string,label:string)=>`<div class="react-select__control" id="${id}-control"><input id="${id}-input" role="combobox" aria-required="true" aria-controls="${id}-list" aria-expanded="false" placeholder="${label}" onclick="openPicker('${id}')" oninput="searchPicker('${id}')"><input type="hidden" name="${id}"></div><div role="listbox" id="${id}-list" hidden></div>`;
+                res.end(`${heading}<form method="post" action="/rich/save"><label>Product name<input name="name" required></label><label>Description<textarea name="description" required></textarea></label>${picker('category','Category names...')}${picker('competitor','Product names...')}<label>Contact email<input type="email" name="email" required></label><input type="hidden" name="csrf" value="rich-token"><p>Promotion $75 or free listing.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form><script>
+                function openPicker(id){document.getElementById(id+'-list').hidden=false;document.getElementById(id+'-input').setAttribute('aria-expanded','true');}
+                function searchPicker(id){const input=document.getElementById(id+'-input'),list=document.getElementById(id+'-list');input.removeAttribute('placeholder');list.innerHTML='';input.setAttribute('aria-busy','true');setTimeout(()=>{const choices=id==='category'?['Productivity','Business tools']:['Example Product'];for(const label of choices){const option=document.createElement('div');option.setAttribute('role','option');option.dataset.value=label;option.textContent=label;option.onclick=()=>choose(option,id);list.append(option);}input.setAttribute('aria-busy','false');if(id==='category')setTimeout(()=>list.prepend(list.lastElementChild),900);},1200);}
+                function choose(option,id){const root=document.getElementById(id+'-control');root.querySelector('[type=hidden]').value=option.dataset.value;const chip=document.createElement('span');chip.className='react-select__multi-value';chip.textContent=option.textContent;root.append(chip);document.getElementById(id+'-input').value='';}
+                document.addEventListener('keydown',event=>{if(event.key==='Escape')for(const id of ['category','competitor']){document.getElementById(id+'-list').hidden=true;document.getElementById(id+'-input').setAttribute('aria-expanded','false');}});
+                </script>`);return;
+            }
             if (req.method === 'GET' && path.startsWith('/gateway-start/')) {
                 const mode = path.split('/').at(-1)!;
                 const action = `/gateway/${mode}`;
@@ -139,6 +149,30 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+
+    it('completes the whole wizard with delayed portaled pickers, disappearing placeholders, reordered options and one verified final POST',async()=>{
+        const count=posts.length, verified:NonNullable<FormObservation['controlResult']>[]=[];
+        const result=await submitPublicListing({url:base+'/rich',targetUrl:'https://business.org/',companyName:'Business',description:'Approved description.',contactEmail:'listings@business.org',fields:[{label:'Category',value:'Business tools'},{label:'Competitor',value:'Example Product'}]}, {allowInsecure:true,executablePath:chrome,decide:async o=>{
+            if(o.controlResult)verified.push(o.controlResult);
+            if(o.step===1)return {action:'advance',form:0,button:0,mappings:[],reason:'Look up the approved website.'};
+            for(const [field,source,label,choice] of [[2,3,'Category names...','Business tools'],[3,4,'Product names...','Example Product']] as const){
+                const picker=o.forms[0].fields[field];expect(picker.label).toBe(label);
+                if(!picker.selected){
+                    if(!picker.options.length)return {action:'inspect',form:0,field,source,search:choice,reason:'Search with the approved source.'};
+                    const option=picker.options.findIndex(candidate=>candidate.label===choice);expect(option).toBeGreaterThanOrEqual(0);
+                    if(field===2)await new Promise(resolve=>setTimeout(resolve,1000));
+                    return {action:'choose',form:0,field,option,reason:'Select the observed matching entry.'};
+                }
+            }
+            return {action:'advance',form:0,button:1,mappings:[{field:0,source:0},{field:1,source:2},{field:4,source:5}],reason:'Both choices are confirmed; submit the free listing.'};
+        }});
+        expect(result.status,result.message).toBe('submitted');
+        expect(posts.slice(count)).toHaveLength(1);
+        const sent=new URLSearchParams(posts[count].body);
+        expect(Object.fromEntries(sent)).toMatchObject({name:'Business',description:'Approved description.',category:'Business tools',competitor:'Example Product',email:'listings@business.org',plan:'free',csrf:'rich-token'});
+        expect(verified.filter(item=>item.action==='choose').every(item=>item.verified)).toBe(true);
+        expect(verified.filter(item=>item.action==='choose')).toHaveLength(2);
+    },30_000);
 
     it.each(['recover', 'turbo', 'turbo-same-url'])('retries a failed GET lookup twice, preserving its URL, before briefing the model (%s)', async mode => {
         const count = posts.length, seen: FormObservation[] = [];

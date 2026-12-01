@@ -21,9 +21,11 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
  const labelFor = el => {
   let parent=el.parentElement, nearby='';
-  for(let i=0;i<5 && parent && parent.tagName!=='FORM';i++,parent=parent.parentElement) { const labels=parent.querySelectorAll('label'); if(labels.length===1){nearby=labels[0].textContent;break;} }
+  for(let i=0;i<8 && parent && parent.tagName!=='FORM';i++,parent=parent.parentElement) { const labels=parent.querySelectorAll('label'); if(labels.length===1){nearby=labels[0].textContent;break;} }
   const described=(el.getAttribute('aria-describedby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ');
-  return clean([...(el.labels||[])].map(l=>l.textContent).join(' ') || el.getAttribute('aria-label') || nearby || el.placeholder || described || el.name || el.id).slice(0,200);
+  const label=clean([...(el.labels||[])].map(l=>l.textContent).join(' ') || el.getAttribute('aria-label') || nearby || el.getAttribute('data-nucleas-field-label') || el.placeholder || described || el.name || el.id).slice(0,200);
+  if(label)el.setAttribute('data-nucleas-field-label',label);
+  return label;
  };
  return [...document.forms].flatMap((form,index) => {
   const text = heading + ' ' + clean(form.innerText).slice(0,16000);
@@ -43,10 +45,11 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
    const dropdownId = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
    const dropdown = dropdownId ? document.getElementById(dropdownId) : widget?.querySelector('.selectize-dropdown,.ts-dropdown,[role="listbox"]');
    const options = el.tagName === 'SELECT' ? [...el.options].filter(o=>!o.disabled).slice(0,80).map(o=>({value:o.value,label:clean(o.text)}))
-    : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value]')].filter(visible).slice(0,30).map((o,i)=>{ const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
+    : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value]')].filter(o=>visible(o)&&o.getAttribute('aria-disabled')!=='true'&&!o.disabled).slice(0,30).map((o,i)=>{ const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
    const selectedLabels = widget ? [...widget.querySelectorAll('.item[data-value],.react-select__multi-value,.react-select__single-value,[class$="-multiValue"],[class$="-singleValue"]')].map(el=>clean(el.textContent).slice(0,160)).slice(0,20) : [];
    const selected = selectedLabels.length > 0;
-   return {label:labelFor(el),name:el.name,type:widget||dropdown?'combobox':el.tagName==='SELECT'?'select':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(widget||dropdown?{selected,selectedLabels}:{})};
+   const picker = widget || dropdown ? {open:el.getAttribute('aria-expanded')==='true'||!!(dropdown&&visible(dropdown)),loading:!![...(widget?.parentElement||form).querySelectorAll('[aria-busy="true"],.react-select__loading-indicator,[class*="loadingIndicator"]')].some(visible),searchable:el.tagName==='INPUT'&&!el.readOnly,emptyText:clean(dropdown?.querySelector('[class*="menu-notice"],.no-results,[role="status"]')?.textContent).slice(0,160)} : undefined;
+   return {label:labelFor(el),name:el.name,type:el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(widget||dropdown?{selected,selectedLabels,picker}:{})};
   });
   const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).slice(0,180);
   const buttonNodes = [...form.elements].filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && forward.test(buttonText(el))));

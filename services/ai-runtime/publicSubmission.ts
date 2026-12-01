@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
 import { preparePublicForm, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
-import { formDecisionSchema, formSources, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
+import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT } from './publicFormInspection';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
@@ -13,6 +13,23 @@ type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 const addDiagnostic = (items: string[], value: string) => { if (items.length < 4 && !items.includes(value)) items.push(value); };
+const controlShape = (form: PublicForm) => JSON.stringify({action:form.action,method:form.method,blocked:form.blocked,buttons:form.buttons,fields:form.fields.map(field=>[field.selector,field.label,field.name,field.type,field.required])});
+/** Wait for actual option/selection state, not a fixed guess at an autocomplete's network latency. */
+async function settlePicker(page: FormPage, script: string, formSelector: string, fieldSelector: string, deadline: number, selectedLabel?: string) {
+    const until=Math.min(deadline-15_000,Date.now()+5000);
+    let previous='', stableSince=0;
+    while(Date.now()<until){
+        const forms=await page.evaluate<PublicForm[]>(script);
+        const field=forms.find(form=>form.selector===formSelector)?.fields.find(field=>field.selector===fieldSelector);
+        if(!field)return undefined;
+        if(selectedLabel && field.selectedLabels?.includes(selectedLabel))return field;
+        const key=JSON.stringify([field.options.map(option=>[option.value,option.label]),field.picker]);
+        if(key!==previous){previous=key;stableSince=Date.now();}
+        if(!selectedLabel&&!field.picker?.loading&&(field.options.length||field.picker?.emptyText)&&Date.now()-stableSince>=500)return field;
+        await page.waitForTimeout(250);
+    }
+    return (await page.evaluate<PublicForm[]>(script)).find(form=>form.selector===formSelector)?.fields.find(field=>field.selector===fieldSelector);
+}
 /** Suppress diagnostic noise only; this never permits a request or hides the selected form action. */
 export function isBackgroundCollectionRequest(rawUrl: string, entryUrl: string, actionUrl?: string): boolean {
     const url = new URL(rawUrl), action = actionUrl ? new URL(actionUrl) : null;
@@ -172,6 +189,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           let context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {};
           const visited = new Set<string>();
           let feedback = '';
+          let controlResult: FormObservation['controlResult'];
           for (let turn = 0; turn < (options.decide ? 18 : 6); turn++) {
             if (steps.length >= 6 || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
             currentUrl = page.url();
@@ -179,7 +197,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const script = steps.length ? PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;') : PUBLIC_FORMS_SCRIPT;
             const forms = await page.evaluate<PublicForm[]>(script);
             const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
-            observation = { step: steps.length + 1, url: currentUrl, forms, ...evidence, ...(feedback ? { feedback } : {}) };
+            observation = { step: steps.length + 1, url: currentUrl, forms, ...evidence, ...(feedback ? { feedback } : {}), ...(controlResult ? {controlResult} : {}) };
+            controlResult = undefined;
             if (evidence.blockers.length) return handoff(evidence.blockers.join(' '), evidence.blockers);
             const candidates = forms.map(form => ({ form, ...preparePublicForm(form, input, context) }));
             const ready = candidates.filter(candidate => !candidate.problems.length);
@@ -191,10 +210,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const decision = proposed.data;
                 if (decision.action === 'handoff') return handoff(decision.reason);
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
+                const invalidDecision=validateFormDecision(decision,observation,input);
+                if(invalidDecision){feedback=invalidDecision;continue;}
                 const form = forms[decision.form];
                 if (!form) { feedback = 'That form index does not exist.'; continue; }
                 const fresh = await page.evaluate<PublicForm[]>(script);
-                if (JSON.stringify(fresh[decision.form]) !== JSON.stringify(form)) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
+                if (!fresh[decision.form] || (decision.action==='advance' ? JSON.stringify(fresh[decision.form]) !== JSON.stringify(form) : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
                 if (form.blocked.length) return handoff(form.blocked.join(' '), form.blocked);
                 const sources = formSources(input);
                 if (decision.action === 'inspect' || decision.action === 'choose') {
@@ -205,18 +226,30 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         const search = decision.search?.trim();
                         if (search && (decision.source === undefined || !sources[decision.source]?.value.toLowerCase().includes(search.toLowerCase()))) { feedback = 'A search must use part of an approved source value.'; continue; }
                         operating = `open the “${field.label || field.name}” picker`;
+                        await page.keyboard.press('Escape');
                         await page.locator(field.selector).click({ timeout: 5000 });
                         if (search) await page.locator(field.selector).fill(search, { timeout: 5000 });
+                        const loaded=await settlePicker(page,script,form.selector,field.selector,deadline);
+                        controlResult={action:'inspect',form:decision.form,field:decision.field,verified:Boolean(loaded?.options.length),searched:Boolean(search)};
+                        feedback=loaded?.options.length?'':`${field.label}: ${loaded?.picker?.loading?'options are still loading; wait and inspect again':search?'no verified choices appeared for this search; try another approved term or explain what is missing':'no choices are visible yet; search this picker using an approved source'}.`;
                     } else {
                         const option = field.options[decision.option];
-                        if (!option) { feedback = 'That option was not observed in this picker.'; continue; }
+                        const currentOptions=fresh[decision.form].fields[decision.field]?.options??[];
+                        const matches=currentOptions.filter(candidate=>candidate.value===option.value&&candidate.label===option.label);
+                        if(matches.length!==1){feedback=`${field.label}: “${option.label}” is no longer a unique visible option. Inspect/search again before choosing.`;continue;}
+                        const currentOption=matches[0];
                         operating = `select “${option.label}” in “${field.label || field.name}”`;
-                        if (field.type === 'select') await page.locator(field.selector).selectOption({ value: option.value }, { timeout: 5000 });
-                        else if (option.selector) await page.locator(option.selector).click({ timeout: 5000 });
+                        if (field.type === 'select') await page.locator(field.selector).selectOption({ value: currentOption.value }, { timeout: 5000 });
+                        else if (currentOption.selector) await page.locator(currentOption.selector).click({ timeout: 5000 });
                         else { feedback = 'The picker has no verified clickable option.'; continue; }
-                        filled.set(field.label, [filled.get(field.label), option.label].filter(Boolean).join(', '));
+                        const selected=field.type==='select'
+                            ? await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`)
+                            : (await settlePicker(page,script,form.selector,field.selector,deadline,option.label))?.selectedLabels?.includes(option.label);
+                        controlResult={action:'choose',form:decision.form,field:decision.field,verified:Boolean(selected)};
+                        if(selected){filled.set(field.label,[...new Set([...(field.selectedLabels??[]),option.label])].join(', '));await page.keyboard.press('Escape');feedback='';}
+                        else feedback=`${field.label}: the site did not confirm “${option.label}” was selected. Inspect the picker again; a click alone is not a saved choice.`;
                     }
-                    await page.waitForTimeout(800); feedback = ''; continue;
+                    continue;
                 }
                 const button = form.buttons?.[decision.button];
                 if (!button) { feedback = 'That button index was not observed.'; continue; }

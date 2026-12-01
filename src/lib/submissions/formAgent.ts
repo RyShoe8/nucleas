@@ -21,6 +21,36 @@ export interface FormObservation {
     blockers: string[];
     forms: PublicForm[];
     feedback?: string;
+    controlResult?: { action: 'inspect' | 'choose'; form: number; field: number; verified: boolean; searched?: boolean };
+}
+/** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
+export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
+    if (action.action === 'wait' || action.action === 'handoff') return null;
+    const form = observation.forms[action.form];
+    if (!form) return 'Choose a form index shown in this observation.';
+    const sources = formSources(input);
+    if (action.action === 'advance') {
+        if (!form.buttons?.[action.button]) return 'Choose a button index shown in this form.';
+        const used = new Set<number>();
+        for (const mapping of action.mappings) {
+            const field = form.fields[mapping.field];
+            if (!field || !sources[mapping.source] || used.has(mapping.field)) return 'A mapping used a missing or duplicate field/source. Use observed field indexes and approved source indexes once per field.';
+            used.add(mapping.field);
+            if (field.type === 'combobox') return `Open and choose an observed option in ${field.label}; do not map text into a dynamic picker.`;
+            if (mapping.option !== undefined && (field.type !== 'select' || !field.options[mapping.option])) return `Use an observed native-select option for ${field.label}.`;
+        }
+        return null;
+    }
+    const field = form.fields[action.field];
+    if (!field || !['combobox','select'].includes(field.type)) return 'Choose the field index of an observed picker or native select.';
+    if (action.action === 'inspect') {
+        if (field.type === 'select') return `${field.label}: native options are already visible; choose an observed option.`;
+        if (action.search?.trim() && (action.source === undefined || !sources[action.source]?.value.toLowerCase().includes(action.search.trim().toLowerCase()))) return `${field.label}: search text must be part of the supplied approved source.`;
+        return null;
+    }
+    if (!field.options[action.option]) return `${field.label}: option ${action.option} was not shown. ${field.options.length ? `Choose an index from 0 to ${field.options.length-1}.` : 'Inspect/search this picker first; no options are visible.'}`;
+    if (/^(?:add|create|suggest)\s+(?:a\s+)?new\b/i.test(field.options[action.option].label)) return `${field.label}: creating a new directory category or product is not a verified existing choice. Search for an existing option or hand off.`;
+    return null;
 }
 export function formSources(input: PublicSubmissionInput) {
     return [{ label: 'Company name', value: input.companyName }, { label: 'Website', value: input.targetUrl }, { label: 'Description', value: input.description }, ...input.fields, ...(input.contactEmail?[{label:'Submission email (job setting)',value:input.contactEmail}]:[])];
