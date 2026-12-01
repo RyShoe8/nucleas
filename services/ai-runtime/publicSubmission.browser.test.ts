@@ -20,6 +20,19 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path === '/wizard/delayed') {
+                res.end(stepOne('/wizard/details').replace('<form ', `<form onsubmit="event.preventDefault();this.querySelector('button').disabled=true;setTimeout(()=>location.href='/wizard/details',2800)" `)); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/lookup-failed') {
+                res.end(stepOne('/lookup-error').replace('<form ', `<form onsubmit="event.preventDefault();fetch('/lookup-error').then(r=>r.text()).then(t=>{document.title='Website lookup failed';document.querySelector('h1').textContent='Website lookup failed';document.querySelector('#feedback').innerHTML=t})" `) + '<div id="feedback"></div>'); return;
+            }
+            if (req.method === 'GET' && path === '/lookup-error') { res.statusCode = 422; res.end('<div class="alert-warning">We could not retrieve the website. Check its URL.</div>'); return; }
+            if (req.method === 'GET' && path === '/wizard/blocked-lookup') {
+                res.end(stepOne('/blocked-lookup').replace('<form ', `<form onsubmit="event.preventDefault();fetch('/blocked-lookup',{method:'POST'}).catch(()=>{document.querySelector('#feedback').innerHTML='<div class=error-message>Lookup failed.</div>'})" `) + '<div id="feedback"></div>'); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/text-only') {
+                res.end(stepOne('/wizard/text-only').replace(heading, '<h1>Directory</h1>').replace('<label>', '<p>Submit your website</p><label>').replace('<form ', `<form onsubmit="event.preventDefault();document.querySelector('#feedback').textContent='Still preparing...'" `) + '<p id="feedback"></p><form><label>Find a member<input name="member"></label><button>Find</button></form>'); return;
+            }
             if (req.method === 'GET' && path === '/contact-email') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Reply address<input type="email" name="email" required></label><button>Submit listing</button></form>`); return;
             }
@@ -55,7 +68,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                     posts.push({ path: req.url!, body });
                     if (path === '/wizard/partial') { res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><div class="g-recaptcha">Verify</div><button>Submit listing</button></form>`); return; }
                     if (path === '/wizard/review') { res.end(`${heading}<form method="post" action="/submit"><p>Free listing. Review the prepared entry.</p><input type="hidden" name="csrf" value="wizard-token"><button>Submit listing</button></form>`); return; }
-                    res.end(req.url === '/unconfirmed' ? '<h1>Request processed</h1>' : '<h1>Your listing has been submitted for review.</h1>');
+                    res.end(req.url === '/unconfirmed' ? '<h1>Request processed</h1>' : req.url === '/slow-confirmation' ? '<h1>Processing listing</h1><script>setTimeout(()=>document.querySelector("h1").textContent="Your listing has been submitted for review.",2800)</script>' : '<h1>Your listing has been submitted for review.</h1>');
                 });
                 return;
             }
@@ -64,7 +77,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 : type === '/consent' ? '<label><input type="checkbox" required>I agree to the terms</label>'
                 : type === '/file' ? '<label>Logo<input type="file" required name="logo"></label>'
                 : type === '/missing' ? '<label>Work email<input type="email" required name="contact"></label>' : '';
-            res.end(`<!doctype html><html><body><h1>Submit your website</h1><form method="post" action="${type === '/uncertain' ? '/unconfirmed' : '/submit'}">
+            res.end(`<!doctype html><html><body><h1>Submit your website</h1><form method="post" action="${type === '/uncertain' ? '/unconfirmed' : type === '/delayed-confirmation' ? '/slow-confirmation' : '/submit'}">
                 <p>${type === '/paid' ? 'Listing fee: $29. Payment required.' : 'Free listing.'}</p>
                 <label>Company name<input name="company" required></label>
                 <label>Website<input name="website" type="url" required></label>
@@ -88,6 +101,45 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+
+    it('waits for delayed navigation, then gives the model the actual next form without a repeated click', async () => {
+        const count = posts.length, seen: FormObservation[] = [];
+        const result = await guided('/wizard/delayed', async observation => {
+            seen.push(observation);
+            return observation.step === 1 ? { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Continue the URL lookup.' } : { action: 'handoff', reason: 'Read-only fixture stops at the detail form.' };
+        });
+        expect(result.status).toBe('manual');
+        expect(seen.map(o => o.step)).toEqual([1, 2]);
+        expect(result.stop).toMatchObject({ step: 2, url: base + '/wizard/details', browserSession: 'closed' });
+        expect(result.steps).toEqual([expect.objectContaining({ outcome: 'advanced' })]);
+        expect(posts).toHaveLength(count);
+    });
+    it('captures the new page title, warning and HTTP error when a continuation is rejected', async () => {
+        const count = posts.length, result = await submit('/wizard/lookup-failed');
+        expect(result.stop).toMatchObject({ step: 1, title: 'Website lookup failed', alerts: ['We could not retrieve the website. Check its URL.'], headings: ['Website lookup failed'] });
+        expect(result.stop?.reasons.join(' ')).toContain('HTTP 422');
+        expect(result.steps?.[0].outcome).toBe('not_advanced');
+        expect(posts).toHaveLength(count);
+    });
+    it('reports a blocked continuation write instead of hiding it behind a missing next step', async () => {
+        const count = posts.length, result = await submit('/wizard/blocked-lookup');
+        expect(result.stop?.reasons.join(' ')).toContain('unsupported request: POST /blocked-lookup');
+        expect(result.stop?.alerts).toContain('Lookup failed.');
+        expect(posts).toHaveLength(count);
+    });
+    it('does not count changed loading text or unrelated existing forms as progress or click again', async () => {
+        const count = posts.length, result = await submit('/wizard/text-only');
+        expect(result.status).toBe('manual');
+        expect(result.steps).toEqual([expect.objectContaining({ outcome: 'not_advanced' })]);
+        expect(result.stop?.reasons.join(' ')).toContain('No second click');
+        expect(posts).toHaveLength(count);
+    });
+    it('waits for a delayed acknowledgement after a final POST and does not send twice', async () => {
+        const count = posts.length, result = await submit('/delayed-confirmation');
+        expect(result.status).toBe('submitted');
+        expect(result.steps?.[0].outcome).toBe('confirmed');
+        expect(posts).toHaveLength(count + 1);
+    });
 
     it('submits the actual form once, preserves CSRF, blocks other writes and reads its acknowledgement', async () => {
         const count = posts.length;

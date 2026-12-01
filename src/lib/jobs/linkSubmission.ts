@@ -15,6 +15,12 @@ export function submissionPage(value: unknown): string | null {
     } catch { return null; }
 }
 
+/** A recorded GET destination can be useful, but it is never a transfer of the worker's browser session. */
+export function manualSubmissionPage(original: string | null, observed?: string): string | null {
+    const page = submissionPage(observed);
+    return original && page && new URL(page).origin === new URL(original).origin ? page : original;
+}
+
 function text(value: unknown): string {
     return typeof value === 'string' ? value.trim() : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
 }

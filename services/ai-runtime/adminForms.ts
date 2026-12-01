@@ -81,7 +81,10 @@ type Page = {
   waitForLoadState: (state: string, o?: { timeout: number }) => Promise<void>;
   waitForTimeout: (ms: number) => Promise<void>;
   screenshot: (o: Record<string, unknown>) => Promise<Buffer>;
-  on: ((event: 'dialog', handler: (dialog: { accept: () => Promise<void>; dismiss: () => Promise<void> }) => void) => void) & ((event: 'domcontentloaded', listener: () => void) => unknown);
+  on: ((event: 'dialog', handler: (dialog: { accept: () => Promise<void>; dismiss: () => Promise<void> }) => void) => void)
+    & ((event: 'domcontentloaded', listener: () => void) => unknown)
+    & ((event: 'response', listener: (response: { url: () => string; status: () => number; request: () => { isNavigationRequest: () => boolean } }) => void) => unknown)
+    & ((event: 'requestfailed', listener: (request: { url: () => string; isNavigationRequest: () => boolean; failure: () => { errorText: string } | null }) => void) => unknown);
 };
 type Route = { request: () => { postDataJSON: () => unknown; method: () => string; url: () => string; headers: () => Record<string, string> }; abort: () => Promise<void>; continue: (o?: { headers: Record<string, string> }) => Promise<void> };
 

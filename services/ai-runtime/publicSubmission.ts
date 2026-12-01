@@ -7,6 +7,50 @@ import { formDecisionSchema, formSources, type FormDecision, type FormObservatio
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT } from './publicFormInspection';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
+type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
+type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts' | 'blockers' | 'forms'> & { text: string; busy: boolean };
+const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
+/** Text/spinners alone are not progress. Observe the actual URL and controls, without collecting hidden values. */
+function stepKey(state: Pick<StepSnapshot, 'url' | 'forms'>): string {
+    return JSON.stringify({ url: state.url, forms: state.forms.map(form => ({
+        action: form.action, method: form.method, fields: form.fields, buttons: form.buttons, blocked: form.blocked,
+    })) });
+}
+async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapshot> {
+    return page.evaluate<StepSnapshot>(`(() => {
+        const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+        const button = document.querySelector('[data-nucleas-activated]') || document.querySelector(${JSON.stringify(button)});
+        const busy = document.readyState === 'loading' || !!(button && visible(button) && (button.disabled || button.getAttribute('aria-busy') === 'true'))
+            || [...document.querySelectorAll('form[aria-busy="true"],[role="progressbar"]')].some(visible);
+        return { url: location.href, text: document.body.innerText.slice(0, 100000), forms: ${IN_FLOW_SCRIPT}, ...${PAGE_EVIDENCE_SCRIPT}, busy };
+    })()`);
+}
+/** Turbo/SPA navigation can begin after the click and after networkidle. Never click twice to make it catch up. */
+async function waitForStep(page: FormPage, before: StepSnapshot, button: string, deadline: number, sent: () => boolean, continuing: boolean) {
+    const until = Math.min(deadline - 1000, Date.now() + 12000);
+    const original = stepKey(before);
+    let latest = before, stable = '', stableSince = 0;
+    while (Date.now() < until) {
+        try {
+            latest = await stepSnapshot(page, button);
+            const confirmation = sent() ? submissionConfirmation(before.text, latest.text) : null;
+            if (confirmation) return { snapshot: latest, advanced: true, confirmation };
+            const key = stepKey(latest);
+            const changed = key !== original && (latest.forms.length > 0 || latest.url !== before.url);
+            const attention = latest.blockers.length > 0 || latest.alerts.some(alert => !before.alerts.includes(alert));
+            const settled = JSON.stringify([key, latest.alerts, latest.blockers]);
+            if (!latest.busy && (changed && (continuing || latest.forms.length > 0) || attention)) {
+                if (settled !== stable) { stable = settled; stableSince = Date.now(); }
+                else if (Date.now() - stableSince >= 500) return { snapshot: latest, advanced: changed, confirmation: null };
+            } else stable = '';
+        } catch { /* A navigation briefly destroys the old document; keep observing within the same bound. */ }
+        await page.waitForTimeout(250);
+    }
+    // One final read keeps the receipt's page and visible errors accurate even at the deadline.
+    latest = await stepSnapshot(page, button).catch(() => latest);
+    return { snapshot: latest, advanced: false, confirmation: sent() ? submissionConfirmation(before.text, latest.text) : null };
+}
+
 /** One isolated session, at most six verified steps and one POST per step. No stored account is used. */
 export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision> } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
@@ -22,6 +66,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     const blockedRequests: string[] = [];
+    const requestErrors: string[] = [];
+    let stepAction = '';
     const resolved = new Map<string, Promise<boolean>>();
     const publicUrl = async (rawUrl: string) => {
         if (options.allowInsecure) return new URL(rawUrl).origin === new URL(input.url).origin;
@@ -33,8 +79,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let currentUrl = input.url;
     const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => ({ status, message, url: currentUrl, steps, fields: [...filled].map(([label, value]) => ({ label, value })), ...(stop ? { stop } : {}) });
     const handoff = (message: string, reasons = [message]) => {
-        const nextAction = 'Open the stopped page and complete the listed requirements using the prepared entry. Mark it submitted only after the site confirms receipt.';
-        stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
+        const nextAction = 'Use the prepared entry to open the form in your own browser. This starts a separate session; the site may return to its first step. Mark it submitted only after the site confirms receipt.';
+        stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, browserSession: 'closed', headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
         return result(sent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${sent ? ' Earlier steps sent data; check the destination before retrying.' : ''}`);
     };
     try {
@@ -49,13 +95,22 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 return true;
             },
         }, false, async page => {
+          const relevantRequest = (url: string, navigation: boolean) => {
+            if (!clicking) return false;
+            try { const actual = new URL(url), expected = new URL(stepAction); return actual.origin === expected.origin && (navigation || actual.pathname === expected.pathname); } catch { return false; }
+          };
+          page.on('response', response => {
+            if (response.status() >= 400 && relevantRequest(response.url(), response.request().isNavigationRequest()) && requestErrors.length < 4) requestErrors.push(`The destination returned HTTP ${response.status()} for ${new URL(response.url()).pathname}.`);
+          });
+          page.on('requestfailed', request => {
+            if (relevantRequest(request.url(), request.isNavigationRequest()) && requestErrors.length < 4) requestErrors.push(`The request to ${new URL(request.url()).pathname} failed: ${request.failure()?.errorText?.slice(0, 160) ?? 'network error'}.`);
+          });
           let context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {};
           const visited = new Set<string>();
           let feedback = '';
           for (let turn = 0; turn < (options.decide ? 18 : 6); turn++) {
             if (steps.length >= 6 || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
             currentUrl = page.url();
-            const stepUrl = currentUrl;
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
             const script = steps.length ? PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;') : PUBLIC_FORMS_SCRIPT;
             const forms = await page.evaluate<PublicForm[]>(script);
@@ -123,7 +178,6 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const fingerprint = JSON.stringify({ url: currentUrl, form });
             if (visited.has(fingerprint)) return handoff('The form returned to an earlier step. No repeated submission was attempted.');
             visited.add(fingerprint);
-            const before = await page.evaluate<string>('document.body.innerText');
             for (const field of values) {
                 if (Date.now() > deadline - 25_000) return handoff('The step limit or time budget was reached. Finish the remaining fields manually.');
                 const control = page.locator(field.selector);
@@ -138,29 +192,36 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(form.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
+            stepAction = form.action;
             stepSent = false;
             clicking = true;
             blockedRequests.length = 0;
+            requestErrors.length = 0;
             operating = `activate “${form.buttons?.find(button=>button.selector===form.button)?.label || 'the submission button'}”`;
+            // Use the same in-flow inspection before and after the click; unrelated forms already on
+            // the page must not appear to be a newly reached step when inspection broadens in-flow.
+            const prior = await stepSnapshot(page, form.button);
+            // Form inspection retags supported controls and omits disabled buttons. Keep this independent marker
+            // so a temporarily disabled Continue cannot masquerade as a new form while async navigation is pending.
+            await page.evaluate(`(() => { document.querySelectorAll('[data-nucleas-activated]').forEach(el => el.removeAttribute('data-nucleas-activated')); document.querySelector(${JSON.stringify(form.button)})?.setAttribute('data-nucleas-activated', 'true'); })()`);
             await page.locator(form.button).click({ timeout: 10000 });
-            await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => undefined);
-            await page.waitForTimeout(800);
+            const transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue');
             armedAction = '';
-            const after = await page.evaluate<string>('document.body.innerText');
-            currentUrl = page.url();
+            const latest = transition.snapshot;
+            currentUrl = latest.url;
+            observation = { step: steps.length + 1, url: currentUrl, title: latest.title, headings: latest.headings, alerts: latest.alerts, blockers: latest.blockers, forms: latest.forms };
             for (const field of values) filled.set(field.label, field.value);
-            steps.push({ number: steps.length + 1, kind: form.step ?? 'submit', url: currentUrl, fields: values.map(v => v.label) });
-            const confirmation = stepSent ? submissionConfirmation(before, after) : null;
+            const stoppedByPage = latest.alerts.some(alert => !prior.alerts.includes(alert));
+            steps.push({ number: steps.length + 1, kind: form.step ?? 'submit', url: currentUrl, fields: values.map(v => v.label), outcome: transition.confirmation ? 'confirmed' : form.step === 'continue' ? transition.advanced && !stoppedByPage ? 'advanced' : 'not_advanced' : 'unconfirmed' });
+            const confirmation = transition.confirmation;
             if (confirmation) return { ...result('submitted', 'The destination confirmed receipt. Publication may still require moderation.'), actionUrl: form.action, confirmation };
+            const reasons = [...latest.blockers, ...latest.alerts, ...requestErrors, ...blockedRequests.map(request => `Nucleas blocked an unsupported request: ${request}.`)];
             if (form.step !== 'continue') {
-                const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
-                observation = { step: steps.length, url: currentUrl, forms: [], ...evidence };
-                const stopped = handoff(blockedRequests.length ? `The form tried an unsupported write endpoint: ${blockedRequests.join(', ')}.` : evidence.alerts.join(' ') || 'The final form was activated but receipt could not be confirmed. Check the destination before retrying.');
+                const stopped = handoff(reasons.join(' ') || 'The final form was activated but receipt could not be confirmed. Check the destination before retrying.');
                 return { ...stopped, status: 'uncertain' };
             }
-            const nextForms = await page.evaluate<PublicForm[]>(PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;'));
-            const sameForm = JSON.stringify(nextForms.find(f => f.selector === form.selector)) === JSON.stringify(form);
-            if (sameForm || before === after && currentUrl === stepUrl) return handoff('The next step did not appear. Check the destination before retrying.');
+            if (stoppedByPage) return handoff(reasons.join(' '));
+            if (!transition.advanced) return handoff(reasons.join(' ') || 'The destination did not advance after the button was activated and Nucleas waited for the form to change. No second click was attempted.');
             context = { websiteVerified, freeConfirmed };
             clicking = false;
           }

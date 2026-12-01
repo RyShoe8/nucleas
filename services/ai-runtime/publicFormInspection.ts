@@ -3,7 +3,7 @@ export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
   const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
   const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
   const headings = [...document.querySelectorAll('h1,h2,h3')].filter(visible).map(el => clean(el.textContent).slice(0,180)).slice(0,8);
-  const alerts = [...document.querySelectorAll('[role="alert"],.alert-danger,.alert-error,.error-message,.invalid-feedback,#error_explanation')].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean).slice(0,6);
+  const alerts = [...new Set([...document.querySelectorAll('[role="alert"],.alert-danger,.alert-error,.alert-warning,.flash-alert,.flash-error,.flash-warning,.error-message,.invalid-feedback,.field-error,#error_explanation')].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean))].slice(0,6);
   const blockers = [];
   if ([...document.querySelectorAll('input[type="password"]')].some(visible) || headings.some(t => /^(?:sign in|log in|create (?:an? )?account)/i.test(t))) blockers.push('The page requires sign-in or account creation.');
   if ([...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible) || /just a moment|security verification|verify you are human/i.test([document.title,...headings].join(' '))) blockers.push('The page is showing a CAPTCHA or security challenge.');

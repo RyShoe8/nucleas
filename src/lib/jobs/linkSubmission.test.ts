@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkSubmissionPacket, submissionPage, type LinkSubmissionSource } from './linkSubmission';
+import { linkSubmissionPacket, manualSubmissionPage, submissionPage, type LinkSubmissionSource } from './linkSubmission';
 
 const opportunity: LinkSubmissionSource = {
     opportunityUrl: 'https://directory.example/add', targetUrl: 'https://frugalgambler.club/',
@@ -8,6 +8,12 @@ const opportunity: LinkSubmissionSource = {
 };
 
 describe('link submission packets', () => {
+    it('opens the last observed same-site form without treating an arbitrary URL as a resumable session', () => {
+        const page = 'https://directory.example/add';
+        expect(manualSubmissionPage(page, 'https://directory.example/details?website=example.org')).toBe('https://directory.example/details?website=example.org');
+        for (const url of ['https://other.example/', 'javascript:alert(1)', 'https://user:password@directory.example/']) expect(manualSubmissionPage(page, url)).toBe(page);
+        expect(manualSubmissionPage(null, 'https://directory.example/')).toBeNull();
+    });
     it('overrides captured and labeled emails while retaining descriptions in manual copy', () => {
         const packet = linkSubmissionPacket('Business', { ...opportunity, values: { ...opportunity.values,
             submission_fields: [{ label: 'E-mail address', value: 'old@business.org' }],

@@ -28,8 +28,8 @@ export interface PublicSubmissionResult {
     actionUrl?: string;
     confirmation?: string;
     fields?: { label: string; value: string }[];
-    steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[] }[];
-    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[] };
+    steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[]; outcome?: 'advanced' | 'not_advanced' | 'confirmed' | 'unconfirmed' }[];
+    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[]; browserSession?: 'closed' };
     modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
     costMicros?: number;
     submissionContact?: import('./contact').SubmissionContact;

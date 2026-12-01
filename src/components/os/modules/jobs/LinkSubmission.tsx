@@ -1,13 +1,14 @@
 'use client';
 import { useState } from 'react';
-import { linkSubmissionPacket, type LinkSubmissionSource } from '@/lib/jobs/linkSubmission';
+import { linkSubmissionPacket, manualSubmissionPage, type LinkSubmissionSource } from '@/lib/jobs/linkSubmission';
 
 /** The prepared entry stays in the opportunity card; no second modal or approval flow. */
-export default function LinkSubmission({ companyName, opportunity, canSubmit, submissionEmail }: {
-    companyName: string; opportunity: LinkSubmissionSource; canSubmit: boolean; submissionEmail?: string;
+export default function LinkSubmission({ companyName, opportunity, canSubmit, submissionEmail, observedUrl }: {
+    companyName: string; opportunity: LinkSubmissionSource; canSubmit: boolean; submissionEmail?: string; observedUrl?: string;
 }) {
     const [message, setMessage] = useState('');
     const packet = linkSubmissionPacket(companyName, opportunity, submissionEmail);
+    const destination = manualSubmissionPage(packet.page, observedUrl);
     const copy = async (label: string, value: string) => {
         try { await navigator.clipboard.writeText(value); setMessage(`${label} copied.`); }
         catch { setMessage('Select and copy the text below; clipboard access is unavailable.'); }
@@ -17,8 +18,9 @@ export default function LinkSubmission({ companyName, opportunity, canSubmit, su
         <div className="flex flex-wrap items-center gap-2">
             <h4 className="mr-auto font-medium">Ready to copy</h4>
             <button type="button" className="ui-button" onClick={() => void copy('Entry', packet.entryText)}>Copy entry</button>
-            {packet.page && <a className="ui-button-primary" href={packet.page} target="_blank" rel="noopener noreferrer" onClick={() => { if (canSubmit) void copy('Entry', packet.entryText); }}>{canSubmit ? 'Copy entry & open site ↗' : 'View listing site ↗'}</a>}
+            {destination && <a className="ui-button-primary" href={destination} target="_blank" rel="noopener noreferrer" onClick={() => { if (canSubmit) void copy('Entry', packet.entryText); }}>{canSubmit ? 'Copy entry & open form ↗' : 'View listing site ↗'}</a>}
         </div>
+        {observedUrl && <p className="text-xs text-text-secondary">Opens in your own browser. The worker’s session and filled fields are not transferred; the site may restart at step one.</p>}
         {message && <p role="status" className="text-xs text-text-secondary">{message}</p>}
         <div className="space-y-3">{fields.map((field, index) => <div key={index} className="rounded-lg border border-border bg-background p-3">
             <div className="mb-2 flex items-center gap-3"><h5 className="min-w-0 flex-1 text-xs font-medium text-text-secondary">{field.label}</h5><button type="button" className="ui-button shrink-0" disabled={!field.value} aria-label={`Copy ${field.label}`} onClick={() => void copy(field.label, field.value)}>Copy</button></div>
