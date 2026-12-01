@@ -14,12 +14,45 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     let server: http.Server;
     let base: string;
     const posts: { path: string; body: string }[] = [];
+    const gatewayRequests = new Map<string, string[]>();
     const heading = '<h1>Submit your website</h1>';
     const stepOne = (action: string) => `${heading}<form method="get" action="${action}"><label>Website URL<input name="website" type="url" required></label><button>Continue</button></form>`;
     beforeAll(async () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path.startsWith('/gateway-start/')) {
+                const mode = path.split('/').at(-1)!;
+                const action = `/gateway/${mode}`;
+                const form = stepOne(action);
+                if (mode === 'turbo') {
+                    res.end(form.replace('<form ', `<form onsubmit="event.preventDefault();fetch('${action}?'+new URLSearchParams(new FormData(this))).then(async r=>{const html=await r.text();history.pushState({},'',r.url);document.body.innerHTML=html;})" `));
+                } else if (mode === 'post' || mode === 'post-redirect') {
+                    res.end(form.replace('method="get"', 'method="post"').replace('<button>', '<p>Free listing.</p><button>'));
+                } else res.end(form);
+                return;
+            }
+            if (req.method === 'GET' && path.startsWith('/gateway/')) {
+                const requests = gatewayRequests.get(path) ?? [];
+                requests.push(req.url!); gatewayRequests.set(path, requests);
+                const mode = path.split('/').at(-1)!;
+                if (['recover', 'turbo', 'initial'].includes(mode) && requests.length >= (mode === 'initial' ? 2 : 3)) {
+                    res.end(mode === 'initial' ? stepOne('/wizard/details') : `${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Description<textarea name="description" required></textarea></label><button>Submit listing</button></form>`);
+                    return;
+                }
+                res.statusCode = mode === 'persistent' || mode === 'challenge' ? 503 : 502;
+                res.end(`<title>Gateway unavailable</title><h1>Temporarily unavailable</h1>${mode === 'challenge' ? '<div class="g-recaptcha">Verify you are human</div>' : ''}<script>for(let i=0;i<4;i++)fetch('/g/collect',{method:'POST',body:'analytics'}).catch(()=>{});</script>`);
+                return;
+            }
+            if (req.method === 'GET' && path === '/wizard/iframe') {
+                res.end(stepOne('/wizard/iframe-details')); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/iframe-details') {
+                res.end(stepOne('/wizard/details') + '<iframe src="/gateway/iframe"></iframe>'); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/analytics-only') {
+                res.end(stepOne('/wizard/analytics-only').replace('<form ', `<form onsubmit="event.preventDefault();Promise.allSettled(Array.from({length:4},()=>fetch('/g/collect',{method:'POST'}))).then(()=>document.getElementById('feedback').innerHTML='<div class=error-message>Website lookup unavailable.</div>')" `) + '<div id="feedback"></div>'); return;
+            }
             if (req.method === 'GET' && path === '/wizard/delayed') {
                 res.end(stepOne('/wizard/details').replace('<form ', `<form onsubmit="event.preventDefault();this.querySelector('button').disabled=true;setTimeout(()=>location.href='/wizard/details',2800)" `)); return;
             }
@@ -66,6 +99,8 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 let body = ''; req.on('data', chunk => { body += chunk; });
                 req.on('end', () => {
                     posts.push({ path: req.url!, body });
+                    if (path === '/gateway/post') { res.statusCode = 502; res.end('<h1>Your listing has been submitted for review.</h1>'); return; }
+                    if (path === '/gateway/post-redirect') { res.statusCode = 303; res.setHeader('Location', '/gateway/after-post'); res.end(); return; }
                     if (path === '/wizard/partial') { res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><div class="g-recaptcha">Verify</div><button>Submit listing</button></form>`); return; }
                     if (path === '/wizard/review') { res.end(`${heading}<form method="post" action="/submit"><p>Free listing. Review the prepared entry.</p><input type="hidden" name="csrf" value="wizard-token"><button>Submit listing</button></form>`); return; }
                     res.end(req.url === '/unconfirmed' ? '<h1>Request processed</h1>' : req.url === '/slow-confirmation' ? '<h1>Processing listing</h1><script>setTimeout(()=>document.querySelector("h1").textContent="Your listing has been submitted for review.",2800)</script>' : '<h1>Your listing has been submitted for review.</h1>');
@@ -101,6 +136,91 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+
+    it.each(['recover', 'turbo'])('retries a failed GET lookup twice, preserving its URL, before briefing the model (%s)', async mode => {
+        const count = posts.length, seen: FormObservation[] = [];
+        const result = await guided(`/gateway-start/${mode}`, async observation => {
+            seen.push(observation);
+            return observation.step === 1 ? { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Look up the approved website.' } : { action: 'handoff', reason: 'Fixture stops at the recovered detail form.' };
+        });
+        expect(result.status).toBe('manual');
+        expect(seen.map(o => o.step)).toEqual([1, 2]);
+        expect(seen[1].forms[0].fields[0].label).toBe('Description');
+        const requests = gatewayRequests.get(`/gateway/${mode}`)!;
+        expect(requests).toHaveLength(3);
+        expect(new Set(requests).size).toBe(1);
+        expect(new URL(requests[0], base).searchParams.get('website')).toBe('https://business.org/');
+        expect(result.navigationRetries).toEqual(Array(2).fill({ url: `${base}/gateway/${mode}`, status: 502 }));
+        expect(result.steps?.[0].outcome).toBe('advanced');
+        expect(posts).toHaveLength(count);
+    });
+    it('hands off a persistent gateway failure once, without treating it as progress or briefing another model', async () => {
+        const count = posts.length, seen: FormObservation[] = [];
+        const result = await guided('/gateway-start/persistent', async observation => {
+            seen.push(observation);
+            return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Look up the approved website.' };
+        });
+        expect(seen).toHaveLength(1);
+        expect(gatewayRequests.get('/gateway/persistent')).toHaveLength(3);
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons).toHaveLength(1);
+        expect(result.stop?.reasons[0]).toContain('HTTP 503');
+        expect(result.stop?.reasons[0]).toContain('retried 2 times');
+        expect(result.stop?.title).toBe('Gateway unavailable');
+        expect(result.stop?.reasons.join(' ')).not.toContain('/g/collect');
+        expect(result.steps?.[0].outcome).toBe('not_advanced');
+        expect(posts).toHaveLength(count);
+    });
+    it('recovers the initial GET before sending any page to the model', async () => {
+        const count = posts.length;
+        const result = await guided('/gateway/initial', async observation => {
+            expect(observation.forms[0].fields[0].label).toBe('Website URL');
+            return { action: 'handoff', reason: 'Fixture stops at the recovered entry form.' };
+        });
+        expect(result.status).toBe('manual');
+        expect(gatewayRequests.get('/gateway/initial')).toHaveLength(2);
+        expect(result.navigationRetries).toEqual([{ url: base + '/gateway/initial', status: 502 }]);
+        expect(posts).toHaveLength(count);
+    });
+    it.each(['post', 'post-redirect'])('never retries after any POST, even if a redirect GET fails (%s)', async mode => {
+        const count = posts.length;
+        const result = await submit(`/gateway-start/${mode}`);
+        expect(result.status).toBe('uncertain');
+        expect(result.stop?.reasons.join(' ')).toContain('HTTP 502');
+        expect(result.navigationRetries).toBeUndefined();
+        expect(result.steps?.[0].outcome).not.toBe('confirmed');
+        expect(posts.slice(count).map(post => post.path)).toEqual([`/gateway/${mode}`]);
+        if (mode === 'post-redirect') expect(gatewayRequests.get('/gateway/after-post')).toHaveLength(1);
+        else expect(gatewayRequests.has('/gateway/post')).toBe(false);
+    });
+    it('does not retry a gateway-status security challenge', async () => {
+        const count = posts.length;
+        const result = await submit('/gateway-start/challenge');
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons.join(' ')).toMatch(/CAPTCHA|challenge/i);
+        expect(gatewayRequests.get('/gateway/challenge')).toHaveLength(1);
+        expect(result.navigationRetries).toBeUndefined();
+        expect(posts).toHaveLength(count);
+    });
+    it('does not mistake a failed embedded page for a failed main document', async () => {
+        const count = posts.length;
+        const result = await guided('/wizard/iframe', async observation => observation.step === 1
+            ? { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Continue the lookup.' }
+            : { action: 'handoff', reason: 'Fixture reached the next form.' });
+        expect(result.stop?.step).toBe(2);
+        expect(result.steps?.[0].outcome).toBe('advanced');
+        expect(result.navigationRetries).toBeUndefined();
+        expect(gatewayRequests.get('/gateway/iframe')).toHaveLength(1);
+        expect(posts).toHaveLength(count);
+    });
+    it('keeps background analytics blocked but leaves them out of a form failure explanation', async () => {
+        const count = posts.length;
+        const result = await submit('/wizard/analytics-only');
+        expect(result.status).toBe('manual');
+        expect(result.stop?.reasons.join(' ')).toContain('Website lookup unavailable.');
+        expect(result.stop?.reasons.join(' ')).not.toContain('/g/collect');
+        expect(posts).toHaveLength(count);
+    });
 
     it('waits for delayed navigation, then gives the model the actual next form without a repeated click', async () => {
         const count = posts.length, seen: FormObservation[] = [];

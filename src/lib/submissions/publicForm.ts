@@ -33,6 +33,8 @@ export interface PublicSubmissionResult {
     modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
     costMicros?: number;
     submissionContact?: import('./contact').SubmissionContact;
+    /** Read-only main-document retries; URLs omit query strings. Never a replay of a submitted form. */
+    navigationRetries?: { url: string; status: number }[];
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -72,8 +72,12 @@ type Locator = {
   check: (o?: { timeout: number }) => Promise<void>;
   click: (o?: { timeout: number }) => Promise<void>;
 };
+type PageRequest = { method: () => string; isNavigationRequest: () => boolean; frame: () => unknown };
+type PageResponse = { url: () => string; status: () => number; request: () => PageRequest };
+export type PageNavigation = { url: string; status: number; method: string };
 type Page = {
-  goto: (u: string, o: { waitUntil: string; timeout: number }) => Promise<unknown>;
+  goto: (u: string, o: { waitUntil: string; timeout: number }) => Promise<PageResponse | null>;
+  mainFrame: () => unknown;
   title: () => Promise<string>;
   evaluate: <T>(fn: string) => Promise<T>;
   url: () => string;
@@ -83,8 +87,8 @@ type Page = {
   screenshot: (o: Record<string, unknown>) => Promise<Buffer>;
   on: ((event: 'dialog', handler: (dialog: { accept: () => Promise<void>; dismiss: () => Promise<void> }) => void) => void)
     & ((event: 'domcontentloaded', listener: () => void) => unknown)
-    & ((event: 'response', listener: (response: { url: () => string; status: () => number; request: () => { isNavigationRequest: () => boolean } }) => void) => unknown)
-    & ((event: 'requestfailed', listener: (request: { url: () => string; isNavigationRequest: () => boolean; failure: () => { errorText: string } | null }) => void) => unknown);
+    & ((event: 'response', listener: (response: PageResponse) => void) => unknown)
+    & ((event: 'requestfailed', listener: (request: PageRequest & { url: () => string; failure: () => { errorText: string } | null }) => void) => unknown);
 };
 type Route = { request: () => { postDataJSON: () => unknown; method: () => string; url: () => string; headers: () => Record<string, string> }; abort: () => Promise<void>; continue: (o?: { headers: Record<string, string> }) => Promise<void> };
 
@@ -96,7 +100,7 @@ export interface Options {
 }
 
 /** Opens the page with the session. `writesToSite` lets non-GET requests reach the site's own origin only. */
-export async function openPage<T>(input: AdminSession, options: Options, writesToSite: boolean, work: (page: Page, origin: URL) => Promise<T>): Promise<T> {
+export async function openPage<T>(input: AdminSession, options: Options, writesToSite: boolean, work: (page: Page, origin: URL, navigation: PageNavigation | null) => Promise<T>): Promise<T> {
   const origin = new URL(input.baseUrl);
   const target = new URL(input.url);
   if (target.origin !== origin.origin) throw new Error('The page is outside the account’s site.');
@@ -154,11 +158,11 @@ export async function openPage<T>(input: AdminSession, options: Options, writesT
     const page = await context.newPage();
     // A confirm() before saving is the site asking "are you sure?": yes only when saving was asked for.
     page.on('dialog', (dialog) => void (writesToSite ? dialog.accept() : dialog.dismiss()).catch(() => undefined));
-    await page.goto(target.toString(), { waitUntil: 'domcontentloaded', timeout: 30000 });
+    const response = await page.goto(target.toString(), { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => undefined);
     if (await page.locator('.fi-select-input').count()) await page.locator('.fi-select-input-btn').first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
     if (new URL(page.url()).origin !== origin.origin) throw new Error('Redirected outside the site.');
-    return await work(page, origin);
+    return await work(page, origin, response ? { url: response.url(), status: response.status(), method: response.request().method() } : null);
   } finally {
     await browser.close();
   }
