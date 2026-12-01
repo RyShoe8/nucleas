@@ -2,15 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { formDecisionSchema, type FormDecision, type FormObservation, type GuidedSubmissionReply } from '../../src/lib/submissions/formAgent';
 import { publicSubmissionSchema } from '../../src/lib/submissions/publicForm';
 import { submitPublicListing } from './publicSubmission';
+import { FORM_TIMING } from '../../src/lib/submissions/timing';
 
-type Session = { id: string; revision: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout> };
+type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout> };
 const sessions = new Map<string, Session>();
 function notify(session: Session) { for (const wake of session.wake) wake(); session.wake.clear(); }
 function pause(session: Session, observation: FormObservation): Promise<FormDecision> {
     if (session.cancelled) return Promise.resolve({ action: 'handoff', reason: 'Nucleas cancelled this browser session.' });
     session.reply = { state: 'waiting', sessionId: session.id, revision: ++session.revision, observation };
     return new Promise(resolve => {
-        const timer = setTimeout(() => { session.pending = undefined; resolve({ action: 'handoff', reason: 'The form planner did not respond before the browser session expired.' }); }, 75_000);
+        const timer = setTimeout(() => { session.pending = undefined; resolve({ action: 'handoff', reason: 'The form planner did not respond before the browser session expired.' }); }, Math.max(1, Math.min(FORM_TIMING.plannerLeaseMs, session.expiresAt - Date.now())));
         timer.unref();
         session.pending = decision => { clearTimeout(timer); session.pending = undefined; resolve(decision); };
         notify(session);
@@ -30,7 +31,7 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
     const input = publicSubmissionSchema.parse(raw);
     if ([...sessions.values()].filter(s => s.reply.state !== 'finished').length >= 3) throw Error('All form browsers are busy. Try again shortly.');
     const id = randomUUID();
-    const session: Session = { id, revision: 0, reply: { state: 'running', sessionId: id, revision: 0 }, wake: new Set() };
+    const session: Session = { id, revision: 0, expiresAt: Date.now() + FORM_TIMING.sessionMs, reply: { state: 'running', sessionId: id, revision: 0 }, wake: new Set() };
     sessions.set(id, session);
     void submitPublicListing(input, { ...options, decide: observation => pause(session, observation) })
         .catch(() => ({ status: 'uncertain' as const, url: input.url, message: 'The browser session ended unexpectedly. Check the destination before retrying.' }))

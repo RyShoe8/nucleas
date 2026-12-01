@@ -12,6 +12,7 @@ import { linkSubmissionPacket } from './linkSubmission';
 import { settleLinkRunReview } from './linkOpportunities';
 import { linkSubmissionSupport } from './linkSubmissionSupport';
 import { guidedFormSubmission } from '@/lib/submissions/formPlanner';
+import { FORM_TIMING } from '@/lib/submissions/timing';
 import { withWorkBudget } from '@/lib/work/budgets';
 import { validateSubmissionContact } from '@/lib/submissions/inboxes';
 import { submissionContactSchema } from '@/lib/submissions/contact';
@@ -118,9 +119,11 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
 
 /** Cron safety net: future clean runs only. Turning auto on never publishes an old backlog. */
 export async function processLinkSubmissions(limit = 2): Promise<number> {
-    await LinkOpportunity.updateMany({ 'submission.state': 'submitting', 'submission.startedAt': { $lt: new Date(Date.now() - 5 * 60_000) } }, {
+    limit = Math.min(2, Math.max(0, Math.floor(limit)));
+    await LinkOpportunity.updateMany({ 'submission.state': 'submitting', 'submission.startedAt': { $lt: new Date(Date.now() - FORM_TIMING.staleSubmissionMs) } }, {
         $set: { 'submission.state': 'uncertain', 'submission.message': 'The submission worker stopped reporting. Check the destination before retrying.', 'submission.finishedAt': new Date() },
     });
+    if (!limit) return 0;
     const jobs = await Job.find({ 'design.skill': 'link_building', 'linkBuilding.submission': 'automatic', status: { $in: ['ready', 'active'] } }).select('_id linkBuilding organizationId companyId').limit(100).lean();
     let queued = 0;
     for (const job of jobs) {
@@ -131,6 +134,9 @@ export async function processLinkSubmissions(limit = 2): Promise<number> {
         for (const row of rows) { if ((await queueSubmission(String(job._id), String(row._id), true)).ok) queued++; }
     }
     const pending = await LinkOpportunity.find({ 'submission.state': 'queued' }).sort({ 'submission.requestedAt': 1 }).select('_id').limit(limit).lean();
-    for (const row of pending) await executeLinkSubmission(String(row._id));
+    // Keep time for the cron's other work, and await both sessions even if one encounters a DB error.
+    const outcomes = await Promise.allSettled(pending.map(row => executeLinkSubmission(String(row._id))));
+    const failed = outcomes.find(outcome => outcome.status === 'rejected');
+    if (failed?.status === 'rejected') throw failed.reason;
     return pending.length;
 }

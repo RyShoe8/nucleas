@@ -1,0 +1,43 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+const submit = vi.hoisted(() => vi.fn());
+vi.mock('./publicSubmission', () => ({ submitPublicListing: submit }));
+import { startFormSession, advanceFormSession } from './formSessions';
+import { FORM_TIMING } from '../../src/lib/submissions/timing';
+const input = { url: 'https://directory.org/add', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Approved copy', fields: [] };
+beforeEach(() => {
+    vi.useFakeTimers();
+    submit.mockImplementation(async (_input, options) => {
+        const decision = await options.decide({ step: 2, url: 'https://directory.org/details', title: 'Details', forms: [], headings: [], alerts: [], blockers: [] });
+        return { status: 'manual', url: 'https://directory.org/details', message: decision.reason };
+    });
+});
+afterEach(async () => { await vi.runAllTimersAsync(); vi.useRealTimers(); });
+it('keeps the same browser waiting past the old 75-second expiry so a fallback can answer', async () => {
+    const first = await startFormSession(input);
+    if (first.state !== 'waiting') throw Error('Expected a waiting form.');
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(await advanceFormSession({ sessionId: first.sessionId })).toMatchObject({ state: 'waiting', revision: first.revision });
+    const result = await advanceFormSession({ sessionId: first.sessionId, revision: first.revision, decision: { action: 'handoff', reason: 'Fallback answered with a specific missing field.' } });
+    expect(result).toMatchObject({ state: 'finished', result: { message: 'Fallback answered with a specific missing field.' } });
+});
+it('still closes an abandoned planner lease rather than leaving a browser indefinitely', async () => {
+    const first = await startFormSession(input);
+    if (first.state !== 'waiting') throw Error('Expected a waiting form.');
+    await vi.advanceTimersByTimeAsync(FORM_TIMING.plannerLeaseMs+1);
+    expect(await advanceFormSession({ sessionId: first.sessionId })).toMatchObject({ state: 'finished', result: { message: expect.stringContaining('browser session expired') } });
+});
+it('does not let a late decision extend the overall browser lifetime', async () => {
+    submit.mockImplementationOnce(async (_input, options) => {
+        const observation = { step: 2, url: input.url, title: 'Details', forms: [], headings: [], alerts: [], blockers: [] };
+        await options.decide(observation);
+        const decision = await options.decide(observation);
+        return { status: 'manual', url: input.url, message: decision.reason };
+    });
+    const first = await startFormSession(input);
+    if (first.state !== 'waiting') throw Error('Expected a waiting form.');
+    vi.setSystemTime(Date.now()+FORM_TIMING.sessionMs-50_000);
+    const next = await advanceFormSession({ sessionId: first.sessionId, revision: first.revision, decision: { action: 'wait', reason: 'Inspect next control.' } });
+    expect(next.state).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(50_001);
+    expect(await advanceFormSession({ sessionId: first.sessionId })).toMatchObject({ state: 'finished', result: { message: expect.stringContaining('browser session expired') } });
+});

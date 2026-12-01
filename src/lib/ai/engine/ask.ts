@@ -23,7 +23,7 @@ export interface EngineAnswer {
 }
 
 export interface EngineAttempt { model: string; free: boolean; costMicros: number | null; error?: string; source?: 'auto' | 'pinned' }
-type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
+type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
 
 /** The shared AI budget said no. Another paid model would be refused the same way, so nothing else is tried. */
 export function budgetRefusal(reason: string): boolean {
@@ -46,11 +46,15 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     input.onFailure?.({ model: choice.model, reason: 'Timed out before the model was called.' });
     return null;
   }
+  if (input.attemptDeadlineAt !== undefined && input.attemptTimeoutMs && Date.now() + input.attemptTimeoutMs > input.attemptDeadlineAt) {
+    input.onFailure?.({ model: choice.model, reason: 'Not enough time remains for a full model attempt; this model was not called.' });
+    return null;
+  }
   // Each model gets its own clock: a slow free model must not use up the time its paid fallback needs.
   const attempt = input.attemptTimeoutMs ? AbortSignal.timeout(input.attemptTimeoutMs) : null;
   const signal = attempt && input.signal ? AbortSignal.any([input.signal, attempt]) : attempt ?? input.signal;
   const started = Date.now();
-  const timedOut = () => `Timed out waiting for the model after ${Math.round((Date.now() - started) / 1000)}s${attempt?.aborted ? ' (its own time limit; the next model gets a fresh one)' : ''}.`;
+  const timedOut = () => `Timed out waiting for the model after ${Math.round((Date.now() - started) / 1000)}s${attempt?.aborted ? ' (its own time limit; the next model gets a fresh one)' : ' (the overall request ended, not this model’s individual time limit)'}.`;
   const turn = await attemptCompanyCredentialChat({
     systemPrompt: input.system,
     organizationId: input.organizationId,
@@ -65,6 +69,8 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     toolProfile: 'none',
     forcePlain: true,
     stopOnUpstreamFailure: true,
+    // Bounded callers need one recorded attempt per model; the engine owns their fallback list.
+    standIn: input.maxAttempts === undefined ? undefined : false,
     maxOutputTokensOverride: input.maxTokens,
     signal: signal ?? undefined,
   }).catch((error: unknown) => {
@@ -94,6 +100,8 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  * attemptTimeoutMs: how long each model may take, the primary and then its fallback, each with a fresh
  * limit. Prefer this: a single overall signal lets a slow free model use up the fallback's time.
  * signal: an overall limit or cancellation on top of that (and frees the shared free-model queue).
+ * attemptDeadlineAt: an absolute deadline; do not start a model unless its full attempt fits.
+ * maxAttempts: optional cap on models called, including the primary and fallback.
  * onFailure: told about each model that gave no answer and why, so callers can record it.
  */
 export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean }): Promise<EngineAnswer | null> {
@@ -105,12 +113,14 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   }
   const onAttempt = input.onAttempt;
   input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
+  let remaining = input.maxAttempts === undefined ? Infinity : Math.max(1, Math.floor(input.maxAttempts));
+  const attempt = (choice: ModelChoice, request: AskInput) => remaining-- > 0 ? run(choice, request) : Promise.resolve(null);
   // A person is waiting and the free model is busy with background work: the level's paid fallback answers
   // now instead of queueing. Background work keeps queueing for the free model, which does the bulk of it.
   if (input.interactive && pick.primary.free && pick.fallback && (await freeModelBusy().catch(() => false))) {
-    const now = await run(pick.fallback, input);
+    const now = await attempt(pick.fallback, input);
     if (now) return { text: now, model: pick.fallback.model, usedFallback: true };
-    const later = await run(pick.primary, input);
+    const later = await attempt(pick.primary, input);
     return later ? { text: later, model: pick.primary.model, usedFallback: false } : null;
   }
   // Remember why each model failed: a credential with no credits takes its other models out too.
@@ -121,11 +131,11 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   const tracked: AskInput = { ...input, onFailure: (failure) => { failures.set(failure.model, failure.reason); input.onFailure?.(failure); }, onCost: (micros) => { spent += micros; }, onStandIn: (model) => { standIn = model; } };
   const answered = (text: string, choice: ModelChoice, usedFallback: boolean): EngineAnswer => ({ text, model: standIn ?? choice.model, usedFallback: usedFallback || Boolean(standIn), ...(spent ? { costMicros: spent } : {}) });
   const refused = () => [...failures.values()].some(budgetRefusal);
-  const text = await run(pick.primary, tracked);
+  const text = await attempt(pick.primary, tracked);
   if (text) return answered(text, pick.primary, false);
   let lastTried = pick.primary;
   if (pick.fallback && !refused()) {
-    const retry = await run(pick.fallback, tracked);
+    const retry = await attempt(pick.fallback, tracked);
     if (retry) return answered(retry, pick.fallback, true);
     lastTried = pick.fallback;
   }
@@ -138,7 +148,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   for (const backup of pick.backups ?? []) {
     if (input.signal?.aborted) return null;
     if (deadCredentials.has(backup.profileId)) continue;
-    const answer = await run(backup, tracked);
+    const answer = await attempt(backup, tracked);
     if (answer) return answered(answer, backup, true);
     if (refused()) return null;
     noteFailure(backup);

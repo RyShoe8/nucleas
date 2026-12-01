@@ -33,6 +33,14 @@ it('persists one office for different users, with isolated organizations',async(
   const other=await organizationOffice({...viewer,organizationId:new Types.ObjectId()});
   expect(other.scene.overrides).toEqual({});expect(await OfficeSceneModel.countDocuments()).toBe(2);
 });
+it('refreshes the Nucleas sign to the launcher mark while preserving other companies uploaded branding',async()=>{
+  const other='d'.repeat(24);
+  mocks.companies.mockResolvedValue([{id:company,name:'Nucleas',domain:'nucleas.app',relationship:'owned',logo:'/old-logo.png'},{id:other,name:'Client',relationship:'client',logo:'/profile.png'}]);
+  mocks.logos.mockReturnValue({select:()=>({lean:async()=>[{companyId:company,url:'/old-upload.png'},{companyId:other,url:'/client-brand.png'}]})});
+  const snapshot=await organizationOffice(viewer);
+  expect(snapshot.scene.world.suites.find(s=>s.room.companyId===company)?.room.logo).toBe('/images/nucleas-mark.svg');
+  expect(snapshot.scene.world.suites.find(s=>s.room.companyId===other)?.room.logo).toBe('/client-brand.png');
+});
 it('concurrent commands preserve both updates rather than overwriting the office',async()=>{
   await organizationOffice(viewer);
   await Promise.all([

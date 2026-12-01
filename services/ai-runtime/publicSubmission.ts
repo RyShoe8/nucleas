@@ -5,6 +5,7 @@ import { preparePublicForm, publicSubmissionSchema, submissionConfirmation, type
 import { formDecisionSchema, formSources, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT } from './publicFormInspection';
+import { FORM_TIMING } from '../../src/lib/submissions/timing';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
 type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
@@ -62,7 +63,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let operating = 'inspect the submission page';
     const steps: NonNullable<PublicSubmissionResult['steps']> = [];
     const filled = new Map<string, string>();
-    const deadline = Date.now() + (options.decide ? 240_000 : 90_000);
+    const deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     const blockedRequests: string[] = [];

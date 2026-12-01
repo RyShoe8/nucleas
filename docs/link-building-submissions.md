@@ -32,6 +32,8 @@ After a click, the worker observes the URL and form controls for up to 12 second
 
 ## Delivery state
 
+Model and browser timing share `src/lib/submissions/timing.ts`: each model gets up to 60 seconds, with at most three recorded attempts in a 210-second decision window. A fallback is not started unless its full allowance fits. The browser waits up to 240 seconds for a decision, bounded by the six-minute session lifetime; 30 seconds are reserved for a structured handoff. Stale delivery recovery waits eight minutes, so it does not expire valid sessions. The queue executes at most two sessions concurrently, leaving time for the cron's other work inside an 800-second host invocation. Existing cost-level routing, paid-retry permissions and budget admission remain enforced. Bounded engine calls disable nested provider stand-ins so retries are counted and visible in the model history.
+
 Submission attempts are claimed atomically. A unique company/destination key prevents duplicate sends across jobs, including recommendations targeting different pages on the same company website. An interrupted or unconfirmed write stays **uncertain** and is never retried automatically. Pre-submit failures retain the package and allow an explicit retry. Pending submissions are excluded from human attention; manual and uncertain results flow into the existing notification and email-summary system.
 
 The jobs cron processes up to two submissions per pass and recovers abandoned attempts as uncertain. Only clean, reviewed, completed non-dry runs qualify for automatic delivery. Disabling automatic mode or pausing the responsibility prevents queued automatic work from starting; it cannot undo a submission already in flight.

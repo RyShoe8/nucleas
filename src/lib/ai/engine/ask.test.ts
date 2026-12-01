@@ -55,6 +55,30 @@ describe('askEngine', () => {
 });
 
 describe('askEngine time limits and waiting people', () => {
+  it('does not give a fallback only the final few seconds of a shared decision window', async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    engine.selection = { primary: free, fallback: paid };
+    const onAttempt = vi.fn(), onFailure = vi.fn();
+    chat.mockImplementationOnce(async () => { clock.mockReturnValue(start + 52_000); return { role: 'status', text: 'The first model failed.' }; });
+    try {
+      expect(await askEngine({ ...input, attemptTimeoutMs: 60_000, attemptDeadlineAt: start + 65_000, maxAttempts: 3, onAttempt, onFailure })).toBeNull();
+      expect(chat).toHaveBeenCalledOnce();
+      expect(onAttempt).toHaveBeenCalledOnce();
+      expect(onFailure).toHaveBeenLastCalledWith({ model: paid.model, reason: expect.stringContaining('this model was not called') });
+    } finally { clock.mockRestore(); }
+  });
+
+  it('caps recorded model attempts and prevents nested provider retries from bypassing the cap', async () => {
+    engine.selection = { primary: paid, fallback: null, backups: [1, 2, 3].map(n => ({ ...paid, model: `backup-${n}`, profileId: `profile-${n}` })) };
+    chat.mockResolvedValue({ role: 'status', text: 'Model unavailable.' });
+    const onAttempt = vi.fn();
+    expect(await askEngine({ ...input, maxAttempts: 3, onAttempt })).toBeNull();
+    expect(chat.mock.calls.map(([call]) => call.model)).toEqual(['paid-model', 'backup-1', 'backup-2']);
+    expect(chat.mock.calls.every(([call]) => call.standIn === false)).toBe(true);
+    expect(onAttempt).toHaveBeenCalledTimes(3);
+  });
+
   it('gives the fallback its own time when the free model times out', async () => {
     engine.selection = { primary: free, fallback: paid };
     const signals: AbortSignal[] = [];

@@ -40,6 +40,32 @@ async function fixture(options: { mode?: string; dryRun?: boolean; status?: stri
 }
 
 describe('durable link submission delivery', () => {
+    it('runs two queued submissions concurrently without sending either twice', async () => {
+        const first = await fixture(), second = await fixture();
+        await LinkOpportunity.updateOne({ _id: second.id }, { $set: { opportunityUrl: 'https://another-directory.org/add' } });
+        await requestLinkSubmission(viewer, first.jobId, first.id);
+        await requestLinkSubmission(viewer, second.jobId, second.id);
+        let release!: () => void, started = 0;
+        const bothStarted = new Promise<void>(resolve => { release = resolve; });
+        worker.mockImplementation(async () => {
+            if (++started === 2) release();
+            await bothStarted;
+            return { state: 'finished', result: { status: 'submitted', url: 'https://directory.org/thanks', message: 'Receipt confirmed.', confirmation: 'Your listing has been submitted' } };
+        });
+        expect(await processLinkSubmissions()).toBe(2);
+        expect(worker).toHaveBeenCalledTimes(2);
+        const rows = await LinkOpportunity.find({ _id: { $in: [first.id, second.id] } }).lean();
+        expect(rows.every(row => row.status === 'submitted')).toBe(true);
+    });
+    it('keeps a valid longer session active but recovers a genuinely abandoned attempt without retrying it', async () => {
+        const active = await fixture(), abandoned = await fixture();
+        await LinkOpportunity.updateOne({ _id: active.id }, { $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(Date.now()-6*60_000) } });
+        await LinkOpportunity.updateOne({ _id: abandoned.id }, { $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(Date.now()-13*60_000) } });
+        await processLinkSubmissions();
+        expect((await LinkOpportunity.findById(active.id).lean())?.submission?.state).toBe('submitting');
+        expect((await LinkOpportunity.findById(abandoned.id).lean())?.submission?.state).toBe('uncertain');
+        expect(worker).not.toHaveBeenCalled();
+    });
     it('snapshots the job email before dispatch and preserves it after settings change', async () => {
         const f = await fixture();
         await LinkOpportunity.updateOne({ _id: f.id }, { $set: { 'values.submission_fields': [{ label: 'Contact email', value: 'guessed@business.org' }] } });
