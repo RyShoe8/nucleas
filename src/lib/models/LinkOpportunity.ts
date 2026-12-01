@@ -56,6 +56,8 @@ const linkOpportunitySchema = new Schema(
     sources: { type: [String], default: [] },
     note: { type: String, maxlength: 1000 },
     submittedAt: { type: Date },
+    dismissedAt: Date,
+    dismissedByUserId: Schema.Types.ObjectId,
     lastVerifiedAt: { type: Date },
     nextVerificationAt: { type: Date },
     verificationMessage: { type: String, maxlength: 500 },

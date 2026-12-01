@@ -4,7 +4,7 @@ import { Types } from 'mongoose';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
-import { isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import { jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
@@ -162,9 +162,9 @@ export async function syncLinkOpportunities(input: {
 }
 
 export async function listLinkOpportunities(jobId: Types.ObjectId, focusId?:string): Promise<LinkOpportunityView[]> {
-  const rows = await LinkOpportunity.find({ jobId }).sort({ updatedAt: -1 }).limit(200).lean<OpportunityLean[]>();
+  const rows = await LinkOpportunity.find({ jobId, dismissedAt: { $exists: false } }).sort({ updatedAt: -1 }).limit(200).lean<OpportunityLean[]>();
   if(focusId&&Types.ObjectId.isValid(focusId)&&!rows.some(r=>String(r._id)===focusId)){
-    const focus=await LinkOpportunity.findOne({_id:new Types.ObjectId(focusId),jobId}).lean<OpportunityLean>();
+    const focus=await LinkOpportunity.findOne({_id:new Types.ObjectId(focusId),jobId,dismissedAt:{$exists:false}}).lean<OpportunityLean>();
     if(focus)rows.unshift(focus);
   }
   return rows.map(view);
@@ -201,6 +201,25 @@ const TRANSITIONS: Record<LinkOpportunityStatus, LinkOpportunityStatus[]> = {
   nonexistent: [],
 };
 
+/** Clear deferred/declined cards without clearing their decision, dedupe key or submission receipt. */
+export async function removeLinkOpportunity(viewer: CompanyViewer, jobId: string, opportunityId: string): Promise<{ ok: true } | { ok: false; status: 403 | 404 | 409; error: string }> {
+  if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can remove opportunities.' };
+  if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
+  const job = await Job.findOne({ _id: jobId, organizationId: viewer.organizationId }).select('companyId').lean();
+  if (!job || !await getCompanyProfile(viewer, String(job.companyId))) return { ok: false, status: 404, error: 'Job not found.' };
+  const scope = { _id: opportunityId, jobId, companyId: job.companyId, organizationId: viewer.organizationId };
+  const row = await LinkOpportunity.findOne(scope).lean();
+  if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+  if (row.dismissedAt) return { ok: true };
+  if (!['saved', 'rejected'].includes(row.status) || ['queued', 'submitting'].includes(row.submission?.state ?? '')) return { ok: false, status: 409, error: 'Only saved-for-later or rejected opportunities without a submission in progress can be removed.' };
+  const now = new Date();
+  const changed = await LinkOpportunity.updateOne({ ...scope, status: row.status, updatedAt: row.updatedAt, dismissedAt: { $exists: false }, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
+    $set: { dismissedAt: now, dismissedByUserId: new Types.ObjectId(viewer.userId) },
+    $push: { history: { at: now, status: row.status, userId: new Types.ObjectId(viewer.userId), note: 'Removed from work lists. The decision and submission receipts are retained.' } },
+  });
+  return changed.modifiedCount ? { ok: true } : { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
+}
+
 export async function updateLinkOpportunity(
   viewer: CompanyViewer,
   jobId: string,
@@ -210,7 +229,7 @@ export async function updateLinkOpportunity(
   if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can update opportunities.' };
   if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
   if (!LINK_OPPORTUNITY_STATUSES.includes(input.status as LinkOpportunityStatus)) return { ok: false, status: 400, error: 'Invalid opportunity status.' };
-  const row = await LinkOpportunity.findOne({ _id: new Types.ObjectId(opportunityId), jobId: new Types.ObjectId(jobId), organizationId: viewer.organizationId });
+  const row = await LinkOpportunity.findOne({ _id: new Types.ObjectId(opportunityId), jobId: new Types.ObjectId(jobId), organizationId: viewer.organizationId, dismissedAt: { $exists: false } });
   if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
   const job = await Job.findOne({ _id: row.jobId, organizationId: viewer.organizationId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } }).select('submissionContact').lean();
   if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
@@ -235,7 +254,7 @@ export async function updateLinkOpportunity(
   if ((status === 'submitted' || status === 'live') && row.liveLinkUrl) row.nextVerificationAt = now;
   else row.nextVerificationAt = undefined;
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
-  const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
+  const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, dismissedAt: { $exists: false }, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
     $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history,
       ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': 'Marked as submitted by a manager.',
         ...(!row.submission?.contact && job.submissionContact ? { 'submission.contact': job.submissionContact } : {}) } : {}) },

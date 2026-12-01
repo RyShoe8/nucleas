@@ -2,11 +2,12 @@ const { BrowserWindow, ipcMain, Menu, nativeTheme } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { minimizedWindows, restoreWindow, MAX_QUESTION_LENGTH } = require('./taskbar-state.cjs');
+const creativeTools = require('./renderer/creative-tools.json');
 const file = path.join(__dirname, 'renderer/taskbar.html');
 const url = pathToFileURL(file).href;
 
 /** Owns only the local taskbar surface. No provider credentials, web content or general-purpose IPC. */
-function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStatus=()=>{}, native=true, attention = () => ({ count: 0 }), openAttention = () => {}, openVoice = () => {}, openTool = () => {}, recording = () => false }) {
+function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStatus=()=>{}, native=true, attention = () => ({ count: 0 }), openAttention = () => {}, openVoice = () => {}, openTool = () => {}, openCreativeTool = () => {}, recording = () => false }) {
   let controller, draft = '', attached = false, vertical = false, stopping = false, compatibility=!native, attachTimer;
   const snapshot = () => ({ windows: minimizedWindows(windows), draft, vertical, attention: attention(), recording: recording(), dark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI });
   const senderAllowed = event => {
@@ -27,6 +28,8 @@ function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStat
       { label: 'Screenshot', click: () => openTool('screenshot') },
       { label: recording() ? '● Recording — open controls' : 'Record screen', click: () => openTool('recording') },
       { label: 'Recent captures', click: () => openTool('recent') },
+      { type: 'separator' },
+      ...creativeTools.map(tool => ({ label: tool.title, click: () => openCreativeTool(tool.moduleId, tool.payload) })),
     ]).popup({ window: controller.window }),
     'taskbar:ask': text => { submit(text); draft = ''; },
     'taskbar:draft': value => { if (typeof value === 'string' && value.length <= MAX_QUESTION_LENGTH) draft = value; },

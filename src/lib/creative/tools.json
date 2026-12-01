@@ -1,0 +1,6 @@
+[
+  {"id":"video","title":"Video Studio","detail":"FilmCraft · edit recordings, assemble a timeline, and export videos.","moduleId":"video","payload":{"editor":"filmcraft"}},
+  {"id":"motion","title":"Motion Graphics","detail":"EffectCraft · create titles, bumpers, transitions, and animated compositions.","moduleId":"video","payload":{"editor":"effectcraft"}},
+  {"id":"audio","title":"Audio Studio","detail":"Generate narration, music, and sound effects. Import, trim, fade, and export audio.","moduleId":"audio","payload":{}},
+  {"id":"animation","title":"Animation Studio","detail":"Rigby · animate your own artwork with rigs, layers, and keyframes.","moduleId":"animation","payload":{"tool":"create"}}
+]

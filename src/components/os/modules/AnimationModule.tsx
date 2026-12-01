@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthoringControls, RenderControls, SceneControls, type ProjectInfo } from './animation/AnimationControls';
 
+import {uploadVideo,videoEndpoint} from '@/lib/video/client';
+import {useWindowManager} from '@/hooks/os/useWindowManager';
 import CreativeStorageSettings from './animation/CreativeStorageSettings';
 import { uploadAnimation } from '@/lib/animation/uploadAnimation';
 
@@ -14,7 +16,9 @@ const safeName = (value: string) => value.replace(/[^a-zA-Z0-9_-]+/g, '-').slice
 
 /** One editor/runtime for scene authoring, GIF/video export and canonical company versions. */
 export default function AnimationModule({ payload }: { payload?: Record<string, string> }) {
+  const wm=useWindowManager();
   const frame = useRef<HTMLIFrameElement>(null);
+  const sendToVideo=async()=>{if(!output||!payload?.videoProjectId||companyId!==payload.companyId)return;setBusy(true);try{const response=await fetch(`${videoEndpoint(companyId)}&id=${payload.videoProjectId}`);const state=await response.json();if(!response.ok)throw Error(state.error);const blob=await(await fetch(output.url)).blob();await uploadVideo(companyId,payload.videoProjectId,state.project.revision,'media',new File([blob],output.name,{type:output.mime}),setNotice);setNotice('Imported into Video Studio. Reopen the project to load the asset.');wm.open('video',{payload:{companyId,projectId:payload.videoProjectId}});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
   const pending = useRef<{ id: string; type: string; companyId: string } | null>(null);
   const activeCompany = useRef(payload?.companyId ?? '');
   const openedAsset = useRef('');
@@ -145,7 +149,7 @@ export default function AnimationModule({ payload }: { payload?: Record<string, 
         {report && <section className="mt-5 rounded-xl border border-border p-3 text-xs"><h3 className="font-semibold">Contact checks · {report.actor}</h3>{typeof report.duration === 'number' && <p>{report.duration.toFixed(2)} s</p>}{([['maximumFootError', 'Foot error'], ['maximumHandError', 'Hand error'], ['maximumAttachmentError', 'Socket drift']] as const).map(([key, label]) => typeof report[key] === 'number' && <p key={key}>{label}: {report[key]!.toFixed(3)} px</p>)}{report.phases?.map((p, i) => <p key={i}>Release {p.release.toFixed(2)} s → catch {p.catch.toFixed(2)} s</p>)}</section>}
       </aside>}
       <div className="relative flex min-h-[460px] min-w-0 flex-col overflow-auto">
-        {output && view === 'render' && <section className="border-b border-border bg-background-elevated p-3"><div className="flex flex-wrap items-center gap-3 text-xs"><strong>Latest export</strong><a href={output.url} download={output.name} className="ui-button-primary">Download {output.name}</a><span>{(output.bytes / 1024 / 1024).toFixed(2)} MB</span><button className="ui-button" onClick={() => { URL.revokeObjectURL(output.url); urls.current.delete(output.url); setOutput(null); }}>Dismiss preview</button></div>{output.mime.startsWith('image/') && /* eslint-disable @next/next/no-img-element -- Local blob GIF preview must remain animated. */ <img src={output.url} alt="Rendered animation preview" className="mt-3 max-h-64 max-w-full object-contain" />}{output.mime.startsWith('video/') && <video src={output.url} controls playsInline preload="metadata" className="mt-3 max-h-64 max-w-full" />}</section>}
+        {output && view === 'render' && <section className="border-b border-border bg-background-elevated p-3"><div className="flex flex-wrap items-center gap-3 text-xs"><strong>Latest export</strong>{payload?.videoProjectId&&companyId===payload.companyId&&<button className="ui-button-primary" disabled={busy} onClick={()=>void sendToVideo()}>Use in video</button>}<a href={output.url} download={output.name} className="ui-button-primary">Download {output.name}</a><span>{(output.bytes / 1024 / 1024).toFixed(2)} MB</span><button className="ui-button" onClick={() => { URL.revokeObjectURL(output.url); urls.current.delete(output.url); setOutput(null); }}>Dismiss preview</button></div>{output.mime.startsWith('image/') && /* eslint-disable @next/next/no-img-element -- Local blob GIF preview must remain animated. */ <img src={output.url} alt="Rendered animation preview" className="mt-3 max-h-64 max-w-full object-contain" />}{output.mime.startsWith('video/') && <video src={output.url} controls playsInline preload="metadata" className="mt-3 max-h-64 max-w-full" />}</section>}
         <iframe inert={busy && ['render', 'save', 'download-project'].includes(operation)} ref={frame} src="/animation-studio/index.html" title="Rigby2D animation editor" className="min-h-[460px] min-w-[760px] w-full flex-1 border-0 lg:min-w-0" sandbox="allow-scripts allow-same-origin allow-downloads allow-modals" />
         {busy && operation === 'render' && <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/70 p-4"><div className="rounded-xl border border-border bg-background-elevated p-5"><p className="text-sm">{notice}</p><button className="ui-button mt-3" onClick={() => send({ type: 'cancel' })}>Cancel operation</button></div></div>}
       </div>

@@ -5,6 +5,9 @@ const source = fs.readFileSync(path.join(root, 'src/components/os/modules/regist
 const entries = [...source.matchAll(/id: '([^']+)',[\s\S]*?title: '([^']+)',[\s\S]*?permissions: '([^']+)',([\s\S]*?)render:/g)].map(([, id, title, permission, rest]) => ({ id, title, permission, hidden: /launcherHidden: true/.test(rest) }));
 if (!entries.some(e => e.id === 'assistant')) throw new Error('Module registry format changed; update desktop catalog generation.');
 fs.writeFileSync(path.join(root, 'desktop/renderer/catalog.json'), JSON.stringify(entries, null, 2));
+const creativeTools = JSON.parse(fs.readFileSync(path.join(root, 'src/lib/creative/tools.json'), 'utf8'));
+if (creativeTools.some(tool => !entries.some(entry => entry.id === tool.moduleId))) throw new Error('A creative tool references an unregistered module.');
+fs.writeFileSync(path.join(root, 'desktop/renderer/creative-tools.json'), JSON.stringify(creativeTools, null, 2));
 require('./icons.cjs').icons().catch(error=>{console.error(error.message);process.exitCode=1;});
 
 // Native windows and the web app share one source of theme tokens.

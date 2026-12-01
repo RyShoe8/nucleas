@@ -1,3 +1,4 @@
+import {audioGenerationWorker,audioWorkerHealth} from './audioGeneration';
 import { readAfterNavigation } from './navigationRead';
 /**
  * Optional Playwright browser worker for cost-aware escalate browsing.
@@ -8,7 +9,7 @@ import { readAfterNavigation } from './navigationRead';
  * - PORT (default 8791)
  *
  * Run: npx tsx services/ai-runtime/browserWorker.ts
- * Requires: playwright (and browsers installed via `npx playwright install chromium`)
+ * Requires: playwright (and browsers installed via `npx playwright install chromium ffmpeg`)
  */
 
 import http from 'http';
@@ -42,6 +43,7 @@ import { cancelLogin, finishLogin, loginFrame, loginInput, startLogin, type Logi
 import { fillAdminForm, inspectAdminPage, postIntakeJson, type AdminSession, type FormField } from './adminForms';
 import { submitPublicListing } from './publicSubmission';
 import { publicSubmissionSchema } from '../../src/lib/submissions/publicForm';
+import {videoRenderWorker} from './videoRender';
 
 
 async function navigate(url: string, maxChars: number) {
@@ -296,10 +298,10 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts'] }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
         return;
       }
-      if (req.method !== 'POST' || !['/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? '')) {
+      if (!(req.method === 'GET' && req.url === '/audio/health') && (req.method !== 'POST' || !['/audio/generate','/audio/cancel','/video/render','/video/cancel','/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? ''))) {
         res.writeHead(404);
         res.end();
         return;
@@ -309,6 +311,19 @@ export function startBrowserWorkerServer() {
         res.writeHead(401);
         res.end();
         return;
+      }
+      if(req.url==='/audio/health'){
+        res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(await audioWorkerHealth()));return;
+      }
+      if(req.url==='/audio/generate'||req.url==='/audio/cancel'){
+        const input=JSON.parse(await readBody(req,4000));
+        const result=req.url==='/audio/generate'?audioGenerationWorker.start(input):{cancelled:audioGenerationWorker.cancel(typeof input.id==='string'?input.id:'')};
+        res.writeHead('busy'in result&&result.busy?409:202,{'Content-Type':'application/json'});res.end(JSON.stringify(result));return;
+      }
+      if(req.url==='/video/render'||req.url==='/video/cancel'){
+        const input=JSON.parse(await readBody(req,4000));
+        const result=req.url==='/video/render'?videoRenderWorker.start(input):{cancelled:videoRenderWorker.cancel(typeof input.id==='string'?input.id:'')};
+        res.writeHead('busy'in result&&result.busy?409:202,{'Content-Type':'application/json'});res.end(JSON.stringify(result));return;
       }
       if (req.url === '/signature/capture') {
         const concept = JSON.parse(await readBody(req, 16000));

@@ -4,6 +4,12 @@ import { PLAYBOOKS } from './teamPlaybooks';
 import { BRAND_VOICE_GUARD } from '@/lib/brandVoice/guard';
 
 describe('Content and Marketing ownership', () => {
+  it('routes video production to a specialist without changing existing assigned roles', () => {
+    expect(teamRoleFor({request:'Edit a video of our product'})).toBe('video');
+    expect(teamRoleFor({design:{skill:'video_production'}})).toBe('video');
+    expect(teamRoleFor({teamRole:'creative',request:'Video production'})).toBe('creative');
+    expect(TEAM.video.name).toBe('Video Creator');expect(PLAYBOOKS.video.craft).toContain(BRAND_VOICE_GUARD);
+  });
   it('routes unassigned writing to Content while retaining growth strategy in Marketing', () => {
     for (const skill of ['social_publish', 'social_media']) expect(teamRoleFor({ design: { skill } })).toBe('content');
     expect(teamRoleFor({ design: { category: 'content' } })).toBe('content');

@@ -12,6 +12,6 @@ export const CHARACTER_ART = Object.fromEntries(CHARACTER_BASES.map(role => [rol
 
 export function characterArt(role: TeamRole, _state: MemberState, walking = false): string | null {
     if (role === 'tester') return null;
-    const base = role === 'content' ? 'creative' : role;
+    const base = role === 'content' || role === 'video' ? 'creative' : role;
     return walking ? CHARACTER_ART[base].walking : CHARACTER_ART[base].idle;
 }

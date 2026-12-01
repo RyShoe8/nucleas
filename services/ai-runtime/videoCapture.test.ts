@@ -1,0 +1,11 @@
+import {it,expect,vi} from 'vitest';
+import {writeFile,access} from 'node:fs/promises';import path from 'node:path';
+import {captureCompanyPages} from './videoCapture';
+it('records only selected public pages, blocks writes and private/cross-origin navigation, and removes temporary footage',async()=>{
+ let folder='',file='';const close=vi.fn(async()=>{}),resource=vi.fn(async()=>({status:200,headers:{'content-type':'text/html'},body:Buffer.from('fixture')}));let handler:((r:never)=>Promise<void>)|undefined;
+ const launch=async()=>({close,newContext:async(options:{recordVideo:{dir:string}})=>{folder=options.recordVideo.dir;file=path.join(folder,'capture.webm');await writeFile(file,'captured video');return {routeWebSocket:async()=>{},route:async(_p:string,fn:typeof handler)=>{handler=fn;},newPage:async()=>({video:()=>({path:async()=>file}),goto:async()=>({status:()=>200}),waitForTimeout:async()=>{},evaluate:async()=>{}}),close:async()=>{}};}});
+ expect((await captureCompanyPages(['https://company.com/product'],new AbortController().signal,{launch:launch as never,resource})).toString()).toBe('captured video');expect(close).toHaveBeenCalledOnce();await expect(access(folder)).rejects.toThrow();
+ for(const [url,method,navigation] of [['https://company.com/submit','POST',true],['https://127.0.0.1/','GET',false],['https://unrelated.com/','GET',true]] as const){const abort=vi.fn(async()=>{});await handler!({request:()=>({url:()=>url,method:()=>method,isNavigationRequest:()=>navigation}),abort,fulfill:vi.fn()} as never);expect(abort).toHaveBeenCalledOnce();}expect(resource).not.toHaveBeenCalled();
+ const fulfill=vi.fn(async()=>{});await handler!({request:()=>({url:()=> 'https://cdn.company.com/font.woff2',method:()=> 'GET',isNavigationRequest:()=>false}),abort:vi.fn(),fulfill} as never);expect(resource).toHaveBeenCalledOnce();expect(fulfill).toHaveBeenCalledOnce();
+});
+it('rejects unsafe capture inputs before launching a browser',async()=>{const launch=vi.fn();await expect(captureCompanyPages(['http://localhost/'],new AbortController().signal,{launch})).rejects.toThrow();await expect(captureCompanyPages([],new AbortController().signal,{launch})).rejects.toThrow();expect(launch).not.toHaveBeenCalled();});

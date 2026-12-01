@@ -1,6 +1,7 @@
-export const TEAM_ROLES = ['design', 'creative', 'engineering', 'support', 'operations', 'tester', 'marketing', 'content'] as const;
+export const TEAM_ROLES = ['design', 'creative', 'engineering', 'support', 'operations', 'tester', 'marketing', 'content', 'video'] as const;
 export type TeamRole = typeof TEAM_ROLES[number];
 export const TEAM: Record<TeamRole, { name: string; remit: string; process: string; active: boolean }> = {
+  video: { name: 'Video Creator', remit: 'Turn approved footage, screen recordings and original motion assets into useful, polished company videos.', process: 'Plan from the company brief and approved Voice, inspect the actual footage, build an editable timeline, then check pacing, captions, audio, framing and source rights. Save a draft and rendered preview for human review before publication.', active: true },
   design: { name: 'Design', remit: 'UI and UX: make products clear, accessible and effortless to use.', process: 'Understand the user journey, inspect the existing interface, propose a coherent interaction, then verify accessibility and states.', active: true },
   creative: { name: 'Creative', remit: 'Create original images, logos and other finished brand assets.', process: 'Read the approved brand and references, develop a specific visual brief, create the asset using available tools, then inspect it against the brief.', active: true },
   engineering: { name: 'Engineering', remit: 'Code, architecture and reliable product delivery.', process: 'Inspect existing code and decisions, plan a bounded change, delegate focused coding tasks, then run relevant checks and review the actual diff.', active: true },
@@ -15,6 +16,9 @@ export const TEAM: Record<TeamRole, { name: string; remit: string; process: stri
 export function teamRoleFor(job: { teamRole?: string | null; request?: string; design?: unknown }): TeamRole {
   if (TEAM_ROLES.includes(job.teamRole as TeamRole) && job.teamRole !== 'tester') return job.teamRole as TeamRole;
   const d = job.design && typeof job.design === 'object' ? job.design as { skill?: string; title?: string; category?: string } : {};
+  if (d.skill === 'video_production') return 'video';
+  const videoRequest = `${d.title ?? ''} ${job.request ?? ''}`;
+  if (/\b(video production|edit (?:a |the )?video|gameplay (?:video|trailer)|video (?:editing|bumper|trailer)|create (?:a |the )?video)\b/i.test(videoRequest)) return 'video';
   if (['casino_discovery', 'signature_outreach', 'marketing_plan', 'seo_brief', 'brand_voice', 'link_building', 'property_overview'].includes(d.skill ?? '')) return 'marketing';
   if (d.category === 'content' || ['social_publish', 'social_media'].includes(d.skill ?? '')) return 'content';
   const text = `${d.title ?? ''} ${job.request ?? ''}`.toLowerCase();

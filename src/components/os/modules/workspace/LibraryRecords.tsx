@@ -5,6 +5,7 @@ import CompanyEvidence from './CompanyEvidence';
 import type { TeamBoardView } from '@/lib/companies/teamBoard';
 import type { libraryAsset } from '@/lib/assets/library';
 import { editorForAsset } from '@/lib/creative/editors';
+import { CREATIVE_TOOLS } from '@/lib/creative/tools';
 
 type Library = { assets: ReturnType<typeof libraryAsset>[]; board: TeamBoardView; canManage?: boolean };
 const safeLink = (url?: string) => url && /^https?:\/\//i.test(url) ? url : undefined;
@@ -49,7 +50,7 @@ export default function LibraryRecords({ companyId }: { companyId: string }) {
                         <div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0 break-words">{a.name}</strong><span className="text-xs text-text-secondary">{a.type}</span></div>
                         {a.description && <p className="break-words text-sm text-text-secondary">{a.description}</p>}
                         <div className="flex flex-wrap gap-2">
-                            {editor && <button className="ui-button" onClick={() => wm.open(editor.moduleId, { payload: editor.payload })}>Edit in Animation Studio</button>}
+                            {editor && <button className="ui-button" onClick={() => wm.open(editor.moduleId, { payload: editor.payload })}>Edit in {CREATIVE_TOOLS.find(tool=>tool.moduleId===editor.moduleId)?.title??'Studio'}</button>}
                             {a.hasFile && <a className="ui-button" href={`/api/assets/${a.id}/content?download=1`} download>Download</a>}
                             {safeLink(a.url) && <a className="ui-button" href={safeLink(a.url)} target="_blank" rel="noreferrer">Open source ↗</a>}
                         </div>

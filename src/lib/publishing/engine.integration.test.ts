@@ -25,7 +25,7 @@ import { sendEmail } from '@/lib/services/email';
 import { WatchItem } from '@/lib/models/Watch';
 import type { AdminBrowser } from './admin';
 import { PublishError } from './publishers';
-import { queueExistingAdminItem, refillAdminDelivery, editDelivery, markPosted, postDeliveryNow, publishingView, recoverStuckDeliveries, releaseHeldPosts, runPublishing, skipDelivery, takeBaseline, type PublishDeps } from './engine';
+import { queueExistingAdminItem, refillAdminDelivery, editDelivery, markPosted, postDeliveryNow, publishingView, recoverStuckDeliveries, releaseHeldPosts, removeSkippedDelivery, runPublishing, skipDelivery, takeBaseline, type PublishDeps } from './engine';
 import type { PublishingConfig } from './config';
 import { redditDealBlock } from './redditDeals';
 
@@ -108,6 +108,51 @@ beforeEach(async () => {
 });
 
 describe('publishing jobs', () => {
+  it('keeps uncertain video deliveries editable without reopening automatic posting, and completes work after reconciliation', async () => {
+    const saved = await newJob();
+    const source = { type: 'video', projectId: String(saved._id), noun: 'approved video' };
+    await Job.updateOne({_id:saved._id},{$set:{status:'ready','publishing.source':source}});
+    const job = (await Job.findById(saved._id).lean())!;
+    const item = await PublishItem.create({organizationId:org,companyId,jobId:job._id,key:'video:reviewed',status:'processed'});
+    const cards = await PublishDelivery.create(['facebook','reddit'].map(platform=>({organizationId:org,companyId,jobId:job._id,itemId:item._id,platform,videoFileId:new Types.ObjectId(),mode:'manual',status:'failed',body:'Reviewed video copy',error:'Check the destination before retrying.'})));
+    expect(await editDelivery(job,String(cards[0]._id),{body:'Updated copy for the approved video.'})).toEqual({ok:true});
+    expect((await PublishDelivery.findById(cards[0]._id))?.status).toBe('failed');
+    expect(await postDeliveryNow(job,String(cards[0]._id),String(userId),deps())).toMatchObject({ok:false});
+    expect(await markPosted(job,String(cards[0]._id),String(userId),'https://www.facebook.com/confirmed',deps())).toEqual({ok:true});
+    expect((await Job.findById(job._id))?.status).toBe('ready');
+    expect(await skipDelivery(job,String(cards[1]._id),String(userId),deps())).toEqual({ok:true});
+    expect((await Job.findById(job._id))?.status).toBe('done');
+    expect(published).toHaveLength(0);
+  });
+  it('removes only skipped cards, preserves duplicate prevention, and hides old direct links', async () => {
+    const job = await newJob();
+    await takeBaseline(job.toObject(), deps());
+    pages.push('factorio');
+    const current = (await Job.findById(job._id).lean())!;
+    await runPublishing(await newRun(job._id, false), 'owner', current, deps());
+    const card = (await PublishDelivery.findOne({ platform: 'facebook' }).lean())!;
+    expect(await removeSkippedDelivery(current, String(card._id), String(userId))).toMatchObject({ ok: false, status: 409 });
+    expect(await skipDelivery(current, String(card._id), String(userId), deps())).toEqual({ ok: true });
+    expect(await removeSkippedDelivery({ ...current, organizationId: new Types.ObjectId() }, String(card._id), String(userId))).toMatchObject({ ok: false });
+    expect(await removeSkippedDelivery(current, String(card._id), String(userId))).toEqual({ ok: true });
+    expect(await removeSkippedDelivery(current, String(card._id), String(userId))).toEqual({ ok: true });
+    const view = (await publishingView(current, String(card._id)))!;
+    expect([...view.ready, ...view.recent].some(d => d.id === String(card._id))).toBe(false);
+    expect(await PublishDelivery.findById(card._id).lean()).toMatchObject({ status: 'skipped', dismissedByUserId: userId });
+    await runPublishing(await newRun(job._id, false), 'owner', current, deps());
+    expect(await PublishDelivery.countDocuments({ itemId: card.itemId, platform: 'facebook' })).toBe(1);
+    expect(published).toEqual([]);
+  });
+  it('loads an older completed notification into history while keeping its Reddit draft actionable', async () => {
+    const job = await newJob();
+    const item = await PublishItem.create({ organizationId: org, companyId, jobId: job._id, key: 'roundup:week', status: 'processed', title: 'Game Nights This Week' });
+    const posts = await PublishDelivery.insertMany(Array.from({ length: 15 }, (_, i) => ({ organizationId: org, companyId, jobId: job._id, itemId: new Types.ObjectId(), platform: 'facebook', mode: 'auto', status: 'posted', body: 'Posted schedule', updatedAt: new Date(100000 + i * 1000) })));
+    const reddit = await PublishDelivery.create({ organizationId: org, companyId, jobId: job._id, itemId: item._id, platform: 'reddit', mode: 'manual', status: 'ready', body: 'Manual schedule', title: 'Game Nights This Week' });
+    const view = (await publishingView(job, String(posts[0]._id)))!;
+    expect(view.ready.map(d => d.id)).toContain(String(reddit._id));
+    expect(view.ready.map(d => d.id)).not.toContain(String(posts[0]._id));
+    expect(view.recent.map(d => d.id)).toContain(String(posts[0]._id));
+  });
   it('opens an older delivery from a notification while retaining its job scope',async()=>{
     const job=await newJob(),itemId=new Types.ObjectId();
     const deliveries=await PublishDelivery.insertMany(Array.from({length:35},(_,i)=>({organizationId:org,companyId,jobId:job._id,itemId:new Types.ObjectId(),platform:'facebook',mode:'manual',status:'ready',body:`Post ${i}`,createdAt:new Date(100000+i*1000)})));

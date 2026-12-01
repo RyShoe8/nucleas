@@ -7,6 +7,10 @@ const outDir = join(root, 'public', 'ffmpeg');
 
 const coreCopies = [
   {
+    from: join(root, 'node_modules', '@ffmpeg', 'core', 'dist', 'esm', 'ffmpeg-core.js'),
+    to: join(outDir, 'ffmpeg-core-esm.js'),
+  },
+  {
     from: join(root, 'node_modules', '@ffmpeg', 'core', 'dist', 'umd', 'ffmpeg-core.js'),
     to: join(outDir, 'ffmpeg-core.js'),
   },

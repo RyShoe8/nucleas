@@ -8,6 +8,7 @@ import { useWindowManager } from '@/hooks/os/useWindowManager';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { useRecordingUpload } from '@/hooks/useRecordingUpload';
 import { setActiveCapture } from '@/lib/os/activeCapture';
+import {CREATIVE_TOOLS} from '@/lib/creative/tools';
 import RecentCaptures from './workspace/RecentCaptures';
 
 type Tool = 'screenshot' | 'recording' | 'recent';
@@ -25,7 +26,11 @@ export default function ToolsModule({ payload, windowId = 'tools' }: Partial<Mod
     const recordingActive = recording.isBusy || recording.isNaming;
     useEffect(() => { setActiveCapture(windowId, recordingActive); }, [windowId, recordingActive]);
     useEffect(() => () => setActiveCapture(windowId, false), [windowId]);
-    const [active, setActive] = useState<Tool>(payload?.tool === 'recording' || payload?.tool === 'recent' ? payload.tool : 'screenshot');
+    const requested:Tool=payload?.tool==='recording'||payload?.tool==='recent'?payload.tool:'screenshot';
+    const [choice,setChoice]=useState({requested,active:requested});
+    if(choice.requested!==requested)setChoice({requested,active:requested});
+    const active=choice.requested===requested?choice.active:requested;
+    const setActive=(active:Tool)=>setChoice({requested,active});
     const [projects, setProjects] = useState<IProject[]>([]);
     const [projectError, setProjectError] = useState<string | null>(null);
 
@@ -49,11 +54,13 @@ export default function ToolsModule({ payload, windowId = 'tools' }: Partial<Mod
                 <div>
                     <h2 className="text-base font-semibold">Tools</h2>
                     <p className="mt-1 text-xs text-text-secondary">
-                        Capture, create and animate media for your companies.
+                        Open an editor directly, generate media, or capture your screen. No work assignment required.
                     </p>
-                    <div className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Animation tools">
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2" aria-label="Creative tools">
+                        {CREATIVE_TOOLS.map(tool=><button key={tool.id} type="button" onClick={()=>wm.open(tool.moduleId,{payload:{...tool.payload,...(payload?.companyId?{companyId:payload.companyId}:{})}})} className="rounded-xl border border-border bg-background-elevated p-4 text-left hover:border-primary focus-visible:outline-primary"><span className="block font-semibold">{tool.title}</span><span className="mt-1 block text-xs text-text-secondary">{tool.detail}</span></button>)}
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Animation shortcuts">
                         {[
-                            { tool: 'create', title: 'Animation Studio', detail: 'Create with your own artwork, rigs, layers and keyframes.' },
                             { tool: 'gif', title: 'GIF & video', detail: 'Export animations with dimensions, timing and transparency controls.' },
                             { tool: 'examples', title: 'Scene examples', detail: 'Explore Hyperdisc’s editable choreography and contact tools.' },
                         ].map(({ tool, title, detail }) => <button key={tool} type="button" onClick={() => wm.open('animation', { payload: { tool, ...(payload?.companyId ? { companyId: payload.companyId } : {}) } })} className="rounded-xl border border-border bg-background-elevated p-3 text-left hover:border-primary"><span className="block text-sm font-medium">{title}</span><span className="mt-1 block text-xs text-text-secondary">{detail}</span></button>)}
@@ -61,7 +68,7 @@ export default function ToolsModule({ payload, windowId = 'tools' }: Partial<Mod
                 </div>
 
                 <div>{recordingActive && <button className="ui-button-primary" onClick={() => setActive('recording')}>● Recording · {recording.elapsedLabel} · Show controls</button>}</div>
-                <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Capture tools">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="tablist" aria-label="Capture tools">
                     {TOOLS.map((tool) => (
                         <button
                             key={tool.id}

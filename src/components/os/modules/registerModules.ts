@@ -24,6 +24,8 @@ const MailModule = dynamic(() => import('./MailModule'));
 const BrandVoiceModule = dynamic(() => import('./BrandVoiceModule'));
 const ContentModule = dynamic(() => import('./ContentModule'));
 const AnimationModule = dynamic(() => import('./AnimationModule'));
+const AudioModule = dynamic(() => import('./AudioModule'));
+const VideoModule = dynamic(() => import('./VideoModule'));
 
 let registered = false;
 
@@ -248,11 +250,24 @@ export function registerOsModules(): void {
             render: (ctx) => createElement(AnimationModule, { payload: ctx.payload }),
         },
         {
+            id: 'video', title: 'Video Studio', icon: '🎬',
+            windowTitle: (payload) => payload?.editor==='effectcraft'?'Motion Graphics':'Video Studio',
+            defaultSize: { width: 1280, height: 850 }, minSize: { width: 360, height: 480 },
+            canPopout: true, permissions: 'member', launcherHidden: true,
+            render: (ctx) => createElement(VideoModule, { windowId: ctx.windowId, payload: ctx.payload }),
+        },
+        {
+            id: 'audio', title: 'Audio Studio', icon: '🎧',
+            defaultSize: { width: 980, height: 800 }, minSize: { width: 360, height: 420 },
+            canPopout: true, permissions: 'member', launcherHidden: true,
+            render: (ctx) => createElement(AudioModule, { windowId: ctx.windowId, payload: ctx.payload }),
+        },
+        {
             id: 'tools',
             title: 'Tools',
             icon: '🧰',
             defaultSize: { width: 680, height: 640 },
-            minSize: { width: 440, height: 420 },
+            minSize: { width: 340, height: 420 },
             canPopout: true,
             permissions: 'member',
             render: (ctx) => createElement(ToolsModule, ctx),

@@ -35,6 +35,14 @@
     {
       "path": "/api/cron/articles",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/video-renders",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/video-retention",
+      "schedule": "15 * * * *"
     }
   ]
 }

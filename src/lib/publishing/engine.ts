@@ -130,6 +130,7 @@ export function readConfig(job: { publishing?: unknown }): PublishingConfig | nu
 // ---------- Sources ----------
 
 async function listEntries(job: JobLike, config: PublishingConfig, deps: PublishDeps): Promise<SourceEntry[]> {
+  if(config.source.type==='video')return [];
   if (config.source.type === 'site') {
     if (config.source.roundup) {
       const roundup = await readEventRoundup(config.source, deps.fetcher);
@@ -168,6 +169,7 @@ export function dedupeKeyFor(fromEmail: string | undefined, deal: DealMetrics | 
 }
 
 async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEntry, deps: PublishDeps): Promise<ItemFacts> {
+  if(config.source.type==='video')throw Error('Video publications use their approved studio result.');
   if (config.source.type === 'site') {
     if (entry.roundup && config.source.roundup?.imageRequired && !config.image) throw new Error('Upload the required image before running this roundup.');
     if (entry.roundup) return { title: entry.title, ...entry.roundup, extra: [], link: entry.url, image: config.image?.url ?? null, images: [], video: null };
@@ -604,6 +606,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   };
   const config = readConfig(job);
   if (!config) return fail('This job’s publishing settings are missing. Archive it and set it up again.');
+  if(config.source.type==='video')return fail('This is a prepared video publication. Edit and post its existing cards; create another video in Video Studio.');
   const viewer = await loadCompanyViewer(String(job.createdByUserId));
   const profile = viewer ? await getCompanyProfile(viewer, String(job.companyId)) : null;
   if (!profile) return fail('The company is no longer accessible.');
@@ -942,6 +945,7 @@ async function redditEdits(delivery: { platform: string; title?: string | null; 
 export async function markPosted(job: JobLike, deliveryId: string, userId: string, postedUrl?: string, deps: PublishDeps = {}): Promise<DeliveryResult> {
   const result = await markPostedOnly(job, deliveryId, userId, postedUrl);
   if (result.ok) await afterReddit(job, deliveryId, userId, true, deps);
+  if (result.ok && readConfig(job)?.source.type === 'video') await (await import('@/lib/video/delivery')).finishVideoPublication(job._id,job.organizationId);
   return result;
 }
 
@@ -967,7 +971,7 @@ async function markPostedOnly(job: { _id: Types.ObjectId; organizationId: Types.
       return { ok: false, status: 400, error: 'That link does not look right. Paste the post’s https address, or leave it empty.' };
     }
   }
-  const candidate = await PublishDelivery.findOne({ ...filter, status: 'ready' }).lean();
+  const candidate = await PublishDelivery.findOne({ ...filter, $or:[{status:'ready'},{status:'failed',videoFileId:{$exists:true}}] }).lean();
   const dealProblem = candidate ? await deliveryDealProblem(candidate) : null;
   if (dealProblem) return { ok: false, status: 409, error: dealProblem };
   const config = readConfig((await Job.findById(job._id).select('publishing').lean()) ?? {});
@@ -976,22 +980,34 @@ async function markPostedOnly(job: { _id: Types.ObjectId; organizationId: Types.
     return withRedditDealLock(candidate, async (session): Promise<DeliveryResult> => {
       const blocked = await redditDealBlock(candidate, config.redditDealPolicy!.timezone, new Date(), session);
       if (blocked) return { ok: false, status: 409, error: blocked };
-      const done = await PublishDelivery.updateOne({ ...filter, status: 'ready' }, update, { session });
+      const done = await PublishDelivery.updateOne({ ...filter, $or:[{status:'ready'},{status:'failed',videoFileId:{$exists:true}}] }, update, { session });
       return done.modifiedCount ? { ok: true } : { ok: false, status: 409, error: 'Someone already handled this post.' };
     });
   }
-  const done = await PublishDelivery.updateOne({ ...filter, status: 'ready' }, update);
+  const done = await PublishDelivery.updateOne({ ...filter, $or:[{status:'ready'},{status:'failed',videoFileId:{$exists:true}}] }, update);
   return done.modifiedCount ? { ok: true } : { ok: false, status: 409, error: 'Someone already handled this post.' };
 }
 
 export async function skipDelivery(job: JobLike, deliveryId: string, userId: string, deps: PublishDeps = {}): Promise<DeliveryResult> {
   const filter = deliveryFilter(job, deliveryId);
   if (!filter) return { ok: false, status: 404, error: 'Post not found.' };
-  const done = await PublishDelivery.updateOne({ ...filter, status: 'ready' }, { $set: { status: 'skipped', postedByUserId: new Types.ObjectId(userId) }, $unset: { heldFor: '', holdUntil: '' } });
+  const done = await PublishDelivery.updateOne({ ...filter, $or:[{status:'ready'},{status:'failed',videoFileId:{$exists:true}}] }, { $set: { status: 'skipped', postedByUserId: new Types.ObjectId(userId) }, $unset: { heldFor: '', holdUntil: '' } });
   if (!done.modifiedCount) return { ok: false, status: 409, error: 'Someone already handled this post.' };
   // Skipping Reddit is not a reason to hold the others back.
   await afterReddit(job, deliveryId, userId, false, deps);
+  if (readConfig(job)?.source.type === 'video') await (await import('@/lib/video/delivery')).finishVideoPublication(job._id,job.organizationId);
   return { ok: true };
+}
+
+/** Remove skipped cards from history without deleting their deduplication records. */
+export async function removeSkippedDelivery(job: JobLike, deliveryId: string, userId: string): Promise<DeliveryResult> {
+  const filter = deliveryFilter(job, deliveryId);
+  if (!filter) return { ok: false, status: 404, error: 'Post not found.' };
+  const result = await PublishDelivery.updateOne({ ...filter, status: 'skipped', dismissedAt: { $exists: false } }, {
+    $set: { dismissedAt: new Date(), dismissedByUserId: new Types.ObjectId(userId) },
+  });
+  if (result.matchedCount || await PublishDelivery.exists({ ...filter, status: 'skipped', dismissedAt: { $exists: true } })) return { ok: true };
+  return { ok: false, status: 409, error: 'Only skipped results can be removed from history. Refresh to see its current status.' };
 }
 
 /** Edit a card's text before it is posted. */
@@ -1040,12 +1056,14 @@ export async function editDelivery(job: { _id: Types.ObjectId; organizationId: T
   if (body !== undefined) set.body = body.slice(0, 40000);
   if (change.title !== undefined) set.title = change.title.trim().slice(0, 300);
   if (!Object.keys(set).length) return { ok: false, status: 400, error: 'Nothing to change.' };
-  const delivery = await PublishDelivery.findOne({ ...filter, status: 'ready' }).select('title body updatedAt').lean();
+  // Editing copy does not authorize retrying a video whose delivery is uncertain.
+  const editable = { ...filter, $or: [{ status: 'ready' }, { status: 'failed', videoFileId: { $exists: true } }] };
+  const delivery = await PublishDelivery.findOne(editable).select('title body updatedAt').lean();
   if (!delivery) return { ok: false, status: 409, error: 'This post was already handled.' };
   const before = [delivery.title, delivery.body].filter(Boolean).join('\n');
   const after = [set.title ?? delivery.title, set.body ?? delivery.body].filter(Boolean).join('\n');
   const example = editorialExample(before, after);
-  const done = await PublishDelivery.updateOne({ ...filter, status: 'ready', updatedAt: delivery.updatedAt }, { $set: { ...set, ...(after !== before ? { editedByPerson: true } : {}), ...(example ? { voiceExample: example } : {}) } });
+  const done = await PublishDelivery.updateOne({ ...editable, updatedAt: delivery.updatedAt }, { $set: { ...set, ...(after !== before ? { editedByPerson: true } : {}), ...(example ? { voiceExample: example } : {}) } });
   return done.matchedCount ? { ok: true } : { ok: false, status: 409, error: 'This post changed. Refresh before editing again.' };
 }
 
@@ -1072,6 +1090,8 @@ export async function postDeliveryNow(job: JobLike, deliveryId: string, userId: 
     if (!sourceDeal || !(dealStrengthPct(sourceDeal) > socialConfig.minimumSocialValuePct / 100 + Number.EPSILON)) return { ok: false, status: 409, error: `This deal does not have confirmed value over ${socialConfig.minimumSocialValuePct}%; it cannot be posted to social.` };
   }
   if (!candidate) return { ok: false, status: 409, error: 'This post was already handled.' };
+  let videoInput:{videoUrl:string;videoBytes:number}|undefined;
+  if(candidate.videoFileId){try{const {videoPublishingFile}=await import('@/lib/video/delivery');const video=await videoPublishingFile(job.organizationId,job.companyId,candidate.videoFileId);videoInput={videoUrl:video.url,videoBytes:video.size};}catch(error){return {ok:false,status:409,error:error instanceof Error?error.message:'Video unavailable.'};}}
   const dealProblem = await deliveryDealProblem(candidate);
   if (dealProblem) return { ok: false, status: 409, error: dealProblem };
   // Finish read-only preparation before claiming or making an external change.
@@ -1093,15 +1113,16 @@ export async function postDeliveryNow(job: JobLike, deliveryId: string, userId: 
       ? await postToAdmin(job, config, delivery.values ?? {}, facts, { companyName: '', persona, subreddit: null }, deps.write ?? engineWriter(job), preparedDeps, delivery.valuesReviewed)
       : { ok: false, error: new PublishError('rejected', 'This job’s settings are missing.') };
   } else {
-    outcome = await postTo(job, delivery.platform, { ...postInput(delivery, item?.facts ?? {}, Boolean(socialConfig?.image || socialConfig?.taggedPosts)), taggedPost: Boolean(socialConfig?.taggedPosts) }, deps);
+    outcome = await postTo(job, delivery.platform, { ...postInput(delivery, item?.facts ?? {}, Boolean(socialConfig?.image || socialConfig?.taggedPosts)), ...videoInput,taggedPost: Boolean(socialConfig?.taggedPosts) }, deps);
   }
   const shot = outcome.screenshot ? { screenshot: outcome.screenshot } : {};
   if (outcome.ok) {
     await PublishDelivery.updateOne({ _id: delivery._id }, { $unset: { heldFor: '', holdUntil: '' } });
     await PublishDelivery.updateOne({ _id: delivery._id }, { $set: { status: 'posted', postedUrl: outcome.url, postedAt: new Date(), postedByUserId: new Types.ObjectId(userId), ...shot, ...(outcome.warning ? { error: outcome.warning } : {}) }, ...(outcome.warning ? {} : { $unset: { error: '' } }) });
+    if (videoInput) await (await import('@/lib/video/delivery')).finishVideoPublication(job._id,job.organizationId);
     return { ok: true };
   }
-  await PublishDelivery.updateOne({ _id: delivery._id }, { $set: { status: 'ready', error: `Could not ${delivery.platform === 'admin' ? 'add it' : 'post'} automatically: ${outcome.error.message}`.slice(0, 1000), ...shot } });
+  await PublishDelivery.updateOne({ _id: delivery._id }, { $set: { status: videoInput?'failed':'ready', error: `${videoInput?'Check the platform before retrying; this video may have been received. ':''}Could not ${delivery.platform === 'admin' ? 'add it' : 'post'} automatically: ${outcome.error.message}`.slice(0, 1000), ...shot } });
   return { ok: false, status: 409, error: outcome.error.message };
 }
 
@@ -1110,16 +1131,18 @@ export async function postDeliveryNow(job: JobLike, deliveryId: string, userId: 
  * ready cards with a warning to check the platform first, instead of being retried (which could double-post).
  */
 export async function recoverStuckDeliveries(now = new Date()): Promise<number> {
+  const video = await PublishDelivery.updateMany({status:'publishing',videoFileId:{$exists:true},updatedAt:{$lt:new Date(now.getTime()-15*60000)}},{$set:{status:'failed',error:'Posting stopped before confirmation. Check the platform and mark it posted if present. Automatic retries are blocked to prevent a duplicate video.'}});
   const result = await PublishDelivery.updateMany(
-    { status: 'publishing', updatedAt: { $lt: new Date(now.getTime() - 15 * 60_000) } },
+    { status: 'publishing',videoFileId:{$exists:false}, updatedAt: { $lt: new Date(now.getTime() - 15 * 60_000) } },
     { $set: { status: 'ready', error: 'Nucleas stopped while posting this. Check the platform first: it may already be live. If it is, mark it posted.' } }
   );
-  return result.modifiedCount ?? 0;
+  return (result.modifiedCount ?? 0)+(video.modifiedCount??0);
 }
 
 // ---------- Views ----------
 
 export interface DeliveryView {
+  videoDownload?:string;
   id: string;
   platform: PublishPlatform;
   status: 'ready' | 'publishing' | 'posted' | 'failed' | 'skipped';
@@ -1145,7 +1168,7 @@ export interface DeliveryView {
   screenshot: string | null;
 }
 
-type DeliveryLean = { organizationId: Types.ObjectId; companyId: Types.ObjectId; heldFor?: 'reddit'; holdUntil?: Date; researched?: ResearchedFact[]; _id: Types.ObjectId; itemId: Types.ObjectId; platform: string; status: DeliveryView['status']; title?: string; body: string; link?: string; assets?: { kind: 'image' | 'video'; url: string }[]; postedUrl?: string; postedAt?: Date; error?: string; createdAt: Date; values?: Record<string, string | boolean>; screenshot?: string };
+type DeliveryLean = { videoFileId?:Types.ObjectId; organizationId: Types.ObjectId; companyId: Types.ObjectId; heldFor?: 'reddit'; holdUntil?: Date; researched?: ResearchedFact[]; _id: Types.ObjectId; itemId: Types.ObjectId; platform: string; status: DeliveryView['status']; title?: string; body: string; link?: string; assets?: { kind: 'image' | 'video'; url: string }[]; postedUrl?: string; postedAt?: Date; error?: string; createdAt: Date; values?: Record<string, string | boolean>; screenshot?: string };
 
 export interface PublishingView {
   image?: PublishingConfig['image'];
@@ -1169,15 +1192,18 @@ export async function publishingView(job: { _id: Types.ObjectId; publishing?: un
   const config = readConfig(job);
   if (!config) return null;
   const [ready, recent, postedThisWeek] = await Promise.all([
-    PublishDelivery.find({ jobId: job._id, status: { $in: ['ready', 'publishing'] } }).select('+screenshot').sort({ createdAt: -1 }).limit(30).lean<DeliveryLean[]>(),
-    PublishDelivery.find({ jobId: job._id, status: { $in: ['posted', 'skipped', 'failed'] } }).sort({ updatedAt: -1 }).limit(10).lean<DeliveryLean[]>(),
+    PublishDelivery.find({ jobId: job._id, dismissedAt: { $exists: false }, $or:[{status:{$in:['ready','publishing']}},{status:'failed',videoFileId:{$exists:true}}] }).select('+screenshot').sort({ createdAt: -1 }).limit(30).lean<DeliveryLean[]>(),
+    PublishDelivery.find({ jobId: job._id, dismissedAt: { $exists: false }, status: { $in: ['posted', 'skipped', 'failed'] } }).sort({ updatedAt: -1 }).limit(10).lean<DeliveryLean[]>(),
     PublishDelivery.countDocuments({ jobId: job._id, status: 'posted', postedAt: { $gte: new Date(Date.now() - 7 * 86_400_000) } }),
   ]);
   // A notification can point to an outstanding post beyond the normal history window.
   // Keep the job scope and all publishing policy checks when bringing it into view.
   if(focusId&&Types.ObjectId.isValid(focusId)&&!ready.some(d=>String(d._id)===focusId)){
-    const focus=await PublishDelivery.findOne({_id:new Types.ObjectId(focusId),jobId:job._id,status:{$in:['ready','failed']}}).select('+screenshot').lean<DeliveryLean>();
-    if(focus)ready.unshift(focus);
+    const focus=await PublishDelivery.findOne({_id:new Types.ObjectId(focusId),jobId:job._id,dismissedAt:{$exists:false}}).select('+screenshot').lean<DeliveryLean>();
+    if(focus) {
+      if(['posted','skipped'].includes(focus.status)) { if(!recent.some(d=>String(d._id)===focusId)) recent.unshift(focus); }
+      else ready.unshift(focus);
+    }
   }
   const items = new Map(
     (await PublishItem.find({ _id: { $in: [...ready, ...recent].map((d) => d.itemId) } }).select('title').lean<{ _id: Types.ObjectId; title?: string }[]>()).map((i) => [String(i._id), i.title ?? ''])
@@ -1191,6 +1217,7 @@ export async function publishingView(job: { _id: Types.ObjectId; publishing?: un
     body: d.body,
     link: d.link ?? null,
     assets: d.assets ?? [],
+    ...(d.videoFileId?{videoDownload:`/api/os/video-projects?companyId=${d.companyId}&fileId=${d.videoFileId}&download=1`}:{}),
     postedUrl: d.postedUrl ?? null,
     postedAt: d.postedAt?.toISOString() ?? null,
     error: d.error ?? null,

@@ -6,6 +6,18 @@ import { platformsNamed, recognizeRequest, wantsMailbox } from './setup';
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 describe('Bluesky', () => {
+  it('uploads approved video bytes and creates a native video embed rather than a link',async()=>{
+    const calls:{url:string;init?:RequestInit}[]=[];
+    const fetcher=vi.fn(async(url:string,init?:RequestInit)=>{calls.push({url,init});if(url.endsWith('createSession'))return json(200,{accessJwt:'test',did:'did:plc:video',handle:'company.bsky.social'});if(url.includes('s3.rogly.net'))return new Response(new Uint8Array([1,2,3]));if(url.endsWith('uploadBlob'))return json(200,{blob:{$type:'blob',ref:{$link:'video-blob'},mimeType:'video/mp4',size:3}});if(url.endsWith('createRecord'))return json(200,{uri:'at://did:plc:video/app.bsky.feed.post/123'});throw Error(url);});
+    expect(await publishToBluesky('company:test',{text:'Our approved demo',link:null,videoUrl:'https://s3.rogly.net/playbound/nucleas/creative/organizations/org/movie.mp4',videoBytes:3},fetcher)).toMatchObject({url:expect.stringContaining('/post/123')});
+    const record=JSON.parse(String(calls.find(c=>c.url.endsWith('createRecord'))?.init?.body));expect(record.record.embed.$type).toBe('app.bsky.embed.video');expect(calls.find(c=>c.url.endsWith('uploadBlob'))?.init?.body).toBeInstanceOf(ReadableStream);
+  });
+  it('uses the Facebook video endpoint and keeps provider rejection visible',async()=>{
+    const fetcher=vi.fn().mockResolvedValue(json(200,{id:'video-123'}));
+    expect(await publishToFacebook('page-test',{text:'Our approved demo',link:null,videoUrl:'https://s3.rogly.net/playbound/nucleas/creative/organizations/org/movie.mp4'},fetcher)).toEqual({url:'https://www.facebook.com/video-123'});
+    expect(fetcher.mock.calls[0][0]).toContain('/me/videos');expect(new URLSearchParams(fetcher.mock.calls[0][1].body).get('file_url')).toContain('movie.mp4');
+    fetcher.mockResolvedValue(json(403,{error:{code:200,message:'Missing permission'}}));await expect(publishToFacebook('page-test',{text:'Demo',link:null,videoUrl:'https://s3.rogly.net/playbound/nucleas/creative/organizations/org/movie.mp4'},fetcher)).rejects.toThrow();
+  });
   it('marks links and hashtags with UTF-8 byte offsets', () => {
     const text = 'Co-op 🎮 is back https://playbound.club/g #Gaming #42';
     const facets = blueskyFacets(text);

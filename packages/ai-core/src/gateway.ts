@@ -558,10 +558,10 @@ export async function invokeModel(
       signal: controller.signal,
       headers: native ? anthropicHeaders(config.bearerToken) : { 'Content-Type': 'application/json', Authorization: `Bearer ${config.bearerToken}` },
       body: JSON.stringify(native
-        ? anthropicRequestBody({ model: config.model, messages: input.messages, maxOutputTokens: input.maxOutputTokens, responseFormat: input.responseFormat, stream: config.stream })
+        ? anthropicRequestBody({ model: config.model, messages: input.messages, images:input.images, maxOutputTokens: input.maxOutputTokens, responseFormat: input.responseFormat, stream: config.stream })
         : {
             model: config.model,
-            messages: input.messages,
+            messages: input.messages.map((m,i)=>input.images?.length&&i===input.messages.length-1&&m.role==='user'?{...m,content:[{type:'text',text:m.content},...input.images.map(url=>({type:'image_url',image_url:{url}}))]}:m),
             ...completionLimitBody(config.model, input.maxOutputTokens),
             ...responseFormatBody(input.responseFormat),
             ...streamBody(config),

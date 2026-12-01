@@ -34,7 +34,7 @@ export function middleware(request: NextRequest) {
   // Installers and update metadata must be reachable before a desktop session exists.
   if (pathname === '/desktop/download' || pathname.startsWith('/desktop/releases/windows/')) return NextResponse.next();
   // Self-hosted animation editor and public office art must retain the parent's origin.
-  if (pathname.startsWith('/animation-studio/') || pathname.startsWith('/office/')) return NextResponse.next();
+  if (pathname.startsWith('/animation-studio/') || pathname.startsWith('/video-studio/') || pathname.startsWith('/ffmpeg/') || pathname.startsWith('/office/')) return NextResponse.next();
   // The main domain is now the OS entry point. Keep API/auth callbacks on their
   // original origin, but send old OS bookmarks to the canonical application.
   if (isOsHost && (pathname === '/' || pathname === '/os' || pathname === '/os/')) {
@@ -52,6 +52,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
   const isPropertyWorkerCallback = pathname.startsWith('/api/internal/property-overviews/');
+  // Per-run bearer tokens are verified in these callbacks; workers have no browser session.
+  const isCreativeWorkerCallback = /^\/api\/internal\/(video-renders|audio-generations)\/[a-f0-9]{24}$/.test(pathname);
 
   // Global API Rate Limiting (Edge Memory)
   if (pathname.startsWith('/api/') && !isPropertyWorkerCallback) {
@@ -140,7 +142,7 @@ export function middleware(request: NextRequest) {
   }
 
   // The VPS worker authenticates these long-running crawl callbacks with its dedicated bearer token.
-  if (isPropertyWorkerCallback) {
+  if (isPropertyWorkerCallback || isCreativeWorkerCallback) {
     return NextResponse.next();
   }
 

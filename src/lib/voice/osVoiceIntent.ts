@@ -2,8 +2,8 @@ import type { ParsedIntent } from './IntentParser';
 import type { WorkspaceIntentContextPayload } from './workspaceIntentContext';
 
 export type OsVoiceScope = { moduleId?: string; companyId?: string; companyName?: string; section?: string };
-const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'mail']);
-const destinations: Record<string, { moduleId: string; section?: string; tool?: string; create?: string }> = {
+const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'mail', 'video', 'audio', 'animation']);
+const destinations: Record<string, { moduleId: string; section?: string; tool?: string; create?: string; editor?: string }> = {
     office: { moduleId: 'office' }, home: { moduleId: 'office' }, companies: { moduleId: 'companies' },
     work: { moduleId: 'work' }, jobs: { moduleId: 'work' }, responsibilities: { moduleId: 'work' },
     inbox: { moduleId: 'attention' }, notifications: { moduleId: 'attention' }, approvals: { moduleId: 'attention' },
@@ -18,6 +18,10 @@ const destinations: Record<string, { moduleId: string; section?: string; tool?: 
     marketing: { moduleId: 'marketing' }, growth: { moduleId: 'growth' }, content: { moduleId: 'content' },
     'brand voice': { moduleId: 'brand-voice' }, building: { moduleId: 'building' }, code: { moduleId: 'building' },
     mail: { moduleId: 'mail' }, 'animation studio': { moduleId: 'animation' },
+    'video studio': { moduleId: 'video' }, 'video editor': { moduleId: 'video' }, 'video creator': { moduleId: 'video' },
+    filmcraft: { moduleId: 'video', editor: 'filmcraft' },
+    'motion graphics': { moduleId: 'video', editor: 'effectcraft' }, effectcraft: { moduleId: 'video', editor: 'effectcraft' },
+    'audio studio': { moduleId: 'audio' }, 'audio editor': { moduleId: 'audio' },
     'ai budgets': { moduleId: 'ai-budgets' }, 'ai spend': { moduleId: 'ai-spend' }, 'ai engine': { moduleId: 'ai-routing' },
     'give work': { moduleId: 'work', create: '1' },
 };
@@ -92,6 +96,7 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
         ...(moduleId === 'work' && s.create === '1' ? { create: '1' } : {}),
         ...(moduleId === 'tools' && ['screenshot', 'recording', 'recent'].includes(s.tool) ? { tool: s.tool } : {}),
+        ...(moduleId === 'video' && ['filmcraft', 'effectcraft'].includes(s.editor) ? { editor: s.editor } : {}),
     });
     return { success: true, message: `Opened ${companyScoped && company ? company.name + ' · ' : ''}${s.section || s.tool || moduleId}.` };
 }

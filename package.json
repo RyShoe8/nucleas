@@ -5,7 +5,7 @@
   "scripts": {
     "animation:build": "npm --prefix vendor/rigby ci --omit=dev --ignore-scripts --no-audit --no-fund && vite build --config scripts/rigby-vite.config.mjs",
     "animation:cli": "node vendor/rigby/bin/rigby.js",
-    "prebuild": "npm run animation:build",
+    "prebuild": "node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -21,7 +21,8 @@
     "postinstall": "node scripts/copy-ffmpeg-core.mjs",
     "desktop:dev": "npm --prefix desktop start",
     "desktop:build": "npm --prefix desktop run dist",
-    "desktop:test": "npm --prefix desktop test"
+    "desktop:test": "npm --prefix desktop test",
+    "video:prepare": "node scripts/prepare-video-engines.mjs && node scripts/build-video-host.mjs"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
@@ -39,6 +40,8 @@
     "@vercel/blob": "^2.4.0",
     "bcryptjs": "^2.4.3",
     "billing-engine": "file:./packages/billing-engine",
+    "fflate": "^0.8.2",
+    "hash-wasm": "^4.12.0",
     "jose": "^5.0.0",
     "mongoose": "^8.0.0",
     "next": "^16.2.9",
@@ -63,6 +66,7 @@
     "@types/turndown": "^5.0.6",
     "autoprefixer": "^10.4.20",
     "babel-plugin-react-compiler": "1.0.0",
+    "esbuild": "0.27.7",
     "eslint": "^9",
     "eslint-config-next": "^16.2.9",
     "mongodb-memory-server-core": "^11.2.0",
@@ -71,7 +75,7 @@
     "tailwindcss": "^3.4.17",
     "tsx": "^4.20.3",
     "typescript": "^5",
-    "vitest": "^3.2.4",
-    "vite": "7.3.5"
+    "vite": "7.3.5",
+    "vitest": "^3.2.4"
   }
 }

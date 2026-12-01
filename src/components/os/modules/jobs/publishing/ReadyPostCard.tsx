@@ -14,7 +14,7 @@ function openUrl(delivery: DeliveryView, subreddit: string | null): string | nul
     if (delivery.platform === 'reddit') {
         if (!subreddit) return null;
         const url = new URL(`https://www.reddit.com/r/${subreddit}/submit`);
-        url.searchParams.set('type', 'TEXT');
+        url.searchParams.set('type', delivery.videoDownload?'VIDEO':'TEXT');
         if (delivery.title) url.searchParams.set('title', delivery.title);
         if (delivery.body.length < 6000) url.searchParams.set('text', delivery.body);
         return url.toString();
@@ -190,7 +190,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 </div>
             )}
 
-            {images.length || video ? (
+            {delivery.videoDownload&&<div className="space-y-2 text-xs"><a className="ui-button" href={delivery.videoDownload} target="_blank" rel="noreferrer">Download approved video</a><p>Upload this video with the reviewed copy below. Mark it posted after the platform confirms it.</p></div>}{images.length || video ? (
                 <div className="flex flex-wrap items-end gap-2">
                     {images.map((image) => (
                         <a key={image.url} href={`/api/os/jobs/${jobId}/asset?url=${encodeURIComponent(image.url)}`} className="group block" title="Download image">

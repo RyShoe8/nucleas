@@ -13,6 +13,12 @@ describe('OS voice and palette share workspace routing', () => {
         ['open office', 'office', {}], ['show me all jobs', 'work', {}], ['open inbox', 'attention', { companyId: 'hearth' }],
         ['open screenshot', 'tools', { tool: 'screenshot' }], ['open screen recorder', 'tools', { tool: 'recording' }],
         ['open recent captures', 'tools', { tool: 'recent' }], ['open marketing', 'marketing', { companyId: 'hearth' }],
+        ['open video studio', 'video', { companyId: 'hearth' }],
+        ['open audio studio', 'audio', { companyId: 'hearth' }],
+        ['open audio editor for Playbound', 'audio', { companyId: 'playbound' }],
+        ['open motion graphics', 'video', { companyId: 'hearth', editor: 'effectcraft' }],
+        ['open EffectCraft for PlayBound', 'video', { companyId: 'playbound', editor: 'effectcraft' }],
+        ['open FilmCraft', 'video', { companyId: 'hearth', editor: 'filmcraft' }],
         ['open brand voice', 'brand-voice', { companyId: 'hearth' }], ['give work', 'work', { create: '1', companyId: 'hearth' }],
         ['open library', 'company', { section: 'library', companyId: 'hearth' }], ['open connections', 'company', { section: 'connections' }],
     ])('%s opens the intended workspace', async (text, module, payload) => {

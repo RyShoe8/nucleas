@@ -293,6 +293,7 @@ async function resolveExamples(raw: Partial<Record<PublishPlatform, string>>, fe
 }
 
 async function checkSource(viewer: CompanyViewer, companyId: string, source: PublishSource): Promise<string | null> {
+  if(source.type==='video')return 'Prepare approved videos from Video Studio.';
   if (source.type === 'mailbox') {
     const watch = await ContentWatch.exists({ _id: new Types.ObjectId(source.watchId), organizationId: viewer.organizationId, companyId: new Types.ObjectId(companyId) });
     return watch ? null : 'That inbox watch is not available for this company.';
@@ -337,6 +338,7 @@ export async function createPublishingJob(viewer: CompanyViewer, raw: unknown, d
     })();
     if (!origin || new URL(admin.baseUrl).origin !== origin || !sameSite(admin.formUrl) || !sameSite(admin.listUrl)) return { ok: false, status: 400, error: 'That form is not on the company’s admin site.' };
   }
+  if(input.source.type==='video')return {ok:false,status:400,error:'Prepare approved videos from Video Studio.'};
   const sameSource = input.source.type === 'site' ? { 'publishing.source.feedUrl': input.source.feedUrl, 'publishing.source.pathPrefix': input.source.pathPrefix } : { 'publishing.source.watchId': input.source.watchId };
   if (await Job.exists({ organizationId: viewer.organizationId, companyId: new Types.ObjectId(input.companyId), 'design.skill': 'social_publish', status: { $nin: ['rejected', 'archived', 'done'] }, 'publishing.admin': { $exists: Boolean(admin) }, ...sameSource })) {
     return { ok: false, status: 409, error: `${profile.name} already has a job ${admin ? 'adding' : 'posting'} these ${input.source.noun}s. Open it to change its settings.` };

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, sourceLabel, type PublishPlatform } from '@/lib/publishing/config';
 import type { JobRunView, JobView } from '../JobPrimitives';
 import ReadyPostCard from './ReadyPostCard';
+import RemoveWorkResult from '../RemoveWorkResult';
 import { postJobAction as post } from '../jobApi';
 import RotationEditor from './RotationEditor';
 import { manualPostText } from '@/lib/publishing/compose';
@@ -101,7 +102,7 @@ function Settings({ job, onChange }: { job: JobView; onChange: (j: JobView) => v
         () =>
             platformsFor(view).map((platform) => {
                 const current = view.channels.find((c) => c.platform === platform);
-                const manualOnly = MANUAL_ONLY.includes(platform);
+                const manualOnly = view.source.type === 'video' || MANUAL_ONLY.includes(platform);
                 return { platform, selected: Boolean(current), mode: manualOnly ? 'manual' : current?.mode ?? 'auto', canAuto: !manualOnly, note: view.notes[platform] ?? (manualOnly ? 'Reddit has no posting API: the team gets a ready-to-post card.' : null) };
             }),
         [view]
@@ -139,7 +140,7 @@ function Settings({ job, onChange }: { job: JobView; onChange: (j: JobView) => v
                 <h4 className="ui-kicker">Notify</h4>
                 <NotifyPicker people={people.length ? people : view.notifyUserIds.map((userId) => ({ userId, name: '…' }))} value={notify} onChange={setNotify} disabled={!job.canManage} />
             </section>
-            {!view.admin && job.canManage ? <PublishingImagePicker companyId={job.companyId} image={image} onChange={setImage} onBusy={setUploading} /> : null}
+            {view.source.type !== 'video' && !view.admin && job.canManage ? <PublishingImagePicker companyId={job.companyId} image={image} onChange={setImage} onBusy={setUploading} /> : null}
             {dirty ? (
                 <div className="flex items-center gap-2 sm:col-span-2">
                     <button type="button" className="ui-button-primary" disabled={busy || uploading || !channels.some((c) => c.selected)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save changes'}</button>
@@ -176,7 +177,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
     const running = job.runs.find((r) => r.status === 'running');
     const sample = job.runs.find((r) => r.dryRun && r.status === 'needs_review');
     const failedSample = job.status === 'proposed' ? job.runs.find((r) => r.dryRun && r.status === 'failed') : undefined;
-    const on = ['ready', 'active', 'paused'].includes(job.status);
+    const on = view.source.type !== 'video' && ['ready', 'active', 'paused'].includes(job.status);
     const lastRun = job.runs.find((r) => !r.dryRun && r.status !== 'running');
 
     return (
@@ -237,6 +238,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
                                 <span className="w-16 shrink-0 text-text-secondary">{PLATFORM_LABEL[d.platform as PublishPlatform]}</span>
                                 <span className="min-w-0 flex-1 truncate">{d.itemTitle}</span>
                                 {d.status === 'posted' ? (d.postedUrl ? <a href={d.postedUrl} target="_blank" rel="noreferrer" className="text-primary underline">View ↗</a> : <span className="text-emerald-400">{d.platform === 'admin' ? 'Added' : 'Posted'}</span>) : <span className="text-text-secondary">{d.status === 'skipped' ? 'Skipped' : 'Failed'}</span>}
+                                {job.canManage && d.status === 'skipped' && <RemoveWorkResult jobId={job.id} id={d.id} kind="post" label={`${PLATFORM_LABEL[d.platform]} ${d.itemTitle}`} onChange={onChange} />}
                             </li>
                         ))}
                     </ul>
@@ -245,9 +247,9 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
 
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             <div className="flex flex-wrap items-center gap-2">
-                {job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null || Boolean(running)} onClick={() => void act('run_now')}>{busy === 'run_now' ? 'Checking…' : 'Check now'}</button> : null}
-                {job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void act('pause')}>Pause</button> : null}
-                {job.canManage && job.status === 'paused' ? <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void act('resume')}>Resume</button> : null}
+                {view.source.type !== 'video' && job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null || Boolean(running)} onClick={() => void act('run_now')}>{busy === 'run_now' ? 'Checking…' : 'Check now'}</button> : null}
+                {view.source.type !== 'video' && job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void act('pause')}>Pause</button> : null}
+                {view.source.type !== 'video' && job.canManage && job.status === 'paused' ? <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void act('resume')}>Resume</button> : null}
                 <span className="flex-1" />
                 <details className="text-xs">
                     <summary className="cursor-pointer text-text-secondary">Details</summary>

@@ -20,6 +20,20 @@ export interface Playbook {
 }
 
 export const PLAYBOOKS: Record<TeamRole, Playbook> = {
+  video: {
+    need: 'plan',
+    craft: [
+      'Use the existing Nucleas screen recorder for real product or gameplay capture. Never describe generated footage as real gameplay or claim to have recorded a session you cannot access.',
+      'Plan audience, hook, story beats, duration and delivery format first. Read company context, approved Voice, brand colours and actual available media. Ask for missing capture or rights instead of inventing it.',
+      'Use Video Studio for an editable FilmCraft timeline; use EffectCraft for titles, bumpers and motion, and Rigby for animated assets. Prefer a short coherent edit with purposeful cuts over decorative transitions. Keep source footage and previous versions.',
+      'Use the shared model engine: the configured planning route directs, vision inspects sampled footage, local speech transcription supplies timed words, and free specialists produce bounded edit instructions, and the review route checks the finished evidence. Rendering is deterministic software, not a model call. A proposed edit is not an executed edit.',
+      'Sample the rendered beginning, middle and ending; record detected concerns. Require a person to watch all transitions, listen to the full audio, check caption readability and safe areas, and verify the selected aspect ratio. A file existing does not prove it looks or sounds good.',
+      BRAND_VOICE_GUARD,
+    ],
+    bar: ['A saved editable project with all source references and a playable rendered preview.', 'No missing footage, clipped titles, invented claims, unlicensed audio or accidental private capture.', 'Only mark checks performed on the actual render as passed. Human approval is required before publication.'],
+    avoids: ['Claiming a render or capture succeeded without a receipt', 'Flattening the only editable source', 'Publishing unreviewed videos', 'Paying for software or generation outside the approved model budget'],
+    sources: 'company-owned captures, approved brand assets and Voice, verified product facts, and licensed media supplied for this project',
+  },
   content: {
     need: 'write',
     craft: [

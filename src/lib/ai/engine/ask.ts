@@ -23,7 +23,7 @@ export interface EngineAnswer {
 }
 
 export interface EngineAttempt { model: string; free: boolean; costMicros: number | null; error?: string; source?: 'auto' | 'pinned' }
-type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
+type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; images?: string[]; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
 
 /** The shared AI budget said no. Another paid model would be refused the same way, so nothing else is tried. */
 export function budgetRefusal(reason: string): boolean {
@@ -61,6 +61,7 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     projectId: input.projectId ? new Types.ObjectId(input.projectId) : assistantLedgerProjectId(input.organizationId),
     userId: input.userId,
     userText: input.user,
+    images: input.images,
     priorTurns: [],
     modelProfileId: choice.profileId,
     model: choice.model,

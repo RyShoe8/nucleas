@@ -24,7 +24,7 @@ export async function allowLinkSubmissionRetry(viewer: CompanyViewer, jobId: str
     if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can allow another submission attempt.' };
     if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
     if (input.checked !== true || typeof input.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(input.expectedUpdatedAt))) return { ok: false, status: 400, error: 'Confirm that you checked the destination and want to allow another attempt.' };
-    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, organizationId: viewer.organizationId }).lean();
+    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, organizationId: viewer.organizationId, dismissedAt: { $exists: false } }).lean();
     if (!row || !await getCompanyProfile(viewer, String(row.companyId))) return { ok: false, status: 404, error: 'Opportunity not found.' };
     const job = await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, companyId: row.companyId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } });
     if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
@@ -48,7 +48,7 @@ export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string
 }
 
 async function queueSubmission(jobId: string, opportunityId: string, automatic: boolean, userId?: string): Promise<Result> {
-    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId }).lean();
+    const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, dismissedAt: { $exists: false } }).lean();
     if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };

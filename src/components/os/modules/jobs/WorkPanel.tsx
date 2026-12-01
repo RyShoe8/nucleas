@@ -15,7 +15,8 @@ import { LiveExchange } from '../TeamEvidence';
 import MarketingPlanEditor from './MarketingPlanEditor';
 import ResponsibilityEditor from './ResponsibilityEditor';
 import CasinoDiscoveryPanel from './CasinoDiscoveryPanel';
-import ReadyPostCard from './publishing/ReadyPostCard';
+import DeliveryStepper from './publishing/DeliveryStepper';
+import RemoveWorkResult from './RemoveWorkResult';
 import RotationEditor from './publishing/RotationEditor';
 import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
@@ -63,29 +64,6 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
     );
 }
 
-/** Waiting posts, one at a time: the one asked for first, then Next and Previous. */
-function DeliveryStepper({ job, focusId, onChange }: { job: JobView; focusId?: string; onChange: (job: JobView) => void }) {
-    const ready = (job.publishing?.ready ?? []).filter((d) => d.status === 'ready' || d.status === 'publishing' || d.id === focusId);
-    const focusAt = focusId ? ready.findIndex((d) => d.id === focusId) : -1;
-    // Remounted (by key) when a different waiting post is asked for, so it starts there.
-    const [index, setIndex] = useState(Math.max(0, focusAt));
-    if (focusId && focusAt < 0) return <p role="alert">The linked delivery is not available. Refresh this work to load its saved result.</p>;
-    if (!ready.length) return null;
-    const at = Math.min(index, ready.length - 1);
-    const delivery = ready[at];
-    return (
-        <section className="space-y-2">
-            <div className="flex items-center gap-2 text-xs text-text-secondary">
-                <span className="min-w-0 flex-1 truncate">{ready.length > 1 ? `${at + 1} of ${ready.length} · ` : ''}{delivery.itemTitle}</span>
-                {ready.length > 1 ? <>
-                    <button type="button" className="ui-button" disabled={at === 0} onClick={() => setIndex(at - 1)} aria-label="Previous waiting post">Previous</button>
-                    <button type="button" className="ui-button" disabled={at === ready.length - 1} onClick={() => setIndex(at + 1)} aria-label="Next waiting post">Next</button>
-                </> : null}
-            </div>
-            <ReadyPostCard key={delivery.id} jobId={job.id} delivery={delivery} subreddit={job.companySubreddit ?? null} formUrl={job.publishing?.admin?.formUrl ?? null} onChange={onChange} />
-        </section>
-    );
-}
 
 function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onViewRun: (run: JobRunView) => void }) {
     const d = job.design;
@@ -155,7 +133,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
     };
     const d = job.design;
     const can = job.canManage;
-    const switchable = ['ready', 'active', 'paused'].includes(job.status);
+    const switchable = view?.source.type !== 'video' && ['ready', 'active', 'paused'].includes(job.status);
     const channelMode = (platform: PublishPlatform): 'auto' | 'manual' | 'off' => view?.channels.find((c) => c.platform === platform)?.mode ?? 'off';
     const setChannel = (platform: PublishPlatform, mode: 'auto' | 'manual' | 'off') => {
         if (!view) return;
@@ -168,7 +146,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
     };
     return (
         <div className="space-y-3">
-            <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />
+            {view?.source.type !== 'video' && <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />}
             {d?.skill === 'link_building' ? <SubmissionContactEditor job={job} onChange={onChange} /> : null}
             <div className="rounded-lg border border-border px-3">
                 {switchable ? (
@@ -177,10 +155,10 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                     </SettingRow>
                 ) : null}
                 {view ? platformsFor(view).map((platform) => {
-                    const manualOnly = MANUAL_ONLY.includes(platform);
+                    const manualOnly = view.source.type === 'video' || MANUAL_ONLY.includes(platform);
                     const note = view.notes[platform];
                     return (
-                        <SettingRow key={platform} label={platform === 'admin' ? 'Adding to the admin' : PLATFORM_LABEL[platform]} hint={note ?? (manualOnly ? 'No posting API: it always waits for you to post it.' : undefined)}>
+                        <SettingRow key={platform} label={platform === 'admin' ? 'Adding to the admin' : PLATFORM_LABEL[platform]} hint={note ?? (view.source.type === 'video' ? 'Review each approved video post before sending it.' : manualOnly ? 'No posting API: it always waits for you to post it.' : undefined)}>
                             <Segmented label={`${PLATFORM_LABEL[platform]} posting`} value={channelMode(platform)} disabled={!can || busy !== null}
                                 options={[
                                     ...(manualOnly ? [] : [{ value: 'auto' as const, label: platform === 'admin' ? 'Add automatically' : 'Post automatically' }]),
@@ -232,7 +210,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                 ) : null}
             </div>
             {view?.source.type === 'site' && view.source.rotation ? <RotationEditor jobId={job.id} canManage={can} /> : null}
-            {view && !view.admin && can ? (
+            {view && view.source.type !== 'video' && !view.admin && can ? (
                 <details className="rounded-lg border border-border p-3 text-sm">
                     <summary className="cursor-pointer">Image used when a post has none</summary>
                     <div className="mt-2"><PublishingImagePicker companyId={job.companyId} image={view.image ?? null} onBusy={() => {}} onChange={(image) => void save('image', { action: 'publishing_settings', settings: { imageId: image?.id ?? null } })} /></div>
@@ -244,7 +222,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
     );
 }
 
-function HistoryTab({ job, onViewRun }: { job: JobView; onViewRun: (runId: string) => Promise<void> }) {
+function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (runId: string) => Promise<void>; onChange: (job: JobView) => void }) {
     const d = job.design;
     const done = job.runs.filter((r) => r.status === 'completed');
     const recent = job.publishing?.recent ?? [];
@@ -264,6 +242,7 @@ function HistoryTab({ job, onViewRun }: { job: JobView; onViewRun: (runId: strin
                             <span className="w-16 shrink-0 text-text-secondary">{PLATFORM_LABEL[d2.platform]}</span>
                             <span className="min-w-0 flex-1 truncate">{d2.itemTitle}</span>
                             {d2.status === 'posted' ? (d2.postedUrl ? <a href={d2.postedUrl} target="_blank" rel="noreferrer" className="text-primary underline">View ↗</a> : <Pill tone="on">{d2.platform === 'admin' ? 'Added' : 'Posted'}</Pill>) : <Pill tone={d2.status === 'failed' ? 'bad' : 'off'}>{d2.status === 'skipped' ? 'Skipped' : 'Failed'}</Pill>}
+                            {job.canManage && d2.status === 'skipped' && <RemoveWorkResult jobId={job.id} id={d2.id} kind="post" label={`${PLATFORM_LABEL[d2.platform]} ${d2.itemTitle}`} onChange={onChange} />}
                         </li>
                     ))}
                 </ul>
@@ -312,7 +291,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
         }
         catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
     };
-    const canRun = job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
+    const canRun = job.publishing?.source.type !== 'video' && job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
     const deleteWork = async () => {
         if (!window.confirm('Delete this responsibility from active work? Future runs stop. Results and history are kept. A run already in progress may finish.')) return;
         setBusy(true); setError(null);
@@ -339,7 +318,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
             {selectedRun && <><p className="text-sm text-text-secondary">{new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.status.replaceAll('_', ' ')}</p><Results job={job} run={selectedRun} view="evidence" />{viewRunId && <details><summary className="cursor-pointer">Result from this run</summary><div className="mt-4"><Results job={job} run={selectedRun} view="content" /></div></details>}</>}
             {selectedRun && <button className="ui-button" onClick={() => { setResultRunId(selectedRun.id); setSection('result'); }}>Open this result</button>}
             {selectedRun?.editHistory?.length ? <details><summary className="cursor-pointer">Draft versions · {selectedRun.editHistory.length} retained revisions</summary><div className="mt-4 space-y-4">{selectedRun.editHistory.map(h => <details key={h.revision}><summary className="cursor-pointer text-sm">Version {h.revision} · replaced {new Date(h.editedAt).toLocaleString()}</summary><div className="mt-3"><Results job={job} run={{ ...selectedRun, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality }} /></div></details>)}</div></details> : null}
-            <HistoryTab job={job} onViewRun={async id => { const res = await fetch(`/api/os/jobs/${job.id}?runId=${id}`, { cache: 'no-store' }); const body = await res.json(); if (!res.ok || !body.job) throw Error(body.error ?? 'Could not load this run.'); onFocusRun?.(id); changed(body.job); setViewRunId(id); }} />
+            <HistoryTab job={job} onChange={changed} onViewRun={async id => { const res = await fetch(`/api/os/jobs/${job.id}?runId=${id}`, { cache: 'no-store' }); const body = await res.json(); if (!res.ok || !body.job) throw Error(body.error ?? 'Could not load this run.'); onFocusRun?.(id); changed(body.job); setViewRunId(id); }} />
         </div>}
         settings={<SettingsTab job={job} onChange={changed} />}
     />;

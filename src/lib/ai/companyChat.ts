@@ -285,6 +285,7 @@ async function chatUncapped(input: {
   projectId: Types.ObjectId;
   userId: string;
   userText: string;
+  images?: string[];
   priorTurns: { role: 'user' | 'assistant' | 'status'; text: string }[];
   modelProfileId: string;
   model: string;
@@ -589,6 +590,7 @@ async function chatUncapped(input: {
         gateway,
         {
           role: 'architect',
+          images:input.images,
           messages: budgeted as [{ role: 'system' | 'user' | 'assistant'; content: string }, ...{ role: 'system' | 'user' | 'assistant'; content: string }[]],
           maxOutputTokens,
         },

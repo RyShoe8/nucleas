@@ -24,6 +24,8 @@ export interface PostInput {
   imageRequired?: boolean;
   /** The picture is a card that links to input.link, and everyone @mentioned must really be tagged, or nothing is posted. */
   taggedPost?: boolean;
+  videoUrl?:string;
+  videoBytes?:number;
 }
 
 const TIMEOUT_MS = 20_000;
@@ -99,6 +101,14 @@ export async function publishToBluesky(credential: string, input: PostInput, fet
   });
   const pds = session.didDoc?.service?.find((s) => s.id === '#atproto_pds')?.serviceEndpoint?.replace(/\/$/, '') || 'https://bsky.social';
   const auth = { authorization: `Bearer ${session.accessJwt}` };
+  let videoBlob:unknown;
+  if(input.videoUrl){
+    const target=new URL(input.videoUrl);if(target.origin!=='https://s3.rogly.net'||!target.pathname.startsWith('/playbound/nucleas/creative/organizations/'))throw new PublishError('rejected','Only an approved Nucleas video can be uploaded.');
+    if(!input.videoBytes||input.videoBytes>100_000_000)throw new PublishError('rejected','Create a video under 100 MB for Bluesky.');
+    const source=await fetcher(input.videoUrl,{redirect:'error',signal:AbortSignal.timeout(120000)});if(!source.ok||!source.body)throw new PublishError('rejected','The approved video could not be read.');
+    const uploaded=await fetcher(`${pds}/xrpc/com.atproto.repo.uploadBlob`,{method:'POST',headers:{...auth,'content-type':'video/mp4','content-length':String(input.videoBytes)},body:source.body,duplex:'half',redirect:'error',signal:AbortSignal.timeout(120000)} as RequestInit);
+    const result=await uploaded.json() as {blob?:unknown};if(!uploaded.ok||!result.blob)throw new PublishError('rejected','Bluesky could not accept the video. Verify the account email and video upload limits.');videoBlob=result.blob;
+  }
 
   let thumb: unknown;
   if (input.link && input.imageUrl) {
@@ -121,7 +131,7 @@ export async function publishToBluesky(credential: string, input: PostInput, fet
     createdAt: new Date().toISOString(),
     langs: ['en'],
     ...(facets.length ? { facets } : {}),
-    ...(input.link
+    ...(videoBlob?{embed:{$type:'app.bsky.embed.video',video:videoBlob,alt:input.linkTitle??'Video'}}:input.link
       ? { embed: { $type: 'app.bsky.embed.external', external: { uri: input.link, title: (input.linkTitle ?? '').slice(0, 300), description: (input.linkDescription ?? '').slice(0, 1000), ...(thumb ? { thumb } : {}) } } }
       : {}),
   };
@@ -174,6 +184,11 @@ ${input.link}` : input.text;
 }
 
 export async function publishToFacebook(token: string, input: PostInput, fetcher: FetchLike = fetch): Promise<{ url: string }> {
+  if(input.videoUrl){
+    const target=new URL(input.videoUrl);if(target.origin!=='https://s3.rogly.net'||!target.pathname.startsWith('/playbound/nucleas/creative/organizations/'))throw new PublishError('rejected','Only an approved Nucleas video can be uploaded.');
+    const response=await fetcher(`${FACEBOOK_GRAPH}/me/videos`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({file_url:input.videoUrl,title:input.linkTitle??'',description:input.text,published:'true'}).toString(),redirect:'error',signal:AbortSignal.timeout(120000)});
+    const result=await response.json() as GraphError&{id?:string};if(!response.ok||!result.id)throw facebookError(response.status,result);return {url:`https://www.facebook.com/${result.id}`};
+  }
   if (input.imageUrl) {
     const photo = await publishFacebookPhoto(token, { ...input, imageUrl: input.imageUrl }, fetcher);
     if (photo) return photo;

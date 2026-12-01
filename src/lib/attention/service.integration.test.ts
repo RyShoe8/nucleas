@@ -14,6 +14,8 @@ import {Job,JobRun} from '@/lib/models/Job';
 import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
 import {PublishDelivery} from '@/lib/models/Publishing';
 import Employee from '@/lib/models/Employee';
+import {VideoProject,VideoRender,VideoFile} from '@/lib/models/VideoStudio';
+import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import {companyAssignments,availableReviewers,ensureEmployeeIdentity} from '@/lib/companies/teamAssignments';
 import type {CompanyProfile,CompanyViewer} from '@/lib/companies/companyProfile';
 import {buildOffice} from '@/components/os/modules/office/officeState';
@@ -30,6 +32,29 @@ beforeEach(async()=>{
  await mongoose.connection.dropDatabase();mocks.companies.mockResolvedValue([profile]);mocks.activity.mockResolvedValue([]);
  await CompanyTeam.syncIndexes();
  await Employee.create({_id:employee,organizationId:String(org),userId:person,name:'Human reviewer',role:'User'});
+});
+it('routes audio review to the assigned human and requester, resolves it without sending a job email',async()=>{
+ await CompanyTeam.create({organizationId:org,companyId:company,role:'video',active:true,remit:'Produce reviewed video and audio',reviewerEmployeeId:employee,updatedBy:org});
+ const run=await AudioGeneration.create({organizationId:org,companyId:company,projectId:new Types.ObjectId(),userId:org,request:{kind:'music'},status:'ready'});
+ expect((await attentionFor(colleague)).find(i=>i.id===`audio:${run._id}`)?.payload.audioId).toBe(String(run._id));
+ expect((await attentionFor(owner)).some(i=>i.id===`audio:${run._id}`)).toBe(true);
+ await AudioGeneration.updateOne({_id:run._id},{$set:{status:'accepted'}});
+ expect((await attentionFor(colleague)).some(i=>i.id===`audio:${run._id}`)).toBe(false);
+});
+it('routes a background video preview through the assigned reviewer and removes it after approval',async()=>{
+ const projectId=new Types.ObjectId(),sourceId=new Types.ObjectId(),renderId=new Types.ObjectId(),outputId=new Types.ObjectId();
+ await CompanyTeam.create({organizationId:org,companyId:company,role:'video',displayName:'Video editor',remit:'Produce videos',reviewerEmployeeId:employee,updatedBy:org});
+ await VideoProject.create({_id:projectId,organizationId:org,companyId:company,userId:org,title:'Gameplay trailer',editor:'filmcraft',sourceId,latestRenderId:renderId});
+ await VideoRender.create({_id:renderId,organizationId:org,companyId:company,projectId,userId:org,sourceId,revision:1,editor:'filmcraft',status:'completed',outputFileId:outputId});
+ await VideoFile.create({_id:outputId,organizationId:org,companyId:company,projectId,userId:org,name:'preview.mp4',extension:'mp4',kind:'render',size:100,sha256:'e'.repeat(64),state:'complete',sourceId});
+ expect(await attentionFor(colleague)).toMatchObject([{moduleId:'video',title:'Gameplay trailer',employeeName:'Video editor',payload:{projectId:String(projectId),renderId:String(renderId)}}]);
+ await VideoFile.updateOne({_id:outputId},{$set:{approvedAt:new Date()}});expect(await attentionFor(colleague)).toEqual([]);
+});
+it('opens standalone audio reviews in Audio Studio and excludes inaccessible companies',async()=>{
+ const project=await VideoProject.create({organizationId:org,companyId:company,userId:org,title:'Podcast audio',editor:'filmcraft',studio:'audio'});
+ const run=await AudioGeneration.create({organizationId:org,companyId:company,projectId:project._id,userId:org,request:{kind:'narration'},status:'ready'});
+ expect((await attentionFor(owner)).find(i=>i.id===`audio:${run._id}`)).toMatchObject({moduleId:'audio',payload:{projectId:String(project._id),audioId:String(run._id)}});
+ mocks.companies.mockResolvedValue([]);expect(await attentionFor(owner)).toEqual([]);
 });
 it('shows the link action once without an extra run approval, including previously saved decisions',async()=>{
  const job=await createJob({design:{skill:'link_building',title:'Link building'}});

@@ -10,7 +10,7 @@ function fixture({compatFails=true,recording=false}={}) {
   const handlers = new Map();
   const theme = new EventEmitter();
   theme.shouldUseDarkColorsForSystemIntegratedUI = true;
-  let controller, failed = false, menu, tool;
+  let controller, failed = false, menu, tool, creative;
   class Window extends EventEmitter {
     constructor() {
       super(); this.webContents = new EventEmitter();
@@ -35,20 +35,29 @@ function fixture({compatFails=true,recording=false}={}) {
       if (name === 'electron') return { BrowserWindow: Window, nativeTheme: theme, Menu: { buildFromTemplate: entries => { menu = entries; return { popup() {} }; } }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) } };
       if (name === 'deskband11lib/electron') return { ElectronTaskbarWindowController: Controller, createTaskbarWindowOptions: value => value };
       if (name === './taskbar-compat.cjs') return { CompatibleTaskbarController: class extends Controller { start(){ if(compatFails)throw Error('Unavailable test shell');super.start();this.emit('attached',{mode:'taskbar'}); } } };
+      if (name === './renderer/creative-tools.json') return require('../src/lib/creative/tools.json');
       if (name === 'deskband11lib') return { STRETCH: Number.MAX_VALUE, TaskbarContentPlacement: { BeforeNotificationArea: 2 }, isVerticalTaskbarEdge: () => false };
       return require(name);
     },
   });
-  const bar = exports.exports.createTaskbar({ native:true, windows: new Map(), recording: () => recording, openOffice() {}, openAsk() {}, openTool: id => { tool = id; }, submit() {}, onFailure: () => { failed = true; } });
+  const bar = exports.exports.createTaskbar({ native:true, windows: new Map(), recording: () => recording, openOffice() {}, openAsk() {}, openTool: id => { tool = id; }, openCreativeTool: (moduleId,payload) => { creative = {moduleId,payload}; }, submit() {}, onFailure: () => { failed = true; } });
   const event = () => ({ sender: controller.window.webContents, senderFrame: controller.window.webContents.mainFrame });
-  return { handlers, theme, bar, event, get controller(){return controller;}, get menu(){return menu;}, get tool(){return tool;}, failed: () => failed };
+  return { handlers, theme, bar, event, get controller(){return controller;}, get menu(){return menu;}, get tool(){return tool;}, get creative(){return creative;}, failed: () => failed };
 }
 test('capture tools work without any app window and reject foreign senders', () => {
   const f = fixture();
   assert.throws(() => f.handlers.get('taskbar:tools')({ sender: {}, senderFrame: {} }), /Not allowed/);
   f.handlers.get('taskbar:tools')(f.event());
-  assert.deepEqual(f.menu.map(item => item.label).join(','), 'Screenshot,Record screen,Recent captures');
+  assert.deepEqual(f.menu.filter(item=>item.label).map(item => item.label).join(','), 'Screenshot,Record screen,Recent captures,Video Studio,Motion Graphics,Audio Studio,Animation Studio');
   f.menu[1].click(); assert.equal(f.tool, 'recording'); f.menu[2].click(); assert.equal(f.tool, 'recent');
+  f.bar.stop();
+});
+test('opens creative programs directly from the taskbar without an office window',()=>{
+  const f=fixture();f.handlers.get('taskbar:tools')(f.event());
+  for(const tool of require('../src/lib/creative/tools.json')){
+    f.menu.find(item=>item.label===tool.title).click();
+    assert.deepEqual(f.creative,{moduleId:tool.moduleId,payload:tool.payload});
+  }
   f.bar.stop();
 });
 test('taskbar IPC refuses other windows, subframes and navigated pages', () => {

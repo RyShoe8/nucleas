@@ -89,6 +89,7 @@ function configureTaskbar() {
     attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: () => attention?.show(),
     recording: () => captureWindows.size > 0,
     openTool: tool => { const capture = [...captureWindows].find(w => !w.isDestroyed()); if (tool === 'recording' && capture) { capture.restore(); capture.show(); capture.focus(); return; } return openModule({ moduleId: 'tools', payload: { tool } }); },
+    openCreativeTool: (moduleId, payload) => openModule({ moduleId, payload }),
     openVoice: () => openModule({ moduleId: 'voice' }),
     onFailure: reason => { taskbarError = true;taskbarStatus={mode:'error',detail:reason};trayMenu();broadcast(); },
     onStatus: value=>{taskbarStatus=value;trayMenu();broadcast();},

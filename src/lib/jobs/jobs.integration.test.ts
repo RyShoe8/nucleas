@@ -55,7 +55,7 @@ import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { updateJobBudget, publishingAction, answerQuestions, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
 import type { JobDesign } from './schema';
-import { updateLinkOpportunity, verifyLinkOpportunity, syncLinkOpportunities } from './linkOpportunities';
+import { listLinkOpportunities, removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, syncLinkOpportunities } from './linkOpportunities';
 import { completePropertyOverviewJob, createPropertyOverviewJob, startPropertyOverviewJob, updatePropertyOverviewJob } from '@/lib/propertyOverview/job';
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
 import { replaceCompanyOverview } from '@/lib/propertyOverview/storage';
@@ -156,6 +156,26 @@ async function proposed(design: JobDesign = DESIGN) {
 }
 
 describe('ongoing job settings', () => {
+  it.each(['saved', 'rejected'] as const)('removes a %s opportunity from work views while retaining its decision and submission receipt', async status => {
+    const job = await proposed({ ...DESIGN, skill: 'link_building' });
+    const row = await LinkOpportunity.create({ organizationId: org, companyId, jobId: job.id, runId: new Types.ObjectId(), fingerprint: 'removal-test', opportunityUrl: 'https://directory.example/listing', status, values: {}, submission: { state: 'uncertain', key: 'keep-dedupe-key', receipt: { message: 'Earlier write unconfirmed' } } });
+    expect(await removeLinkOpportunity(member, job.id, String(row._id))).toMatchObject({ ok: false, status: 403 });
+    expect(await removeLinkOpportunity({ ...admin, organizationId: new Types.ObjectId() }, job.id, String(row._id))).toMatchObject({ ok: false, status: 404 });
+    expect(await removeLinkOpportunity(admin, job.id, String(row._id))).toEqual({ ok: true });
+    expect(await removeLinkOpportunity(admin, job.id, String(row._id))).toEqual({ ok: true });
+    expect(await listLinkOpportunities(new Types.ObjectId(job.id), String(row._id))).toEqual([]);
+    expect(await LinkOpportunity.findById(row._id).lean()).toMatchObject({ status, dismissedByUserId: new Types.ObjectId(admin.userId), submission: { state: 'uncertain', key: 'keep-dedupe-key', receipt: { message: 'Earlier write unconfirmed' } } });
+    expect(await updateLinkOpportunity(admin, job.id, String(row._id), { status: 'approved' })).toMatchObject({ ok: false, status: 404 });
+  });
+  it('cannot remove an active listing or an opportunity being submitted', async () => {
+    const job = await proposed({ ...DESIGN, skill: 'link_building' });
+    for (const [index, state] of [{ status: 'live' }, { status: 'saved', submission: { state: 'submitting' } }].entries()) {
+      const row = await LinkOpportunity.create({ organizationId: org, companyId, jobId: job.id, runId: new Types.ObjectId(), fingerprint: String(index), opportunityUrl: 'https://directory.example/listing', values: {}, ...state });
+      expect(await removeLinkOpportunity(admin, job.id, String(row._id))).toMatchObject({ ok: false, status: 409 });
+      expect((await LinkOpportunity.findById(row._id).lean())?.dismissedAt).toBeUndefined();
+    }
+    expect(await publishingAction(member, job.id, 'remove_post', { deliveryId: String(new Types.ObjectId()) })).toMatchObject({ ok: false, status: 403 });
+  });
   it('requires a connected submission identity at setup and allows managers to change it later', async () => {
     const config = { projectId, schedule: { kind: 'daily' } };
     expect(await createTemplateJob(admin, { companyId, template: 'link_building', config })).toMatchObject({ ok: false, status: 400, error: expect.stringContaining('submission email') });

@@ -7,6 +7,7 @@ import { linkSubmissionPacket } from '@/lib/jobs/linkSubmission';
 import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import SubmissionContactEditor from './SubmissionContactEditor';
+import RemoveWorkResult from './RemoveWorkResult';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
@@ -57,6 +58,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {canAct && o.status !== 'saved' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>}
             {canAct && o.status !== 'rejected' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('rejected')}>Reject</button>}
             {canAct && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>}
+            {job.canManage && !inflight && ['saved', 'rejected'].includes(o.status) && <RemoveWorkResult jobId={job.id} id={o.id} kind="opportunity" label={host} onChange={onChange} />}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <span className="break-all">{historical ? 'Submission email' : 'Submit using'}: {submissionEmail ?? (historical ? 'Not recorded for this attempt' : 'Not configured')}</span>

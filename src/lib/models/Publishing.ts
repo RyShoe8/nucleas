@@ -68,6 +68,7 @@ const deliverySchema = new Schema(
     jobId: { type: Schema.Types.ObjectId, ref: 'Job', required: true },
     companyId: { type: Schema.Types.ObjectId, required: true },
     itemId: { type: Schema.Types.ObjectId, ref: 'PublishItem', required: true },
+    videoFileId:Schema.Types.ObjectId,
     platform: { type: String, required: true, maxlength: 40 },
     /** How the job was set when this was made; an auto post that could not be published becomes a manual card. */
     mode: { type: String, enum: ['auto', 'manual'], required: true },
@@ -84,6 +85,9 @@ const deliverySchema = new Schema(
     postedUrl: { type: String, maxlength: 2000 },
     postedAt: { type: Date },
     postedByUserId: { type: Schema.Types.ObjectId },
+    /** Removed from the work UI; retain the skip and deduplication record. */
+    dismissedAt: Date,
+    dismissedByUserId: Schema.Types.ObjectId,
     error: { type: String, maxlength: 1000 },
     /** Waiting for the Reddit card, whose edits this post takes on before it goes out. */
     heldFor: { type: String, enum: ['reddit'] },

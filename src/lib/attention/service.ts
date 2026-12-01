@@ -1,3 +1,4 @@
+import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import 'server-only';
 import { Types } from 'mongoose';
 import { listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -11,6 +12,7 @@ import { BrandVoice } from '@/lib/models/BrandVoice';
 import { MarketingPlan } from '@/lib/models/MarketingPlan';
 import { CapabilityApproval } from '@/lib/models/Capability';
 import { WorkResponsibility } from '@/lib/models/WorkResponsibility';
+import {VideoProject,VideoRender,VideoFile} from '@/lib/models/VideoStudio';
 import { workAgreementSchema } from '@/lib/work/agreements';
 import { listActivity } from '@/lib/activity/activity';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
@@ -80,6 +82,20 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   for (const r of responsibilities) {
     const parsed = workAgreementSchema.safeParse(r.agreement); if (!parsed.success) continue;
     add(`responsibility:${r._id}`, String(r.companyId), parsed.data.role, parsed.data.outcome, r.error || (r.status === 'proposed' ? 'Review the ongoing agreement, quality standard, and budget' : 'Assess target quality or resolve blocked work'), r.updatedAt, 'work', { responsibilityId: String(r._id), ...(parsed.data.assignedMemberId ? { assignedMemberId: parsed.data.assignedMemberId } : {}) });
+  }
+  const videoProjects=await VideoProject.find({...scope,latestRenderId:{$exists:true}}).select('title sourceId latestRenderId companyId').lean();
+  const videoRuns=await VideoRender.find({...scope,_id:{$in:videoProjects.map(p=>p.latestRenderId)},status:{$in:['failed','completed']}}).select('projectId companyId sourceId status error outputFileId userId updatedAt').lean();
+  const pendingVideos=new Set((await VideoFile.find({...scope,_id:{$in:videoRuns.map(r=>r.outputFileId).filter(Boolean)},state:'complete',approvedAt:{$exists:false}}).select('_id').lean()).map(f=>String(f._id)));
+  for(const run of videoRuns){
+    const project=videoProjects.find(p=>String(p._id)===String(run.projectId));if(!project||(run.status==='completed'&&String(project.sourceId)!==String(run.sourceId)))continue;
+    if(run.status==='completed'&&!pendingVideos.has(String(run.outputFileId)))continue;
+    add(`video:${run._id}`,String(run.companyId),'video',project.title,run.status==='failed'?run.error||'The video render needs help':'Watch and approve the rendered video',run.updatedAt,'video',{projectId:String(run.projectId),renderId:String(run._id)},[String(run.userId)]);
+  }
+  const audioRuns=await AudioGeneration.find({...scope,status:{$in:['ready','failed']}}).select('companyId projectId userId request.kind status error updatedAt').lean();
+  const audioProjects=new Set((await VideoProject.find({...scope,_id:{$in:audioRuns.map(r=>r.projectId)},studio:'audio'}).select('_id').lean()).map(p=>String(p._id)));
+  for(const run of audioRuns){
+    const standalone=audioProjects.has(String(run.projectId));
+    add(`audio:${run._id}`,String(run.companyId),'video',`${run.request.kind.replace('_',' ')} ${run.status==='failed'?'needs help':'ready for review'}`,run.status==='failed'?run.error||'Audio generation needs help':standalone?'Listen, refine and save the audio':'Listen, refine and add the take to your video',run.updatedAt,standalone?'audio':'video',{projectId:String(run.projectId),audioId:String(run._id)},[String(run.userId)]);
   }
   return items.sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

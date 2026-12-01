@@ -86,10 +86,12 @@ export function anthropicRequestBody(input: {
   maxOutputTokens: number;
   tools?: ModelToolRequest['tools'];
   responseFormat?: ModelRequest['responseFormat'];
+  images?: string[];
   cache?: boolean;
   stream?: boolean;
 }): Record<string, unknown> {
   const converted = toAnthropicMessages(input.messages, input.model);
+  if(input.images?.length){const last=converted.messages.at(-1);if(last?.role==='user')for(const image of input.images){const match=/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(image);if(match)last.content.push({type:'image',source:{type:'base64',media_type:match[1],data:match[2]}});}}
   // Anthropic has no unconstrained JSON-object response mode. Preserve its intent
   // in the prompt; an explicit schema uses constrained decoding below.
   if (input.responseFormat?.type === 'json_object') converted.system += '\nReturn exactly one valid JSON object, with no Markdown fences or surrounding text.';

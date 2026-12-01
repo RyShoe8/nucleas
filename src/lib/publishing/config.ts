@@ -58,7 +58,7 @@ export const mailboxSourceSchema = z.object({
   noun: z.string().trim().min(1).max(40),
 });
 
-export const publishSourceSchema = z.discriminatedUnion('type', [siteSourceSchema, mailboxSourceSchema]);
+export const publishSourceSchema = z.discriminatedUnion('type', [siteSourceSchema, mailboxSourceSchema,z.object({type:z.literal('video'),projectId:objectId,noun:z.literal('approved video')})]);
 export type PublishSource = z.infer<typeof publishSourceSchema>;
 
 export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'datetime-local', 'time', 'url', 'email', 'tel', 'select', 'checkbox', 'radio', 'richtext', 'file'] as const;
@@ -146,6 +146,7 @@ export function platformsFor(config: { admin?: unknown }): readonly PublishPlatf
 
 /** The plain sentence a job card shows for its source. */
 export function sourceLabel(source: PublishSource, host?: string | null): string {
+  if(source.type==='video')return 'Approved video · one-time publication';
   if (source.type === 'mailbox') return `Watching the inbox for new ${source.noun}s`;
   if (source.roundup) return `Weekly scheduled-event roundup from ${source.roundup.landingUrl}`;
   const where = `${host ?? new URL(source.feedUrl).host}${source.pathPrefix === '/' ? '' : source.pathPrefix}`;

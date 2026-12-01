@@ -22,7 +22,7 @@ import {
   runNow,
   type ActionResult,
 } from '@/lib/jobs/jobs';
-import { updateLinkOpportunity, verifyLinkOpportunity, viewerOwnsOpportunity } from '@/lib/jobs/linkOpportunities';
+import { removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, viewerOwnsOpportunity } from '@/lib/jobs/linkOpportunities';
 import { editWorkResult } from '@/lib/jobs/resultEdits';
 import { allowLinkSubmissionRetry, executeLinkSubmission, requestLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 
@@ -157,8 +157,10 @@ async function performAction(request: NextRequest, { params }: Context) {
     case 'archive':
       result = await archiveJob(viewer, id);
       break;
+    case 'remove_opportunity':
     case 'opportunity_status': {
-      const updated = await updateLinkOpportunity(viewer, id, typeof body.opportunityId === 'string' ? body.opportunityId : '', {
+      const opportunityId = typeof body.opportunityId === 'string' ? body.opportunityId : '';
+      const updated = body.action === 'remove_opportunity' ? await removeLinkOpportunity(viewer, id, opportunityId) : await updateLinkOpportunity(viewer, id, opportunityId, {
         status: body.status,
         note: body.note,
         liveLinkUrl: body.liveLinkUrl,
@@ -182,6 +184,7 @@ async function performAction(request: NextRequest, { params }: Context) {
     case 'publishing_settings':
     case 'mark_posted':
     case 'skip_post':
+    case 'remove_post':
     case 'edit_post':
     case 'post_now':
     case 'refill_post':

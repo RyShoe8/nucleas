@@ -40,7 +40,7 @@ import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
-import { editDelivery, markPosted, postDeliveryNow, publishingView, refillAdminDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
+import { editDelivery, markPosted, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
 
@@ -776,7 +776,7 @@ export async function createPublishing(viewer: CompanyViewer, raw: unknown): Pro
   return approveJob(viewer, created.jobId, { completion: 'automatic' });
 }
 
-export type PublishingAction = 'publishing_settings' | 'mark_posted' | 'skip_post' | 'edit_post' | 'post_now' | 'refill_post';
+export type PublishingAction = 'publishing_settings' | 'mark_posted' | 'skip_post' | 'remove_post' | 'edit_post' | 'post_now' | 'refill_post';
 
 /**
  * Settings are for managers. Anyone who can see the job may handle its ready-to-post cards: they are the
@@ -817,7 +817,7 @@ async function completePostedSpotlight(viewer: CompanyViewer, job: JobLean, deli
 }
 
 export async function publishingAction(viewer: CompanyViewer, id: string, action: PublishingAction, body: Record<string, unknown>): Promise<ActionResult> {
-  const found = await retryDatabaseRead('publishing.authorize', () => managed(viewer, id, { anyMember: action !== 'publishing_settings' }));
+  const found = await retryDatabaseRead('publishing.authorize', () => managed(viewer, id, { anyMember: !['publishing_settings', 'remove_post'].includes(action) }));
   if (!found.ok) return found;
   if (!['social_publish','casino_discovery','signature_outreach'].includes(jobDesignSchema.safeParse(found.job.design).data?.skill ?? '')) return { ok: false, status: 400, error: 'This job has no publishing actions.' };
   const deliveryId = typeof body.deliveryId === 'string' ? body.deliveryId : '';
@@ -826,6 +826,7 @@ export async function publishingAction(viewer: CompanyViewer, id: string, action
     action === 'publishing_settings' ? await retryIdempotentWrite('publishing.settings', () => updatePublishingSettings(viewer, found.job, body.settings))
     : action === 'mark_posted' ? await markPosted(found.job, deliveryId, viewer.userId, typeof body.postedUrl === 'string' ? body.postedUrl : undefined)
     : action === 'skip_post' ? await skipDelivery(found.job, deliveryId, viewer.userId)
+    : action === 'remove_post' ? await removeSkippedDelivery(found.job, deliveryId, viewer.userId)
     : action === 'refill_post' ? await refillAdminDelivery(found.job, deliveryId)
       : action === 'edit_post' ? await editDelivery(found.job, deliveryId, { title: typeof body.title === 'string' ? body.title : undefined, body: typeof body.body === 'string' ? body.body : undefined, values: body.values })
     : await postDeliveryNow(found.job, deliveryId, viewer.userId);

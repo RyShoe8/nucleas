@@ -8,6 +8,16 @@ const native = (body: Record<string, unknown>) => Response.json({ type: 'message
 const sent = (fetcher: ReturnType<typeof vi.fn>) => ({ url: String(fetcher.mock.calls[0][0]), init: fetcher.mock.calls[0][1] as RequestInit, body: JSON.parse(String((fetcher.mock.calls[0][1] as RequestInit).body)) });
 
 describe('chat-completions messages in Anthropic form', () => {
+  it('keeps bounded frame evidence on the shared native and compatible provider paths',async()=>{
+    const image='data:image/jpeg;base64,YWJj';
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(native({content:[{type:'text',text:'Observed frame'}],stop_reason:'end_turn',usage:{input_tokens:22,output_tokens:3}}));
+    await invokeModel(direct,{role:'worker',messages:[{role:'user',content:'Inspect this frame'}],images:[image],maxOutputTokens:100},{fetcher});
+    expect(sent(fetcher).body.messages[0].content).toContainEqual({type:'image',source:{type:'base64',media_type:'image/jpeg',data:'YWJj'}});
+    const compatible=vi.fn<typeof fetch>().mockResolvedValue(Response.json({choices:[{message:{content:'Observed frame'},finish_reason:'stop'}],usage:{prompt_tokens:22,completion_tokens:3}}));
+    await invokeModel({...direct,endpoint:'https://openrouter.ai/api/v1/chat/completions'},{role:'worker',messages:[{role:'user',content:'Inspect this frame'}],images:[image],maxOutputTokens:100},{fetcher:compatible});
+    expect(sent(compatible).body.messages[0].content).toContainEqual({type:'image_url',image_url:{url:image}});
+    await expect(invokeModel(direct,{role:'worker',messages:[{role:'user',content:'Inspect'}],images:['https://untrusted.example/image'],maxOutputTokens:100},{fetcher})).rejects.toThrow();
+  });
   it('hoists system prompts, turns tool calls and results into blocks, and merges same-role turns', () => {
     const out = toAnthropicMessages([
       { role: 'system', content: 'You are Nucleas.' },

@@ -66,6 +66,7 @@ export const modelRequestSchema = z.object({
     content: z.string().max(MAX_MESSAGE_CHARS),
   }).strict()).min(1).max(400),
   maxOutputTokens: z.number().int().min(1).max(32768),
+  images: z.array(z.string().max(1_500_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)).max(4).optional(),
   /** Constrain the reply to JSON: a schema (guided decoding where the host supports it) or any object. */
   responseFormat: z.union([
     z.object({ type: z.literal('json_schema'), name: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/), schema: z.record(z.string(), z.unknown()) }).strict(),

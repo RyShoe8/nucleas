@@ -141,6 +141,11 @@ export async function buildAssistantTools(
 
   const definitions: ToolDefinition[] = [
     {
+      type:'function',function:{name:'company_video',
+        description:'Video Creator projects in Tools → Video Studio. To generate audio when requested, pass projectId and audioJson {kind:narration|music|sound_effect,brief,script (required for narration),voice:af_heart|af_bella|am_michael|am_fenrir|bf_emma|bf_isabella|bm_george|bm_fable,speed:0.8..1.2,duration:seconds,variants:1|2,seed}. Narration speaks the exact script; music is instrumental (10–120s), effects 0.5–30s. Free local models generate sound; shared AI routing directs and reviews the written brief. Generation is queued, never instant. A person listens and edits in Video Studio before adding audio. Inspect the project for audio runs; never claim the sound is verified or published. List projects or inspect a projectId for actual source/media IDs and editor state. On a requested video edit, create a draft with createJson {title,editor:filmcraft|effectcraft,brief}, or propose a bounded edit with proposalJson {revision,summary,operations:[{command,params,reason}]}. Inspect first and use only observed IDs and allowedCommands. Uses the shared model workflow; no separate subscription. For full production from imported footage, pass projectId and productionJson {aspect:landscape|portrait|square,duration:5..180,captions:true,captureUrls?:[up to 3 public URLs belonging to this company]}. The background worker analyzes footage and speech, plans, assembles an editable timeline and renders it. Capture real footage with Video Studio’s recording picker; never invent gameplay. Proposals are applied in the open studio. When asked to render a saved project, pass projectId and renderSaved:true; it queues the background worker. Use cancelRenderId only when asked to stop that render. Inspect later for its actual completion receipt. Never claim capture, export, quality checks or publication happened without receipts. Humans review rendered previews. prepareFileId with channels prepares editable posts for an approved file; this never publishes by itself.',
+        parameters:{type:'object',properties:{company:companyParam,projectId:{type:'string'},createJson:{type:'string'},proposalJson:{type:'string'},audioJson:{type:'string'},productionJson:{type:'string'},prepareFileId:{type:'string'},channels:{type:'array',items:{type:'string',enum:['facebook','bluesky','reddit']}},renderSaved:{type:'boolean'},cancelRenderId:{type:'string'}},required:['company']}}
+    },
+    {
       type: 'function', function: {
         name: 'company_animation',
         description: 'Rigby2D animation projects in Nucleas. List company animation assets, or inspect an asset by assetId. Only when the user requests animation edits, provide operations to save a NEW draft version for review in Creative → Animation Studio. Never publishes. Operations is a JSON array of Rigby edits: add_animation {name}; add_bone {name,parent,x,y}; set_bone_setup {bone,x,y,rotation}; set_bone_key {animation,bone,channel:rotate|translate|scale,time,value (rotate) or x/y (translate/scale),curve}; set_attachment_key {animation,slot,time,attachment}; set_event_key {animation,event,time}. Inspect first for exact bone/slot/animation names. No filesystem paths or scripts.',
@@ -300,6 +305,14 @@ export async function buildAssistantTools(
     const company = matchCompany(companies, args.company);
     if (!company) {
       return JSON.stringify({ ok: false, error: 'Unknown or inaccessible company. Call list_companies for valid names.' });
+    }
+
+    if (name === 'company_video') {
+      try {
+        const {companyVideo}=await import('@/lib/video/projects');
+        const parse=(v:unknown)=>{if(typeof v!=='string')return undefined;if(v.length>20000)throw Error('Video instructions are too large.');return JSON.parse(v);};
+        return JSON.stringify({ok:true,result:await companyVideo(viewer,company.id,{projectId:typeof args.projectId==='string'?args.projectId:undefined,create:parse(args.createJson),proposal:parse(args.proposalJson),production:parse(args.productionJson),audio:parse(args.audioJson),prepareFileId:typeof args.prepareFileId==='string'?args.prepareFileId:undefined,channels:args.channels,renderSaved:args.renderSaved===true,cancelRenderId:typeof args.cancelRenderId==='string'?args.cancelRenderId:undefined})}).slice(0,30000);
+      }catch(error){return JSON.stringify({ok:false,error:error instanceof Error?error.message:'Video operation failed.'});}
     }
 
     if (name === 'company_animation') {
