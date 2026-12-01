@@ -4,6 +4,15 @@ const nextConfig: NextConfig = {
   transpilePackages: ["billing-engine"],
   reactCompiler: true,
   turbopack: {},
+  // These browser programs are served as static files. Dynamic upload cleanup
+  // otherwise traces all of public/ into server functions, including their WASM.
+  outputFileTracingExcludes: {
+    '/*': [
+      './public/video-studio/**/*',
+      './public/animation-studio/**/*',
+      './public/ffmpeg/**/*',
+    ],
+  },
   images: {
     remotePatterns: [],
     // Allow images from uploads directory
