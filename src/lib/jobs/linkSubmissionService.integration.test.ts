@@ -10,6 +10,7 @@ vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await impo
 vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
 vi.mock('@/lib/companies/companyProfile', () => ({ isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: async () => ({ name: 'Business', websites: ['https://business.org/'] }) }));
 import { Job, JobRun } from '@/lib/models/Job';
+import { WatchMailbox } from '@/lib/models/Watch';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { executeLinkSubmission, processLinkSubmissions, requestLinkSubmission } from './linkSubmissionService';
 import { updateLinkOpportunity } from './linkOpportunities';
@@ -19,23 +20,47 @@ import type { CompanyViewer } from '@/lib/companies/companyProfile';
 
 let database: MongoMemoryServer;
 const org = new Types.ObjectId(), company = new Types.ObjectId(), user = new Types.ObjectId();
+const mailboxId = new Types.ObjectId();
+const submissionContact = { email: 'listings@business.org', inboxKind: 'watch' as const, inboxId: String(mailboxId) };
 const viewer: CompanyViewer = { organizationId: org, userId: String(user), employeeId: null, role: 'Administrator' };
 beforeAll(async () => { database = await MongoMemoryServer.create(); await mongoose.connect(database.getUri('link_submission_test')); await LinkOpportunity.init(); }, 120_000);
 afterAll(async () => { await mongoose.disconnect(); await database.stop(); });
 beforeEach(async () => {
-    await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({})]);
+    await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({}), WatchMailbox.deleteMany({})]);
+    await WatchMailbox.create({ _id: mailboxId, organizationId: org, emailAddress: 'inbox@business.org', refreshTokenSealed: 'synthetic-test-token', status: 'connected' });
     worker.mockReset().mockResolvedValue({ state:'finished', result:{ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' } });
     support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
     ask.mockReset();
 });
 async function fixture(options: { mode?: string; dryRun?: boolean; status?: string; cost?: string; target?: string; old?: boolean; issues?: unknown[] } = {}) {
-    const job = await Job.create({ organizationId: org, companyId: company, createdByUserId: user, request: 'Find legitimate listings', status: 'active', design: { skill: 'link_building' }, linkBuilding: { submission: options.mode ?? 'manual', listings: 'include_paid', enabledAt: new Date(Date.now() - 60_000) } });
+    const job = await Job.create({ organizationId: org, companyId: company, createdByUserId: user, request: 'Find legitimate listings', status: 'active', submissionContact, design: { skill: 'link_building' }, linkBuilding: { submission: options.mode ?? 'manual', listings: 'include_paid', enabledAt: new Date(Date.now() - 60_000) } });
     const run = await JobRun.create({ organizationId: org, companyId: company, jobId: job._id, status: 'completed', startedAt: new Date(Date.now() - (options.old ? 120_000 : 1000)), dryRun: options.dryRun ?? false, review: { verdict: 'pass' }, issues: options.issues ?? [] });
     const row = await LinkOpportunity.create({ organizationId: org, companyId: company, jobId: job._id, runId: run._id, status: options.status ?? 'approved', fingerprint: String(new Types.ObjectId()), opportunityUrl: 'https://directory.org/add', targetUrl: options.target ?? 'https://business.org/', values: { submission_copy: 'Business offers useful tools.', listing_cost: options.cost ?? 'free' }, sources: ['https://directory.org/add'] });
     return { jobId: String(job._id), id: String(row._id), runId: run._id };
 }
 
 describe('durable link submission delivery', () => {
+    it('snapshots the job email before dispatch and preserves it after settings change', async () => {
+        const f = await fixture();
+        await LinkOpportunity.updateOne({ _id: f.id }, { $set: { 'values.submission_fields': [{ label: 'Contact email', value: 'guessed@business.org' }] } });
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
+        await Job.updateOne({ _id: f.jobId }, { $set: { 'submissionContact.email': 'new@business.org' } });
+        await executeLinkSubmission(f.id);
+        expect(worker.mock.calls[0][1]).toMatchObject({ contactEmail: submissionContact.email, fields: expect.arrayContaining([{ label: 'Contact email', value: submissionContact.email }]) });
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ submission: { contact: submissionContact, receipt: { submissionContact } } });
+        expect(JSON.stringify(worker.mock.calls)).not.toContain('synthetic-test-token');
+    });
+    it('requires setup for existing jobs and stops if the selected inbox disconnects after queuing', async () => {
+        const f = await fixture();
+        await Job.updateOne({ _id: f.jobId }, { $unset: { submissionContact: '' } });
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('submission email') });
+        await Job.updateOne({ _id: f.jobId }, { $set: { submissionContact } });
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
+        await WatchMailbox.updateOne({ _id: mailboxId }, { $set: { status: 'needs_reauth' } });
+        await executeLinkSubmission(f.id);
+        expect(worker).not.toHaveBeenCalled();
+        expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ submission: { state: 'manual', receipt: { submissionContact }, message: expect.stringContaining('Reconnect') } });
+    });
     it.each(['submitted', 'rejected'] as const)('finishes a trial through its opportunity decision (%s)', async status => {
         const f = await fixture({ status: 'recommended', dryRun: true });
         const design = linkBuildingDesign(linkBuildingConfigSchema.parse({ projectId: String(new Types.ObjectId()), schedule: { kind: 'daily' } }));

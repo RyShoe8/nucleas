@@ -23,7 +23,7 @@ export interface FormObservation {
     feedback?: string;
 }
 export function formSources(input: PublicSubmissionInput) {
-    return [{ label: 'Company name', value: input.companyName }, { label: 'Website', value: input.targetUrl }, { label: 'Description', value: input.description }, ...input.fields];
+    return [{ label: 'Company name', value: input.companyName }, { label: 'Website', value: input.targetUrl }, { label: 'Description', value: input.description }, ...input.fields, ...(input.contactEmail?[{label:'Submission email (job setting)',value:input.contactEmail}]:[])];
 }
 export type GuidedSubmissionReply =
     | { state: 'waiting'; sessionId: string; revision: number; observation: FormObservation }

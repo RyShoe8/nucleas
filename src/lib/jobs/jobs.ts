@@ -27,6 +27,8 @@ import { DELIVERY_LABEL, deliveryRunnable, jobDesignSchema, type JobDesign, type
 import { nextScheduledAt } from './schedule';
 import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
 import { DEFAULT_LINK_SETTINGS, type LinkBuildingSettings } from './linkSettings';
+import type { SubmissionContact } from '@/lib/submissions/contact';
+import { validateSubmissionContact } from '@/lib/submissions/inboxes';
 import { signatureOutreachDesign } from './templates/signatureOutreach';
 import { seoBriefConfigSchema, seoBriefDesign } from './templates/seoBrief';
 import { approvedSeoBrief, saveGeneratedSeoBrief } from './seoBriefs';
@@ -97,6 +99,7 @@ export interface JobView {
   answers: Record<string, { option?: string; text?: string }>;
   completion: 'review' | 'automatic' | null;
   linkBuilding?: LinkBuildingSettings;
+  submissionContact?: SubmissionContact;
   level: CostLevel | null;
   monthlyBudgetMicros: number;
   spentThisMonthMicros: number;
@@ -135,6 +138,7 @@ type JobLean = {
   answers?: Record<string, { option?: string; text?: string }>;
   completion?: 'review' | 'automatic';
   linkBuilding?: LinkBuildingSettings & { enabledAt?: Date };
+  submissionContact?: SubmissionContact;
   level?: CostLevel;
   monthlyBudgetMicros?: number;
   designCostMicros?: number;
@@ -232,6 +236,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     design,
     answers: job.answers ?? {},
     completion: job.completion ?? null,
+    submissionContact: job.submissionContact,
     ...(design?.skill === 'link_building' ? { linkBuilding: { submission: job.linkBuilding?.submission ?? 'manual', listings: job.linkBuilding?.listings ?? 'free_only' } } : {}),
     level: job.level ?? null,
     monthlyBudgetMicros: job.monthlyBudgetMicros ?? 0,
@@ -363,6 +368,12 @@ export async function createTemplateJob(
   if (input.template === 'signature_outreach' && !/^(?:https?:\/\/)?(?:www\.)?tailnote\.io\/?$/i.test(profile.domain ?? '')) return { ok: false, status: 400, error: 'Select the Tailnote company for signature outreach.' };
   const parsed = input.template === 'signature_outreach' || input.template === 'brand_voice' ? marketingPlanConfigSchema.safeParse({ companyName: profile.name }) : input.template === 'link_building' ? linkBuildingConfigSchema.safeParse(input.config) : input.template === 'marketing_plan' ? marketingPlanConfigSchema.safeParse(input.config) : seoBriefConfigSchema.safeParse(input.config);
   if (!parsed.success) return { ok: false, status: 400, error: parsed.error.issues[0]?.message ?? 'Invalid skill settings.' };
+  let submissionContact: SubmissionContact | undefined;
+  if(input.template==='link_building') {
+    const identity=await validateSubmissionContact(viewer.organizationId,new Types.ObjectId(input.companyId),'submissionContact' in parsed.data ? parsed.data.submissionContact : undefined);
+    if(!identity.ok) return {ok:false,status:400,error:identity.error};
+    submissionContact=identity.contact;
+  }
   const projectId = 'projectId' in parsed.data ? parsed.data.projectId : null;
   const project = projectId ? await Project.findOne({ _id: projectId, clientId: new Types.ObjectId(input.companyId) }).select('name').lean<{ _id: Types.ObjectId; name: string }>() : null;
   if (projectId && !project) return { ok: false, status: 404, error: 'Project not found for this company.' };
@@ -395,6 +406,7 @@ export async function createTemplateJob(
     level,
     designCostMicros: 0,
     events: [event(viewer, 'skill_configured', input.template)],
+    ...(submissionContact ? { submissionContact } : {}),
   });
   const view = await getJob(viewer, String(doc._id));
   return view ? { ok: true, job: view } : { ok: false, status: 404, error: 'Job not found.' };
@@ -655,14 +667,20 @@ export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string,
   if (!found.ok) return found;
   if ((found.job.design as { skill?: string })?.skill !== 'link_building') return { ok: false, status: 400, error: 'These settings apply to link building only.' };
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, status: 400, error: 'Choose valid link-building settings.' };
-  const raw = input as Partial<LinkBuildingSettings>;
-  if (raw.submission !== undefined && !['manual', 'automatic'].includes(raw.submission) || raw.listings !== undefined && !['free_only', 'include_paid'].includes(raw.listings) || raw.submission === undefined && raw.listings === undefined) return { ok: false, status: 400, error: 'Choose manual or automatic submission, and free-only or including paid listings.' };
+  const raw = input as Partial<LinkBuildingSettings> & {submissionContact?:unknown};
+  if (raw.submission !== undefined && !['manual', 'automatic'].includes(raw.submission) || raw.listings !== undefined && !['free_only', 'include_paid'].includes(raw.listings) || raw.submission === undefined && raw.listings === undefined && raw.submissionContact === undefined) return { ok: false, status: 400, error: 'Choose valid submission settings.' };
+  let submissionContact:SubmissionContact|undefined;
+  if(raw.submissionContact!==undefined) {
+    const identity=await validateSubmissionContact(viewer.organizationId,found.job.companyId,raw.submissionContact);
+    if(!identity.ok) return {ok:false,status:400,error:identity.error};
+    submissionContact=identity.contact;
+  }
   const current = found.job.linkBuilding ?? DEFAULT_LINK_SETTINGS;
   const next = { submission: raw.submission ?? current.submission, listings: raw.listings ?? current.listings };
   const enabledAt = next.submission === 'automatic' ? found.job.linkBuilding?.enabledAt ?? new Date() : undefined;
   const saved = await Job.updateOne({ _id: found.job._id, updatedAt: found.job.updatedAt }, {
-    $set: { linkBuilding: { submission: next.submission, listings: next.listings, ...(enabledAt ? { enabledAt } : {}) } },
-    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}. Payments remain manual.`) },
+    $set: { linkBuilding: { submission: next.submission, listings: next.listings, ...(enabledAt ? { enabledAt } : {}) },...(submissionContact?{submissionContact}:{}) },
+    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}.${submissionContact?` Submission email: ${submissionContact.email}.`:''} Payments remain manual.`) },
   });
   if (!saved.modifiedCount) return { ok: false, status: 409, error: 'This responsibility changed. Refresh and try again.' };
   return done(viewer, id);

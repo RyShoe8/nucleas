@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { JobDesign } from '../schema';
+import { submissionContactSchema } from '@/lib/submissions/contact';
 
 export const linkBuildingConfigSchema = z.object({
   projectId: z.string().min(1),
+  submissionContact: submissionContactSchema.optional(),
   schedule: z.object({
     kind: z.enum(['daily', 'weekly', 'monthly']).default('daily'),
     time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('09:00'),
@@ -32,7 +34,7 @@ function withSubmissionPackage(design: JobDesign): JobDesign {
     ...design,
     instructions: design.instructions.includes(LINK_SUBMISSION_BRIEF) ? design.instructions : `${design.instructions}\n\n${LINK_SUBMISSION_BRIEF}`,
     fields: [...design.fields, ...submissionFields.filter(field => !design.fields.some(existing => existing.key === field.key))],
-    safeguards: design.safeguards.map(rule => rule === 'Recommendations only: never submit, post, create an account, or contact anyone.' ? 'Research is read-only. Only the separately enabled submission tool may submit supported free forms; accounts, consent and payment need a person.' : rule),
+    safeguards: design.safeguards.map(rule => rule === 'Recommendations only: never submit, post, create an account, or contact anyone.' ? 'Research is read-only. Only the separately enabled submission tool may submit supported free forms. Routine terms notices do not require another approval; accounts, required consent controls, separate legal agreements and payment need a person.' : rule),
     delivery: { ...design.delivery, detail: 'A sourced opportunity with a prepared submission package: copyable fields and text, steps, assets and any missing information. After approval, the separate submission setting controls supported free forms. A person submits unsupported or paid listings.' },
     findings: design.findings.map(finding => finding === 'This phase produces recommendations only. Submission and creation will be added after recommendation quality is proven.' ? 'Each recommendation includes a submission package. Supported free public listing forms can be submitted through the separate submission tool.' : finding),
   };

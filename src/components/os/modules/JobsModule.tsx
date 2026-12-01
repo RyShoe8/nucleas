@@ -15,6 +15,7 @@ import RunningNow, { isRunningJob } from './jobs/RunningNow';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { activityFor, useActivity } from './jobs/ActivityList';
 import ActionMenu from '@/components/ui/ActionMenu';
+import { EMPTY_SUBMISSION_CONTACT, SubmissionContactFields } from './jobs/SubmissionContactEditor';
 
 function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKind, companyLocked = false, onMarketingPlan, onInboxWatch }: {
     onCreated: (j: JobView) => void;
@@ -41,6 +42,8 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
     const [country, setCountry] = useState('United States');
     const [language, setLanguage] = useState('English');
     const [exclusions, setExclusions] = useState('');
+    const [submissionContact, setSubmissionContact] = useState(EMPTY_SUBMISSION_CONTACT);
+    const [contactReady, setContactReady] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
@@ -66,6 +69,7 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
                   template: 'link_building',
                   config: {
                       projectId,
+                      submissionContact,
                       schedule: {
                           kind: frequency,
                           time,
@@ -119,7 +123,7 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
             <div className="flex gap-2">
                 {!companyLocked ? <select
                     value={companyId}
-                    onChange={(e) => { setCompanyId(e.target.value); setProjectId(''); setProjects([]); }}
+                    onChange={(e) => { setCompanyId(e.target.value); setProjectId(''); setProjects([]); setSubmissionContact(EMPTY_SUBMISSION_CONTACT); setContactReady(false); }}
                     className="ui-control"
                     aria-label="Company"
                 >
@@ -149,10 +153,11 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
             ) : (
                 <textarea value={request} onChange={(e) => setRequest(e.target.value)} placeholder={placeholder} className="ui-control w-full h-24 resize-y" aria-label="Responsibility request" />
             )}
+            {companyId && kind === 'link_building' ? <SubmissionContactFields key={companyId} companyId={companyId} value={submissionContact} onChange={setSubmissionContact} onReady={setContactReady} disabled={busy} /> : null}
             {error ? <p className="text-xs text-red-400">{error}</p> : null}
             <button
                 type="button"
-                disabled={busy || !companyId || !projectId}
+                disabled={busy || !companyId || !projectId || (kind === 'link_building' && !contactReady)}
                 onClick={() => void create()}
                 className="ui-button-primary"
             >

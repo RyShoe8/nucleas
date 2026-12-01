@@ -20,6 +20,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path === '/contact-email') {
+                res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Reply address<input type="email" name="email" required></label><button>Submit listing</button></form>`); return;
+            }
             if (req.method === 'GET' && path === '/guided/mixed') {
                 res.end(`${heading}<form method="post" action="/submit"><label>What should visitors call you?<input name="brand" required></label><label>Your home on the web<input type="url" name="homepage" required></label><label>Introduce yourself<textarea name="intro" required></textarea></label><p>Priority listing $75 includes newsletter promotion.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form>`); return;
             }
@@ -30,6 +33,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing. Choose two categories.</p><label>Website<input name="website" type="url" required></label><div><label>Categories</label><div class="react-select__control"><input role="combobox" aria-required="true" aria-controls="category-options" onclick="document.getElementById('category-options').hidden=false"></div></div><label><input type="checkbox" name="subscribe">Send marketing emails</label><button>Submit listing</button></form><div role="listbox" id="category-options" hidden><div role="option" onclick="pick(this,'Business tools')">Business tools</div><div role="option" onclick="pick(this,'Productivity')">Productivity</div></div><script>function pick(el,label){const token=document.createElement('span');token.className='react-select__multi-value';token.textContent=label;document.querySelector('.react-select__control').append(token);el.remove();document.getElementById('category-options').hidden=true;}</script>`); return;
             }
             if (req.method === 'GET' && path === '/wizard/login-start') { res.end(stepOne('/login')); return; }
+            if (req.method === 'GET' && path === '/wizard/terms-notice') { res.end(stepOne('/wizard/details').replace('<button>', '<p>By continuing you agree to our terms of service and privacy policy.</p><button>')); return; }
             if (req.method === 'GET' && path === '/login') { res.end('<h1>Sign in to continue</h1><form><label>Password<input type="password" value="do-not-record"></label><button>Sign in</button></form>'); return; }
             if (req.method === 'GET' && path === '/wizard') { res.end(stepOne('/wizard/details')); return; }
             if (req.method === 'GET' && path === '/wizard/details') { res.end(`${heading}<form method="post" action="/wizard/review"><p>Free listing.</p><label>Description<textarea name="description" required></textarea></label><button>Continue</button></form>`); return; }
@@ -73,6 +77,16 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('fills the job email in the live form even if the model maps an older research value', async () => {
+        const count = posts.length;
+        const result = await submitPublicListing({ url: base + '/contact-email', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', contactEmail: 'listings@business.org', fields: [{ label: 'Reply address', value: 'old@business.org' }] }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async () => ({ action: 'advance', form: 0, button: 0, mappings: [{ field: 0, source: 1 }, { field: 1, source: 3 }], reason: 'Submit the free listing.' }),
+        });
+        expect(result.status).toBe('submitted');
+        expect(posts).toHaveLength(count + 1);
+        expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
+    });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
 
     it('submits the actual form once, preserves CSRF, blocks other writes and reads its acknowledgement', async () => {
@@ -108,6 +122,16 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.status, result.message).toBe('submitted');
         expect(result.steps).toHaveLength(2);
         expect(posts.slice(count)).toHaveLength(1);
+    });
+    it('can advance a URL step with a passive terms notice while preserving the listing checks', async () => {
+        const count=posts.length;
+        const result=await guided('/wizard/terms-notice',async o=>{
+            if(o.step===1) expect(o.forms[0].text).toContain('By continuing you agree');
+            return {action:'advance',form:0,button:0,mappings:[],reason:'Continue the already authorized free-listing flow; no separate consent control is present.'};
+        });
+        expect(result.status,result.message).toBe('submitted');
+        expect(result.steps?.map(step=>step.kind)).toEqual(['continue','continue','submit']);
+        expect(posts.slice(count).map(post=>post.path)).toEqual(['/wizard/review','/submit']);
     });
     it.each(['/wizard/captcha-start', '/wizard/paid-start', '/wizard/loop'])('stops a later blocked or repeated step at %s without posting', async path => {
         const count = posts.length, result = await submit(path);

@@ -296,7 +296,7 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms'] }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact'] }));
         return;
       }
       if (req.method !== 'POST' || !['/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? '')) {

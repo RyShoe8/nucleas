@@ -433,6 +433,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     design?: unknown;
     completion?: 'review' | 'automatic';
     linkBuilding?: import('./linkSettings').LinkBuildingSettings;
+    submissionContact?: import('@/lib/submissions/contact').SubmissionContact;
     level?: 'free' | 'low' | 'medium' | 'high';
     monthlyBudgetMicros?: number;
     publishing?: unknown;
@@ -475,6 +476,11 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     return;
   }
   const activeDesign = withLinkListingScope(currentDesign(design.data), job.linkBuilding?.listings ?? 'free_only');
+  if (activeDesign.skill === 'link_building') {
+    activeDesign.instructions += job.submissionContact?.email
+      ? `\nSUBMISSION IDENTITY: Use ${job.submissionContact.email} for contact-email fields. This is the manager-configured address for this job. Never substitute a researched address or the signed-in user's email. Inbox access is separate; do not attempt sign-in or send mail during research.`
+      : '\nSUBMISSION IDENTITY: No submission email is configured yet. Leave contact email unfilled and list it as a setup requirement; never guess an address.';
+  }
   const agreement = workAgreementSchema.safeParse(job.workAgreement);
   if (agreement.success) {
     const requirements = agreementRequirements(agreement.data);

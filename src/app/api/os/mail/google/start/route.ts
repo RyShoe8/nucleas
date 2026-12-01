@@ -25,5 +25,6 @@ export async function GET(request: NextRequest) {
   const redirectUri = gmailRedirectUri(request.url);
   if (!clientId || !redirectUri) return NextResponse.json({ error: 'Google sign-in is not available on this host.' }, { status: 500 });
   const state = await createGmailState(viewer.userId, companyId || null, desktopFlowOf(request));
-  return NextResponse.redirect(buildGmailAuthUrl({ clientId, redirectUri, state }));
+  const loginHint = request.nextUrl.searchParams.get('email')?.slice(0, 320);
+  return NextResponse.redirect(buildGmailAuthUrl({ clientId, redirectUri, state, loginHint }));
 }

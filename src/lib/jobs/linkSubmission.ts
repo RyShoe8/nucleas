@@ -1,4 +1,5 @@
 /** A submission packet uses saved evidence only; preparing or copying it never posts anything. */
+import { submissionContactFields } from '@/lib/submissions/contact';
 export interface LinkSubmissionSource {
     opportunityUrl: string;
     targetUrl: string | null;
@@ -47,7 +48,7 @@ export function labeledSubmissionFields(copy: string): { label: string; value: s
     return matches.map((match, i) => ({ label: match[1], value: copy.slice(match.index! + match[0].length, matches[i + 1]?.index ?? copy.length).trim() }));
 }
 
-export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmissionSource) {
+export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmissionSource, submissionEmail?:string) {
     const values = opportunity.values;
     const sources = [...new Set(opportunity.sources.map(submissionPage).filter((url): url is string => Boolean(url)))];
     const claimedPage = submissionPage(values.submission_url);
@@ -56,13 +57,15 @@ export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmi
     const page = claimedPage && (sources.includes(claimedPage) || claimedPage === originalPage) ? claimedPage : originalPage;
     const capturedFields = formFields(values.submission_fields);
     const rawCopy = text(values.submission_copy);
-    const labeledFields = labeledSubmissionFields(rawCopy);
+    const rawLabeledFields = labeledSubmissionFields(rawCopy);
+    const labeledFields = rawLabeledFields.length ? submissionContactFields(rawLabeledFields, submissionEmail) : [];
     const copy = labeledFields.length ? labeledFields.map(field => `${field.label}:\n${field.value}`).join('\n\n') : rawCopy;
-    const fields = capturedFields.length ? capturedFields : labeledFields.length ? labeledFields : [
+    const extraLabeled = labeledFields.filter(field => !capturedFields.some(saved => saved.label.toLowerCase() === field.label.toLowerCase()));
+    const fields = submissionContactFields(capturedFields.length ? [...capturedFields, ...extraLabeled] : labeledFields.length ? labeledFields : [
         { label: 'Company / website name', value: companyName },
         { label: 'Website link', value: opportunity.targetUrl ?? text(values.target_url) },
         { label: 'Link text', value: text(values.anchor_text) },
-    ];
+    ],submissionEmail);
     const missing = lines(values.submission_missing);
     for (const field of fields) if (!field.value) missing.push(`${field.label}: needs your input.`);
     if (!copy) missing.push('Submission text was not saved in this result.');
@@ -74,7 +77,7 @@ export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmi
     if (!requirements) missing.push('The destination’s account, moderation and submission requirements were not saved.');
     const steps = lines(values.submission_steps);
     const assets = lines(values.submission_assets);
-    const description = [...fields, ...labeledFields].find(field => /^(?:description|listing description|company description|business description)$/i.test(field.label))?.value ?? rawCopy;
+    const description = [...fields, ...labeledFields].find(field => /^(?:description|listing description|company description|business description)$/i.test(field.label))?.value ?? copy;
     const entryText = fields.map(field => `${field.label}:\n${field.value || '[Needs your input]'}`).join('\n\n')
         + (copy && !labeledFields.length && !fields.some(field => field.value === rawCopy) ? `\n\nDescription:\n${copy}` : '');
     const packet = {

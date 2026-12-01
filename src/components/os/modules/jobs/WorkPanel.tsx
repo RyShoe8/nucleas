@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import SubmissionContactEditor from './SubmissionContactEditor';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, type PublishPlatform } from '@/lib/publishing/config';
@@ -167,6 +168,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
     return (
         <div className="space-y-3">
             <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />
+            {d?.skill === 'link_building' ? <SubmissionContactEditor job={job} onChange={onChange} /> : null}
             <div className="rounded-lg border border-border px-3">
                 {switchable ? (
                     <SettingRow label="Schedule & execution" hint={job.status === 'paused' ? 'Paused: nothing runs until you switch it on.' : d && d.schedule.kind !== 'once' ? `Runs ${scheduleLabel(d.schedule).toLowerCase()}.` : undefined}>

@@ -5,6 +5,7 @@ export interface LinkSubmissionView {
     state: 'queued' | 'submitting' | 'manual' | 'uncertain' | 'submitted';
     message?: string;
     receipt?: PublicSubmissionResult;
+    contact?: import('@/lib/submissions/contact').SubmissionContact;
 }
 
 export interface LinkBuildingSettings {

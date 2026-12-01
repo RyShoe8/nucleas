@@ -6,6 +6,7 @@ import type { LinkSubmissionSupport } from '@/lib/jobs/linkSubmissionSupport';
 import { linkSubmissionPacket } from '@/lib/jobs/linkSubmission';
 import { linkNeedsAction } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
+import SubmissionContactEditor from './SubmissionContactEditor';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
@@ -18,11 +19,14 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     useEffect(() => { if (o.submission?.state === 'manual') setPrepared(true); }, [o.submission?.state]);
     const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
     const [pageUrl, setPageUrl] = useState(o.liveLinkUrl ?? '');
+    const [editingContact, setEditingContact] = useState(false);
     const inflight = ['queued', 'submitting'].includes(o.submission?.state ?? '');
     const uncertain = o.submission?.state === 'uncertain';
     const canAct = job.canManage && ACTIONABLE.includes(o.status) && !inflight;
     const canSend = canAct && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
-    const packet = linkSubmissionPacket(job.companyName, o);
+    const historical = inflight || uncertain || ['submitted', 'live'].includes(o.status);
+    const submissionEmail = historical ? o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email : job.submissionContact?.email;
+    const packet = linkSubmissionPacket(job.companyName, o, submissionEmail);
     const run = job.runs.find(r => r.id === o.runId);
     const oldWorkerNotice = /worker.*(?:update|listing-submission)/i.test(o.submission?.message ?? '');
     const manualMessage = oldWorkerNotice
@@ -44,11 +48,16 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className="rounded-full border border-border px-2 py-1 text-xs">{LABEL[o.status]}</span></header>
         <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-border bg-background py-2" aria-label={`Actions for ${host}`}>
             <button type="button" className="ui-button-primary" aria-expanded={prepared} onClick={() => setPrepared(p => !p)}>{prepared ? 'Hide prepared entry' : 'Prepare'}</button>
-            {canSend && <button type="button" className="ui-button-primary" disabled={!!busy || !support?.available} title={support?.message ?? 'Checking automatic submission'} onClick={() => void mutate('submit', { action: 'submit_opportunity' })}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>}
+            {canSend && <button type="button" className="ui-button-primary" disabled={!!busy || !support?.available || !job.submissionContact} title={!job.submissionContact ? 'Set the submission email and inbox first' : support?.message ?? 'Checking automatic submission'} onClick={() => void mutate('submit', { action: 'submit_opportunity' })}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>}
             {canAct && o.status !== 'saved' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>}
             {canAct && o.status !== 'rejected' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('rejected')}>Reject</button>}
             {canAct && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>}
         </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+            <span className="break-all">{historical ? 'Submission email' : 'Submit using'}: {submissionEmail ?? (historical ? 'Not recorded for this attempt' : 'Not configured')}</span>
+            {job.canManage && <button type="button" className="ui-button" aria-expanded={editingContact} onClick={() => setEditingContact(value => !value)}>{editingContact ? 'Close email settings' : job.submissionContact ? 'Change email' : 'Set submission email'}</button>}
+        </div>
+        {editingContact && <SubmissionContactEditor job={job} onChange={onChange} onSaved={() => setEditingContact(false)} />}
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
             : uncertain ? <p role="status" className="text-sm text-amber-300">The destination may have received this listing. Check it before taking another action; automatic retries are blocked.</p>
@@ -66,11 +75,12 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         </section>}
         {Boolean(run?.issues.length) && <p className="text-sm text-amber-300">Research has {run!.issues.length} unresolved check{run!.issues.length === 1 ? '' : 's'}. Review Research & evidence before submitting.</p>}
         {prepared ? <>
-            <LinkSubmission companyName={job.companyName} opportunity={o} canSubmit={canAct && !uncertain} />
+            <LinkSubmission companyName={job.companyName} opportunity={o} canSubmit={canAct && !uncertain} submissionEmail={submissionEmail} />
             {job.canManage && [...ACTIONABLE, 'submitted'].includes(o.status) && !inflight && <label className="block text-xs text-text-secondary">Submitted page URL (optional)<input aria-label="Submitted page URL" type="url" className="ui-control mt-1 w-full" value={pageUrl} onChange={e => setPageUrl(e.target.value)} placeholder="https://…" />{o.status === 'submitted' && pageUrl.trim() !== (o.liveLinkUrl ?? '') && <button className="ui-button mt-2" disabled={!!busy || !pageUrl.trim()} onClick={() => update('submitted')}>Save page URL</button>}</label>}
         </> : packet.description && <p className="line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">{packet.description}</p>}
         <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Research & evidence</summary><div className="mt-4 space-y-4">{run ? <Results job={job} run={{ ...run, output: { summary: '', records: [{ values: o.values, sources: o.sources }], gaps: run.output?.gaps ?? [] } }} /> : <><p className="whitespace-pre-wrap">{String(o.values.strategic_reason ?? o.values.relevance_evidence ?? '')}</p><p className="whitespace-pre-wrap">{String(o.values.requirements ?? '')}</p>{o.sources.map(url => <a key={url} className="block break-all underline" href={url} target="_blank" rel="noreferrer">{url}</a>)}</>}</div></details>
         {(o.submission || o.verificationMessage || o.note || ['submitted', 'live', 'removed', 'submission_rejected', 'expired'].includes(o.status)) && <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Receipt & tracking</summary><div className="mt-3 space-y-2">
+            {(o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email) && <p className="break-all">Email for this attempt: {o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email}</p>}
             <p>{o.submission?.message}</p>{o.submission?.receipt?.confirmation && <p>{o.submission.receipt.confirmation}</p>}{o.note && <p>{o.note}</p>}{o.verificationMessage && <p>{o.verificationMessage}</p>}{o.liveLinkUrl && <a className="block break-all underline" href={o.liveLinkUrl} target="_blank" rel="noreferrer">{o.liveLinkUrl}</a>}
             {o.submission?.receipt?.steps?.length ? <ol className="list-decimal space-y-1 pl-5">{o.submission.receipt.steps.map(step => <li key={step.number}>{step.kind === 'continue' ? 'Continued to next step' : 'Sent final form'}{step.fields.length ? ` · ${step.fields.join(', ')}` : ''}</li>)}</ol> : null}
             {o.submission?.receipt?.modelPath?.length ? <ModelPath run={{ modelPath: o.submission.receipt.modelPath, costMicros: o.submission.receipt.costMicros ?? 0 }} /> : null}

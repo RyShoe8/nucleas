@@ -53,6 +53,7 @@ const linkOpportunitySchema = new Schema(
       finishedAt: Date,
       message: { type: String, maxlength: 1000 },
       requestedBy: Schema.Types.ObjectId,
+      contact: {type:new Schema({email:String,inboxId:String,inboxKind:{type:String,enum:['mail','watch']}},{_id:false}),default:undefined},
       receipt: Schema.Types.Mixed,
     }, { _id: false }), default: undefined },
     history: { type: [historySchema], default: [] },

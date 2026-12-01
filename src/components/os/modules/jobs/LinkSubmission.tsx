@@ -3,11 +3,11 @@ import { useState } from 'react';
 import { linkSubmissionPacket, type LinkSubmissionSource } from '@/lib/jobs/linkSubmission';
 
 /** The prepared entry stays in the opportunity card; no second modal or approval flow. */
-export default function LinkSubmission({ companyName, opportunity, canSubmit }: {
-    companyName: string; opportunity: LinkSubmissionSource; canSubmit: boolean;
+export default function LinkSubmission({ companyName, opportunity, canSubmit, submissionEmail }: {
+    companyName: string; opportunity: LinkSubmissionSource; canSubmit: boolean; submissionEmail?: string;
 }) {
     const [message, setMessage] = useState('');
-    const packet = linkSubmissionPacket(companyName, opportunity);
+    const packet = linkSubmissionPacket(companyName, opportunity, submissionEmail);
     const copy = async (label: string, value: string) => {
         try { await navigator.clipboard.writeText(value); setMessage(`${label} copied.`); }
         catch { setMessage('Select and copy the text below; clipboard access is unavailable.'); }

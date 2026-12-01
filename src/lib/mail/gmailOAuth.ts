@@ -44,7 +44,7 @@ export async function verifyGmailState(token: string): Promise<StatePayload | nu
   try {
     const { payload } = await jwtVerify(token, stateKey());
     if (payload.purpose !== 'mail-google' || typeof payload.userId !== 'string') return null;
-    return { userId: payload.userId, companyId: typeof payload.companyId === 'string' ? payload.companyId : null, purpose: 'mail-google', nonce: String(payload.nonce ?? '') };
+    return { userId: payload.userId, companyId: typeof payload.companyId === 'string' ? payload.companyId : null, purpose: 'mail-google', nonce: String(payload.nonce ?? ''), ...(typeof payload.desktopFlow === 'string' && /^[a-f0-9]{32}$/.test(payload.desktopFlow) ? { desktopFlow: payload.desktopFlow } : {}) };
   } catch {
     return null;
   }

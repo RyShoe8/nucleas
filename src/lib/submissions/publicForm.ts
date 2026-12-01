@@ -4,6 +4,7 @@ export const publicSubmissionSchema = z.object({
     url: z.string().url().max(2000),
     targetUrl: z.string().url().max(2000),
     companyName: z.string().min(1).max(200),
+    contactEmail: z.string().email().max(320).optional(),
     description: z.string().min(1).max(10000),
     fields: z.array(z.object({ label: z.string().min(1).max(200), value: z.string().max(10000) })).max(40),
 });
@@ -31,6 +32,7 @@ export interface PublicSubmissionResult {
     stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[] };
     modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
     costMicros?: number;
+    submissionContact?: import('./contact').SubmissionContact;
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -61,8 +63,10 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         }
         const matching = input.fields.filter(candidate => norm(candidate.label) === norm(field.label) || norm(candidate.label) === norm(field.name));
         const distinct = [...new Set(matching.map(candidate => candidate.value.trim()).filter(Boolean))];
-        if (distinct.length > 1) { problems.push(`${field.label}: more than one prepared value.`); continue; }
-        let value = context.mappedValues?.[field.selector] ?? distinct[0];
+        const emailLabel = `${field.label} ${field.name}`.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
+        const savedEmail = input.contactEmail && (field.type === 'email' || /\be[\s-]?mail\b/i.test(emailLabel)) ? input.contactEmail : undefined;
+        if (!savedEmail && distinct.length > 1) { problems.push(`${field.label}: more than one prepared value.`); continue; }
+        let value = savedEmail ?? context.mappedValues?.[field.selector] ?? distinct[0];
         const names = [norm(field.label), norm(field.name)];
         const website = names.some(name => ['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(name));
         if (website) value = input.targetUrl;

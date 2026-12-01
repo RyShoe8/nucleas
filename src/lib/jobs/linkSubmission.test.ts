@@ -8,6 +8,28 @@ const opportunity: LinkSubmissionSource = {
 };
 
 describe('link submission packets', () => {
+    it('overrides captured and labeled emails while retaining descriptions in manual copy', () => {
+        const packet = linkSubmissionPacket('Business', { ...opportunity, values: { ...opportunity.values,
+            submission_fields: [{ label: 'E-mail address', value: 'old@business.org' }],
+            submission_copy: 'Company name: Business Contact email: guessed@business.org Description: Useful tools.',
+        } }, 'listings@business.org');
+        expect(packet.fields).toContainEqual({ label: 'E-mail address', value: 'listings@business.org' });
+        expect(packet.copy).toContain('Contact email:\nlistings@business.org');
+        expect(packet.description).toBe('Useful tools.');
+        expect(packet.entryText).toContain('Description:\nUseful tools.');
+        expect(packet.plainText).not.toMatch(/old@|guessed@/);
+        const plain = linkSubmissionPacket('Business', opportunity, 'listings@business.org');
+        expect(plain.description).toBe(opportunity.values.submission_copy);
+        expect(plain.entryText).toContain('Description:\nIndependent casino reviews');
+        expect(plain.fields).toContainEqual({ label: 'Contact email', value: 'listings@business.org' });
+        const withoutDescription = linkSubmissionPacket('Business', { ...opportunity, values: { submission_copy: 'Company name: Business Contact email: old@business.org' } }, 'listings@business.org');
+        expect(withoutDescription.description).not.toContain('old@');
+    });
+    it.each(['contactEmail', 'email_address', 'EmailAddress', 'Work e-mail'])('replaces the older %s field without leaving a second address to copy', label => {
+        const packet = linkSubmissionPacket('Business', { ...opportunity, values: { ...opportunity.values, submission_fields: [{ label, value: 'old@business.org' }] } }, 'listings@business.org');
+        expect(packet.fields).toEqual([{ label, value: 'listings@business.org' }]);
+        expect(packet.entryText).not.toContain('old@');
+    });
     it('turns the saved one-paragraph entry into copyable fields and sends only the description to form description inputs', () => {
         const raw = 'Product name: Frugal Gambler Website: https://frugalgambler.club/ Tagline: Track daily bonuses. Description: Rewards, alerts and analytics. Free to join. Suggested primary category: Sweepstakes. Comparable product: Beat the Spin.';
         const packet = linkSubmissionPacket('Frugal Gambler', { ...opportunity, values: { ...opportunity.values, submission_copy: raw } });

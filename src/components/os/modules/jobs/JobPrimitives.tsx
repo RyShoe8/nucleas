@@ -112,6 +112,7 @@ export interface JobView {
     answers: Record<string, { option?: string; text?: string }>;
     completion: 'review' | 'automatic' | null;
     linkBuilding?: import('@/lib/jobs/linkSettings').LinkBuildingSettings;
+    submissionContact?: import('@/lib/submissions/contact').SubmissionContact;
     level: 'free' | 'low' | 'medium' | 'high' | null;
     monthlyBudgetMicros: number;
     spentThisMonthMicros: number;

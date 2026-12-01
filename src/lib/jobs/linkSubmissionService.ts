@@ -13,6 +13,8 @@ import { settleLinkRunReview } from './linkOpportunities';
 import { linkSubmissionSupport } from './linkSubmissionSupport';
 import { guidedFormSubmission } from '@/lib/submissions/formPlanner';
 import { withWorkBudget } from '@/lib/work/budgets';
+import { validateSubmissionContact } from '@/lib/submissions/inboxes';
+import { submissionContactSchema } from '@/lib/submissions/contact';
 
 type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
@@ -33,13 +35,19 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };
     if (row.submission && (automatic || row.submission.state !== 'manual')) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
+    const job = await Job.findOne({_id:jobId,organizationId:row.organizationId,companyId:row.companyId}).select('submissionContact').lean();
+    const identity=await validateSubmissionContact(row.organizationId,row.companyId,job?.submissionContact);
+    if(!identity.ok) {
+        if(automatic) await LinkOpportunity.updateOne({_id:row._id,updatedAt:row.updatedAt},{$set:{submission:{state:'manual',message:identity.error,requestedAt:new Date(),finishedAt:new Date()}}});
+        return {ok:false,status:409,error:identity.error};
+    }
     const page = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values: row.values, sources: row.sources }).page;
     if (!page) return { ok: false, status: 400, error: 'No verified submission destination is available.' };
     const destination = new URL(page);
     const key = createHash('sha256').update(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`).digest('hex');
     try {
         const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual'] } }, {
-            $set: { status: 'approved', submission: { state: 'queued', key, automatic, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
+            $set: { status: 'approved', submission: { state: 'queued', key, automatic, contact:identity.contact, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
             $push: { history: { at: new Date(), status: 'approved', note: automatic ? 'Queued under automatic submission policy.' : 'Submission authorized and requested by a manager.', ...(userId ? { userId: new Types.ObjectId(userId) } : {}) } },
         });
         if (changed.modifiedCount && userId) await settleLinkRunReview(row.organizationId, row.jobId, row.runId, userId);
@@ -68,11 +76,13 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         if (!job || !run || !['approved', 'submission_rejected'].includes(row.status) || ['archived', 'rejected'].includes(job.status)) throw Error('The responsibility or opportunity is no longer eligible to submit.');
         if (row.submission?.automatic && (job.linkBuilding?.submission !== 'automatic' || !job.linkBuilding.enabledAt || run.startedAt < job.linkBuilding.enabledAt || !['active', 'ready'].includes(job.status) || run.dryRun || run.status !== 'completed' || run.review?.verdict !== 'pass' || (Array.isArray(run.issues) && run.issues.length > 0))) throw Error('Automatic submission is no longer enabled or this run still needs review.');
         const values = row.values as Record<string, unknown>;
+        const identity=await validateSubmissionContact(row.organizationId,row.companyId,row.submission?.contact);
+        if(!identity.ok) throw Error(identity.error);
         if (values.listing_cost === 'paid') throw Error('This is a paid listing. Review the price and complete payment on the destination site yourself.');
         if (!isBrowserWorkerConfigured()) throw Error('The browser submission worker is unavailable. Use the prepared package.');
         const support = await linkSubmissionSupport();
         if (!support.available) throw Error(support.message);
-        const packet = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values, sources: row.sources });
+        const packet = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values, sources: row.sources },identity.contact.email);
         if (!packet.page || !row.targetUrl || !isSafePublicHttpsUrl(packet.page) || !isSafePublicHttpsUrl(row.targetUrl)) throw Error('A public submission page and company target URL are required.');
         // Use the canonical company, never an inferred business identity from the destination page.
         const company = await getCompanyProfile({ organizationId: row.organizationId, userId: String(job.createdByUserId), employeeId: null, role: 'Administrator' }, String(row.companyId));
@@ -80,7 +90,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
-        const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, description: packet.description, fields: packet.fields.filter(field => field.value) });
+        const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description, fields: packet.fields.filter(field => field.value) });
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
@@ -89,12 +99,14 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
             }); },
         }); });
         if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
-        receipt = returned;
+        receipt = {...returned,submissionContact:identity.contact};
     } catch (error) {
         const refused = error instanceof BrowserWorkerError && [400, 401, 403, 404, 405, 413, 422].includes(error.status);
         const uncertain = dispatched && !refused;
         receipt = { status: uncertain ? 'uncertain' : 'manual', url: row.opportunityUrl, message: uncertain ? 'The worker response was interrupted. Check the destination before resubmitting; no automatic retry will occur.' : refused && error.status === 404 ? 'Automatic submission needs a worker update. Nothing was sent. Use the prepared fields below to submit manually.' : error instanceof Error ? error.message.slice(0, 1000) : 'This opportunity needs manual submission.' };
     }
+    const savedContact = submissionContactSchema.safeParse(row.submission?.contact);
+    if (savedContact.success) receipt.submissionContact = savedContact.data;
     const submitted = receipt.status === 'submitted';
     const now = new Date();
     await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting' }, {

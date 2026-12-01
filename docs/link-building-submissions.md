@@ -20,6 +20,12 @@ The tool follows up to six verified submission steps and eighteen control action
 
 Login, CAPTCHA, required consent, file uploads, payment steps, ambiguous controls, JavaScript-only submission endpoints and unsupported forms return a manual fallback. Optional marketing opt-ins are left untouched. The tool never registers accounts, makes payments, bypasses challenges or decides legal consent. Models propose decisions; only the browser worker executes the verified actions.
 
+Clicking Submit or enabling automatic submission authorizes the ordinary free-listing steps. A passive “by continuing you agree to our terms/privacy policy” notice alone does not require another approval. Required consent controls, separate agreements, signatures, purchases and unsupported factual attestations still need a person. The same rule applies to every listing destination.
+
+Link-building setup requires a submission email and a connected replies inbox. Managers can change both in work Settings or beside the submission actions. Existing Mail accounts (company-scoped or shared) and organization inbox-scanner connections are reused by reference; credentials are never copied into jobs or model context. A manager can use an alias that delivers to the selected inbox. Connecting an inbox does not verify forwarding or automatically authorize mailbox actions.
+
+The job's email overrides researched email fields in prepared entries and automated forms. It never falls back to a user's login address. Each queued attempt snapshots the selected address and connection; later job edits apply to new attempts. Connection ownership and status are checked again before execution. Older jobs can keep researching, but need this setup before automatic submission. Receipts retain the attempt's address, including failures. Notifications still use Nucleas notifications and user-controlled summaries, independently of the submission address.
+
 The worker blocks write requests until the selected step is ready, permits at most one POST to that exact form action per step, and verifies that a continuation changes the form before progressing. Repeated steps and unsupported controls stop with a structured receipt: step number, page title/URL, explicit reasons, visible site errors and the next manual action. This appears beside the existing submission actions, with model history under Receipt & tracking. A click or navigation alone is not success. Confirmed receipt sets **submitted**, not **live**; existing link verification handles publication separately when a live URL is known. If a later step needs manual intervention after an earlier POST, the result stays **uncertain** so a retry cannot silently duplicate a partial submission. Older receipts cannot reconstruct page evidence that was never recorded.
 
 ## Delivery state
@@ -30,7 +36,7 @@ The jobs cron processes up to two submissions per pass and recovers abandoned at
 
 ## Deployment and verification
 
-Deploy both the Next app and the browser worker. This uses the existing worker URL and shared secret; no new credentials are required. The UI and server require both `public_listing_submission` and `model_guided_forms` in `/health` before queuing a new submission. An outdated or unreachable worker leaves the inline manual entry available without recording an avoidable submission attempt.
+Deploy both the Next app and the browser worker. This uses the existing worker URL and shared secret; no new credentials are required. The UI and server require `public_listing_submission`, `model_guided_forms`, and `job_submission_contact` in `/health` before queuing a new submission. The last feature ensures the worker enforces the job's address even if a model maps an older contact. An outdated or unreachable worker leaves the inline manual entry available without recording an avoidable submission attempt.
 
 The current VPS service is `browser-worker.service`, rooted at `/opt/browser-worker`, separately from the execution worker. Updating just the entry file is insufficient. Deploy its complete source dependency set:
 

@@ -9,6 +9,13 @@ const form: PublicForm = { selector: 'form', action: 'https://directory.org/subm
 ] };
 
 describe('public listing submission checks', () => {
+    it('uses the saved job email even when research or the model supplied a different contact', () => {
+        const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Contact', name: 'email', selector: '#email', type: 'email', required: true, options: [] }] }, {
+            ...input, contactEmail: 'listings@business.org', fields: [{ label: 'Contact', value: 'old@business.org' }, { label: 'Contact', value: 'invented@business.org' }],
+        }, { mappedValues: { '#email': 'model@business.org' } });
+        expect(prepared.problems).toEqual([]);
+        expect(prepared.values).toContainEqual(expect.objectContaining({ selector: '#email', value: 'listings@business.org' }));
+    });
     it('allows a same-site GET continuation, carries verified website/free terms, and rechecks later payment fields', () => {
         expect(preparePublicForm({ ...form, method: 'get', step: 'continue', text: 'Submit your website. Next' }, input).problems).toEqual([]);
         expect(preparePublicForm({ ...form, fields: [], text: 'Review listing.' }, input, { websiteVerified: true, freeConfirmed: true }).problems).toEqual([]);

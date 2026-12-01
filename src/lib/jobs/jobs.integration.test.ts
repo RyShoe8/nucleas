@@ -43,6 +43,7 @@ import Client from '@/lib/models/Client';
 import User from '@/lib/models/User';
 import Employee from '@/lib/models/Employee';
 import { Job, JobRun } from '@/lib/models/Job';
+import { WatchMailbox } from '@/lib/models/Watch';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import Project from '@/lib/models/Project';
 import { SeoBrief } from '@/lib/models/SeoBrief';
@@ -66,6 +67,8 @@ import { setCompanyArchived } from '@/lib/companies/archive';
 
 let replica: MongoMemoryReplSet;
 const org = new Types.ObjectId();
+const mailboxId = new Types.ObjectId();
+const submissionContact = { email: 'listings@playbound.club', inboxKind: 'watch' as const, inboxId: String(mailboxId) };
 let admin: CompanyViewer;
 let member: CompanyViewer;
 let companyId: string;
@@ -115,6 +118,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  await WatchMailbox.deleteMany({});
+  await WatchMailbox.create({ _id: mailboxId, organizationId: org, emailAddress: 'inbox@playbound.club', refreshTokenSealed: 'synthetic-only-token' });
   mocks.verify.mockReset().mockResolvedValue({ hard: [], soft: [] });
   await BrandVoice.deleteMany({});
   await ArtifactRevision.deleteMany({});
@@ -151,6 +156,21 @@ async function proposed(design: JobDesign = DESIGN) {
 }
 
 describe('ongoing job settings', () => {
+  it('requires a connected submission identity at setup and allows managers to change it later', async () => {
+    const config = { projectId, schedule: { kind: 'daily' } };
+    expect(await createTemplateJob(admin, { companyId, template: 'link_building', config })).toMatchObject({ ok: false, status: 400, error: expect.stringContaining('submission email') });
+    const created = await createTemplateJob(admin, { companyId, template: 'link_building', config: { ...config, submissionContact } });
+    if (!created.ok) throw Error(created.error);
+    expect(created.job.submissionContact).toEqual(submissionContact);
+    const nextContact = { ...submissionContact, email: 'new-listings@playbound.club' };
+    expect(await setLinkBuildingSettings(member, created.job.id, { submissionContact: nextContact })).toMatchObject({ ok: false, status: 403 });
+    expect(await setLinkBuildingSettings(admin, created.job.id, { submissionContact: nextContact })).toMatchObject({ ok: true, job: { submissionContact: nextContact } });
+    expect((await getJob(admin, created.job.id))?.submissionContact).toEqual(nextContact);
+    expect(JSON.stringify(await getJob(admin, created.job.id))).not.toContain('synthetic-only-token');
+    await WatchMailbox.updateOne({ _id: mailboxId }, { $set: { status: 'needs_reauth' } });
+    expect(await setLinkBuildingSettings(admin, created.job.id, { submissionContact })).toMatchObject({ ok: false, status: 400, error: expect.stringContaining('Reconnect') });
+    expect((await getJob(admin, created.job.id))?.submissionContact).toEqual(nextContact);
+  });
   it('saves link cost and submission policies independently, preserving defaults and requiring management access', async () => {
     const record = await Job.create({ organizationId: org, companyId: new Types.ObjectId(companyId), createdByUserId: new Types.ObjectId(admin.userId), request: 'Find relevant listings', status: 'active', design: { ...DESIGN, skill: 'link_building' } });
     expect((await getJob(admin, String(record._id)))?.linkBuilding).toEqual({ submission: 'manual', listings: 'free_only' });
@@ -330,7 +350,7 @@ describe('designing', () => {
   });
 
   it('configures at most one open link-building skill per property', async () => {
-    const config = { projectId, schedule: { kind: 'daily', time: '09:00', timezone: 'America/Chicago' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
+    const config = { projectId, submissionContact, schedule: { kind: 'daily', time: '09:00', timezone: 'America/Chicago' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
     const first = await createTemplateJob(admin, { companyId, template: 'link_building', config });
     const duplicate = await createTemplateJob(admin, { companyId, template: 'link_building', config });
 
@@ -1030,7 +1050,7 @@ describe('approving and the dry run', () => {
   });
   it('tracks link recommendations through approval and submission with feedback history', async () => {
     mocks.models.mockResolvedValue([{ profileId: 'r'.repeat(24), model: 'gpt-6-sol', free: false, blendedPricePer1M: 0.01 }]);
-    const config = { projectId, schedule: { kind: 'daily', time: '09:00', timezone: 'America/Chicago' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
+    const config = { projectId, submissionContact, schedule: { kind: 'daily', time: '09:00', timezone: 'America/Chicago' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
     const created = await createTemplateJob(admin, { companyId, template: 'link_building', config });
     if (!created.ok) throw new Error(created.error);
     mocks.chat.mockImplementation(async (input: { systemPrompt: string }) => input.systemPrompt.startsWith('You check one run')
@@ -1062,7 +1082,7 @@ describe('approving and the dry run', () => {
   });
 
   it('switches an approved job between waiting for review and counting automatically, for managers only', async () => {
-    const config = { projectId, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
+    const config = { projectId, submissionContact, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
     const created = await createTemplateJob(admin, { companyId, template: 'link_building', config });
     if (!created.ok) throw new Error(created.error);
     await Job.updateOne({ _id: created.job.id }, { $set: { status: 'proposed' } });
@@ -1075,7 +1095,7 @@ describe('approving and the dry run', () => {
   });
 
   it('renames a job for managers only, with a sensible name, and records it', async () => {
-    const config = { projectId, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
+    const config = { projectId, submissionContact, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
     const created = await createTemplateJob(admin, { companyId, template: 'link_building', config });
     if (!created.ok) throw new Error(created.error);
     const before = created.job.design?.title;
@@ -1095,7 +1115,7 @@ describe('approving and the dry run', () => {
 
   it('keeps recurring link building scheduled while earlier recommendations await review', async () => {
     mocks.models.mockResolvedValue([{ profileId: 'r'.repeat(24), model: 'gpt-6-sol', free: false, blendedPricePer1M: 0.01 }]);
-    const config = { projectId, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
+    const config = { projectId, submissionContact, schedule: { kind: 'daily' as const, time: '09:00', timezone: 'UTC' }, recordsPerRun: 1, country: 'United States', language: 'English', exclusions: '' };
     const created = await createTemplateJob(admin, { companyId, template: 'link_building', config });
     if (!created.ok) throw new Error(created.error);
     mocks.chat.mockImplementation(async (input: { systemPrompt: string }) => input.systemPrompt.startsWith('You check one run')

@@ -54,7 +54,7 @@ function view(row: OpportunityLean): LinkOpportunityView {
     id: String(row._id),
     runId: String(row.runId),
     status: row.status,
-    ...(row.submission ? { submission: { state: row.submission.state, message: row.submission.message, receipt: row.submission.receipt } } : {}),
+    ...(row.submission ? { submission: { state: row.submission.state, message: row.submission.message, receipt: row.submission.receipt, contact: row.submission.contact } } : {}),
     opportunityUrl: row.opportunityUrl,
     targetUrl: row.targetUrl ?? null,
     liveLinkUrl: row.liveLinkUrl ?? null,
@@ -208,7 +208,8 @@ export async function updateLinkOpportunity(
   if (!LINK_OPPORTUNITY_STATUSES.includes(input.status as LinkOpportunityStatus)) return { ok: false, status: 400, error: 'Invalid opportunity status.' };
   const row = await LinkOpportunity.findOne({ _id: new Types.ObjectId(opportunityId), jobId: new Types.ObjectId(jobId), organizationId: viewer.organizationId });
   if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
-  if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } })) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
+  const job = await Job.findOne({ _id: row.jobId, organizationId: viewer.organizationId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } }).select('submissionContact').lean();
+  if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
   if (row.submission && ['queued', 'submitting'].includes(row.submission.state)) return { ok: false, status: 409, error: 'Wait for the pending submission to finish before changing its status.' };
   const status = input.status as LinkOpportunityStatus;
   if (!TRANSITIONS[row.status as LinkOpportunityStatus].includes(status)) return { ok: false, status: 409, error: `A ${row.status.replace('_', ' ')} opportunity cannot move directly to ${status.replace('_', ' ')}.` };
@@ -232,7 +233,8 @@ export async function updateLinkOpportunity(
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
   const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
     $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history,
-      ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': 'Marked as submitted by a manager.' } : {}) },
+      ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': 'Marked as submitted by a manager.',
+        ...(!row.submission?.contact && job.submissionContact ? { 'submission.contact': job.submissionContact } : {}) } : {}) },
   });
   if (!changed.modifiedCount) return { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
   await settleLinkRunReview(row.organizationId, row.jobId, row.runId, viewer.userId);

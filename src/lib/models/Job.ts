@@ -46,6 +46,7 @@ const jobSchema = new Schema(
     answers: { type: Schema.Types.Mixed, default: {} },
     /** Review each run's result, or complete automatically when every check passes. */
     completion: { type: String, enum: ['review', 'automatic'] },
+    submissionContact: { type: new Schema({ email:{type:String,required:true,maxlength:320}, inboxKind:{type:String,enum:['mail','watch'],required:true}, inboxId:{type:String,required:true} },{_id:false}),default:undefined },
     linkBuilding: { type: new Schema({
       submission: { type: String, enum: ['manual', 'automatic'], default: 'manual' },
       listings: { type: String, enum: ['free_only', 'include_paid'], default: 'free_only' },
