@@ -13,6 +13,19 @@ type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 const addDiagnostic = (items: string[], value: string) => { if (items.length < 4 && !items.includes(value)) items.push(value); };
+/** Suppress diagnostic noise only; this never permits a request or hides the selected form action. */
+export function isBackgroundCollectionRequest(rawUrl: string, entryUrl: string, actionUrl?: string): boolean {
+    const url = new URL(rawUrl), action = actionUrl ? new URL(actionUrl) : null;
+    if (action && url.origin === action.origin && url.pathname === action.pathname) return false;
+    return /^(?:\/g|\/j)?\/collect$/.test(url.pathname)
+        && (/(^|\.)(google-analytics\.com|googletagmanager\.com|google\.com)$/.test(url.hostname) || url.origin === new URL(entryUrl).origin && url.pathname === '/g/collect');
+}
+/** A verified failed HTML lookup can replace the document without changing history (e.g. Turbo). */
+function renderedGatewayError(snapshot: StepSnapshot, status: number): boolean {
+    const heading = [snapshot.title, ...snapshot.headings].join(' ');
+    return !snapshot.forms.length && GATEWAY_ERRORS.has(status) && new RegExp(`\\b${status}\\b`).test(heading)
+        && /bad gateway|gateway time.?out|service unavailable|temporarily unavailable|error(?:\s+code)?|\bHTTP\b/i.test(heading);
+}
 /** Text/spinners alone are not progress. Observe the actual URL and controls, without collecting hidden values. */
 function stepKey(state: Pick<StepSnapshot, 'url' | 'forms'>): string {
     return JSON.stringify({ url: state.url, forms: state.forms.map(form => ({
@@ -29,18 +42,18 @@ async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapsho
     })()`);
 }
 /** Turbo/SPA navigation can begin after the click and after networkidle. Never click twice to make it catch up. */
-async function waitForStep(page: FormPage, before: StepSnapshot, button: string, deadline: number, sent: () => boolean, continuing: boolean) {
+async function waitForStep(page: FormPage, before: StepSnapshot, button: string, deadline: number, sent: () => boolean, continuing: boolean, hasHttpFailure: (snapshot: StepSnapshot) => boolean) {
     const until = Math.min(deadline - 1000, Date.now() + 12000);
     const original = stepKey(before);
     let latest = before, stable = '', stableSince = 0;
     while (Date.now() < until) {
         try {
             latest = await stepSnapshot(page, button);
-            const confirmation = sent() ? submissionConfirmation(before.text, latest.text) : null;
+            const confirmation = sent() && !hasHttpFailure(latest) ? submissionConfirmation(before.text, latest.text) : null;
             if (confirmation) return { snapshot: latest, advanced: true, confirmation };
             const key = stepKey(latest);
             const changed = key !== original && (latest.forms.length > 0 || latest.url !== before.url);
-            const attention = latest.blockers.length > 0 || latest.alerts.some(alert => !before.alerts.includes(alert));
+            const attention = hasHttpFailure(latest) || latest.blockers.length > 0 || latest.alerts.some(alert => !before.alerts.includes(alert));
             const settled = JSON.stringify([key, latest.alerts, latest.blockers]);
             if (!latest.busy && (changed && (continuing || latest.forms.length > 0) || attention)) {
                 if (settled !== stable) { stable = settled; stableSince = Date.now(); }
@@ -51,7 +64,7 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
     }
     // One final read keeps the receipt's page and visible errors accurate even at the deadline.
     latest = await stepSnapshot(page, button).catch(() => latest);
-    return { snapshot: latest, advanced: false, confirmation: sent() ? submissionConfirmation(before.text, latest.text) : null };
+    return { snapshot: latest, advanced: false, confirmation: sent() && !hasHttpFailure(latest) ? submissionConfirmation(before.text, latest.text) : null };
 }
 
 /** One isolated session, at most six verified steps and one POST per step. No stored account is used. */
@@ -72,12 +85,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     const requestErrors: string[] = [];
     const navigationRetries: NonNullable<PublicSubmissionResult['navigationRetries']> = [];
     let stepAction = '';
-    const backgroundCollection = (rawUrl: string) => {
-        const url = new URL(rawUrl), action = stepAction ? new URL(stepAction) : null;
-        if (action && url.origin === action.origin && url.pathname === action.pathname) return false;
-        return /^(?:\/g|\/j)?\/collect$/.test(url.pathname)
-            && (/(^|\.)(google-analytics\.com|googletagmanager\.com)$/.test(url.hostname) || url.origin === new URL(input.url).origin && url.pathname === '/g/collect');
-    };
+    const backgroundCollection = (rawUrl: string) => isBackgroundCollectionRequest(rawUrl, input.url, stepAction);
     const resolved = new Map<string, Promise<boolean>>();
     const publicUrl = async (rawUrl: string) => {
         if (options.allowInsecure) return new URL(rawUrl).origin === new URL(input.url).origin;
@@ -106,18 +114,20 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             },
         }, false, async (page, _origin, initialNavigation) => {
           let mainNavigation: PageNavigation | null = initialNavigation;
-          let lookupNavigation: PageNavigation | null = null;
+          let lookupNavigation: (PageNavigation & { html: boolean }) | null = null;
           const relevantRequest = (url: string, navigation: boolean) => {
             if (!clicking) return false;
             try { const actual = new URL(url), expected = new URL(stepAction); return actual.origin === expected.origin && (navigation || actual.pathname === expected.pathname); } catch { return false; }
           };
           page.on('response', response => {
             const request = response.request();
-            const main = request.isNavigationRequest() && request.frame() === page.mainFrame();
-            if (main) mainNavigation = { url: response.url(), status: response.status(), method: request.method() };
+            let inMainFrame = false;
+            try { inMainFrame = request.frame() === page.mainFrame(); } catch { /* Service-worker requests have no page frame. */ }
+            const main = request.isNavigationRequest() && inMainFrame;
+            if (main) { mainNavigation = { url: response.url(), status: response.status(), method: request.method() }; lookupNavigation = null; }
             if (request.isNavigationRequest() && !main) return;
             // Turbo-style forms fetch the next GET page before replacing the document and URL.
-            if (!main && request.method() === 'GET' && relevantRequest(response.url(), false)) lookupNavigation = { url: response.url(), status: response.status(), method: request.method() };
+            if (!main && inMainFrame && request.method() === 'GET' && relevantRequest(response.url(), false)) lookupNavigation = { url: response.url(), status: response.status(), method: request.method(), html: /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers()['content-type'] ?? '') };
             if (response.status() >= 400 && relevantRequest(response.url(), main)) addDiagnostic(requestErrors, `The destination returned HTTP ${response.status()} for ${new URL(response.url()).pathname}.`);
           });
           page.on('requestfailed', request => {
@@ -125,11 +135,15 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (request.isNavigationRequest() && !main) return;
             if (relevantRequest(request.url(), main) && !backgroundCollection(request.url())) addDiagnostic(requestErrors, `The request to ${new URL(request.url()).pathname} failed: ${request.failure()?.errorText?.slice(0, 160) ?? 'network error'}.`);
           });
-          const pageFailure = () => [lookupNavigation, mainNavigation].find(navigation => navigation && navigation.url === page.url() && navigation.status >= 400) ?? null;
-          const recoverGateway = async (allowed: boolean) => {
+          const pageFailure = (snapshot?: StepSnapshot) => {
+              const direct = [lookupNavigation, mainNavigation].find(navigation => navigation && navigation.url === page.url() && navigation.status >= 400);
+              if (direct) return direct;
+              return snapshot && lookupNavigation?.html && renderedGatewayError(snapshot, lookupNavigation.status) ? lookupNavigation : null;
+          };
+          const recoverGateway = async (allowed: boolean, snapshot?: StepSnapshot) => {
             let retries = 0;
             while (allowed && !sent && retries < 2 && Date.now() < deadline - 20_000) {
-                const failure = pageFailure();
+                const failure = pageFailure(snapshot);
                 if (!failure || failure.method !== 'GET' || !GATEWAY_ERRORS.has(failure.status) || new URL(failure.url).origin !== new URL(input.url).origin) break;
                 const evidence = await page.evaluate<Pick<FormObservation,'blockers'>>(PAGE_EVIDENCE_SCRIPT);
                 if (evidence.blockers.length) break;
@@ -242,6 +256,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(form.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
+            lookupNavigation = null;
             stepAction = form.action;
             stepSent = false;
             clicking = true;
@@ -255,15 +270,15 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             // so a temporarily disabled Continue cannot masquerade as a new form while async navigation is pending.
             await page.evaluate(`(() => { document.querySelectorAll('[data-nucleas-activated]').forEach(el => el.removeAttribute('data-nucleas-activated')); document.querySelector(${JSON.stringify(form.button)})?.setAttribute('data-nucleas-activated', 'true'); })()`);
             await page.locator(form.button).click({ timeout: 10000 });
-            let transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue');
+            let transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
             armedAction = '';
-            const retries = await recoverGateway(form.step === 'continue' && form.method === 'get');
-            if (retries) transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue');
+            const retries = await recoverGateway(form.step === 'continue' && form.method === 'get', transition.snapshot);
+            if (retries) transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
             const latest = transition.snapshot;
             currentUrl = latest.url;
             observation = { step: steps.length + 1, url: currentUrl, title: latest.title, headings: latest.headings, alerts: latest.alerts, blockers: latest.blockers, forms: latest.forms };
             for (const field of values) filled.set(field.label, field.value);
-            const httpFailure = pageFailure();
+            const httpFailure = pageFailure(latest);
             const stoppedByPage = Boolean(httpFailure) || latest.alerts.some(alert => !prior.alerts.includes(alert));
             const confirmation = httpFailure ? null : transition.confirmation;
             steps.push({ number: steps.length + 1, kind: form.step ?? 'submit', url: currentUrl, fields: values.map(v => v.label), outcome: confirmation ? 'confirmed' : form.step === 'continue' ? transition.advanced && !stoppedByPage ? 'advanced' : 'not_advanced' : 'unconfirmed' });

@@ -73,7 +73,7 @@ type Locator = {
   click: (o?: { timeout: number }) => Promise<void>;
 };
 type PageRequest = { method: () => string; isNavigationRequest: () => boolean; frame: () => unknown };
-type PageResponse = { url: () => string; status: () => number; request: () => PageRequest };
+type PageResponse = { url: () => string; status: () => number; request: () => PageRequest; headers: () => Record<string, string> };
 export type PageNavigation = { url: string; status: number; method: string };
 type Page = {
   goto: (u: string, o: { waitUntil: string; timeout: number }) => Promise<PageResponse | null>;

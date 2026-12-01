@@ -25,8 +25,8 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 const mode = path.split('/').at(-1)!;
                 const action = `/gateway/${mode}`;
                 const form = stepOne(action);
-                if (mode === 'turbo') {
-                    res.end(form.replace('<form ', `<form onsubmit="event.preventDefault();fetch('${action}?'+new URLSearchParams(new FormData(this))).then(async r=>{const html=await r.text();history.pushState({},'',r.url);document.body.innerHTML=html;})" `));
+                if (mode.startsWith('turbo')) {
+                    res.end(form.replace('<form ', `<form onsubmit="event.preventDefault();fetch('${action}?'+new URLSearchParams(new FormData(this))).then(async r=>{const html=await r.text();${mode === 'turbo' ? "history.pushState({},'',r.url);" : ''}document.body.innerHTML=html;document.title='Gateway error HTTP '+r.status;})" `));
                 } else if (mode === 'post' || mode === 'post-redirect') {
                     res.end(form.replace('method="get"', 'method="post"').replace('<button>', '<p>Free listing.</p><button>'));
                 } else res.end(form);
@@ -36,11 +36,11 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 const requests = gatewayRequests.get(path) ?? [];
                 requests.push(req.url!); gatewayRequests.set(path, requests);
                 const mode = path.split('/').at(-1)!;
-                if (['recover', 'turbo', 'initial'].includes(mode) && requests.length >= (mode === 'initial' ? 2 : 3)) {
+                if (['recover', 'turbo', 'turbo-same-url', 'initial'].includes(mode) && requests.length >= (mode === 'initial' ? 2 : 3)) {
                     res.end(mode === 'initial' ? stepOne('/wizard/details') : `${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Description<textarea name="description" required></textarea></label><button>Submit listing</button></form>`);
                     return;
                 }
-                res.statusCode = mode === 'persistent' || mode === 'challenge' ? 503 : 502;
+                res.statusCode = mode.endsWith('persistent') || mode === 'challenge' ? 503 : 502;
                 res.end(`<title>Gateway unavailable</title><h1>Temporarily unavailable</h1>${mode === 'challenge' ? '<div class="g-recaptcha">Verify you are human</div>' : ''}<script>for(let i=0;i<4;i++)fetch('/g/collect',{method:'POST',body:'analytics'}).catch(()=>{});</script>`);
                 return;
             }
@@ -52,6 +52,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             }
             if (req.method === 'GET' && path === '/wizard/analytics-only') {
                 res.end(stepOne('/wizard/analytics-only').replace('<form ', `<form onsubmit="event.preventDefault();Promise.allSettled(Array.from({length:4},()=>fetch('/g/collect',{method:'POST'}))).then(()=>document.getElementById('feedback').innerHTML='<div class=error-message>Website lookup unavailable.</div>')" `) + '<div id="feedback"></div>'); return;
+            }
+            if (req.method === 'GET' && path === '/wizard/inline-gateway') {
+                res.end(stepOne('/gateway/inline').replace('<form ', `<form onsubmit="event.preventDefault();fetch('/gateway/inline').then(()=>document.getElementById('feedback').innerHTML='<div class=error-message>Temporary lookup failure, please try later.</div>')" `) + '<div id="feedback"></div>'); return;
             }
             if (req.method === 'GET' && path === '/wizard/delayed') {
                 res.end(stepOne('/wizard/details').replace('<form ', `<form onsubmit="event.preventDefault();this.querySelector('button').disabled=true;setTimeout(()=>location.href='/wizard/details',2800)" `)); return;
@@ -137,7 +140,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
 
-    it.each(['recover', 'turbo'])('retries a failed GET lookup twice, preserving its URL, before briefing the model (%s)', async mode => {
+    it.each(['recover', 'turbo', 'turbo-same-url'])('retries a failed GET lookup twice, preserving its URL, before briefing the model (%s)', async mode => {
         const count = posts.length, seen: FormObservation[] = [];
         const result = await guided(`/gateway-start/${mode}`, async observation => {
             seen.push(observation);
@@ -154,14 +157,14 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.steps?.[0].outcome).toBe('advanced');
         expect(posts).toHaveLength(count);
     });
-    it('hands off a persistent gateway failure once, without treating it as progress or briefing another model', async () => {
+    it.each(['persistent', 'turbo-same-url-persistent'])('hands off a persistent gateway failure once, without treating it as progress or briefing another model (%s)', async mode => {
         const count = posts.length, seen: FormObservation[] = [];
-        const result = await guided('/gateway-start/persistent', async observation => {
+        const result = await guided('/gateway-start/' + mode, async observation => {
             seen.push(observation);
             return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Look up the approved website.' };
         });
         expect(seen).toHaveLength(1);
-        expect(gatewayRequests.get('/gateway/persistent')).toHaveLength(3);
+        expect(gatewayRequests.get('/gateway/' + mode)).toHaveLength(3);
         expect(result.status).toBe('manual');
         expect(result.stop?.reasons).toHaveLength(1);
         expect(result.stop?.reasons[0]).toContain('HTTP 503');
@@ -219,6 +222,16 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.status).toBe('manual');
         expect(result.stop?.reasons.join(' ')).toContain('Website lookup unavailable.');
         expect(result.stop?.reasons.join(' ')).not.toContain('/g/collect');
+        expect(posts).toHaveLength(count);
+    });
+    it('does not replace an intact form with an API response after an inline lookup error', async () => {
+        const count = posts.length;
+        const result = await submit('/wizard/inline-gateway');
+        expect(result.status).toBe('manual');
+        expect(result.navigationRetries).toBeUndefined();
+        expect(result.stop?.url).toBe(base + '/wizard/inline-gateway');
+        expect(result.stop?.reasons.join(' ')).toContain('HTTP 502');
+        expect(gatewayRequests.get('/gateway/inline')).toHaveLength(1);
         expect(posts).toHaveLength(count);
     });
 
