@@ -10,6 +10,17 @@ export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
   return {title:clean(document.title).slice(0,200),headings,alerts,blockers};
 })()`;
 
+export const ACCOUNT_EVIDENCE_SCRIPT = String.raw`(() => {
+ const visible=el=>!!el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
+ const clean=text=>String(text||'').replace(/\s+/g,' ').trim();
+ const message=[...document.querySelectorAll('h1,h2,h3,[role="status"],[role="alert"],main p,form p')].filter(visible).map(el=>clean(el.innerText)).join(' ').slice(0,12000);
+ const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
+ const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&/^(?:sign ?out|log ?out)$/i.test(clean(el.innerText||el.value)));
+ const emailVerified=/(?:your )?(?:email(?: address)?|account)\s+(?:(?:has been|is|was)\s+)?(?:successfully\s+)?(?:verified|confirmed|activated)\b/i.test(message)&&!/(?:not|isn't|wasn't)\s+(?:yet\s+)?(?:verified|confirmed|activated)/i.test(message);
+ const verificationPending=!emailVerified&&(/(?:check|sent (?:to|an?|you)|verify|confirm).{0,60}(?:e-?mail|inbox)|(?:verification|confirmation|activation).{0,30}(?:link|code|e-?mail)/i.test(message));
+ return {links,signedIn,emailVerified,verificationPending};
+})()`;
+
 export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const inFlow = false;
  const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';

@@ -5,6 +5,9 @@ const index = z.number().int().min(0).max(100);
 const reason = z.string().min(1).max(600);
 /** Models select observed controls and approved source values. They cannot supply selectors, URLs or invented values. */
 export const formDecisionSchema = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('account'), mode: z.enum(['register', 'sign_in']), form: index, button: index, reason }).strict(),
+    z.object({ action: z.literal('open_account'), link: index, reason }).strict(),
+    z.object({ action: z.literal('verify_account'), form: index.optional(), button: index.optional(), field: index.optional(), reason }).strict(),
     z.object({ action: z.literal('continue_flow'), form: index, reason }).strict(),
     z.object({ action: z.literal('advance'), form: index, button: index, mappings: z.array(z.object({ field: index, source: index, option: index.optional() }).strict()).max(40), reason }).strict(),
     z.object({ action: z.literal('inspect'), form: index, field: index, source: index.optional(), search: z.string().max(100).optional(), reason }).strict(),
@@ -25,10 +28,22 @@ export interface FormObservation {
     controlResult?: { action: 'inspect' | 'choose'; form: number; field: number; verified: boolean; searched?: boolean };
     /** A send reached a different form, without confirming receipt. Review it before taking any action. */
     continuation?: { afterStep: number; button: string; candidateForms: number[] };
+    account?: { enabled: boolean; managed?: boolean; verificationPending?: boolean; signedIn?: boolean; emailVerified?: boolean; links: { label: string; url: string }[]; receipt?: import('./accountFlow').DirectoryAccountReceipt };
 }
 /** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
 export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
     if (action.action === 'wait' || action.action === 'handoff') return null;
+    if (action.action === 'open_account') return input.accountAccess && observation.account?.enabled && observation.account.links[action.link] ? null : 'Choose an observed account link on this directory.';
+    if (action.action === 'verify_account') {
+        if (!input.accountAccess || !observation.account?.verificationPending) return 'The site has not requested verification through this job’s submission inbox.';
+        if (action.form === undefined && action.button === undefined && action.field === undefined) return null;
+        const form = observation.forms[action.form ?? -1], field = form?.fields[action.field ?? -1];
+        return form?.buttons?.[action.button ?? -1] && field && ['text', 'number'].includes(field.type) && /code|otp|pin/i.test(`${field.name} ${field.label}`) ? null : 'Choose the observed email verification code field and button, or omit all form indexes for a verification link.';
+    }
+    if (action.action === 'account') {
+        const form = observation.forms[action.form];
+        return input.accountAccess && observation.account?.enabled && form?.buttons?.[action.button] ? null : 'Account access requires an observed form and the job’s connected submission inbox.';
+    }
     if (observation.continuation) {
         if (action.action !== 'continue_flow') return 'First review whether the new form continues this same listing. Use continue_flow or handoff; do not send or fill it yet.';
         if (!observation.continuation.candidateForms.includes(action.form) || !observation.forms[action.form]) return 'Choose one of the observed new continuation forms, never the previous submission form.';

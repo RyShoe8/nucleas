@@ -4,7 +4,8 @@ import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/s
 import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
 import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
-import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT } from './publicFormInspection';
+import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } from './publicFormInspection';
+import { accountBlocker, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
@@ -84,12 +85,15 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
     return { snapshot: latest, advanced: false, confirmation: sent() && !hasHttpFailure(latest) ? submissionConfirmation(before.text, latest.text) : null };
 }
 
-/** One isolated session, at most six verified steps and one POST per step. No stored account is used. */
-export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision> } = {}): Promise<PublicSubmissionResult> {
+/** One isolated session, bounded verified steps and one POST per step. Account secrets arrive privately from the server. */
+export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
     let sent = false;
+    let listingSent = false;
+    let accountStep = false;
+    let returnedToListing = false;
     let stepSent = false;
     let clicking = false;
     let operating = 'inspect the submission page';
@@ -100,6 +104,17 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let stop: PublicSubmissionResult['stop'];
     let continuation: { afterStep: number; button: string; candidates: string[] } | undefined;
     let approvedContinuation: string | undefined;
+    let account: DirectoryAccountReceipt | undefined;
+    let credentialPhase = false;
+    let verificationAttempts = 0;
+    const accountAttempts = new Set<DirectoryAccountMode>();
+    const accountPages = new Set<string>();
+    const secrets = new Map<string, string>();
+    const redact = <T>(value: T): T => JSON.parse(JSON.stringify(value, (_key, item) => {
+        if (typeof item !== 'string') return item;
+        for (const [secret, replacement] of secrets) item = item.split(secret).join(replacement).split(encodeURIComponent(secret)).join(replacement);
+        return item;
+    })) as T;
     const blockedRequests: string[] = [];
     const requestErrors: string[] = [];
     const navigationRetries: NonNullable<PublicSubmissionResult['navigationRetries']> = [];
@@ -114,21 +129,23 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
         return resolved.get(host)!;
     };
     let currentUrl = input.url;
-    const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => ({ status, message, url: currentUrl, steps, fields: [...filled].map(([label, value]) => ({ label, value })), ...(stop ? { stop } : {}), ...(navigationRetries.length ? { navigationRetries } : {}) });
+    const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => redact({ status, message, url: currentUrl, steps, fields: [...filled].map(([label, value]) => ({ label, value })), ...(account ? { account } : {}), ...(stop ? { stop } : {}), ...(navigationRetries.length ? { navigationRetries } : {}) });
     const handoff = (message: string, reasons = [message]) => {
         const nextAction = 'Use the prepared entry to open the form in your own browser. This starts a separate session; the site may return to its first step. Mark it submitted only after the site confirms receipt.';
         stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, browserSession: 'closed', ...(continuation || approvedContinuation ? { pendingStep: true } : {}), headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
-        return result(sent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${sent ? ' Earlier steps sent data; check the destination before retrying.' : ''}`);
+        return result(listingSent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' Earlier steps sent data; check the destination before retrying.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
     };
     try {
         if (!await publicUrl(input.url)) return result('manual', 'The destination could not be verified as a public site.');
         return await openPage({ url: input.url, baseUrl: new URL(input.url).origin, cookies: [] }, {
             ...options,
             requestPolicy: async (url, method) => {
+                if (credentialPhase && new URL(url).origin !== new URL(input.url).origin) return false;
                 if (!await publicUrl(url)) return false;
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 sent = stepSent = true;
+                if (!accountStep) listingSent = true;
                 return true;
             },
         }, false, async (page, _origin, initialNavigation) => {
@@ -192,24 +209,39 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           const visited = new Set<string>();
           let feedback = '';
           let controlResult: FormObservation['controlResult'];
-          for (let turn = 0; turn < (options.decide ? 18 : 6); turn++) {
-            if (steps.length >= 6 || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
+          for (let turn = 0; turn < (options.decide ? input.accountAccess ? 28 : 18 : 6); turn++) {
+            if (steps.length >= (input.accountAccess ? 10 : 6) || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
             currentUrl = page.url();
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
-            const script = steps.length ? PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;') : PUBLIC_FORMS_SCRIPT;
+            const script = steps.length || input.accountAccess ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
             const forms = await page.evaluate<PublicForm[]>(script);
             const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
+            const accountEvidence = input.accountAccess ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
+            if (accountEvidence && account) {
+                if (accountEvidence.emailVerified) account.status = 'verified';
+                else if (accountEvidence.verificationPending) account.status = 'verification_pending';
+                else if (accountEvidence.signedIn && account.status !== 'verified') account.status = 'signed_in';
+            }
+            if (account && !listingSent && !returnedToListing && !forms.length && (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
+                returnedToListing = true; armedAction = ''; clicking = false;
+                await page.goto(input.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+                continue;
+            }
             observation = { step: steps.length + 1, url: currentUrl, forms, ...evidence, ...(feedback ? { feedback } : {}), ...(controlResult ? {controlResult} : {}), ...(continuation ? { continuation: {
                 afterStep: continuation.afterStep, button: continuation.button,
                 candidateForms: forms.flatMap((form, index) => continuation!.candidates.includes(publicFormStepKey(form)) ? [index] : []),
             } } : {}) };
+            if (accountEvidence) observation.account = { ...accountEvidence, enabled: true, ...(account ? { receipt: account } : {}) };
             controlResult = undefined;
-            if (evidence.blockers.length) return handoff(evidence.blockers.join(' '), evidence.blockers);
+            const blockers = evidence.blockers.filter(reason => !(input.accountAccess && accountBlocker(reason)));
+            if (blockers.length) return handoff(blockers.join(' '), blockers);
             const candidates = forms.map(form => ({ form, ...preparePublicForm(form, input, context) }));
             const ready = candidates.filter(candidate => !candidate.problems.length);
             let selected = ready[0];
+            let selectedAccountMode: DirectoryAccountMode | undefined;
+            let credentials: AccountSecret['credentials'];
             if (options.decide) {
-                const proposed = formDecisionSchema.safeParse(await options.decide(observation));
+                const proposed = formDecisionSchema.safeParse(await options.decide(redact(observation)));
                 if (Date.now() > deadline - 15_000) return handoff('The form-understanding time budget was reached before another browser action.');
                 if (!proposed.success) { feedback = 'The model returned an invalid action. Choose an observed control and approved source.'; continue; }
                 const decision = proposed.data;
@@ -217,12 +249,70 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
                 const invalidDecision=validateFormDecision(decision,observation,input);
                 if(invalidDecision){feedback=invalidDecision;continue;}
+                if (decision.action === 'open_account') {
+                    const link = observation.account!.links[decision.link];
+                    const fresh = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
+                    if (!fresh.links.some(current => current.url === link.url && current.label === link.label) || !safeAccountLink(link.url, new URL(input.url).origin) || accountPages.has(link.url)) return handoff('The account link changed or was already visited. No repeated account action was attempted.');
+                    accountPages.add(link.url); armedAction = ''; clicking = false;
+                    await page.goto(link.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+                    continuation = undefined; approvedContinuation = undefined; feedback = ''; continue;
+                }
+                if (decision.action === 'verify_account') {
+                    if (++verificationAttempts > 2) return handoff('Account verification did not finish. Check the selected submission inbox; no new registration was attempted.');
+                    const verification = options.takeAccountSecret?.()?.verification;
+                    if (!verification) return handoff('A matching account verification message has not arrived in the submission inbox.');
+                    credentialPhase = true;
+                    if (verification.kind === 'link') {
+                        if (!safeAccountLink(verification.url, new URL(input.url).origin) || !await publicUrl(verification.url)) return handoff('The verification link is not on the approved directory.');
+                        const beforeVerification = await stepSnapshot(page, 'button');
+                        secrets.set(verification.url, new URL(input.url).origin + '/');
+                        for (const value of new URL(verification.url).searchParams.values()) if (value.length >= 6) secrets.set(value, '[redacted]');
+                        for (const part of new URL(verification.url).pathname.split('/')) if (/^[A-Za-z0-9_-]{16,}$/.test(part)) secrets.set(part, '[redacted]');
+                        armedAction = ''; clicking = false;
+                        const response = await page.goto(verification.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+                        if (response && response.status() >= 400) return handoff('The directory rejected the email verification link. Check the submission inbox.');
+                        currentUrl = page.url();
+                        const verified = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
+                        account ??= { email: input.contactEmail!, origin: new URL(input.url).origin, status: 'verification_pending', passwordManaged: false };
+                        if (verified.emailVerified) account.status = 'verified';
+                        else if (verified.signedIn && !verified.verificationPending) account.status = 'signed_in';
+                        else return handoff('The verification link opened, but the directory did not confirm account verification or sign-in.');
+                        if (listingSent) {
+                            const afterVerification = await stepSnapshot(page, 'button');
+                            const received = submissionConfirmation(beforeVerification.text, afterVerification.text);
+                            if (received && !afterVerification.blockers.length && !afterVerification.alerts.length) return redact({ ...result('submitted', 'The destination confirmed account access and receipt of the listing.'), confirmation: received });
+                        }
+                        continuation = undefined; approvedContinuation = undefined; feedback = ''; continue;
+                    }
+                    secrets.set(verification.code, '[redacted]');
+                    const codeForm = forms[decision.form!], field = codeForm.fields[decision.field!], button = codeForm.buttons![decision.button!];
+                    const chosen = { ...codeForm, button: button.selector, action: button.action, method: button.method, step: 'continue' as const };
+                    const prepared = preparePublicForm(chosen, input, { websiteVerified: true, freeConfirmed: true, mappedValues: { [field.selector]: verification.code } });
+                    if (prepared.problems.length || chosen.method !== 'post') return handoff(prepared.problems.join(' ') || 'Verification requires a supported POST form.');
+                    selected = { form: chosen, ...prepared };
+                    selectedAccountMode = 'sign_in';
+                    account ??= { email: input.contactEmail!, origin: new URL(input.url).origin, status: 'verification_pending', passwordManaged: false };
+                } else {
                 const form = forms[decision.form];
                 if (!form) { feedback = 'That form index does not exist.'; continue; }
                 if (approvedContinuation && publicFormStepKey(form) !== approvedContinuation) { feedback = 'Use the listing continuation the planner reviewed, not another form on the page.'; continue; }
                 const fresh = await page.evaluate<PublicForm[]>(script);
                 if (!fresh[decision.form] || (decision.action==='advance' || decision.action==='continue_flow' ? publicFormChanges(form,fresh[decision.form]).length>0 : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
-                if (form.blocked.length) return handoff(form.blocked.join(' '), form.blocked);
+                const formBlockers = form.blocked.filter(reason => !(decision.action === 'account' && input.accountAccess && accountBlocker(reason)));
+                if (formBlockers.length) return handoff(formBlockers.join(' '), formBlockers);
+                if (decision.action === 'account') {
+                    if (accountAttempts.has(decision.mode)) return handoff('This account step was already attempted. Recover the account through its inbox instead of repeating registration or sign-in.');
+                    credentials = options.takeAccountSecret?.()?.credentials;
+                    if (!credentials) return handoff('The account credential service could not provide a saved login.');
+                    secrets.set(credentials.password, '[redacted]'); credentialPhase = true;
+                    const button = form.buttons![decision.button];
+                    const chosen = { ...form, action: button.action, method: button.method, button: button.selector, step: 'continue' as const };
+                    const prepared = prepareAccountForm(chosen, input, decision.mode, credentials);
+                    if (prepared.problems.length) return handoff(prepared.problems.join(' '), prepared.problems);
+                    selected = { form: chosen, ...prepared }; selectedAccountMode = decision.mode;
+                    accountAttempts.add(decision.mode);
+                    account = { email: input.contactEmail!, origin: new URL(input.url).origin, status: 'needs_attention', passwordManaged: form.fields.some(field => field.type === 'password') };
+                } else {
                 if (decision.action === 'continue_flow') {
                     // This decision never clicks or sends anything. The next turn works through the reviewed form.
                     const previous = steps.find(step => step.number === continuation!.afterStep);
@@ -281,6 +371,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const prepared = preparePublicForm(chosen, input, { ...context, mappedValues });
                 if (prepared.problems.length) { feedback = prepared.problems.join(' '); continue; }
                 selected = { form: chosen, ...prepared };
+                }
+                }
             } else if (ready.length !== 1) {
                 const reasons = candidates.flatMap(candidate => candidate.problems);
                 const message = ready.length > 1 ? 'More than one matching submission form was found.' : reasons.join(' ').slice(0,1000) || (evidence.alerts.length ? evidence.alerts.join(' ') : `No usable submission form was visible on “${evidence.title || 'the next page'}”.`);
@@ -305,11 +397,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (changes.length || !currentForm) return handoff(changes.join(' '), changes);
             // Re-run policy against the current form, preserving the approved mapping and chosen button.
             const refreshed = { ...currentForm, button: form.button, action: form.action, method: form.method, step: form.step };
-            const checked = preparePublicForm(refreshed, input, { ...context, mappedValues: Object.fromEntries(values.map(field => [field.selector, field.value])) });
+            const checked = selectedAccountMode && credentials ? prepareAccountForm(refreshed, input, selectedAccountMode, credentials) : preparePublicForm(refreshed, input, { ...context, ...(selectedAccountMode ? { websiteVerified: true, freeConfirmed: true } : {}), mappedValues: Object.fromEntries(values.map(field => [field.selector, field.value])) });
             if (checked.problems.length) return handoff(checked.problems.join(' '), checked.problems);
             const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
+            accountStep = Boolean(selectedAccountMode);
             lookupNavigation = null;
             stepAction = form.action;
             stepSent = false;
@@ -325,23 +418,36 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             // so a temporarily disabled Continue cannot masquerade as a new form while async navigation is pending.
             await page.evaluate(`(() => { document.querySelectorAll('[data-nucleas-activated]').forEach(el => el.removeAttribute('data-nucleas-activated')); document.querySelector(${JSON.stringify(form.button)})?.setAttribute('data-nucleas-activated', 'true'); })()`);
             await page.locator(form.button).click({ timeout: 10000 });
-            let transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
+            let transition = await waitForStep(page, prior, form.button, deadline, () => stepSent && !selectedAccountMode, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
             armedAction = '';
             const retries = await recoverGateway(form.step === 'continue' && form.method === 'get', transition.snapshot);
             if (retries) transition = await waitForStep(page, prior, form.button, deadline, () => stepSent, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
             const latest = transition.snapshot;
             currentUrl = latest.url;
             observation = { step: steps.length + 1, url: currentUrl, title: latest.title, headings: latest.headings, alerts: latest.alerts, blockers: latest.blockers, forms: latest.forms };
-            for (const field of values) filled.set(field.label, field.value);
+            if (!selectedAccountMode) for (const field of values) filled.set(field.label, field.value);
             const httpFailure = pageFailure(latest);
             const stoppedByPage = Boolean(httpFailure) || latest.alerts.some(alert => !prior.alerts.includes(alert));
             const confirmation = httpFailure ? null : transition.confirmation;
             steps.push({ number: steps.length + 1, kind: form.step ?? 'submit', url: currentUrl, fields: values.map(v => v.label), outcome: confirmation ? 'confirmed' : form.step === 'continue' ? transition.advanced && !stoppedByPage ? 'advanced' : 'not_advanced' : 'unconfirmed' });
             if (transition.advanced && !stoppedByPage) observation.step = steps.length + 1;
             if (httpFailure) return handoff(failureMessage(httpFailure, retries), [failureMessage(httpFailure, retries), ...latest.blockers]);
-            if (confirmation) return { ...result('submitted', 'The destination confirmed receipt. Publication may still require moderation.'), actionUrl: form.action, confirmation };
+            if (selectedAccountMode) {
+                const auth = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
+                if (stepSent && account) account.status = auth.emailVerified ? 'verified' : auth.verificationPending ? 'verification_pending' : auth.signedIn ? 'signed_in' : selectedAccountMode === 'register' ? 'registration_sent' : 'needs_attention';
+                if (stoppedByPage || !stepSent || !(transition.advanced || auth.verificationPending || auth.emailVerified || auth.signedIn)) return handoff(latest.alerts.join(' ') || 'The site did not confirm the account step. Use the submission inbox to recover access.');
+                if (account?.status === 'needs_attention') return handoff('Sign-in was not confirmed. If the password was reset, reconnect the account rather than creating it again.');
+                const received = listingSent && (account?.status === 'verified' || account?.status === 'signed_in') ? submissionConfirmation(prior.text, latest.text) : null;
+                if (received) return redact({ ...result('submitted', 'The destination confirmed account access and receipt of the listing.'), confirmation: received });
+                continuation = undefined; approvedContinuation = undefined; feedback = ''; clicking = false; continue;
+            }
+            if (confirmation) return redact({ ...result('submitted', 'The destination confirmed receipt. Publication may still require moderation.'), actionUrl: form.action, confirmation });
             const reasons = [...latest.blockers, ...latest.alerts, ...requestErrors, ...blockedRequests.map(request => `Nucleas blocked an unsupported request: ${request}.`)];
             if (form.step !== 'continue') {
+                if (input.accountAccess && stepSent && (transition.advanced || latest.url !== prior.url || latest.text !== prior.text) && !stoppedByPage && latest.blockers.every(accountBlocker)) {
+                    const auth = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
+                    if (auth.verificationPending || latest.blockers.some(accountBlocker)) { context = { websiteVerified, freeConfirmed }; continuation = undefined; clicking = false; feedback = ''; continue; }
+                }
                 const candidates = transition.advanced && !stoppedByPage && !latest.blockers.length && new URL(currentUrl).origin === new URL(input.url).origin
                     ? continuationFormIndexes(prior.forms, latest.forms, input.url).filter(index => !visited.has(publicFormStepKey(latest.forms[index]))) : [];
                 if (candidates.length) {
@@ -363,9 +469,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             context = { websiteVerified, freeConfirmed };
             clicking = false;
           }
-          return handoff(steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : feedback || 'Reached the form-understanding action limit. Finish the remaining steps manually.');
+          return handoff(feedback || 'Reached the form-understanding action limit. Finish the remaining steps manually.');
         });
     } catch {
-        return { ...handoff(sent || clicking ? `The browser could not finish trying to ${operating}. Check the destination before retrying.` : `The browser could not ${operating}. Use the recorded page and prepared entry.`), status: sent || clicking ? 'uncertain' : 'manual' };
+        return { ...handoff(sent || clicking ? `The browser could not finish trying to ${operating}. Check the destination before retrying.` : `The browser could not ${operating}. Use the recorded page and prepared entry.`), status: listingSent || clicking && !accountStep ? 'uncertain' : 'manual' };
     }
 }

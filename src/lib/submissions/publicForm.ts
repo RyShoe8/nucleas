@@ -5,6 +5,7 @@ export const publicSubmissionSchema = z.object({
     targetUrl: z.string().url().max(2000),
     companyName: z.string().min(1).max(200),
     contactEmail: z.string().email().max(320).optional(),
+    accountAccess: z.boolean().optional(),
     description: z.string().min(1).max(10000),
     fields: z.array(z.object({ label: z.string().min(1).max(200), value: z.string().max(10000) })).max(40),
 });
@@ -40,6 +41,7 @@ export interface PublicSubmissionResult {
     /** Read-only main-document retries; URLs omit query strings. Never a replay of a submitted form. */
     navigationRetries?: { url: string; status: number }[];
     learning?: { reused: number; learned: number; unavailable: boolean };
+    account?: import('./accountFlow').DirectoryAccountReceipt;
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');

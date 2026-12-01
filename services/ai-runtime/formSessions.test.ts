@@ -41,3 +41,20 @@ it('does not let a late decision extend the overall browser lifetime', async () 
     await vi.advanceTimersByTimeAsync(50_001);
     expect(await advanceFormSession({ sessionId: first.sessionId })).toMatchObject({ state: 'finished', result: { message: expect.stringContaining('browser session expired') } });
 });
+it('delivers a credential once for the matching revision without exposing it in session replies', async () => {
+    const password='N9!SyntheticPrivateSessionPassword123';let consumed=0;
+    submit.mockImplementationOnce(async (_input, options) => {
+        await options.decide({step:1,url:input.url,title:'Create account',forms:[],headings:[],alerts:[],blockers:[]});
+        expect(options.takeAccountSecret()).toEqual({credentials:{email:'listing@business.org',password}});consumed++;
+        expect(options.takeAccountSecret()).toBeUndefined();
+        return {status:'manual',url:input.url,message:'Fixture complete'};
+    });
+    const first=await startFormSession({...input,accountAccess:true,contactEmail:'listing@business.org'});
+    if(first.state!=='waiting')throw Error('Expected waiting');
+    const command={sessionId:first.sessionId,revision:first.revision,decision:{action:'account',mode:'register',form:0,button:0,reason:'Use a managed account.'},accountSecret:{credentials:{email:'listing@business.org',password}}};
+    expect((await advanceFormSession({...command,revision:first.revision-1})).state).toBe('waiting');
+    expect(consumed).toBe(0);
+    const done=await advanceFormSession(command);
+    expect(done.state).toBe('finished');expect(JSON.stringify(done)).not.toContain(password);
+    expect(await advanceFormSession(command)).toEqual(done);expect(consumed).toBe(1);
+});

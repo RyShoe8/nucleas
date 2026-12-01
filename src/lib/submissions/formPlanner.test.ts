@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ ask: vi.fn(), browser: vi.fn(),read:vi.fn(),learn:vi.fn() }));
+const mocks = vi.hoisted(() => ({ ask: vi.fn(), browser: vi.fn(),read:vi.fn(),learn:vi.fn(),exists:vi.fn(),credentials:vi.fn(),record:vi.fn(),verification:vi.fn(),contact:vi.fn() }));
+vi.mock('./directoryAccounts',()=>({directoryAccountExists:mocks.exists,directoryCredentials:mocks.credentials,recordDirectoryAccount:mocks.record}));
+vi.mock('./accountVerification',()=>({findAccountVerification:mocks.verification}));
+vi.mock('./inboxes',()=>({validateSubmissionContact:mocks.contact}));
 vi.mock('./formKnowledge',()=>({formKnowledgeKey:(o:{step:number})=>String(o.step),readFormKnowledge:mocks.read,learnFormAction:mocks.learn}));
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: mocks.ask }));
 vi.mock('@/lib/ai/engine/select', () => ({ readEngineSettings: async () => ({ defaultCostLevel:'medium' }) }));
@@ -11,9 +14,39 @@ const observation = {step:2,url:'https://directory.org/details?token=secret',tit
 const action = {action:'advance',form:0,button:0,mappings:[{field:0,source:0}],reason:'Map the approved business name to Company and use the free button.'};
 beforeEach(()=>{
     vi.resetAllMocks();
+    mocks.exists.mockResolvedValue(false);mocks.record.mockResolvedValue(undefined);
     mocks.read.mockResolvedValue([]);mocks.learn.mockResolvedValue(false);
     mocks.browser.mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:2,observation}).mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received'}});
     mocks.ask.mockImplementation(async opts=>{opts.onAttempt({model:'routed-model',free:false,costMicros:1500});return {text:JSON.stringify(action),model:'routed-model',usedFallback:false,costMicros:1500};});
+});
+it('uses the scoped credential and inbox services without putting passwords or tokens in model context or receipts',async()=>{
+    const companyId='507f1f77bcf86cd799439011',organizationId='507f1f77bcf86cd799439012';
+    const contact={email:'listings@business.org',inboxKind:'watch' as const,inboxId:'507f1f77bcf86cd799439013'};
+    const enabled={...input,contactEmail:contact.email};
+    const accountForm={...observation.forms[0],button:'SECRET_BUTTON',action:'https://directory.org/register',text:'Create account',fields:[
+        {label:'Email',name:'email',type:'email',selector:'email',required:true,options:[]},
+        {label:'Password',name:'password',type:'password',selector:'password',required:true,options:[]},
+    ],buttons:[{label:'Create account',selector:'SECRET_BUTTON',action:'https://directory.org/register',method:'post',step:'submit'}]};
+    const initial={...observation,step:1,forms:[accountForm],account:{enabled:true,links:[]}};
+    const waiting={...observation,step:2,forms:[],account:{enabled:true,links:[],verificationPending:true}};
+    const accountReceipt={email:contact.email,origin:'https://directory.org',status:'verified',passwordManaged:true};
+    const password='N9!NeverExposeThisSyntheticPassword123';
+    const token='https://directory.org/verify?token=never-expose-token';
+    mocks.contact.mockResolvedValue({ok:true,contact});
+    mocks.credentials.mockResolvedValue({email:contact.email,password});
+    mocks.verification.mockResolvedValue({kind:'link',url:token});
+    mocks.browser.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:1,observation:initial})
+        .mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:2,observation:waiting})
+        .mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received',account:accountReceipt}});
+    const actions=[{action:'account',mode:'register',form:0,button:0,reason:'Create the required directory account.'},{action:'verify_account',reason:'Verify using the connected inbox.'}];let call=0;
+    mocks.ask.mockImplementation(async opts=>{const action=actions[call++];expect(opts.validate(JSON.stringify(action))).toBeNull();return {text:JSON.stringify(action)};});
+    const result=await guidedFormSubmission(enabled,{companyId,organizationId,userId:'user',submissionContact:contact});
+    expect(mocks.browser.mock.calls[1][1].accountSecret).toEqual({credentials:{email:contact.email,password}});
+    expect(mocks.browser.mock.calls[2][1].accountSecret).toEqual({verification:{kind:'link',url:token}});
+    expect(mocks.credentials).toHaveBeenCalledWith({companyId,organizationId,origin:'https://directory.org',email:contact.email},'register',expect.any(String));
+    expect(mocks.record).toHaveBeenCalledWith(expect.objectContaining({companyId,organizationId}),accountReceipt);
+    const visible=JSON.stringify({result,modelCalls:mocks.ask.mock.calls});
+    expect(visible).not.toContain(password);expect(visible).not.toContain('never-expose-token');
 });
 it('uses the shared planning route and approved source indexes, records the instructions and cost, and keeps selectors out of model context',async()=>{
     const record = vi.fn();

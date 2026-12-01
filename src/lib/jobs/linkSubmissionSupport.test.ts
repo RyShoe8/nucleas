@@ -7,7 +7,7 @@ afterEach(() => { vi.unstubAllEnvs(); configured.mockReturnValue(true); });
 describe('listing worker capability check', () => {
     it.each([true, false])('recognizes a worker with listing support: %s', async available => {
         vi.stubEnv('NUCLEAS_BROWSER_WORKER_URL', 'https://worker.example.org');
-        const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true, features: available ? ['public_listing_submission','model_guided_forms','job_submission_contact'] : ['public_listing_submission','model_guided_forms'] }));
+        const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true, features: available ? ['public_listing_submission','model_guided_forms','job_submission_contact','directory_accounts'] : ['public_listing_submission','model_guided_forms'] }));
         expect(await linkSubmissionSupport(fetcher)).toMatchObject({ available, ...(!available ? { reason: 'update_required' } : {}) });
         expect(fetcher).toHaveBeenCalledWith(new URL('https://worker.example.org/health'), expect.objectContaining({ method: 'GET', redirect: 'error' }));
     });

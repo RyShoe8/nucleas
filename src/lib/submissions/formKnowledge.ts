@@ -48,7 +48,7 @@ export async function readFormKnowledge(organizationId:string, observation:FormO
 
 /** Only browser evidence promotes a step. Failures are counterexamples, never successful recipes. */
 export async function learnFormAction(organizationId:string,input:PublicSubmissionInput,before:FormObservation,action:FormDecision,after:GuidedSubmissionReply):Promise<boolean> {
-    if(!('form' in action)||after.state==='running')return false;
+    if(!('form' in action)||action.form===undefined||action.action==='account'||action.action==='verify_account'||after.state==='running')return false;
     const form=before.forms[action.form];if(!form)return false;
     const scopeKey=scope(organizationId,before,form);
     const set:Record<string,unknown>={expiresAt:new Date(Date.now()+90*86400_000)};

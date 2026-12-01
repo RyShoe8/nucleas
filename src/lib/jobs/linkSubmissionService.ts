@@ -94,6 +94,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description, fields: packet.fields.filter(field => field.value) });
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
+            companyId: String(row.companyId), submissionContact: identity.contact,
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
             onAttempt: async step => { await JobRun.updateOne({ _id: run._id, jobId: job._id }, {
                 $push: { modelPath: step }, $inc: { costMicros: step.costMicros ?? 0 }, ...(step.costMicros === null && !step.free ? { $set: { costUnknown: true } } : {}),

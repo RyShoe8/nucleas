@@ -14,7 +14,7 @@ export async function linkSubmissionSupport(fetcher: typeof fetch = fetch): Prom
         const health = await response.json() as { ok?: boolean; features?: unknown };
         if (health.ok !== true) throw Error('Worker unhealthy');
         const features = Array.isArray(health.features) ? health.features : [];
-        return ['public_listing_submission', 'model_guided_forms', 'job_submission_contact'].every(feature => features.includes(feature))
+        return ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts'].every(feature => features.includes(feature))
             ? { available: true, message: 'Nucleas interprets the form through the AI engine, fills verified details and checks each step. Anything needing you stays with the same prepared entry.' }
             : { available: false, reason: 'update_required', message: 'Automatic submission needs a worker update. You can prepare and submit this entry manually here.' };
     } catch { return { available: false, reason: 'unreachable', message: 'Automatic submission is temporarily unavailable. You can still prepare this entry and submit manually.' }; }
