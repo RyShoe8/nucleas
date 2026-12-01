@@ -31,3 +31,8 @@ it('checks company access before sending a shared visit',async()=>{
   expect((await POST(request({companyId:company,role:'design',target:'pool'}))).status).toBe(200);
   expect(mocks.office).toHaveBeenCalledWith(viewer,{personId:`${company}:design`,target:'pool'});
 });
+it('supports Content visits while keeping Tester inactive',async()=>{
+  expect((await POST(request({companyId:company,role:'content',target:'desk'}))).status).toBe(200);
+  expect(mocks.office).toHaveBeenCalledWith(viewer,{personId:`${company}:content`,target:'desk'});
+  expect((await POST(request({companyId:company,role:'tester',target:'desk'}))).status).toBe(400);
+});

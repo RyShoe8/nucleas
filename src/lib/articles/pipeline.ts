@@ -1,4 +1,5 @@
 import 'server-only';
+import { BRAND_VOICE_GUARD } from '@/lib/brandVoice/guard';
 import { Types } from 'mongoose';
 import { ArticleDraft } from '@/lib/models/ArticleDraft';
 import { editorialContext } from '@/lib/brandVoice/editorialExamples';
@@ -59,6 +60,7 @@ export function buildVoiceInputs(voice: { persona?: string | null; examples?: st
 function writerSystem(voice: VoiceInputs): string {
   const rules = styleRulesFromProfile(voice.profile);
   return [
+    BRAND_VOICE_GUARD,
     voice.persona.trim(),
     rules.length ? `STYLE, measured from this company's own writing:\n${rules.map((r) => `- ${r}`).join('\n')}` : '',
     voice.kitText ? `${voice.kitText}\n\nMatch their cadence and word choice. Never copy their sentences.` : '',
@@ -221,7 +223,7 @@ async function draftStage(doc: ArticleRecord, deps: ArticleDeps, ctx: Ctx) {
 async function metaStage(doc: ArticleRecord, deps: ArticleDeps, ctx: Ctx) {
   const out = await deps.ask({
     need: 'utility', ...ctx.who, maxTokens: 120,
-    system: 'Write a meta description of at most 155 characters for this article. Plain sentence, no quotes, no emoji, no dashes. Return only the description.',
+    system: `Write a meta description of at most 155 characters for this article. Plain sentence, no quotes, no emoji, no dashes. Return only the description.\n${BRAND_VOICE_GUARD}\nApproved company Voice:\n${ctx.voice.persona.slice(0, 3000)}`,
     user: trimTo(plainText(doc.body), 3000),
   }).catch(() => null);
   ctx.note(out?.model);

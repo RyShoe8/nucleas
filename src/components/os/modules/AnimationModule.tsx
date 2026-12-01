@@ -9,7 +9,7 @@ type Saved = { _id: string; name: string; createdAt: string };
 type Download = { url: string; name: string; mime: string; bytes: number };
 type Report = { actor?: string; duration?: number; maximumFootError?: number; maximumHandError?: number; maximumAttachmentError?: number; phases?: { release: number; catch: number }[] };
 type View = 'create' | 'scene' | 'render' | 'editor';
-const ROLES = ['design', 'creative', 'engineering', 'support', 'operations', 'marketing'];
+import { CHARACTER_BASES as ROLES } from './office/characters';
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 120) || 'animation';
 
 /** One editor/runtime for scene authoring, GIF/video export and canonical company versions. */

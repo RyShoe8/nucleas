@@ -1,12 +1,12 @@
 import {employeeAppearance} from '@/lib/companies/employeeIdentity';
-import {CHARACTER_ROLES} from './characters';
+import {CHARACTER_BASES} from './characters';
 const variants=new Map<string,HTMLCanvasElement>();
 const rgb=(hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
 /** Bake clothing, hair, skin and accessories once. Animation reuses these small atlases. */
 export function appearanceTexture(key:string,rear:boolean,regions:number[][],textures:Map<string,HTMLImageElement>){
  const id=`${key}:${rear}`,found=variants.get(id);if(found){variants.delete(id);variants.set(id,found);return found;}
  const look=employeeAppearance(key),suffix=rear?'-rear':'';
- const head=textures.get(CHARACTER_ROLES[look.head]+suffix),body=textures.get(CHARACTER_ROLES[look.outfit]+suffix);if(!head||!body)return null;
+ const head=textures.get(CHARACTER_BASES[look.head]+suffix),body=textures.get(CHARACTER_BASES[look.outfit]+suffix);if(!head||!body)return null;
  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;const c=canvas.getContext('2d')!;
  regions.forEach(([x,y,w,h],part)=>c.drawImage(part===9?head:body,x,y,w,h,x/2,y/2,w/2,h/2));
  const pixels=c.getImageData(0,0,256,256),d=pixels.data,skin=rgb(look.skin),hair=rgb(look.hair);

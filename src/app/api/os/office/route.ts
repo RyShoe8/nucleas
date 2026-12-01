@@ -3,13 +3,13 @@ import {z} from 'zod';
 import {requireCompanyViewer} from '@/lib/companies/osRouteContext';
 import {getCompanyProfile,listCompanyProfiles} from '@/lib/companies/companyProfile';
 import {AMENITIES} from '@/components/os/modules/office/officeActivities';
-import {CHARACTER_ROLES} from '@/components/os/modules/office/characters';
+import {TEAM,TEAM_ROLES} from '@/lib/companies/teamRoles';
 import {organizationOffice,OfficeConflict} from '@/lib/office/service';
 import {visibleSnapshot,type VisitTarget} from '@/lib/office/timeline';
 
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
-const commandSchema=z.object({companyId:z.string().regex(/^[a-f0-9]{24}$/i),role:z.enum(CHARACTER_ROLES),memberId:z.string().regex(/^[a-f0-9]{24}$/i).optional(),target:z.string().max(120).refine(v=>v==='desk'||Object.hasOwn(AMENITIES,v)||/^object:[a-f0-9]{24}:\d{1,2}$/.test(v))}).strict();
+const commandSchema=z.object({companyId:z.string().regex(/^[a-f0-9]{24}$/i),role:z.enum(TEAM_ROLES).refine(role=>TEAM[role].active),memberId:z.string().regex(/^[a-f0-9]{24}$/i).optional(),target:z.string().max(120).refine(v=>v==='desk'||Object.hasOwn(AMENITIES,v)||/^object:[a-f0-9]{24}:\d{1,2}$/.test(v))}).strict();
 const revision=z.number().int().nonnegative();
 const recreationSchema=z.discriminatedUnion('kind',[
   z.object({kind:z.literal('pool-shot'),revision,angle:z.number().finite().min(-Math.PI*2).max(Math.PI*2),power:z.number().min(50).max(500)}).strict(),

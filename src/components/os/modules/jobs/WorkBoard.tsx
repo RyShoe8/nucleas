@@ -16,6 +16,7 @@ import { jobLine, memberName, memberOf, modeLine, queueFor, type QueueItem } fro
 
 const MEMBER_TONE: Partial<Record<TeamRole, string>> = {
     marketing: 'bg-sky-500/15 text-sky-300',
+    content: 'bg-amber-500/15 text-amber-200',
     engineering: 'bg-emerald-500/15 text-emerald-300',
     design: 'bg-primary/15 text-primary',
     creative: 'bg-amber-500/15 text-amber-300',

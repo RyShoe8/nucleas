@@ -1,3 +1,4 @@
+import { BRAND_VOICE_GUARD } from '@/lib/brandVoice/guard';
 import { z } from 'zod';
 import { extractJson } from '@/lib/ai/json';
 import type { PageCheck } from '@/lib/ai/research/pageChecks';
@@ -110,6 +111,7 @@ export async function gatherPostFacts(
 export function postReviewPrompt(input: { companyName: string; persona: string; noun: string; platform: string }): string {
   return [
     `You check a ${input.platform} post ${input.companyName} is about to publish about a new ${input.noun}.`,
+    BRAND_VOICE_GUARD,
     'Fail it only for one of these: it states something the facts do not support; it does not sound like the brand Voice below; or it could describe almost any similar product, with no concrete detail a person would care about.',
     'Length, links and formatting are checked by code, so ignore them. Do not fail it over a matter of taste.',
     'Reply with ONLY JSON: {"verdict":"pass"|"fail","problems":["short, specific problem"]}',
@@ -121,7 +123,7 @@ export function postReviewPrompt(input: { companyName: string; persona: string; 
 
 const reviewSchema = z.object({ verdict: z.enum(['pass', 'fail']), problems: z.array(z.string()).default([]) });
 
-/** Null when the reply cannot be read: no review is not a failed review. */
+/** Null means unreviewed: callers must retain a draft rather than auto-publish it. */
 export function readPostReview(reply: string | null): { pass: boolean; problems: string[] } | null {
   const parsed = reviewSchema.safeParse(extractJson(reply ?? ''));
   return parsed.success ? { pass: parsed.data.verdict === 'pass', problems: parsed.data.problems.slice(0, 4).map((problem) => problem.slice(0, 200)) } : null;

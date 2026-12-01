@@ -1,4 +1,5 @@
 import { editorialContext } from '@/lib/brandVoice/editorialExamples';
+import { brandVoiceContext } from '@/lib/brandVoice/service';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
@@ -24,7 +25,7 @@ import { sendEmail } from '@/lib/services/email';
 import { WatchItem } from '@/lib/models/Watch';
 import type { AdminBrowser } from './admin';
 import { PublishError } from './publishers';
-import { queueExistingAdminItem, refillAdminDelivery, editDelivery, markPosted, postDeliveryNow, publishingView, recoverStuckDeliveries, runPublishing, skipDelivery, takeBaseline, type PublishDeps } from './engine';
+import { queueExistingAdminItem, refillAdminDelivery, editDelivery, markPosted, postDeliveryNow, publishingView, recoverStuckDeliveries, releaseHeldPosts, runPublishing, skipDelivery, takeBaseline, type PublishDeps } from './engine';
 import type { PublishingConfig } from './config';
 import { redditDealBlock } from './redditDeals';
 
@@ -70,6 +71,7 @@ const deps = (): PublishDeps => ({
   openPages: async () => [],
   fetcher,
   write,
+  review: async () => JSON.stringify({ verdict: 'pass', problems: [] }),
   publish: {
     bluesky: async (_c, input) => {
       published.push({ platform: 'bluesky', text: input.text });
@@ -185,10 +187,9 @@ describe('publishing jobs', () => {
       const seen: string[] = [];
       const deliveries = await runOne(async ({ system, user }) => {
         if (system.startsWith('You pull facts')) return extract;
-        if (system.startsWith('You check a')) return user.includes('Generic post') ? '{"verdict":"fail","problems":["Could be any game"]}' : '{"verdict":"pass"}';
         seen.push(user);
         return post(user.includes('A reviewer rejected') ? 'Specific rewrite' : 'Generic post');
-      });
+      }, { ...research(), review: async ({user}) => user.includes('Generic post') ? '{"verdict":"fail","problems":["Could be any game"]}' : '{"verdict":"pass"}' });
       expect(seen.some((user) => user.includes('Could be any game'))).toBe(true);
       expect(deliveries.map((d) => d.body)).toEqual(['Specific rewrite', 'Specific rewrite', 'Specific rewrite']);
       expect(deliveries.map((d) => d.heldFor ?? null)).toEqual(['reddit', 'reddit', null]);
@@ -197,18 +198,26 @@ describe('publishing jobs', () => {
     it('holds a post for a person when the reviewer still has a concern', async () => {
       const deliveries = await runOne(async ({ system }) => {
         if (system.startsWith('You pull facts')) return extract;
-        if (system.startsWith('You check a')) return '{"verdict":"fail","problems":["Sounds nothing like the brand"]}';
         return post('Still wrong');
-      });
+      }, { ...research(), review: async () => '{"verdict":"fail","problems":["Sounds nothing like the brand"]}' });
       expect(published).toEqual([]);
       expect(deliveries.map((d) => d.status)).toEqual(['ready', 'ready', 'ready']);
       expect(deliveries[0]?.error).toContain('Sounds nothing like the brand');
+      expect(deliveries.every(d => !d.heldFor)).toBe(true);
+      // A failed review on an older card must not escape through delayed release either.
+      await PublishDelivery.updateMany({ platform: { $in: ['facebook','bluesky'] } }, { $set: { heldFor: 'reddit' } });
+      const job = (await Job.findOne().lean())!;
+      await releaseHeldPosts(job, deliveries[0].itemId, String(userId), null, deps());
+      expect(published).toEqual([]);
+      expect(await PublishDelivery.countDocuments({ status: 'ready', error: /Sounds nothing like the brand/ })).toBe(3);
     });
 
     it('still writes the post when research finds nothing and the review cannot be read', async () => {
-      const deliveries = await runOne(async ({ system }) => (system.startsWith('You check a') ? 'not json' : post('From our own page')), { search: async () => { throw new Error('search down'); } });
+      const deliveries = await runOne(async () => post('From our own page'), { search: async () => { throw new Error('search down'); }, review: async () => 'not json' });
       expect(deliveries.map((d) => [d.body, d.status])).toEqual([['From our own page', 'ready'], ['From our own page', 'ready'], ['From our own page', 'ready']]);
       expect(deliveries[0]?.researched ?? []).toEqual([]);
+      expect(deliveries.every(d => d.error?.includes('review did not complete'))).toBe(true);
+      expect(published).toEqual([]);
     });
 
     it('asks a free model for facts whatever the job level, and the stronger model to write and review', async () => {
@@ -220,13 +229,14 @@ describe('publishing jobs', () => {
         return { text, model: 'm', usedFallback: false };
       });
       try {
-        await runOne(undefined);
+        await runOne(undefined, { ...research(), review: undefined });
         const calls = ask.mock.calls.map(([input]) => input);
         expect(calls.filter((input) => input.system.startsWith('You pull facts')).every((input) => input.level === 'free' && input.need === 'utility')).toBe(true);
         expect(calls.some((input) => input.system.startsWith('You pull facts'))).toBe(true);
         const paid = calls.filter((input) => !input.system.startsWith('You pull facts'));
         expect(paid.length).toBeGreaterThan(0);
         expect(paid.every((input) => input.need === 'review')).toBe(true);
+        expect(paid.some((input) => input.system.startsWith('You check a') && input.system.includes('Warm and nerdy') && input.system.includes('Content and Marketing'))).toBe(true);
       } finally {
         ask.mockReset();
         ask.mockResolvedValue(null);
@@ -354,8 +364,21 @@ describe('publishing jobs', () => {
       await markPosted(current, String(reddit._id), String(userId), undefined, { ...deps(), write });
       expect(published).toEqual([]);
       const facebook = await card('facebook');
-      expect(facebook).toMatchObject({ status: 'ready', body: 'Facebook as written', error: expect.stringContaining('could not apply your Reddit edits') });
+      expect(facebook).toMatchObject({ status: 'ready', body: 'Facebook as written', error: expect.stringContaining('could not apply and verify your Reddit edits') });
       expect(facebook.heldFor).toBeUndefined();
+    });
+
+    it('checks Voice again after adapting human edits for another channel', async () => {
+      const write = writer(() => JSON.stringify({body:'A rewrite that misses our voice'}));
+      const {current,card} = await start(write);
+      const reddit = await card('reddit');
+      await editDelivery(current,String(reddit._id),{body:'A concrete human correction'});
+      const review = vi.fn(async () => JSON.stringify({verdict:'fail',problems:['The rewrite adds hype.']}));
+      await markPosted(current,String(reddit._id),String(userId),undefined,{...deps(),write,review});
+      expect(review).toHaveBeenCalledTimes(2);
+      expect(review.mock.calls[0]).toBeDefined();
+      expect(published).toEqual([]);
+      expect(await card('facebook')).toMatchObject({status:'ready',error:expect.stringContaining('approved Voice')});
     });
 
     it('shows one card: the Reddit post, with the waiting posts on it', async () => {
@@ -473,6 +496,35 @@ describe('publishing jobs', () => {
     await runPublishing(run, 'owner', job.toObject(), deps());
     expect(await JobRun.findById(run._id).lean()).toMatchObject({ status: 'failed', error: expect.stringContaining('Voice') });
     expect((await Job.findById(job._id).lean())?.status).toBe('proposed');
+  });
+
+  it('reviews mailbox social copy even when it does not use the stronger site-post writer', async () => {
+    const watchId=new Types.ObjectId();
+    await WatchItem.create({organizationId:org,watchId,mailboxId:new Types.ObjectId(),gmailId:'mailbox-review',fromEmail:'offers@example.test',fromName:'Sample Brand',subject:'A weekend update',sentAt:new Date(),flagged:true,summary:'A weekend update'});
+    const job=await Job.create({organizationId:org,companyId,createdByUserId:userId,status:'testing',request:'Draft a social update',publishing:{...config,source:{type:'mailbox',watchId:String(watchId),noun:'update'},channels:[{platform:'facebook',mode:'auto'}]},design:{skill:'social_publish'}});
+    const review=vi.fn(async()=>null);
+    const run=await newRun(job._id,true);
+    await runPublishing(run,'owner',job.toObject(),{...deps(),review});
+    expect(review).toHaveBeenCalledOnce();
+    const result=await JobRun.findById(run._id).lean();
+    expect(result?.output.records).toHaveLength(1);
+    expect(result?.output.gaps.join(' ')).toContain('review did not complete');
+    expect(published).toEqual([]);
+  });
+
+  it('carries approved samples and company-scoped editorial feedback, but never treats a draft Voice as approved', async () => {
+    await BrandVoice.updateOne({organizationId:org,companyId},{$set:{examples:'Pick a game that respects your time.'}});
+    const job = await newJob();
+    const delivery = await PublishDelivery.create({organizationId:org,companyId,jobId:job._id,itemId:new Types.ObjectId(),platform:'facebook',mode:'manual',status:'ready',body:'An amazing new release!!!'});
+    await editDelivery(job.toObject(),String(delivery._id),{body:'Try this with friends this weekend.'});
+    const context = await brandVoiceContext(org,companyId);
+    expect(context).toContain('Content and Marketing share responsibility');
+    expect(context).toContain('Pick a game that respects your time.');
+    expect(context).toContain('Try this with friends this weekend.');
+    expect(await brandVoiceContext(org,new Types.ObjectId())).toBe('');
+    await BrandVoice.updateOne({organizationId:org,companyId},{$set:{status:'draft'}});
+    expect(await brandVoiceContext(org,companyId)).toBe('');
+    expect(await brandVoiceContext(org,companyId,true)).toContain('Pick a game that respects your time.');
   });
 
   it('lets a person mark a card posted once, or skip it', async () => {

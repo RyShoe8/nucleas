@@ -1226,9 +1226,9 @@ describe('real runs', () => {
     expect(await approveJob(admin, String(job!._id), { completion: 'automatic' })).toMatchObject({ ok: true, job: { completion: 'review', design: { schedule: { kind: 'once' } } } });
   });
 
-  it.each([false, true])('plans coverage, delegates, edits and verifies content (existing responsibility: %s)', async (responsibility) => {
+  it.each([[false, true], [true, true], [false, false]])('plans coverage, delegates, edits and verifies content (existing responsibility: %s, approved Voice: %s)', async (responsibility, approvedVoice) => {
     const persona = 'Write like a fellow player: practical, specific, and clear about what makes each game worth trying.';
-    expect(await updateBrandVoice(admin, companyId, { persona, examples: '', status: 'approved', revision: 0 })).toMatchObject({ ok: true });
+    if (approvedVoice) expect(await updateBrandVoice(admin, companyId, { persona, examples: '', status: 'approved', revision: 0 })).toMatchObject({ ok: true });
     const source = 'Deadlock has an official release date of 2026-03-01. This listing describes its release, not a first-hand review.';
     research.pages.mockImplementation(async (urls: string[]) => urls.map(url => ({ url, status: 'opened', text: source, checkedAt: new Date().toISOString() })));
     mocks.select.mockImplementation(async (_org: string, need: string, level: string, options?: { editorial?: boolean }) => ({ primary: { profileId: 'a'.repeat(24), model: need === 'plan' || need === 'review' || options?.editorial ? 'paid-editor' : 'free-researcher', free: !(need === 'plan' || need === 'review' || options?.editorial) }, fallback: null }));
@@ -1256,16 +1256,18 @@ describe('real runs', () => {
     expect(calls.filter(input => input.model === 'free-researcher' && input.userText.includes('Research only this requirement:'))).toHaveLength(responsibility ? 3 : 2);
     const editor = calls.find(input => input.systemPrompt.includes('You are the content editor'));
     expect(editor).toMatchObject({ model: 'paid-editor', toolProfile: 'none' });
-    expect(editor.userText).toContain(persona);
+    if (approvedVoice) expect(editor.userText).toContain(persona);
     const reviewer = calls.find(input => input.systemPrompt.startsWith('Independently review'));
-    expect(reviewer.userText).toContain(persona);
+    expect(reviewer.userText).toContain(approvedVoice ? persona : 'No approved company Voice');
+    expect(reviewer.userText).toContain('Content and Marketing share responsibility');
     expect(reviewer.userText).toContain(source);
     if (responsibility) {
       expect(reviewer.userText).toContain('Check the original release listing.');
       expect(reviewer.userText).toContain('Required standard: Retain the exact release date and evidence.');
     }
     const saved = await JobRun.findById(approved.dryRunId!).lean();
-    expect(saved?.quality).toMatchObject({ status: 'ready', claims: [{ quoteMatched: true, subject: 'Deadlock' }] });
+    expect(saved?.quality).toMatchObject({ status: approvedVoice ? 'ready' : 'incomplete', claims: [{ quoteMatched: true, subject: 'Deadlock' }] });
+    if (!approvedVoice) expect(saved?.issues).toEqual(expect.arrayContaining([expect.objectContaining({field:'brand_voice'})]));
     expect(saved?.output?.records).toHaveLength(1);
   });
 

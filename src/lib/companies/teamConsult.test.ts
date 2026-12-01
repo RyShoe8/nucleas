@@ -16,7 +16,7 @@ vi.mock('@/lib/models/CompanyTeam', () => ({
   CompanyTeam: { find: () => ({ select: () => ({ lean: async () => [{ role: 'design', remit: 'Own the checkout experience.', lessons: 'Never hide the price.' }] }) }) },
 }));
 vi.mock('@/lib/context/resolveCompanyContext', () => ({
-  resolveCompanyContext: async () => ({ sections: [{ key: 'company', title: 'Company', body: 'Name: Frugal Gambler' }, { key: 'activity', title: 'Recent changes', body: 'noise' }] }),
+  resolveCompanyContext: async () => ({ sections: [{ key: 'company', title: 'Company', body: 'Name: Frugal Gambler' }, { key: 'voice', title: 'Approved Voice', body: 'Practical, friendly advice. Saved edit: remove hype.' }, { key: 'activity', title: 'Recent changes', body: 'noise' }] }),
   renderContext: (ctx: { sections: { title: string; body: string }[] }) => ctx.sections.map((s) => `## ${s.title}\n${s.body}`).join('\n\n'),
 }));
 const board = vi.fn(async (..._args: unknown[]) => undefined);
@@ -31,7 +31,7 @@ type EngineInput = { need: string; system: string; user: string };
 type ChatInput = { model: string; toolProfile: string; forceToolLoop: boolean; userText: string; systemPrompt: string };
 
 beforeEach(() => {
-  assignments.mockResolvedValue(['design','creative','engineering','support','operations','marketing'].map(role=>({role,active:true})));
+  assignments.mockResolvedValue(['design','creative','engineering','support','operations','marketing','content'].map(role=>({role,active:true})));
   engine.mockReset();
   chat.mockReset();
   board.mockClear();
@@ -55,6 +55,18 @@ describe('choosing teammates to ask', () => {
 });
 
 describe('a member answering with an intern', () => {
+  it('gives Content and Marketing approved Voice and delegates bounded research to free workers', async () => {
+    engine.mockResolvedValue({text:'A useful draft.',model:'chosen-model'});
+    await askMembers(viewer,companyId,[{member:'content',question:'Write an engaging article.'},{member:'marketing',question:'Review our campaign copy.'}],'Use our Voice.');
+    expect(engine.mock.calls.map(([input])=>input.need)).toEqual(['write','plan']);
+    for(const [input] of engine.mock.calls){
+      expect(input.system).toContain('Content and Marketing share responsibility');
+      expect(input.user).toContain('Practical, friendly advice. Saved edit: remove hype.');
+      expect(input.user).toContain('value-seeking players');
+    }
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat.mock.calls.every(([input])=>input.model==='free-research')).toBe(true);
+  });
   it('uses each invited employee’s own guidance, including two specialists in one field, without changing shared guidance', async () => {
     engine.mockResolvedValue({ text: 'Discuss this first.\nPLAN: A private proposal.', model: 'paid-plan' });
     const people = [

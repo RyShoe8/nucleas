@@ -61,6 +61,8 @@ export const MAX_NEW_PER_RUN = 5;
 export interface PublishDeps {
   fetcher?: FetchLike;
   write?: Writer;
+  /** Independent review through the shared review route. */
+  review?: Writer;
   publish?: Partial<Record<PublishPlatform, (credential: string, input: PostInput) => Promise<{ url: string }>>>;
   /** The browser that opens the company's admin (the VPS worker by default). */
   admin?: AdminBrowser;
@@ -326,24 +328,26 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     };
     // The stronger writer first, and the usual one if it gives no answer, so a post is never lost to one model.
     let draft = strong ? await composePost(composeInput, strong).catch(() => null) : null;
-    const usedStrong = Boolean(draft);
     draft ??= await composePost({ ...composeInput, roomToThink: false }, write).catch(() => null);
     let reviewProblem: string | undefined;
-    if (draft && strong && usedStrong) {
+    if (draft) {
+      const reviewWriter = deps.review ?? engineWriter(job, context.failures, false, { need: 'review' });
+      const revise = strong ?? write;
       const facts_ = [`Name: ${facts.title}`, facts.description, facts.text.slice(0, 4000), ...describeResearchedFacts(researched)].filter(Boolean).join('\n');
-      const review = async (candidate: Draft) => readPostReview(await strong({
+      const review = async (candidate: Draft) => readPostReview(await reviewWriter({
         system: postReviewPrompt({ companyName: context.companyName, persona: context.persona ?? '', noun: config.source.noun, platform: PLATFORM_LABEL[channel.platform] }),
         user: `# Facts\n${facts_}\n\n# Post\n${candidate.title ? `${candidate.title}\n` : ''}${candidate.body}`,
         maxTokens: 1500,
       }).catch(() => null));
       let verdict = await review(draft);
       for (let rewrite = 0; verdict && !verdict.pass && rewrite < POST_METHOD.maxRewrites; rewrite += 1) {
-        const revised = await composePost({ ...composeInput, correction: verdict.problems.join('\n') }, strong).catch(() => null);
+        const revised = await composePost({ ...composeInput, correction: verdict.problems.join('\n') }, revise).catch(() => null);
         if (!revised) break;
         draft = revised;
         verdict = await review(revised);
       }
-      if (verdict && !verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
+      if (!verdict) reviewProblem = 'Brand voice and factual review did not complete. The draft is saved for human review and was not posted automatically.';
+      else if (!verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
     }
     if (draft && !(config.source.type === 'site' && config.source.roundup) && config.socialLinkTemplate && facts.link && channel.platform === 'reddit') {
       draft.body = draft.body.replace(/https?:\/\/[^\s<>\)\]]+/g, facts.link);
@@ -783,8 +787,8 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       const prepared = drafts.get(channel.platform);
       if (!prepared) continue;
       const { draft, written } = prepared;
-      const held = waitsForReddit && HELD_PLATFORMS.includes(channel.platform);
-      // Never auto-post copy no model wrote: a person looks at it first.
+      const held = written && waitsForReddit && HELD_PLATFORMS.includes(channel.platform);
+      // Unreviewed or rejected copy must never enter a timed automatic release.
       const auto = channel.mode === 'auto' && written && !held && !MANUAL_ONLY.includes(channel.platform);
       const delivery = await PublishDelivery.create({
         organizationId: job.organizationId,
@@ -866,18 +870,29 @@ function holdsForReddit(config: PublishingConfig, channels: PublishChannel[]): b
 /** A held post rewritten to take on the person's Reddit edits, or null if that could not be done. */
 async function withRedditEdits(job: JobLike, platform: PublishPlatform, body: string, reddit: { before: string; after: string }, deps: PublishDeps): Promise<string | null> {
   if (platform !== 'facebook' && platform !== 'bluesky') return null;
+  const persona = await brandVoiceContext(job.organizationId, job.companyId);
+  if (!persona) return null;
   const write = deps.write ?? engineWriter(job, undefined, true, { need: POST_METHOD.writerNeed, timeoutMs: POST_METHOD.writerTimeoutMs });
-  const system = followEditsPrompt(platform);
+  const system = `${followEditsPrompt(platform)}\n\n${persona}`;
   const user = `# Reddit post as written\n${reddit.before}\n\n# Reddit post as the person posted it\n${reddit.after}\n\n# ${PLATFORM_LABEL[platform]} post to change\n${body}`;
-  const reply = await write({ system, user, maxTokens: 3000 }).catch(() => null);
+  let reply = await write({ system, user, maxTokens: 3000 }).catch(() => null);
   // Bluesky has a hard limit: an overlong rewrite is asked for once more, shorter, rather than cut mid-thought.
   const limit = PLATFORM_RULES[platform].maxChars;
   const length = draftLength(platform, reply);
   if (length > limit) {
     const shorter = await write({ system, user: `${user}\n\nYour last version was ${length} characters. Keep it under ${limit} characters, keeping the person's changes.`, maxTokens: 3000 }).catch(() => null);
-    if (shorter && draftLength(platform, shorter) <= limit) return parseDraft(platform, shorter)?.body ?? null;
+    reply = shorter;
   }
-  return parseDraft(platform, reply)?.body ?? null;
+  if (!reply || draftLength(platform, reply) > limit) return null;
+  const draft = parseDraft(platform, reply);
+  if (!draft) return null;
+  const review = deps.review ?? engineWriter(job, undefined, true, { need: 'review' });
+  const verdict = readPostReview(await review({
+    system: postReviewPrompt({ companyName: 'this company', persona, noun: 'update', platform: PLATFORM_LABEL[platform] }),
+    user: `# Source copy and human corrections (do not add unsupported claims)\n${user}\n\n# Revised post\n${draft.body}`,
+    maxTokens: 1500,
+  }).catch(() => null));
+  return verdict?.pass ? draft.body : null;
 }
 
 /**
@@ -891,10 +906,12 @@ export async function releaseHeldPosts(job: JobLike, itemId: Types.ObjectId, use
     // Claimed first, so a second release (the hourly run and a person at once) cannot post it twice.
     const claimed = await PublishDelivery.findOneAndUpdate({ _id: delivery._id, heldFor: 'reddit', status: 'ready' }, { $unset: { heldFor: '', holdUntil: '' } }, { new: true }).lean();
     if (!claimed) return;
+    // Older cards may already be in the timed queue with a failed review.
+    if (claimed.error) return;
     if (reddit && !claimed.voiceExample && !claimed.editedByPerson) {
       const body = await withRedditEdits(job, claimed.platform as PublishPlatform, claimed.body, reddit, deps);
       if (!body) {
-        await PublishDelivery.updateOne({ _id: claimed._id, status: 'ready' }, { $set: { error: 'Nucleas could not apply your Reddit edits to this post, so it was not posted automatically. Check it and post it.' } });
+        await PublishDelivery.updateOne({ _id: claimed._id, status: 'ready' }, { $set: { error: 'Nucleas could not apply and verify your Reddit edits against the approved Voice, so this post was kept for human review. Check it before posting.' } });
         return;
       }
       await PublishDelivery.updateOne({ _id: claimed._id, status: 'ready' }, { $set: { body }, $unset: { error: '' } });

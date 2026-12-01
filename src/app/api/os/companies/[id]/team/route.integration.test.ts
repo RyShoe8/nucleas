@@ -45,3 +45,11 @@ it('rejects profile changes from viewers without management access', async () =>
     expect((await post()).status).toBe(403);
     expect(await CompanyTeam.countDocuments({})).toBe(0);
 });
+it('assigns and renames Content independently of the company Marketing employee', async () => {
+    await post();
+    expect((await post({ ...body, role: 'content', displayName: 'Morgan', specialty: 'Editorial', remit: 'Write useful articles and safeguard our approved Voice.' })).status).toBe(200);
+    expect(await CompanyTeam.countDocuments({ companyId: state.companyId })).toBe(2);
+    expect((await post({ ...body, role: 'content', displayName: 'Sam' })).status).toBe(200);
+    expect(await CompanyTeam.findOne({ companyId: state.companyId, role: 'content' }).lean()).toMatchObject({ displayName: 'Sam', active: true });
+    expect(await CompanyTeam.findOne({ companyId: state.companyId, role: 'marketing' }).lean()).toMatchObject({ displayName: 'Finn', active: true });
+});

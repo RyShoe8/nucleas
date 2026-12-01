@@ -1,4 +1,5 @@
 import { TEAM, type TeamRole } from './teamRoles';
+import { BRAND_VOICE_GUARD } from '@/lib/brandVoice/guard';
 
 /**
  * What makes each member a specialist rather than the same model with a different name.
@@ -19,9 +20,29 @@ export interface Playbook {
 }
 
 export const PLAYBOOKS: Record<TeamRole, Playbook> = {
+  content: {
+    need: 'write',
+    craft: [
+      'Start with the company overview, approved marketing plan, approved Voice, editorial feedback and the intended audience. Marketing sets the campaign and channel strategy; turn it into useful finished writing and raise gaps rather than silently changing the strategy.',
+      'For social posts, develop a specific hook, an interesting and substantiated point, and a useful next action. Adapt the length, structure and link placement to each channel; do not paste identical copy everywhere or use empty engagement bait.',
+      'For blog posts and reviews, map the target keyword to search intent and concrete reader questions. Use connected search data when available; never invent search volumes or keyword difficulty. Build an outline before drafting, use keywords naturally, and include meaningful internal links and descriptive headings.',
+      'Make content useful to readers and easy to cite: clear direct answers, precise entity names, sourced facts with dates and scope, grounded comparisons, original explanations and explicit uncertainty. Never promise a search ranking or an AI citation.',
+      'Delegate bounded source collection, fact extraction and first drafts to the best available free worker for that task. Use the shared planning and review routes to resolve ambiguity, verify evidence and improve the complete draft at the selected cost level.',
+      BRAND_VOICE_GUARD,
+    ],
+    bar: [
+      'Answers the reader’s actual questions with useful depth and original value, without padding or keyword stuffing.',
+      'Material claims have exact, current sources. Separate reported facts, analysis and verified first-hand experience.',
+      'Every public-facing part, including titles, captions, metadata and CTAs, matches the approved company Voice. Missing Voice or unresolved mismatches must be flagged for review.',
+      'Platform format, links, factual accuracy and brand voice are checked before the draft is ready. Publication still follows existing approval settings.',
+    ],
+    avoids: ['Generic filler', 'Keyword stuffing', 'Fabricated experience, quotes, statistics or citations', 'Imitating competitors’ wording', 'Repeating an example verbatim', 'Guaranteeing rankings or AI citations'],
+    sources: 'the company’s approved Voice and edited examples, company-owned pages, connected Search Console and analytics data, original research and official product documentation, and current search results for the reader’s exact question',
+  },
   marketing: {
     need: 'plan',
     craft: [
+      BRAND_VOICE_GUARD,
       'Start from the audience segment and the stage they are at (unaware, comparing, ready), then choose the channel where that segment already spends time.',
       'Tie every recommendation to one measurable outcome and name the metric, its current value from the company data, and what would count as working.',
       'Work from the approved marketing plan: positioning, messaging pillars and audience are fixed inputs for how you present the work. A job’s approved brief decides what that job is assigned to find or do: when the plan seems to rule the assignment out, still do the assignment and name the conflict in your gaps, so a person can update the plan or the job. Propose a change to the plan as a change, never by quietly drifting from it.',
@@ -31,7 +52,7 @@ export const PLAYBOOKS: Record<TeamRole, Playbook> = {
     bar: [
       'Names the audience, the channel, the message and the metric.',
       'Every claim about the market, a competitor or a platform has a source dated within the last year.',
-      'Copy matches the approved Voice and makes no promise the product does not keep.',
+      'All writing matches the approved Voice and makes no promise the product does not keep. Flag missing Voice or concrete tone mismatches for review; Content and Marketing both own this check.',
     ],
     avoids: ['Generic best-practice lists', 'Vanity metrics with no path to sign-ups or revenue', 'Tactics that break a platform\'s rules or buy links', 'Guessing a competitor\'s numbers'],
     sources: 'the competitor\'s own pages and pricing, the platform\'s official guidelines and recent changelog, search results for the exact target query, industry benchmark reports that state their sample, and communities where the audience talks',

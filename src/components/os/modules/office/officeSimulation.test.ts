@@ -3,6 +3,12 @@ import {makeWorld,chooseDestinations,moveActor,routeBetween,amenityDestination,D
 import {buildOffice} from './officeState';
 const rooms=()=>buildOffice({companies:[{id:'owned',name:'PlayBound',relationship:'owned'},{id:'client',name:'Client',relationship:'client'}],jobs:[],activity:[],today:[],assignments:['owned', 'client'].flatMap(companyId=>(['design','creative','engineering','support','operations','marketing'] as const).map(role=>({companyId,role,active:true,displayName:role})))});
 describe('connected office simulation',()=>{
+  it('gives an assigned Content employee a named desk without staffing other companies',()=>{
+    const world=makeWorld(buildOffice({companies:[{id:'owned',name:'PlayBound',relationship:'owned'},{id:'client',name:'Client',relationship:'client'}],jobs:[],activity:[],today:[],assignments:[{companyId:'owned',role:'content',active:true,displayName:'Morgan Reed'}]}));
+    expect(world.people).toHaveLength(1);
+    expect(world.people[0].desk).toMatchObject({role:'content',name:'Morgan Reed'});
+    expect(world.people[0].room.companyId).toBe('owned');
+  });
   it('keeps company locations stable when urgency changes their input order',()=>{
     const a=rooms(),b=[...a].reverse();
     expect(makeWorld(a).suites).toEqual(makeWorld(b).suites);

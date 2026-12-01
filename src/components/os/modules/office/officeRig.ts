@@ -1,4 +1,5 @@
 import type { Actor } from './officeSimulation';
+import { CHARACTER_BASES } from './characters';
 import {appearanceTexture} from './officeAppearance';
 
 type Quad = [number,number,number,number,number,number,number];
@@ -12,7 +13,7 @@ const players=new WeakMap<HTMLCanvasElement,Player>();
 export function loadOfficeRigs() {
     if (!loading) loading=Promise.all([
         fetch('/office/rigs/motion.json').then(async r=>{if(!r.ok)throw new Error('Animation data unavailable');motion=await r.json();}),
-        ...['design','creative','engineering','support','operations','marketing'].flatMap(role=>[role,`${role}-rear`]).map(role=>new Promise<void>((resolve,reject)=>{
+        ...CHARACTER_BASES.flatMap(role=>[role,`${role}-rear`]).map(role=>new Promise<void>((resolve,reject)=>{
             const image=new Image();image.onload=()=>{textures.set(role,image);resolve();};image.onerror=()=>reject(new Error('Character texture unavailable'));image.src=`/office/rigs/${role}.webp`;
         })),
     ]).then(()=>{}).catch(error=>{loading=undefined;throw error;});
