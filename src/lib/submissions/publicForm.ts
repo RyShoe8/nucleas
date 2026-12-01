@@ -20,6 +20,8 @@ export interface PublicFormField {
 export interface PublicForm {
     selector: string; action: string; method: string; button: string;
     text: string; fields: PublicFormField[]; blocked: string[];
+    /** Rendered instructions without off-screen picker announcements. Raw text remains authoritative for policy checks. */
+    instructionText?: string;
     step?: 'continue' | 'submit';
     buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit' }[];
 }
@@ -63,7 +65,7 @@ export function publicFormChanges(before: PublicForm | undefined, after: PublicF
         if (!previous || !current) changes.push(`${(current ?? previous).label}: a field was added or removed during filling.`);
         else if (JSON.stringify(stableField(previous)) !== JSON.stringify(stableField(current))) changes.push(`${current.label}: the field, required state, validation limits or selected choices changed during filling.`);
     }
-    const previousText = stableFormText(before.text), currentText = stableFormText(after.text);
+    const previousText = stableFormText(before.instructionText ?? before.text), currentText = stableFormText(after.instructionText ?? after.text);
     if (previousText !== currentText) {
         let at = 0;
         while (at < Math.min(previousText.length, currentText.length) && previousText[at] === currentText[at]) at++;

@@ -34,3 +34,8 @@ it('catches newly required controls and changed limits even when all text is unc
         expect(publicFormChanges(form, { ...form, fields: [{ ...form.fields[0], ...change }] }).join(' ')).toContain('Tagline:');
     }
 });
+it('compares rendered instructions separately from raw picker announcements', () => {
+    const before={...form,text:form.text+' option Sweepstakes, selected.',instructionText:form.text};
+    expect(publicFormChanges(before,{...before,text:form.text})).toEqual([]);
+    expect(publicFormChanges(before,{...before,instructionText:form.text+' License changed.'}).join(' ')).toContain('instructions changed');
+});

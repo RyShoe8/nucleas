@@ -215,7 +215,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const form = forms[decision.form];
                 if (!form) { feedback = 'That form index does not exist.'; continue; }
                 const fresh = await page.evaluate<PublicForm[]>(script);
-                if (!fresh[decision.form] || (decision.action==='advance' ? JSON.stringify(fresh[decision.form]) !== JSON.stringify(form) : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
+                if (!fresh[decision.form] || (decision.action==='advance' ? publicFormChanges(form,fresh[decision.form]).length>0 : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
                 if (form.blocked.length) return handoff(form.blocked.join(' '), form.blocked);
                 const sources = formSources(input);
                 if (decision.action === 'inspect' || decision.action === 'choose') {

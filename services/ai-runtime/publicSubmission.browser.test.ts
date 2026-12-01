@@ -21,6 +21,26 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (req.method === 'GET' && path.startsWith('/announcements/')) {
+                const mode=path.split('/').at(-1)!;
+                res.end(`${heading}<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)}</style>
+                  <form method="post" action="/submit" aria-live="polite"><p id="terms" ${mode==='terms'?'style="display:contents"':''}>Free listing.</p>
+                  <label>Company name<input name="company" required onfocus="update()"></label><label>Website<input name="website" type="url" required></label><label>Description<textarea name="description" required></textarea></label>
+                  <div class="react-select"><span id="speech" class="sr" role="log" aria-live="polite">option Business tools, selected.</span><div class="react-select__control"><span class="react-select__multi-value">Business tools</span><input role="combobox" aria-label="Category" aria-required="true"></div></div>
+                  <p id="general" role="status" aria-live="polite">All details ready.</p><button>Submit listing</button></form><script>
+                  const mode=${JSON.stringify(mode)};
+                  function update(){
+                    const speech=document.getElementById('speech');speech.textContent='';
+                    if(mode==='warning')speech.textContent='Payment required. Fee $29.';
+                    if(mode==='alert'){speech.setAttribute('role','alert');speech.textContent='You must accept the new license.';}
+                    if(mode==='assertive'){speech.setAttribute('aria-live','assertive');speech.textContent='You must accept the new license.';}
+                    if(mode==='terms')document.getElementById('terms').textContent='Free listing. All content is licensed for resale.';
+                    if(mode==='general')document.getElementById('general').textContent='You must accept the new license.';
+                    if(mode==='lost')document.querySelector('.react-select__multi-value').remove();
+                  }
+                  if(mode==='thinking'){const observer=new MutationObserver(()=>{if(document.forms[0].hasAttribute('data-nucleas-public-form')){observer.disconnect();setTimeout(update,100);}});observer.observe(document.forms[0],{attributes:true});}
+                  </script>`);return;
+            }
             if (req.method === 'GET' && path.startsWith('/fill-change/')) {
                 const mode = path.split('/').at(-1)!;
                 res.end(`${heading}<form method="post" action="/submit"><p id="terms">Free listing.</p><label>Company name<input name="company" required></label><label>Website<input name="website" type="url" required></label><label>Description<textarea name="description" maxlength="250" required oninput="refresh(this)"></textarea></label><p id="usage">${mode === 'remaining' ? '250 characters remaining' : 'Characters: 0 / 250'}</p><button id="send">Submit listing</button></form><script>
@@ -38,11 +58,12 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             }
             if(req.method==='GET'&&path==='/rich'){res.end(stepOne('/rich/details'));return;}
             if(req.method==='GET'&&path==='/rich/details'){
-                const picker=(id:string,label:string)=>`<div class="react-select__control" id="${id}-control"><input id="${id}-input" role="combobox" aria-required="true" aria-controls="${id}-list" aria-expanded="false" placeholder="${label}" onclick="openPicker('${id}')" oninput="searchPicker('${id}')"><input type="hidden" name="${id}"></div><div role="listbox" id="${id}-list" hidden></div>`;
-                res.end(`${heading}<form method="post" action="/rich/save"><label>Product name<input name="name" required></label><label>Description<textarea name="description" required></textarea></label>${picker('category','Category names...')}${picker('competitor','Product names...')}<label>Contact email<input type="email" name="email" required></label><input type="hidden" name="csrf" value="rich-token"><p>Promotion $75 or free listing.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form><script>
+                const picker=(id:string,label:string)=>`<div class="react-select"><span id="${id}-speech" role="log" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)"></span><div class="react-select__control" id="${id}-control"><input id="${id}-input" role="combobox" aria-required="true" aria-controls="${id}-list" aria-expanded="false" placeholder="${label}" onclick="openPicker('${id}')" oninput="searchPicker('${id}')"><input type="hidden" name="${id}"></div></div><div role="listbox" id="${id}-list" hidden></div>`;
+                res.end(`${heading}<form method="post" action="/rich/save"><label>Product name<input name="name" required></label><label>Description<textarea name="description" maxlength="250" required oninput="document.getElementById('counter').textContent='Characters: '+this.value.length+' / 250'"></textarea></label><p id="counter">Characters: 0 / 250</p>${picker('category','Category names...')}${picker('competitor','Product names...')}<label>Contact email<input type="email" name="email" required></label><input type="hidden" name="csrf" value="rich-token"><p>Promotion $75 or free listing.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form><script>
                 function openPicker(id){document.getElementById(id+'-list').hidden=false;document.getElementById(id+'-input').setAttribute('aria-expanded','true');}
                 function searchPicker(id){const input=document.getElementById(id+'-input'),list=document.getElementById(id+'-list');input.removeAttribute('placeholder');list.innerHTML='';input.setAttribute('aria-busy','true');setTimeout(()=>{const choices=id==='category'?['Productivity','Business tools']:['Example Product'];for(const label of choices){const option=document.createElement('div');option.setAttribute('role','option');option.dataset.value=label;option.textContent=label;option.onclick=()=>choose(option,id);list.append(option);}input.setAttribute('aria-busy','false');if(id==='category')setTimeout(()=>list.prepend(list.lastElementChild),900);},1200);}
-                function choose(option,id){const root=document.getElementById(id+'-control');root.querySelector('[type=hidden]').value=option.dataset.value;const chip=document.createElement('span');chip.className='react-select__multi-value';chip.textContent=option.textContent;root.append(chip);document.getElementById(id+'-input').value='';}
+                function choose(option,id){const root=document.getElementById(id+'-control');root.querySelector('[type=hidden]').value=option.dataset.value;const chip=document.createElement('span');chip.className='react-select__multi-value';chip.textContent=option.textContent;root.append(chip);document.getElementById(id+'-input').value='';document.getElementById(id+'-speech').textContent='option '+option.textContent+', selected.';}
+                for(const field of document.querySelectorAll('[name=name],[name=email],textarea'))field.addEventListener('focus',()=>{for(const speech of document.querySelectorAll('[role=log]'))speech.textContent='';});
                 document.addEventListener('keydown',event=>{if(event.key==='Escape')for(const id of ['category','competitor']){document.getElementById(id+'-list').hidden=true;document.getElementById(id+'-input').setAttribute('aria-expanded','false');}});
                 </script>`);return;
             }
@@ -164,6 +185,28 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(new URLSearchParams(posts[count].body).get('email')).toBe('listings@business.org');
     });
     const guided = (path: string, decide: (o: FormObservation) => Promise<FormDecision>) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [{ label: 'Category', value: 'Business tools' }] }, { allowInsecure: true, executablePath: chrome, decide });
+
+    it.each(['focus','thinking'])('keeps verified selections when picker speech clears on %s',async mode=>{
+        const count=posts.length;let calls=0;
+        const result=await guided('/announcements/'+mode,async o=>{
+            calls++;expect(calls).toBe(1);
+            expect(o.forms[0].text).toContain('option Business tools, selected.');
+            expect(o.forms[0].instructionText).not.toContain('option Business tools, selected.');
+            expect(o.forms[0].instructionText).toContain('All details ready.');
+            expect(o.forms[0].fields.find(field=>field.type==='combobox')?.selectedLabels).toEqual(['Business tools']);
+            if(mode==='thinking')await new Promise(resolve=>setTimeout(resolve,350));
+            return {action:'advance',form:0,button:0,mappings:[],reason:'Submit the observed free form with the verified selection.'};
+        });
+        expect(result.status,result.message).toBe('submitted');expect(posts).toHaveLength(count+1);
+    });
+    it.each([
+        ['warning',/payment step/],['alert',/instructions changed.*license/],['assertive',/instructions changed.*license/],
+        ['terms',/instructions changed.*licensed/],['general',/instructions changed.*license/],['lost',/selected choices changed/],
+    ] as const)('retains %s evidence while filtering picker speech',async(mode,reason)=>{
+        const count=posts.length;
+        const result=await submit('/announcements/'+mode);
+        expect(result.status).toBe('manual');expect(result.stop?.reasons.join(' ')).toMatch(reason);expect(posts).toHaveLength(count);
+    });
 
     it.each(['counter', 'remaining'])('allows a live %s update during filling and submits once', async mode => {
         const count = posts.length;

@@ -19,6 +19,33 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const captcha = !!document.querySelector('[name*="captcha"],[class*="captcha"],iframe[src*="captcha"],[class*="turnstile"],[name="cf-turnstile-response"]');
  const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
  const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
+ // Picker accessibility logs announce focus/selection. Preserve raw text for policy checks,
+ // but do not compare these off-screen logs as if they were permanent form instructions.
+ const pickerAnnouncement = el => {
+  if(el.matches('[role="alert"],[aria-live="assertive"]') || el.querySelector('a,button,input,select,textarea,[role="alert"],[aria-live="assertive"]'))return false;
+  const style=getComputedStyle(el),rect=el.getBoundingClientRect();
+  const clipped=(style.position==='absolute'||style.position==='fixed') && rect.width<=2 && rect.height<=2 && (style.overflow==='hidden'||style.clip!=='auto'||style.clipPath!=='none');
+  if(!clipped)return false;
+  let parent=el.parentElement;
+  for(let i=0;i<2&&parent&&!['FORM','BODY','MAIN'].includes(parent.tagName);i++,parent=parent.parentElement){
+   const pickers=parent.querySelectorAll('[role="combobox"]');
+   const inputs=[...parent.querySelectorAll('input,textarea,select')].filter(input=>input.type!=='hidden');
+   if(pickers.length===1&&inputs.length===1&&inputs[0]===pickers[0])return true;
+  }
+  return false;
+ };
+ const instructions = form => {
+  const excluded=[...form.querySelectorAll('[aria-live],[role="log"],[id$="-live-region"]')].filter(pickerAnnouncement);
+  const walker=document.createTreeWalker(form,NodeFilter.SHOW_TEXT),range=document.createRange(),parts=[];
+  let node;
+  while((node=walker.nextNode())){
+   const parent=node.parentElement;
+   if(!parent||parent.closest('script,style,noscript,template')||getComputedStyle(parent).visibility==='hidden'||excluded.some(region=>region.contains(node)))continue;
+   range.selectNodeContents(node);if(!range.getClientRects().length)continue;
+   const value=clean(node.textContent);if(value)parts.push(value);
+  }
+  return clean(parts.join(' ')).slice(0,16000);
+ };
  const labelFor = el => {
   let parent=el.parentElement, nearby='';
   for(let i=0;i<8 && parent && parent.tagName!=='FORM';i++,parent=parent.parentElement) { const labels=parent.querySelectorAll('label'); if(labels.length===1){nearby=labels[0].textContent;break;} }
@@ -61,6 +88,6 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   if([...form.elements].some(el=>el.type==='hidden' && /price|amount|payment|plan/i.test(el.name) && el.value && !/^(?:0(?:\.0+)?|free|basic)$/i.test(el.value))) blocked.push('The form contains a paid or unidentified plan selection.');
   if(captcha) blocked.push('This page has a CAPTCHA or bot challenge.');
   if(controls.some(el=>el.type==='password')) blocked.push('This page requires a login or account creation.');
-  return [{selector:root,action:form.action,method:form.method.toLowerCase(),step:button?.step||'submit',button:button?.selector||'',buttons,text,fields,blocked}];
+  return [{selector:root,action:form.action,method:form.method.toLowerCase(),step:button?.step||'submit',button:button?.selector||'',buttons,text,instructionText:heading+' '+instructions(form),fields,blocked}];
  }).slice(0,6);
 })()`;
