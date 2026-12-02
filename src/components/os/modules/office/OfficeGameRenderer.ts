@@ -131,7 +131,17 @@ export class OfficeGameRenderer {
     this.plane(30, 50, 5, world.height - 76, '#859792');
     this.boards(138, 50, 452, 480, '#bd9976'); this.boards(658, 50, 592, 480, '#c5a17a');
     this.rug(144, 200, 432, 290, '#456b81', '#d6b572'); this.rug(665, 260, 574, 250, '#b1684f', '#e1bd80');
-    this.boards(665, 50, 580, 190, '#ded4b6', false);
+    // Keep the room's wood floor continuous. A tall brick-patterned rectangle behind
+    // these sprites reads as a wall and makes the freestanding furniture look mounted.
+    // Low floor mats and the sprites' contact shadows establish their floor contact.
+    for (const id of ['coffee', 'water'] as const) {
+      const { point, width } = COMMONS[id];
+      const p = this.point(point), w = id === 'coffee' ? width + 12 : width + 8;
+      this.rect(p.x - w / 2 - 2, p.y - 17, w + 4, 40, '#463c3340');
+      this.rect(p.x - w / 2, p.y - 19, w, 38, '#524d41');
+      this.rect(p.x - w / 2 + 3, p.y - 16, w - 6, 32, '#858270');
+      for (let y = p.y - 11; y < p.y + 14; y += 5) this.rect(p.x - w / 2 + 7, y, w - 14, 1, '#686956');
+    }
     for (const s of world.suites) {
       const style = studioStyle(s.room), floors = ['#c79a70', '#cab798', '#b49377', '#b3b4ae'];
       const back = suiteBackWall(s);
