@@ -15,13 +15,6 @@ function wrap(svgBody) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img">${svgBody}</svg>`;
 }
 
-/** Colored rounded badge with a white letter (distinct from flat lettermarks). */
-function badgeIcon(letter, bg, text = '#FFFFFF') {
-  return wrap(
-    `<rect width="24" height="24" rx="6" fill="${bg}"/><text x="12" y="16.5" text-anchor="middle" fill="${text}" font-size="11" font-family="system-ui,-apple-system,sans-serif" font-weight="700">${letter}</text>`
-  );
-}
-
 /** Two-tone brand mark: colored circle + white glyph */
 function circleIcon(letter, bg, text = '#FFFFFF') {
   return wrap(
