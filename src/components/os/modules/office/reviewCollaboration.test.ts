@@ -7,6 +7,28 @@ const rooms: Room[] = [
     { companyId: 'company', name: 'Company', relationship: 'owned', color: '#abcdef', waiting: 1, working: 0, screens: [], desks: [{ role: 'marketing', name: 'Finn', state: 'waiting', says: 'Review', waiting: 1, jobs: 1 }] },
 ];
 const review = (human = 'ryan'): DeskCollaboration => ({ humanId: `human:${human}`, virtualId: 'company:marketing', companyId: 'company', jobId: 'job', title: 'Private review', expiresAt: 100_000 });
+it('walks a human to reception on an explicit visit and persists the shared route',()=>{
+    const initial=advanceScene(null,rooms,1000);
+    const scene=advanceScene(initial,undefined,1001,{personId:'human:ryan',target:'reception'});
+    const actor=scene.actors.find(a=>a.id==='human:ryan')!;
+    expect(actor.destination.amenity).toBe('reception');
+    expect(actor.arrived).toBe(false);
+    expect(actor.route.length).toBeGreaterThan(0);
+    const later=advanceScene(scene,undefined,2001);
+    expect(later.actors.find(a=>a.id===actor.id)!.point).not.toEqual(actor.point);
+    expect(later.overrides[actor.id]).toBe('reception');
+    expect(later.actors.find(a=>a.id==='human:kelly')!.destination.key).toBe('desk:human:kelly');
+    const arrived=advanceScene(later,undefined,200000);
+    expect(arrived.actors.find(a=>a.id===actor.id)!.arrived).toBe(true);
+    const home=advanceScene(arrived,undefined,200001,{personId:actor.id,target:'desk'});
+    expect(home.actors.find(a=>a.id===actor.id)!.destination.key).toBe('desk:human:ryan');
+});
+it('allows human furniture visits across company areas and hides their private destination',()=>{
+    const scene=advanceScene(null,rooms,1000,{personId:'human:ryan',target:'object:company:0'});
+    expect(scene.actors.find(a=>a.id==='human:ryan')!.destination.key).toBe('object:company:0');
+    const hidden=visibleSnapshot({revision:1,serverTime:1000,scene},new Set());
+    expect(hidden.scene.actors.find(a=>a.id==='human:ryan')!.destination.key).toBe('desk:human:ryan');
+});
 it('walks reviewers into separate places beside the virtual employee, keeping the host at their desk', () => {
     const world = makeWorld(rooms), human = world.people.find(p => p.id === 'human:ryan')!, host = world.people.find(p => p.id === 'company:marketing')!;
     const destinations = chooseDestinations(world, 1, { [host.id]: 'pool' }, [review(), review('kelly')]);

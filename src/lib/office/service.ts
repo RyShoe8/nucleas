@@ -2,7 +2,7 @@ import 'server-only';
 import {OfficeSceneModel} from '@/lib/models/OfficeScene';
 import {BrandAsset} from '@/lib/models/BrandAsset';
 import Employee from '@/lib/models/Employee';
-import {listCompanyProfiles,type CompanyViewer} from '@/lib/companies/companyProfile';
+import {getCompanyProfile,listCompanyProfiles,type CompanyViewer} from '@/lib/companies/companyProfile';
 import {listJobs} from '@/lib/jobs/jobs';
 import {listActivity} from '@/lib/activity/activity';
 import {getTodayOverview} from '@/lib/metrics/query';
@@ -60,7 +60,7 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
     }else if(command) {
       const person=scene.world.people.find(p=>p.id===command.personId);
       if(!person)throw new OfficeConflict('This employee is no longer in the office.');
-      if(reviews.some(r=>r.virtualId===person.id))throw new OfficeConflict('This employee is reviewing work with a teammate.');
+      if(reviews.some(r=>r.virtualId===person.id||r.humanId===person.id))throw new OfficeConflict('Finish or close the work review before visiting another part of the office.');
       if(person.desk.state==='working')throw new OfficeConflict('This employee is working. They can take a break when the run finishes.');
       const destinations=chooseDestinations(scene.world,now/1000,{...scene.overrides,[command.personId]:command.target});
       const chosen=destinations.get(command.personId);
@@ -77,4 +77,15 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
     }
   }
   throw new OfficeConflict('The office changed while your request was being saved. Please try again.');
+}
+
+/** Identity is resolved from the signed-in user, never a caller-supplied avatar ID. */
+export async function visitOwnOfficeAvatar(viewer:CompanyViewer,target:VisitTarget):Promise<OfficeSnapshot> {
+  const human=await Employee.findOne({...officeRosterFilter(String(viewer.organizationId)),userId:viewer.userId}).select('_id').lean();
+  if(!human)throw new OfficeConflict('Your login is not linked to a visible employee in Management. Link your employee profile to walk around the office.');
+  if(target.startsWith('object:')){
+    const companyId=target.split(':')[1];
+    if(companyId!=='management'&&!await getCompanyProfile(viewer,companyId))throw new OfficeConflict('You do not have access to that company area.');
+  }
+  return organizationOffice(viewer,{personId:`human:${human._id}`,target});
 }

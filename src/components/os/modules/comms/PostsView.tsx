@@ -1,5 +1,7 @@
 'use client';
 
+import styles from './Comms.module.css';
+
 import { useEffect, useState } from 'react';
 import PostBody from './PostBody';
 import PostStats from './PostStats';
@@ -31,8 +33,8 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
     if (open) {
         return (
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-                <button type="button" onClick={() => setOpen(null)} className="text-[13px] text-text-secondary hover:text-text-primary">← All posts</button>
-                <article className="rounded-lg border border-border bg-background-card/40 p-4 space-y-3">
+                <button type="button" onClick={() => setOpen(null)} className={styles.action}>← All posts</button>
+                <article className="rounded-lg border border-border bg-background-card p-4 space-y-3">
                     <p className="text-xs text-text-secondary">@{open.post.account} · {shortDate(open.post.publishedAt)}{open.post.url ? <> · <a href={open.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
                     <PostBody text={open.post.text} embed={open.post.embed} url={open.post.url} />
                     <PostStats stats={open.post.stats} />
@@ -46,7 +48,7 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                                     <button type="button" onClick={() => onOpenConversation(c)} className="w-full text-left px-4 py-3 hover:bg-background-card/60">
                                         <span className={`text-sm ${c.unread ? 'font-semibold' : ''}`}>{personName(c.contact)}</span>
                                         <span className="text-xs text-text-secondary"> · {shortDate(c.lastMessageAt)} · {c.status === 'done' ? 'Answered' : 'Open'}{c.replying ? ` · ${c.replying.name} replying` : ''}</span>
-                                        <span className="block mt-0.5 text-[13px] text-text-secondary truncate">{c.preview}</span>
+                                        <span className="block mt-1 text-sm text-text-primary line-clamp-2">{c.preview}</span>
                                     </button>
                                 </li>
                             ))}
@@ -68,11 +70,11 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                 <h2 className="text-base font-semibold leading-tight">Our posts</h2>
                 <p className="text-xs text-text-secondary mt-0.5">What the connected accounts published, with their numbers and new comments.</p>
             </div>
-        <ul className="flex-1 overflow-y-auto divide-y divide-border">
+        <ul className={`${styles.postList} flex-1 overflow-y-auto`}>
             {posts.map((p) => (
                 <li key={p.id}>
                     {/* A div, not a button: the post's own links and images sit inside it. */}
-                    <div role="button" tabIndex={0} onClick={() => void openPost(p)} onKeyDown={(e) => { if (e.key === 'Enter') void openPost(p); }} className="w-full text-left px-5 py-4 hover:bg-background-card/60 space-y-3 cursor-pointer">
+                    <div className={`${styles.post} w-full text-left px-5 py-4 space-y-3`}>
                         <span className="flex items-center gap-2 text-xs text-text-secondary">
                             <span>@{p.account} · {shortDate(p.publishedAt)}</span>
                             {p.unread ? <span className="rounded-full bg-primary text-white px-2 h-5 leading-5 text-[11px] font-semibold">{p.unread} new</span> : null}
@@ -80,6 +82,7 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                         </span>
                         <PostBody text={p.text} embed={p.embed} compact />
                         <PostStats stats={p.stats} />
+                        <button type="button" className={styles.action} onClick={() => void openPost(p)}>View post & replies</button>
                     </div>
                 </li>
             ))}

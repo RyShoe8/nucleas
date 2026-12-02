@@ -32,7 +32,7 @@ export function sceneObjects(world: Pick<World, 'suites'>): SceneObject[] {
         : theme.id === 'gambling' && kind === 'magazines' ? ['Casino industry reading nook', 'Reading casino industry coverage'] : DETAILS[kind];
       return { id, companyId: suite.room.companyId, kind, name, action, point,
         width: wall?80:kind === 'plant' ? 58 : 100, height: wall?35:kind === 'plant' ? 78 : kind === 'arcade' ? 114 : 100,
-        destination: { key: `object:${id}`, point: stand, objectId: id, pose: 'idle', facing: 'north', label: action,
+        destination: { key: `object:${id}`, point: stand, objectId: id, companyId:suite.room.kind==='management'?undefined:suite.room.companyId, pose: 'idle', facing: 'north', label: action,
           exit: [{ x: stand.x, y: aisleY }, { x: suite.lane, y: aisleY }, { x: suite.lane, y: suite.door.y }, suite.door,
             { x: hallX, y: suite.door.y }, { x: hallX, y: suite.y + suite.h + 30 }, { x: 90, y: suite.y + suite.h + 30 }] },
       } satisfies SceneObject;

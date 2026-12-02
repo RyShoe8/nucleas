@@ -10,7 +10,16 @@ For mailboxes in your own Google Workspace (for example ryanschumacher@themedias
 2. OAuth consent screen → user type **Internal**; add scopes `gmail.modify` and `gmail.send`.
 3. Credentials → create an OAuth client (Web application) with the redirect URI `https://os.nucleas.app/api/os/mail/google/callback`.
 4. Set `GOOGLE_MAIL_CLIENT_ID` and `GOOGLE_MAIL_CLIENT_SECRET` on the server (Mail falls back to `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when they are not set, so the Analytics sign-in can stay a separate, External app).
-5. Mail → Connect a Gmail mailbox, sign in as each mailbox. Only accounts inside that Workspace can connect.
+5. Comms → Setup → Connect Gmail (or the existing Mail connection), sign in as each mailbox. Only accounts inside that Workspace can connect. Desktop connections refresh the originating window; web connections started in Comms return to Comms Setup.
+
+### `redirect_uri_mismatch`
+
+Gmail uses a different callback from Nucleas login and company Analytics. Register the exact callback on the OAuth client selected by `GOOGLE_MAIL_CLIENT_ID` (or `GOOGLE_CLIENT_ID` when Mail has no dedicated client):
+
+- `https://os.nucleas.app/api/os/mail/google/callback`
+- `https://nucleas.app/api/os/mail/google/callback` if connecting from that host too.
+
+Comms → Setup → Google sign-in troubleshooting shows the callback for the current host. Add it under **Authorized redirect URIs**, not JavaScript origins, with no trailing slash. The `returnTo=comms` UI destination is signed in OAuth state and never appended to the registered callback. A Google-side mismatch happens before Nucleas receives a callback, so the app cannot fix it by redirecting after sign-in.
 
 Mailboxes outside the organization need the options below.
 

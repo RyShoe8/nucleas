@@ -1,13 +1,13 @@
 import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server-core';
-const mocks=vi.hoisted(()=>({companies:vi.fn(),jobs:vi.fn(),activity:vi.fn(),today:vi.fn(),logos:vi.fn()}));
-vi.mock('@/lib/companies/companyProfile',()=>({listCompanyProfiles:mocks.companies}));
+const mocks=vi.hoisted(()=>({companies:vi.fn(),company:vi.fn(),jobs:vi.fn(),activity:vi.fn(),today:vi.fn(),logos:vi.fn()}));
+vi.mock('@/lib/companies/companyProfile',()=>({listCompanyProfiles:mocks.companies,getCompanyProfile:mocks.company}));
 vi.mock('@/lib/jobs/jobs',()=>({listJobs:mocks.jobs}));
 vi.mock('@/lib/activity/activity',()=>({listActivity:mocks.activity}));
 vi.mock('@/lib/metrics/query',()=>({getTodayOverview:mocks.today}));
 vi.mock('@/lib/models/BrandAsset',()=>({BrandAsset:{find:mocks.logos}}));
-import {organizationOffice} from './service';
+import {organizationOffice,visitOwnOfficeAvatar} from './service';
 import {CompanyTeam} from '@/lib/models/CompanyTeam';
 import {OfficeSceneModel} from '@/lib/models/OfficeScene';
 import Employee from '@/lib/models/Employee';
@@ -24,6 +24,21 @@ beforeEach(async()=>{
   mocks.companies.mockResolvedValue([{id:company,name:'Shared company',relationship:'owned'}]);
   mocks.jobs.mockResolvedValue([]);mocks.activity.mockResolvedValue([]);mocks.today.mockResolvedValue({rows:[]});
   mocks.logos.mockReturnValue({select:()=>({lean:async()=>[]})});
+});
+it('uses the signed-in user for walking, shares the visit, and rejects inaccessible furniture',async()=>{
+  const human=await Employee.create({organizationId:String(org),userId:viewer.userId,name:'Ryan',role:'User'});
+  const other=await Employee.create({organizationId:String(org),userId:'c'.repeat(24),name:'Kelly',role:'User'});
+  const first=await visitOwnOfficeAvatar(viewer,'reception');
+  expect(first.scene.overrides).toMatchObject({[`human:${human._id}`]:'reception'});
+  expect(first.scene.overrides[`human:${other._id}`]).toBeUndefined();
+  const shared=await organizationOffice({...viewer,userId:'c'.repeat(24)});
+  expect(shared.scene).toEqual(first.scene);
+  await expect(visitOwnOfficeAvatar({...viewer,userId:'e'.repeat(24)},'coffee')).rejects.toThrow(/not linked/);
+  mocks.company.mockResolvedValue(null);
+  await expect(visitOwnOfficeAvatar(viewer,`object:${company}:0`)).rejects.toThrow(/access/);
+  mocks.company.mockResolvedValue({id:company});
+  const allowed=await visitOwnOfficeAvatar(viewer,`object:${company}:0`);
+  expect(allowed.scene.overrides[`human:${human._id}`]).toBe(`object:${company}:0`);
 });
 it('persists one office for different users, with isolated organizations',async()=>{
   const first=await organizationOffice(viewer,{personId:`${company}:design`,target:'pool'});

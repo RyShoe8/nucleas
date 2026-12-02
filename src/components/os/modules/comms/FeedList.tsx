@@ -75,11 +75,11 @@ export default function FeedList({
                             <span className="min-w-0 flex-1 space-y-1">
                                 <span className="flex items-baseline gap-2">
                                     {e.unread ? <span className="w-2 h-2 rounded-full bg-primary shrink-0 self-center" aria-label="Unread" /> : null}
-                                    <span className={`truncate flex-1 text-sm ${e.unread ? 'font-semibold text-text-primary' : 'text-text-primary/90'}`}>{name}</span>
+                                    <span className={`truncate flex-1 text-sm ${e.unread ? 'font-semibold text-text-primary' : 'text-text-primary'}`}>{name}</span>
                                     <span className="text-xs text-text-secondary shrink-0">{shortDate(e.date)}</span>
                                 </span>
                                 {title ? <span className={`block truncate text-[13px] ${e.unread ? 'font-medium' : ''}`}>{title}</span> : null}
-                                <span className="block text-[13px] leading-snug text-text-secondary line-clamp-2 break-words">{body}</span>
+                                <span className="block text-sm leading-relaxed text-text-primary line-clamp-2 break-words">{body}</span>
                                 <span className="flex flex-wrap gap-1 pt-0.5">{pills}</span>
                             </span>
                         </button>

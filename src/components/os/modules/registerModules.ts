@@ -208,7 +208,7 @@ export function registerOsModules(): void {
             minSize: { width: 640, height: 400 },
             canPopout: true,
             permissions: 'member',
-            render: () => createElement(CommsModule),
+            render: (ctx) => createElement(CommsModule, { payload: ctx.payload }),
         },
         {
             id: 'brand-voice',

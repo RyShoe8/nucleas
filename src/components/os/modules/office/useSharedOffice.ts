@@ -69,6 +69,17 @@ export function useSharedOffice() {
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Could not update the game.');return false;}
     finally{if(alive.current)setSaving(false);}
   },[saving,frame,accept]);
-  return {frame,error,saving,visit,play};
+  const walk=useCallback(async(target:VisitTarget)=>{
+    if(saving||!frame)return false;
+    setSaving(true);
+    try{
+      const response=await fetch('/api/os/office',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'walk',target}),signal:AbortSignal.timeout(20000)});
+      const body=await response.json();
+      if(!response.ok)throw Error(body.error??'Could not move your office character.');
+      accept(body);return true;
+    }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Could not move your office character.');return false;}
+    finally{if(alive.current)setSaving(false);}
+  },[saving,frame,accept]);
+  return {frame,error,saving,visit,play,walk};
 }
 export type SharedOffice=ReturnType<typeof useSharedOffice>;

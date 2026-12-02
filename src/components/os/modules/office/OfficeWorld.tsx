@@ -28,11 +28,16 @@ export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:
  const actor=person?shared.frame?.snapshot.scene.actors.find(a=>a.id===person.id):null;
  const focus=(id:string)=>{const suite=world.suites.find(s=>s.room.companyId===id);if(suite){game.current?.focus({x:suite.x+suite.w/2,y:suite.y+suite.h/2});setSelection({kind:'company',id});}};
  const visit=async(id:string,target:VisitTarget)=>{const p=world.people.find(p=>p.id===id);if(p)await shared.visit(p.room.companyId,p.desk.role,target,p.desk.instanceId);};
+ const select=(next:Selection|null)=>{
+  setSelection(next);
+  if(next?.kind==='amenity')void shared.walk(next.id as Amenity);
+  if(next?.kind==='object')void shared.walk(`object:${next.id}`);
+ };
  const fullscreen=async()=>{setFullError('');try{if(document.fullscreenElement)await document.exitFullscreen();else await root.current?.requestFullscreen();}catch{setFullError('Full screen is unavailable in this window. You can maximize the app instead.');}};
  return <div ref={root} className={styles.world}>
-  <OfficeGameCanvas ref={game} world={world} frame={shared.frame} motion={motion} selection={selection} onSelect={setSelection} onView={setView}/>
+  <OfficeGameCanvas ref={game} world={world} frame={shared.frame} motion={motion} selection={selection} onSelect={select} onView={setView}/>
   <div className={styles.top}>
-   <select aria-label="Go to company" value={amenity?`amenity:${amenity}`:company?.companyId??''} onChange={e=>{if(e.target.value==='commons'){game.current?.focus({x:650,y:300},.8);setSelection(null);}else if(e.target.value.startsWith('amenity:')){const id=e.target.value.slice(8) as Amenity;game.current?.focus(AMENITY_POSITION[id],1);setSelection({kind:'amenity',id});}else focus(e.target.value);}}><option value="">Explore the office</option><option value="commons">The commons</option>{rooms.some(r=>r.kind==='management')&&<option value="management">Management · human team</option>}<optgroup label="Our companies">{rooms.filter(r=>r.relationship!=='client'&&r.kind!=='management').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{r.waiting?` · ${r.waiting} need you`:''}</option>)}</optgroup><optgroup label="Client studios">{rooms.filter(r=>r.relationship==='client').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{r.waiting?` · ${r.waiting} need you`:''}</option>)}</optgroup><optgroup label="Shared spaces">{Object.entries(AMENITIES).map(([id,a])=><option key={id} value={`amenity:${id}`}>{a.name}</option>)}</optgroup></select>
+   <select aria-label="Go to company" value={amenity?`amenity:${amenity}`:company?.companyId??''} onChange={e=>{if(e.target.value==='commons'){game.current?.focus({x:650,y:300},.8);setSelection(null);}else if(e.target.value.startsWith('amenity:')){const id=e.target.value.slice(8) as Amenity;game.current?.focus(AMENITY_POSITION[id],1);select({kind:'amenity',id});}else focus(e.target.value);}}><option value="">Explore the office</option><option value="commons">The commons</option>{rooms.some(r=>r.kind==='management')&&<option value="management">Management · human team</option>}<optgroup label="Our companies">{rooms.filter(r=>r.relationship!=='client'&&r.kind!=='management').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{r.waiting?` · ${r.waiting} need you`:''}</option>)}</optgroup><optgroup label="Client studios">{rooms.filter(r=>r.relationship==='client').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{r.waiting?` · ${r.waiting} need you`:''}</option>)}</optgroup><optgroup label="Shared spaces">{Object.entries(AMENITIES).map(([id,a])=><option key={id} value={`amenity:${id}`}>{a.name}</option>)}</optgroup></select>
   </div>
   {selection&&<aside className={styles.inspector} aria-label="Office selection">
    <button type="button" className={styles.close} onClick={()=>setSelection(null)} aria-label="Close selection">×</button>
@@ -47,8 +52,8 @@ export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:
    {shared.error&&<p role="alert">{shared.error}</p>}
   </aside>}
   <div className={styles.bottom}>
-   <div className={styles.navigation}><button type="button" aria-label="Zoom out" onClick={()=>game.current?.zoom(1/1.2)}>−</button><output>{Math.round((view?.camera.zoom??1)*100)}%</output><button type="button" aria-label="Zoom in" onClick={()=>game.current?.zoom(1.2)}>+</button><button type="button" onClick={()=>game.current?.fit()}>Whole office</button><button type="button" onClick={()=>void fullscreen()} aria-label="Toggle full screen">⛶</button><button type="button" aria-pressed={!motion} onClick={()=>setMotion(!motion)}>{motion?'Pause animation':motionOverride===null?'Enable animation':'Animate'}</button></div>
-   <span className={styles.help}>Drag to explore · scroll / pinch to zoom · click to interact</span>
+   <div className={styles.navigation}><button type="button" aria-label="Zoom out" onClick={()=>game.current?.zoom(1/1.2)}>−</button><output>{Math.round((view?.camera.zoom??1)*100)}%</output><button type="button" aria-label="Zoom in" onClick={()=>game.current?.zoom(1.2)}>+</button><button type="button" onClick={()=>game.current?.fit()}>Whole office</button><button type="button" disabled={shared.saving} onClick={()=>void shared.walk('desk')}>My desk</button><button type="button" onClick={()=>void fullscreen()} aria-label="Toggle full screen">⛶</button><button type="button" aria-pressed={!motion} onClick={()=>setMotion(!motion)}>{motion?'Pause animation':motionOverride===null?'Enable animation':'Animate'}</button></div>
+   <span className={styles.help}>Drag to explore · scroll / pinch to zoom · click furniture to walk over</span>
   </div>
   {shared.error&&!selection&&<p role="status" className={styles.error}>{shared.error}</p>}
   {fullError&&<p role="alert" className={styles.error}>{fullError}</p>}

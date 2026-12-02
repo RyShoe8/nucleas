@@ -25,8 +25,10 @@ export default function MessageBody({ html, text }: { html: string; text: string
         };
     }, [html]);
 
-    if (!html) return <pre className="whitespace-pre-wrap break-words text-sm font-sans text-text-primary">{text || '(no content)'}</pre>;
+    if (!html) return <pre className="whitespace-pre-wrap break-words text-base leading-relaxed font-sans text-text-primary">{text || '(no content)'}</pre>;
 
-    const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'"><style>body{margin:0;font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#e3eee8;color-scheme:dark;word-wrap:break-word}a{color:#9dcdb6}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:8px 0;padding-left:10px;border-left:3px solid #4b5563;color:#9ca3af}</style></head><body>${html}</body></html>`;
+    // Email often has its own white tables or white text. Normalize both sides of that pair
+    // in this isolated reading surface; keep the existing script/network sandbox intact.
+    const doc = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><base target="_blank"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'"><style>html{background:#fff;color-scheme:light}body{margin:0;padding:16px;box-sizing:border-box;font:16px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;overflow-wrap:anywhere}body,body *{color:#17251e!important;background-color:#fff!important;background-image:none!important;text-shadow:none!important}body a,body a *{color:#116438!important;text-decoration:underline}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #788e80}</style></head><body>${html}</body></html>`;
     return <iframe ref={frame} title="Message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} style={{ height }} className="w-full border-0 bg-transparent" />;
 }

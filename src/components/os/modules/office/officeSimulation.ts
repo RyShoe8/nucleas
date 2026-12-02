@@ -152,7 +152,7 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
     const visitors=[...world.people].sort((a,b)=>Number(Boolean(overrides[b.id]))-Number(Boolean(overrides[a.id])));
     for(const p of visitors) {
         if(result.has(p.id)) continue;
-        if(p.desk.human){result.set(p.id,p.home);continue;}
+        if(p.desk.human&&!overrides[p.id]){result.set(p.id,p.home);continue;}
         if(p.desk.state==='working') {result.set(p.id,p.home);continue;}
         const preference=overrides[p.id];
         const seed=hash(p.id);
@@ -162,7 +162,7 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
         const lead=available[Math.floor(elapsedSeconds/90)%Math.max(1,available.length)];
         const eligible=elapsedSeconds>8+seed%22 && ((seed+epoch)%3===0||lead?.id===p.id);
         const localObjects=objects.filter(o=>o.companyId===p.room.companyId);
-        const requestedObject=preference?.startsWith('object:')?objects.find(o=>`object:${o.id}`===preference&&o.companyId===p.room.companyId)
+        const requestedObject=preference?.startsWith('object:')?objects.find(o=>`object:${o.id}`===preference&&(p.desk.human||o.companyId===p.room.companyId))
             :!preference&&eligible&&(seed+epoch)%4===0?localObjects[(seed+epoch)%localObjects.length]:undefined;
         if(requestedObject||preference?.startsWith('object:')) {
             if(requestedObject&&!occupiedObjects.has(requestedObject.id)){result.set(p.id,requestedObject.destination);occupiedObjects.add(requestedObject.id);}

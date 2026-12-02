@@ -4,13 +4,14 @@ import {requireCompanyViewer} from '@/lib/companies/osRouteContext';
 import {getCompanyProfile,listCompanyProfiles} from '@/lib/companies/companyProfile';
 import {AMENITIES} from '@/components/os/modules/office/officeActivities';
 import {TEAM,TEAM_ROLES} from '@/lib/companies/teamRoles';
-import {organizationOffice,OfficeConflict} from '@/lib/office/service';
+import {organizationOffice,visitOwnOfficeAvatar,OfficeConflict} from '@/lib/office/service';
 import {visibleSnapshot,type VisitTarget} from '@/lib/office/timeline';
 
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
 const commandSchema=z.object({companyId:z.string().regex(/^[a-f0-9]{24}$/i),role:z.enum(TEAM_ROLES).refine(role=>TEAM[role].active),memberId:z.string().regex(/^[a-f0-9]{24}$/i).optional(),target:z.string().max(120).refine(v=>v==='desk'||Object.hasOwn(AMENITIES,v)||/^object:[a-f0-9]{24}:\d{1,2}$/.test(v))}).strict();
 const revision=z.number().int().nonnegative();
+const walkSchema=z.object({kind:z.literal('walk'),target:z.string().max(120).refine(v=>v==='desk'||Object.hasOwn(AMENITIES,v)||/^object:(?:[a-f0-9]{24}|management):\d{1,2}$/.test(v))}).strict();
 const recreationSchema=z.discriminatedUnion('kind',[
   z.object({kind:z.literal('pool-shot'),revision,angle:z.number().finite().min(-Math.PI*2).max(Math.PI*2),power:z.number().min(50).max(500)}).strict(),
   z.object({kind:z.literal('pool-reset'),revision}).strict(),
@@ -35,6 +36,14 @@ export async function POST(request:NextRequest) {
   const viewer=await requireCompanyViewer(request);
   if(viewer instanceof NextResponse)return viewer;
   const body=await request.json().catch(()=>null);
+  const walk=walkSchema.safeParse(body);
+  if(walk.success){
+    try{
+      const snapshot=await visitOwnOfficeAvatar(viewer,walk.data.target as VisitTarget);
+      const allowed=new Set((await listCompanyProfiles(viewer)).map(c=>c.id));
+      return NextResponse.json({...visibleSnapshot(snapshot,allowed),serverTime:Date.now()},{headers});
+    }catch(error){return NextResponse.json({error:error instanceof OfficeConflict?error.message:'Could not move your office character.'},{status:error instanceof OfficeConflict?409:503,headers});}
+  }
   const play=recreationSchema.safeParse(body);
   if(play.success){
     try{const snapshot=await organizationOffice(viewer,{recreation:play.data});const allowed=new Set((await listCompanyProfiles(viewer)).map(c=>c.id));return NextResponse.json({...visibleSnapshot(snapshot,allowed),serverTime:Date.now()},{headers});}

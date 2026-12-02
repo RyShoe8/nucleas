@@ -10,7 +10,7 @@ import type { Embed } from './types';
 export default function PostBody({ text, embed, url, compact = false }: { text: string; embed: Embed | null; url?: string; compact?: boolean }) {
     return (
         <div className="space-y-2 min-w-0">
-            {text ? <p className={`whitespace-pre-wrap break-words leading-relaxed ${compact ? 'text-sm' : 'text-[15px]'}`}>{text}</p> : null}
+            {text ? <p className={`whitespace-pre-wrap break-words leading-relaxed text-text-primary ${compact ? 'text-[15px]' : 'text-base'}`}>{text}</p> : null}
             {embed?.images?.length ? (
                 <div className={`grid gap-1 ${embed.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     {embed.images.map((img, i) => (
@@ -36,7 +36,7 @@ export default function PostBody({ text, embed, url, compact = false }: { text: 
                 <a href={embed.external.uri} target="_blank" rel="noopener noreferrer" className="flex gap-2 rounded border border-border p-2 hover:bg-background-card">
                     {embed.external.thumb ? <img src={embed.external.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-16 h-16 rounded object-cover shrink-0" /> : null}
                     <span className="min-w-0">
-                        <span className="block text-[13px] font-medium truncate">{embed.external.title || embed.external.uri}</span>
+                        <span className="block text-sm font-medium truncate">{embed.external.title || embed.external.uri}</span>
                         {embed.external.description ? <span className="block text-xs text-text-secondary line-clamp-2">{embed.external.description}</span> : null}
                         <span className="block text-[11px] text-text-secondary truncate">{safeHost(embed.external.uri)}</span>
                     </span>
@@ -45,7 +45,7 @@ export default function PostBody({ text, embed, url, compact = false }: { text: 
             {embed?.quote ? (
                 <a href={embed.quote.url || undefined} target="_blank" rel="noopener noreferrer" className="block rounded border border-border p-2 hover:bg-background-card">
                     <span className="block text-xs text-text-secondary">{embed.quote.displayName || `@${embed.quote.handle}`}</span>
-                    <span className="block text-[13px] whitespace-pre-wrap break-words line-clamp-4">{embed.quote.text}</span>
+                    <span className="block text-sm whitespace-pre-wrap break-words line-clamp-4">{embed.quote.text}</span>
                 </a>
             ) : null}
         </div>

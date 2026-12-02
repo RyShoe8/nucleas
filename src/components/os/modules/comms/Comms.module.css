@@ -1,0 +1,60 @@
+.root {
+    /* Opaque reading surfaces, independent of the window's glass/theme backdrop. */
+    --background: #101917;
+    --background-card: #1b2a25;
+    --background-elevated: #263b32;
+    --text-primary: #f3f8f5;
+    --text-secondary: #c2d1c8;
+    --border: #526e60;
+    --border-dark: #6e8b7c;
+    --primary: #a4e2b9;
+    --nucleas-ink: #10291a;
+    background: var(--background);
+    color: var(--text-primary);
+    color-scheme: dark;
+    container-type: inline-size;
+}
+.root :global(.bg-primary) { color: #10291a; }
+.root :is(button, a, input, textarea, select):focus-visible {
+    outline: 2px solid #c1f6d2;
+    outline-offset: 3px;
+}
+.root :is(input, textarea)::placeholder { color: #b5c6bc; opacity: 1; }
+.root :is(button, a)[aria-current], .root button[aria-pressed="true"] {
+    background: #365942;
+    color: #ffffff;
+    box-shadow: inset 3px 0 #b8efca;
+}
+.root button:disabled { opacity: .55; cursor: not-allowed; }
+.action {
+    background: #263b32;
+    color: #f3f8f5;
+    border: 1px solid #6e8b7c;
+    border-radius: 6px;
+    padding: 6px 10px;
+    min-height: 34px;
+    font-size: 14px;
+    font-weight: 500;
+}
+.action:hover:not(:disabled) { background: #365942; border-color: #a4e2b9; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stat { border: 1px solid #526e60; background: #101917; border-radius: 8px; padding: 10px 12px; }
+.statValue { display: block; color: #f3f8f5; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.statLabel { display: block; color: #c2d1c8; font-size: 13px; margin-top: 3px; }
+.post { background: #1b2a25; border: 1px solid #526e60; border-radius: 10px; }
+.postList { display: grid; gap: 16px; padding: 16px; align-content: start; }
+.sidebar { background: #17241e; }
+.readerHeader { flex-wrap: wrap; }
+.readerHeader > :first-child { flex-basis: 180px; }
+@container (max-width: 1000px) {
+    .selectedList { display: none; }
+}
+@container (max-width: 700px) {
+    .sidebar { display: none; }
+    .mobileNav { display: block; }
+    .root :is(button, select, a.action) { min-height: 40px; }
+}
+@container (max-width: 420px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .postList { padding: 10px; gap: 12px; }
+}

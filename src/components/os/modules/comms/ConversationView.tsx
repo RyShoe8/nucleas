@@ -1,5 +1,7 @@
 'use client';
 
+import styles from './Comms.module.css';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import PostBody from './PostBody';
 import PostStats from './PostStats';
@@ -102,7 +104,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
 
     return (
         <section className="flex-1 min-w-0 flex flex-col min-h-0" aria-label="Conversation">
-            <header className="px-5 py-3 border-b border-border flex items-start gap-3">
+            <header className={`${styles.readerHeader} px-5 py-3 border-b border-border flex items-start gap-3`}>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-base font-semibold truncate leading-tight">
                         {personName(item.contact)}
@@ -125,7 +127,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                         {detail.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? 'Me' : m.name}</option>)}
                     </select>
                 </label>
-                <button type="button" onClick={onClose} aria-label="Close conversation" title="Close" className="h-8 w-8 shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-background-card">✕</button>
+                <button type="button" onClick={onClose} aria-label="Close conversation" title="Close" className={`${styles.action} h-8 w-8 shrink-0`}>✕</button>
             </header>
             {item.assignee ? (
                 <p className="px-5 py-2 text-xs border-b border-border bg-primary/5 text-text-secondary">
@@ -134,7 +136,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
             ) : null}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
                 {detail.post ? (
-                    <article className="rounded-lg border border-border bg-background-card/40 p-4 space-y-3" aria-label="Our post">
+                    <article className="rounded-lg border border-border bg-background-card p-4 space-y-3" aria-label="Our post">
                         <p className="text-xs text-text-secondary">Our post · @{detail.post.account} · {shortDate(detail.post.publishedAt)}{detail.post.url ? <> · <a href={detail.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
                         <PostBody text={detail.post.text} embed={detail.post.embed} url={detail.post.url} />
                         <PostStats stats={detail.post.stats} />
@@ -143,7 +145,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                 <ol className="space-y-3">
                     {detail.messages.map((m) => (
                         <li key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : ''}`}>
-                            <div className={`max-w-[85%] rounded-xl px-4 py-3 ${m.direction === 'out' ? 'bg-primary/10 border border-primary/30' : 'bg-background-card border border-border'}`}>
+                            <div className={`min-w-0 max-w-[95%] sm:max-w-[85%] rounded-xl px-4 py-3 ${m.direction === 'out' ? 'bg-background-elevated border border-border' : 'bg-background-card border border-border'}`}>
                                 <p className="text-xs text-text-secondary mb-1.5">
                                     {m.direction === 'out' ? (m.sentBy ? `${m.sentBy} via Nucleas` : 'Us, in Bluesky') : personName(m.author)} · {shortDate(m.sentAt)}
                                     {m.url ? <> · <a href={m.url} target="_blank" rel="noopener noreferrer" className="underline">View</a></> : null}

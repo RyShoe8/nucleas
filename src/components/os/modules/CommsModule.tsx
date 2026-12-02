@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import Reader from './mail/Reader';
+import styles from './comms/Comms.module.css';
+import { useConnectionFinished } from '@/lib/os/desktopConnectionFlow';
 import MailAiTools from './mail/MailAiTools';
 import ConversationView from './comms/ConversationView';
 import FeedList from './comms/FeedList';
@@ -36,11 +38,14 @@ const time = (iso: string) => Date.parse(iso) || 0;
  * all accounts of that kind and each one on its own. Inboxes are Personal or Team, and the reply box makes sure a
  * social item is only ever answered once.
  */
-export default function CommsModule() {
+export default function CommsModule({ payload }: { payload?: Record<string, unknown> }) {
     const [data, setData] = useState<InboxesResponse | null>(null);
     const [mail, setMail] = useState<MailAccount[] | null>(null);
+    const [googleConfigured, setGoogleConfigured] = useState(false);
+    const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(null);
+    const [connectionNotice, setConnectionNotice] = useState<{ error: boolean; message: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [place, setPlaceState] = useState<Place>({ kind: 'needs' });
+    const [place, setPlaceState] = useState<Place>({ kind: payload?.view === 'setup' ? 'setup' : 'needs' });
     const [search, setSearch] = useState('');
     const [q, setQ] = useState('');
     const [hidden, setHidden] = useState<Set<string>>(() => new Set());
@@ -51,6 +56,15 @@ export default function CommsModule() {
     const [syncing, setSyncing] = useState(false);
     const [tick, setTick] = useState(0);
     const refresh = useCallback(() => setTick((t) => t + 1), []);
+
+    useConnectionFinished((result) => { setConnectionNotice(result); refresh(); });
+    useEffect(() => {
+        if (place.kind !== 'setup') return;
+        window.addEventListener('focus', refresh);
+        const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', onVisible); };
+    }, [place.kind, refresh]);
 
     const setPlace = (p: Place) => {
         setPlaceState(p);
@@ -66,12 +80,14 @@ export default function CommsModule() {
     useEffect(() => {
         let cancelled = false;
         void (async () => {
-            const [inboxes, accounts] = await Promise.all([api<InboxesResponse>('/api/os/comms/inboxes'), api<{ accounts: MailAccount[] }>('/api/os/mail/accounts')]);
+            const [inboxes, accounts] = await Promise.all([api<InboxesResponse>('/api/os/comms/inboxes'), api<{ accounts: MailAccount[]; googleConfigured: boolean; googleRedirectUri: string | null }>('/api/os/mail/accounts')]);
             if (cancelled) return;
             if (!inboxes.ok) return setError(inboxes.error);
             setData(inboxes.data);
             // Email needs Mail access; people without it simply do not see the Email section.
             setMail(accounts.ok ? accounts.data.accounts : null);
+            setGoogleConfigured(accounts.ok && accounts.data.googleConfigured);
+            setGoogleRedirectUri(accounts.ok ? accounts.data.googleRedirectUri : null);
             if (!inboxes.data.inboxes.length && !(accounts.ok && accounts.data.accounts.length)) setPlaceState({ kind: 'setup' });
         })();
         return () => { cancelled = true; };
@@ -224,24 +240,24 @@ export default function CommsModule() {
     };
 
     return (
-        <div className="h-full flex min-h-0 text-text-primary">
+        <div className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
             <Sidebar data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
-                <div className="sm:hidden p-2 border-b border-border">
+                <div className={`${styles.mobileNav} sm:hidden p-2 border-b border-border`}>
                     <select aria-label="Show" value={mobileIndex} onChange={(e) => setPlace(mobilePlaces[Number(e.target.value)].place)} className="w-full h-9 px-2 rounded-md border border-border bg-background-elevated text-sm">
                         {mobilePlaces.map((m, i) => <option key={i} value={i}>{m.label}</option>)}
                     </select>
                 </div>
 
                 {place.kind === 'setup' ? (
-                    <InboxSetup data={data} onChanged={refresh} />
+                    <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (
                     <PostsView inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
                 ) : (
                     <div className="flex-1 flex min-h-0">
                         {plan ? (
-                            <div className={`${selected ? 'w-[360px] hidden lg:flex' : 'flex-1 flex'} shrink-0 border-r border-border flex-col min-h-0`}>
+                            <div className={`${selected ? `${styles.selectedList} w-[360px] hidden lg:flex` : 'flex-1 flex'} shrink-0 border-r border-border flex-col min-h-0`}>
                                 <div className="px-4 pt-3 pb-3 border-b border-border space-y-2.5">
                                     <div>
                                         <h2 className="text-base font-semibold leading-tight">{plan.title}</h2>

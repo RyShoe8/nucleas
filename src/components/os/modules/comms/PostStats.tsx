@@ -1,5 +1,7 @@
 'use client';
 
+import styles from './Comms.module.css';
+
 import type { Post } from './types';
 
 const LABELS: [keyof Post['stats'], string, string][] = [
@@ -11,12 +13,13 @@ const LABELS: [keyof Post['stats'], string, string][] = [
 
 export default function PostStats({ stats }: { stats: Post['stats'] }) {
     return (
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary" aria-label="Post stats">
+        <dl className={styles.stats} aria-label="Post stats">
             {LABELS.map(([key, one, many]) => (
-                <span key={key}>
-                    <span className="font-semibold text-text-primary">{stats[key].toLocaleString()}</span> {stats[key] === 1 ? one : many}
-                </span>
+                <div key={key} className={styles.stat}>
+                    <dt className={styles.statLabel}>{stats[key] === 1 ? one : many}</dt>
+                    <dd className={styles.statValue}>{stats[key].toLocaleString()}</dd>
+                </div>
             ))}
-        </p>
+        </dl>
     );
 }

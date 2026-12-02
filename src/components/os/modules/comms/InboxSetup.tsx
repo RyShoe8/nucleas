@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { api, post, shortDate, type Inbox, type InboxesResponse } from './types';
+import { api, post, shortDate, type Inbox, type InboxesResponse, type MailAccount } from './types';
+import { beginDesktopConnection, type ConnectionResult } from '@/lib/os/desktopConnectionFlow';
+import styles from './Comms.module.css';
 
 const patch = (url: string, body: unknown) => api(url, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const remove = (url: string) => api(url, { method: 'DELETE' });
@@ -10,7 +12,7 @@ const remove = (url: string) => api(url, { method: 'DELETE' });
  * Setting up Comms: make a Personal inbox, add a Team inbox an administrator made, and (for owners, leads and
  * administrators) manage members and the accounts in each inbox.
  */
-export default function InboxSetup({ data, onChanged }: { data: InboxesResponse; onChanged: () => void }) {
+export default function InboxSetup({ data, mail, googleConfigured, googleRedirectUri, notice, onChanged }: { data: InboxesResponse; mail: MailAccount[] | null; googleConfigured: boolean; googleRedirectUri: string | null; notice: ConnectionResult | null; onChanged: () => void }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [kind, setKind] = useState<'personal' | 'team'>('personal');
@@ -40,9 +42,27 @@ export default function InboxSetup({ data, onChanged }: { data: InboxesResponse;
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-8 text-sm max-w-3xl">
             <header>
                 <h2 className="text-base font-semibold leading-tight">Setup</h2>
-                <p className="text-xs text-text-secondary mt-0.5">Inboxes, the accounts in them, and who works in each. Email accounts are connected in Mail.</p>
+                <p className="text-sm text-text-secondary mt-1">Connect your accounts and choose who works in each inbox.</p>
             </header>
             {error ? <p className="text-xs text-amber-400" role="alert">{error}</p> : null}
+            {notice ? <p className={notice.error ? 'text-amber-300' : 'text-text-primary'} role={notice.error ? 'alert' : 'status'}>{notice.message}</p> : null}
+            {mail !== null ? <section className={`${styles.post} p-4 space-y-3`}>
+                <h3 className="text-base font-semibold">Email accounts</h3>
+                <p className="text-sm text-text-secondary">Sign in with Google, then return here. Your mailbox appears in Comms automatically.</p>
+                {mail.map((account) => <div key={account.id} className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+                    <div className="flex-1 min-w-0">
+                        <p className="font-medium break-all">{account.label || account.emailAddress}</p>
+                        <p className="text-sm text-text-secondary break-all">{account.emailAddress}{account.needsReauth ? ' · Reconnection needed' : ' · Connected'}</p>
+                    </div>
+                    {account.needsReauth && googleConfigured ? <a className={styles.action} href={`/api/os/mail/google/start?returnTo=comms&email=${encodeURIComponent(account.emailAddress)}${account.companyId ? `&companyId=${encodeURIComponent(account.companyId)}` : ''}`} onClick={beginDesktopConnection} target="_blank" rel="noopener noreferrer">Reconnect Gmail</a> : null}
+                </div>)}
+                {googleConfigured ? <a href="/api/os/mail/google/start?returnTo=comms" onClick={beginDesktopConnection} target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-10 px-4 rounded-md bg-primary font-semibold">Connect Gmail</a> : <p className="text-amber-300">Google sign-in is not configured on the server.</p>}
+                {googleRedirectUri ? <details className="text-sm">
+                    <summary className="cursor-pointer text-text-secondary py-2">Google sign-in troubleshooting</summary>
+                    <p className="mt-2 text-text-secondary">If Google shows redirect_uri_mismatch, add this exact URL under Authorized redirect URIs for the OAuth client used by Gmail in Google Cloud. Gmail has a different callback from Analytics and Nucleas sign-in.</p>
+                    <input aria-label="Gmail authorized redirect URI" readOnly value={googleRedirectUri} onFocus={(event) => event.target.select()} className="w-full mt-3 px-3 py-2 border border-border rounded-md bg-background-elevated text-sm" />
+                </details> : null}
+            </section> : null}
 
             <section className="space-y-2">
                 <h3 className="text-sm font-semibold text-text-primary">New inbox</h3>

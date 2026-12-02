@@ -1,5 +1,7 @@
 'use client';
 
+import styles from './Comms.module.css';
+
 import type { ReactNode } from 'react';
 import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
 
@@ -13,7 +15,7 @@ function Row({ active, onClick, icon, label, hint, count, strong, indent }: { ac
             onClick={onClick}
             aria-current={active ? 'page' : undefined}
             title={hint ? `${label} · ${hint}` : label}
-            className={`w-full flex items-center gap-2 rounded-md text-left text-[13px] h-8 ${indent ? 'pl-7 pr-2' : 'px-2'} ${active ? 'bg-primary/15 text-text-primary font-medium' : 'text-text-secondary hover:bg-background-card hover:text-text-primary'}`}
+            className={`w-full flex items-center gap-2 rounded-md text-left text-sm h-9 ${indent ? 'pl-7 pr-2' : 'px-2'} ${active ? 'bg-primary/15 text-text-primary font-medium' : 'text-text-secondary hover:bg-background-card hover:text-text-primary'}`}
         >
             {icon ? <span className="w-4 shrink-0 flex justify-center" aria-hidden>{icon}</span> : null}
             <span className="truncate flex-1">{label}</span>
@@ -24,7 +26,7 @@ function Row({ active, onClick, icon, label, hint, count, strong, indent }: { ac
     );
 }
 
-const Heading = ({ children }: { children: ReactNode }) => <p className="px-2 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary/80">{children}</p>;
+const Heading = ({ children }: { children: ReactNode }) => <p className="px-2 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{children}</p>;
 
 const Dot = ({ color }: { color: string }) => <span className="block w-2 h-2 rounded-full" style={{ background: color }} />;
 
@@ -61,7 +63,7 @@ export default function Sidebar({
     const socialOpen = sources.reduce((n, s) => n + s.source.open, 0);
 
     return (
-        <nav className="w-60 shrink-0 border-r border-border bg-background-elevated/40 hidden sm:flex flex-col min-h-0" aria-label="Comms">
+        <nav className={`${styles.sidebar} w-60 shrink-0 border-r border-border hidden sm:flex flex-col min-h-0`} aria-label="Comms">
             <div className="flex-1 overflow-y-auto p-2">
                 <Row active={at({ kind: 'needs' })} onClick={go({ kind: 'needs' })} icon="⚑" label="Needs You" count={data.needsYou} strong />
                 <Row active={at({ kind: 'feed' })} onClick={go({ kind: 'feed' })} icon="≡" label="Feed" />
@@ -73,7 +75,7 @@ export default function Sidebar({
                         {mail.map((a) => (
                             <Row key={a.id} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
                         ))}
-                        {!mail.length ? <p className="px-2 py-1 text-xs text-text-secondary">No mailboxes yet. Connect one in Mail.</p> : null}
+                        {!mail.length ? <button type="button" onClick={go({ kind: 'setup' })} className={styles.action}>Connect Gmail</button> : null}
                     </>
                 ) : null}
 
