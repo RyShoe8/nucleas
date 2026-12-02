@@ -1,0 +1,306 @@
+import 'server-only';
+import { Types } from 'mongoose';
+import { CommsConversation, CommsInbox, CommsMessage, CommsPost, CommsReadState, CommsSource, type CommsInboxDoc, type CommsSourceDoc } from '@/lib/models/Comms';
+import { IntegrationConnection } from '@/lib/models/Integration';
+import User from '@/lib/models/User';
+import { isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { canCreate, canJoin, canManage, inboxRole, leavesALead, type InboxRole } from './access';
+
+/**
+ * Comms inboxes: Personal (one owner) and Team (members share it). Administrators create Team inboxes; people who
+ * can see the inbox's company add it to their own Comms. Each connected account is in one inbox only.
+ */
+
+export type InboxRow = CommsInboxDoc & { _id: Types.ObjectId };
+type SourceRow = CommsSourceDoc & { _id: Types.ObjectId };
+export type Result<T = object> = ({ ok: true } & T) | { ok: false; status: 400 | 403 | 404 | 409; error: string };
+
+export interface SourceView {
+  id: string;
+  channel: string;
+  handle: string;
+  displayName: string;
+  avatar: string;
+  companyId: string | null;
+  dmAccess: boolean | null;
+  lastSyncAt: string | null;
+  lastSyncOk: boolean | null;
+  lastSyncError: string | null;
+  needsReauth: boolean;
+}
+
+export interface InboxView {
+  id: string;
+  kind: 'personal' | 'team';
+  name: string;
+  companyId: string | null;
+  companyName: string | null;
+  myRole: InboxRole | null;
+  canManage: boolean;
+  members: { userId: string; name: string; role: 'lead' | 'member' }[];
+  sources: SourceView[];
+  open: number;
+}
+
+export interface ConnectableAccount { connectionId: string; companyId: string | null; companyName: string | null; label: string; inboxName: string | null }
+
+const NOT_FOUND = { ok: false as const, status: 404 as const, error: 'Inbox not found.' };
+const FORBIDDEN = { ok: false as const, status: 403 as const, error: 'Only the inbox owner, its leads or an administrator can change this.' };
+
+const oid = (id: string) => (Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : null);
+const accessViewer = (v: CompanyViewer) => ({ userId: v.userId, role: v.role });
+
+export async function loadInbox(viewer: CompanyViewer, inboxId: string): Promise<InboxRow | null> {
+  const id = oid(inboxId);
+  return id ? CommsInbox.findOne({ _id: id, organizationId: viewer.organizationId }).lean<InboxRow>() : null;
+}
+
+/** Inboxes the viewer works in (Personal of theirs, Team they are a member of). */
+export async function workingInboxes(viewer: CompanyViewer): Promise<InboxRow[]> {
+  const me = new Types.ObjectId(viewer.userId);
+  return CommsInbox.find({ organizationId: viewer.organizationId, $or: [{ kind: 'personal', ownerUserId: me }, { kind: 'team', 'members.userId': me }] })
+    .sort({ kind: 1, name: 1 })
+    .lean<InboxRow[]>();
+}
+
+function sourceView(s: SourceRow): SourceView {
+  return {
+    id: String(s._id),
+    channel: s.channel,
+    handle: s.handle ?? '',
+    displayName: s.displayName ?? '',
+    avatar: s.avatar ?? '',
+    companyId: s.companyId ? String(s.companyId) : null,
+    dmAccess: s.dmAccess ?? null,
+    lastSyncAt: s.lastSyncAt ? new Date(s.lastSyncAt).toISOString() : null,
+    lastSyncOk: s.lastSyncOk ?? null,
+    lastSyncError: s.lastSyncError ?? null,
+    needsReauth: Boolean(s.needsReauth),
+  };
+}
+
+/** Everything the Comms window needs to show inboxes and set them up. */
+export async function listInboxes(viewer: CompanyViewer): Promise<{
+  inboxes: InboxView[];
+  available: { id: string; name: string; companyName: string | null }[];
+  administered: InboxView[];
+  connectable: ConnectableAccount[];
+  canCreateTeam: boolean;
+  companies: { id: string; name: string }[];
+  me: string;
+}> {
+  const companies = await listCompanyProfiles(viewer);
+  const companyName = new Map(companies.map((c) => [c.id, c.name]));
+  const isAdmin = viewer.role === 'Administrator';
+  const mine = await workingInboxes(viewer);
+  const teams = await CommsInbox.find({ organizationId: viewer.organizationId, kind: 'team' }).sort({ name: 1 }).lean<InboxRow[]>();
+  const mineIds = new Set(mine.map((i) => String(i._id)));
+  const administered = isAdmin ? teams.filter((t) => !mineIds.has(String(t._id))) : [];
+  const shown = [...mine, ...administered];
+
+  const ids = shown.map((i) => i._id);
+  const [sources, openCounts, users] = await Promise.all([
+    CommsSource.find({ organizationId: viewer.organizationId, inboxId: { $in: ids } }).lean<SourceRow[]>(),
+    CommsConversation.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { organizationId: viewer.organizationId, inboxId: { $in: mine.map((i) => i._id) }, status: 'open' } },
+      { $group: { _id: '$inboxId', n: { $sum: 1 } } },
+    ]),
+    User.find({ _id: { $in: shown.flatMap((i) => (i.members ?? []).map((m) => m.userId)) } }).select('name email').lean<{ _id: Types.ObjectId; name?: string; email?: string }[]>(),
+  ]);
+  const userName = new Map(users.map((u) => [String(u._id), u.name || u.email || 'Someone']));
+  const open = new Map(openCounts.map((c) => [String(c._id), c.n]));
+
+  const view = (i: InboxRow): InboxView => {
+    const role = inboxRole(i, accessViewer(viewer));
+    return {
+      id: String(i._id),
+      kind: i.kind,
+      name: i.name,
+      companyId: i.companyId ? String(i.companyId) : null,
+      companyName: i.companyId ? companyName.get(String(i.companyId)) ?? null : null,
+      myRole: role,
+      canManage: canManage(i, accessViewer(viewer)),
+      members: (i.members ?? []).map((m) => ({ userId: String(m.userId), name: userName.get(String(m.userId)) ?? 'Someone', role: m.role })),
+      sources: sources.filter((s) => String(s.inboxId) === String(i._id)).map(sourceView),
+      open: role ? open.get(String(i._id)) ?? 0 : 0,
+    };
+  };
+
+  const available = teams
+    .filter((t) => canJoin(t, accessViewer(viewer), t.companyId ? companyName.has(String(t.companyId)) : true))
+    .map((t) => ({ id: String(t._id), name: t.name, companyName: t.companyId ? companyName.get(String(t.companyId)) ?? null : null }));
+
+  return {
+    inboxes: mine.map(view),
+    available,
+    administered: administered.map(view),
+    connectable: await connectableAccounts(viewer, companies),
+    canCreateTeam: canCreate('team', accessViewer(viewer)),
+    companies: companies.map((c) => ({ id: c.id, name: c.name })),
+    me: viewer.userId,
+  };
+}
+
+/** Connected Bluesky accounts of companies the viewer manages, and which inbox (if any) already has each. */
+async function connectableAccounts(viewer: CompanyViewer, companies: { id: string; name: string }[]): Promise<ConnectableAccount[]> {
+  if (!isCompanyManager(viewer)) return [];
+  const names = new Map(companies.map((c) => [c.id, c.name]));
+  const connections = await IntegrationConnection.find({ organizationId: viewer.organizationId, provider: 'bluesky', status: 'connected', companyId: { $in: companies.map((c) => new Types.ObjectId(c.id)) } })
+    .select('companyId accountLabel credentialHint')
+    .lean<{ _id: Types.ObjectId; companyId?: Types.ObjectId | null; accountLabel?: string; credentialHint?: string }[]>();
+  const used = await CommsSource.find({ organizationId: viewer.organizationId, connectionId: { $in: connections.map((c) => c._id) } }).select('connectionId inboxId').lean<{ connectionId: Types.ObjectId; inboxId: Types.ObjectId }[]>();
+  const inboxNames = new Map(
+    (await CommsInbox.find({ _id: { $in: used.map((u) => u.inboxId) } }).select('name kind ownerUserId').lean<InboxRow[]>()).map((i) => [String(i._id), i.kind === 'personal' && String(i.ownerUserId) !== viewer.userId ? 'someone’s personal inbox' : i.name])
+  );
+  const usedBy = new Map(used.map((u) => [String(u.connectionId), inboxNames.get(String(u.inboxId)) ?? 'another inbox']));
+  return connections.map((c) => {
+    const companyId = c.companyId ? String(c.companyId) : null;
+    return { connectionId: String(c._id), companyId, companyName: companyId ? names.get(companyId) ?? null : null, label: c.accountLabel || c.credentialHint || 'Bluesky', inboxName: usedBy.get(String(c._id)) ?? null };
+  });
+}
+
+export async function createInbox(viewer: CompanyViewer, input: { kind?: unknown; name?: unknown; companyId?: unknown }): Promise<Result<{ id: string }>> {
+  const kind = input.kind === 'team' ? 'team' : input.kind === 'personal' ? 'personal' : null;
+  if (!kind) return { ok: false, status: 400, error: 'Choose Personal or Team.' };
+  if (!canCreate(kind, accessViewer(viewer))) return { ok: false, status: 403, error: 'Only administrators can create Team inboxes.' };
+  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
+  if (!name) return { ok: false, status: 400, error: 'Give the inbox a name.' };
+  let companyId: Types.ObjectId | null = null;
+  if (typeof input.companyId === 'string' && input.companyId) {
+    const companies = await listCompanyProfiles(viewer);
+    if (!companies.some((c) => c.id === input.companyId)) return { ok: false, status: 400, error: 'That company was not found.' };
+    companyId = new Types.ObjectId(input.companyId);
+  }
+  const me = new Types.ObjectId(viewer.userId);
+  const created = await CommsInbox.create({
+    organizationId: viewer.organizationId,
+    kind,
+    name,
+    companyId,
+    createdByUserId: me,
+    ...(kind === 'personal' ? { ownerUserId: me } : { members: [{ userId: me, role: 'lead' }] }),
+  });
+  return { ok: true, id: String(created._id) };
+}
+
+type MemberChange =
+  | { action: 'join' }
+  | { action: 'leave' }
+  | { action: 'rename'; name: unknown }
+  | { action: 'set_role'; userId: unknown; role: unknown }
+  | { action: 'remove_member'; userId: unknown };
+
+export async function changeInbox(viewer: CompanyViewer, inboxId: string, change: MemberChange): Promise<Result> {
+  const inbox = await loadInbox(viewer, inboxId);
+  if (!inbox) return NOT_FOUND;
+  const v = accessViewer(viewer);
+  const me = new Types.ObjectId(viewer.userId);
+  const members = inbox.members ?? [];
+
+  if (change.action === 'join') {
+    const companies = inbox.companyId ? await listCompanyProfiles(viewer) : [];
+    const sees = !inbox.companyId || companies.some((c) => c.id === String(inbox.companyId));
+    if (!canJoin(inbox, v, sees)) return inboxRole(inbox, v) ? { ok: true } : NOT_FOUND;
+    // The first person in an empty Team inbox leads it.
+    const role = members.length ? 'member' : 'lead';
+    await CommsInbox.updateOne({ _id: inbox._id, 'members.userId': { $ne: me } }, { $push: { members: { userId: me, role, addedAt: new Date() } } });
+    return { ok: true };
+  }
+
+  if (change.action === 'leave') {
+    if (inbox.kind !== 'team' || !inboxRole(inbox, v)) return { ok: false, status: 400, error: 'You are not a member of this inbox.' };
+    if (!leavesALead(members, { userId: viewer.userId, to: 'removed' })) return { ok: false, status: 409, error: 'Make someone else a lead before you leave.' };
+    await CommsInbox.updateOne({ _id: inbox._id }, { $pull: { members: { userId: me } } });
+    return { ok: true };
+  }
+
+  if (!canManage(inbox, v)) return FORBIDDEN;
+
+  if (change.action === 'rename') {
+    const name = typeof change.name === 'string' ? change.name.trim().slice(0, 80) : '';
+    if (!name) return { ok: false, status: 400, error: 'Give the inbox a name.' };
+    await CommsInbox.updateOne({ _id: inbox._id }, { $set: { name } });
+    return { ok: true };
+  }
+
+  const userId = typeof change.userId === 'string' ? change.userId : '';
+  if (inbox.kind !== 'team' || !members.some((m) => String(m.userId) === userId)) return { ok: false, status: 400, error: 'That person is not a member.' };
+  if (change.action === 'set_role') {
+    const role = change.role === 'lead' ? 'lead' : change.role === 'member' ? 'member' : null;
+    if (!role) return { ok: false, status: 400, error: 'Choose lead or member.' };
+    if (!leavesALead(members, { userId, to: role })) return { ok: false, status: 409, error: 'An inbox needs at least one lead.' };
+    await CommsInbox.updateOne({ _id: inbox._id, 'members.userId': new Types.ObjectId(userId) }, { $set: { 'members.$.role': role } });
+    return { ok: true };
+  }
+  if (!leavesALead(members, { userId, to: 'removed' })) return { ok: false, status: 409, error: 'Make someone else a lead first.' };
+  await CommsInbox.updateOne({ _id: inbox._id }, { $pull: { members: { userId: new Types.ObjectId(userId) } } });
+  // Their claims and assignments in this inbox end with their membership.
+  await CommsConversation.updateMany({ organizationId: viewer.organizationId, inboxId: inbox._id, assigneeUserId: new Types.ObjectId(userId) }, { $set: { assigneeUserId: null } });
+  return { ok: true };
+}
+
+/** Delete an inbox and its synced copy. The accounts themselves (and the company integrations) are untouched. */
+export async function deleteInbox(viewer: CompanyViewer, inboxId: string): Promise<Result> {
+  const inbox = await loadInbox(viewer, inboxId);
+  if (!inbox) return NOT_FOUND;
+  if (!canManage(inbox, accessViewer(viewer))) return FORBIDDEN;
+  const sources = await CommsSource.find({ organizationId: viewer.organizationId, inboxId: inbox._id }).select('_id').lean();
+  for (const s of sources) await removeSourceData(viewer.organizationId, s._id);
+  await CommsInbox.deleteOne({ _id: inbox._id });
+  return { ok: true };
+}
+
+async function removeSourceData(organizationId: Types.ObjectId, sourceId: Types.ObjectId) {
+  const conversations = await CommsConversation.find({ organizationId, sourceId }).select('_id').lean();
+  const ids = conversations.map((c) => c._id);
+  await Promise.all([
+    CommsMessage.deleteMany({ organizationId, sourceId }),
+    CommsReadState.deleteMany({ organizationId, conversationId: { $in: ids } }),
+    CommsConversation.deleteMany({ organizationId, sourceId }),
+    CommsPost.deleteMany({ organizationId, sourceId }),
+  ]);
+  await CommsSource.deleteOne({ _id: sourceId, organizationId });
+}
+
+/** Put a company's connected Bluesky account into an inbox. It can be in one inbox only. */
+export async function addSource(viewer: CompanyViewer, inboxId: string, connectionId: string): Promise<Result<{ id: string }>> {
+  const inbox = await loadInbox(viewer, inboxId);
+  if (!inbox) return NOT_FOUND;
+  if (!canManage(inbox, accessViewer(viewer))) return FORBIDDEN;
+  if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can bring company accounts into Comms.' };
+  const cid = oid(connectionId);
+  if (!cid) return { ok: false, status: 400, error: 'Choose an account.' };
+  const connection = await IntegrationConnection.findOne({ _id: cid, organizationId: viewer.organizationId, provider: 'bluesky' })
+    .select('companyId status accountLabel')
+    .lean<{ _id: Types.ObjectId; companyId?: Types.ObjectId | null; status: string; accountLabel?: string }>();
+  if (!connection) return { ok: false, status: 404, error: 'That account was not found.' };
+  if (connection.status !== 'connected') return { ok: false, status: 400, error: 'Reconnect this Bluesky account in the company’s integrations first.' };
+  const companies = await listCompanyProfiles(viewer);
+  if (connection.companyId && !companies.some((c) => c.id === String(connection.companyId))) return { ok: false, status: 404, error: 'That account was not found.' };
+  try {
+    const created = await CommsSource.create({
+      organizationId: viewer.organizationId,
+      inboxId: inbox._id,
+      channel: 'bluesky',
+      connectionId: connection._id,
+      companyId: connection.companyId ?? null,
+      handle: connection.accountLabel ?? '',
+      addedByUserId: new Types.ObjectId(viewer.userId),
+    });
+    return { ok: true, id: String(created._id) };
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) return { ok: false, status: 409, error: 'This account is already in an inbox. Remove it there first.' };
+    throw error;
+  }
+}
+
+export async function removeSource(viewer: CompanyViewer, inboxId: string, sourceId: string): Promise<Result> {
+  const inbox = await loadInbox(viewer, inboxId);
+  if (!inbox) return NOT_FOUND;
+  if (!canManage(inbox, accessViewer(viewer))) return FORBIDDEN;
+  const sid = oid(sourceId);
+  const source = sid ? await CommsSource.findOne({ _id: sid, organizationId: viewer.organizationId, inboxId: inbox._id }).select('_id').lean() : null;
+  if (!source) return { ok: false, status: 404, error: 'Account not found in this inbox.' };
+  await removeSourceData(viewer.organizationId, source._id);
+  return { ok: true };
+}

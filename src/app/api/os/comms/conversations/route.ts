@@ -1,0 +1,22 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
+import { listQueue, type QueueFilter } from '@/lib/comms/conversations';
+
+export const dynamic = 'force-dynamic';
+
+/** The unified queue across the viewer's inboxes. */
+export async function GET(request: NextRequest) {
+  const viewer = await requireCompanyViewer(request);
+  if (viewer instanceof NextResponse) return viewer;
+  const p = request.nextUrl.searchParams;
+  const filter: QueueFilter = {
+    inboxId: p.get('inboxId') ?? undefined,
+    status: p.get('status') === 'done' ? 'done' : 'open',
+    assigned: p.get('assigned') === 'me' ? 'me' : p.get('assigned') === 'unassigned' ? 'unassigned' : undefined,
+    companyId: p.get('companyId') ?? undefined,
+    kind: p.get('kind') === 'dm' ? 'dm' : p.get('kind') === 'public' ? 'public' : undefined,
+    before: p.get('before') ?? undefined,
+    limit: Number(p.get('limit')) || 50,
+  };
+  return NextResponse.json({ items: await listQueue(viewer, filter) }, { headers: { 'Cache-Control': 'no-store' } });
+}
