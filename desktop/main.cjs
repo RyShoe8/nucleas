@@ -34,7 +34,7 @@ const bounds = value => visibleBounds(value, screen.getAllDisplays().map(d => d.
 let persistTimer;
 function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(flushBounds, 350); }
 function flushBounds() { clearTimeout(persistTimer); persistTimer = undefined; try { fs.writeFileSync(settingsPath(), JSON.stringify(saved)); } catch { /* Read-only profiles still run. */ } }
-function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:saved.taskbarEnabled!==false,supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].map(([key, w]) => ({ key, title: w.getTitle() })) }; }
+function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:taskbarOn(),supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].map(([key, w]) => ({ key, title: w.getTitle() })) }; }
 function broadcast() {
   if (launcher && !launcher.isDestroyed()) launcher.webContents.send('launcher:state', state());
   const main = office();
@@ -70,8 +70,8 @@ function trayMenu() {
     { label: 'Open Nucleas', click: showLauncher }, { label: 'Ask Nucleas', click: () => openModule({ moduleId: 'assistant' }) },
     { label: 'Needs you & email summaries', click: () => attention?.show() },
     { type: 'separator' },
-    { label: taskbarSupported ? 'Show Nucleas in the taskbar' : 'Taskbar bar requires Windows', type: 'checkbox', enabled: taskbarSupported, checked: taskbarSupported && saved.taskbarEnabled !== false, click: item => {
-      saved.taskbarEnabled = item.checked; persist(); configureTaskbar(); trayMenu();
+    { label: taskbarSupported ? 'Show Nucleas in the taskbar (experimental)' : 'Taskbar bar requires Windows', type: 'checkbox', enabled: taskbarSupported, checked: taskbarSupported && taskbarOn(), click: item => {
+      saved.taskbarBar = item.checked; persist(); configureTaskbar(); trayMenu();
     } },
     {label:taskbarStatus.detail,enabled:false},
     ...(taskbarError ? [{ label: 'Taskbar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
@@ -79,10 +79,14 @@ function trayMenu() {
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
   ]));
 }
+// The taskbar bar hooks into Windows Explorer and polls it from the main process. On some PCs that froze Nucleas
+// and Explorer together (taskbar, Start, Alt+Tab), so it is opt-in from the tray. The old setting is ignored on purpose:
+// everyone starts with it off, including people who had it on.
+const taskbarOn = () => saved.taskbarBar === true;
 function configureTaskbar() {
   taskbar?.stop(); taskbar = undefined; taskbarError = false;
-  taskbarStatus={mode:saved.taskbarEnabled===false?'disabled':'connecting',detail:saved.taskbarEnabled===false?'Taskbar is turned off.':'Starting the taskbar…'};
-  if (starting || quitting || testRun || !taskbarSupported || saved.taskbarEnabled === false) return;
+  taskbarStatus={mode:taskbarOn()?'connecting':'disabled',detail:taskbarOn()?'Starting the taskbar…':'Taskbar bar is off. Turn it on from the tray icon.'};
+  if (starting || quitting || testRun || !taskbarSupported || !taskbarOn()) return;
   taskbar = createTaskbar({
     native:supportsNativeTaskbar(process.platform,require('node:os').release(),process.arch),
     windows, openOffice: showLauncher, openAsk: () => openModule({ moduleId: 'assistant' }), submit: submitTaskbarQuestion,
@@ -200,6 +204,9 @@ function openModule(raw) {
   if (!isOffice) {
     // App windows (Company, Work, Ask…) float above every program until closed or minimized.
     win.setAlwaysOnTop(true, 'floating');
+    // A frozen page must never sit on top of every other program; let the person get to the rest of their PC.
+    win.on('unresponsive', () => { if (!win.isDestroyed()) win.setAlwaysOnTop(false); });
+    win.on('responsive', () => { if (!win.isDestroyed()) win.setAlwaysOnTop(true, 'floating'); });
   }
   secureWindow(win);
   installWindowLifecycle(win);
@@ -310,7 +317,7 @@ else {
       'launcher:state': state, 'launcher:hide': () => launcher.hide(),
       'launcher:compact': value => { compact = Boolean(value); launcher.setSize(440, compact ? 92 : 600); launcher.setBounds(bounds(launcher.getBounds())); broadcast(); },
       'update:check': checkUpdates, 'update:install': installUpdate,
-      'taskbar:enable': () => {saved.taskbarEnabled=true;persist();configureTaskbar();trayMenu();broadcast();},
+      'taskbar:enable': () => {saved.taskbarBar=true;persist();configureTaskbar();trayMenu();broadcast();},
       // Voice starts from the main window and runs in Ask: open or focus it, then tell it to listen once its page is ready.
       'voice:start': () => {
         openModule({ moduleId: 'assistant' });
