@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {BALL_COLORS,poolBusy,simulateShot,type Recreation} from '@/lib/office/recreation';
+import {openPlayboundGame,playboundLinks,POOL_GAME_SLUG,type PlayboundHandoff} from '@/lib/office/playbound';
 import type {Amenity} from './officeActivities';
 import type {SharedOffice} from './useSharedOffice';
 import styles from './OfficeRecreation.module.css';
@@ -51,6 +52,7 @@ function RecreationControls({amenity,state,shared,motion}:{amenity:Amenity;state
   <label>Aim · {Math.round(angle*180/Math.PI)}°<input aria-label="Pool aim" type="range" min={-180} max={180} value={angle*180/Math.PI} onChange={e=>setAngle(Number(e.target.value)*Math.PI/180)}/></label>
   <label>Power · {Math.round(power/5)}%<input aria-label="Shot power" type="range" min={50} max={500} value={power} onChange={e=>setPower(Number(e.target.value))}/></label>
   <div className={styles.buttons}><button disabled={shared.saving||busy} onClick={()=>void send({kind:'pool-shot',revision,angle,power})}>{busy?'Balls moving…':'Shoot'}</button><button disabled={shared.saving||busy} onClick={()=>void send({kind:'pool-reset',revision})}>New rack</button></div>
+  <RealPool/>
   <small aria-live="polite">{busy?'Watch the shot play out.':state.pool.balls.filter(b=>b.id&&!b.pocketed).length===0?'Table cleared! Start a new rack.':state.pool.scratch?'Scratch — the cue ball has been returned to a clear spot.':'Pocket all eight colored balls. Tap the felt to aim. Everyone sees the same game.'}</small>
  </section>;
  if(amenity==='gaming'||amenity==='couch'){
@@ -65,4 +67,15 @@ function RecreationControls({amenity,state,shared,motion}:{amenity:Amenity;state
  if(!action)return null;
  const object=amenity as keyof Recreation['objects'],recent=state.objects[object];
  return <section className={styles.game}><button disabled={shared.saving} onClick={()=>void send({kind:'object-use',revision,object})}>{action}</button>{recent&&<small role="status">{amenity==='coffee'?'Fresh coffee is ready.':amenity==='water'?'A fresh glass of water.':amenity==='plant'?'Plant watered.':amenity==='projector'?'Presentation changed.':'Reception bell rung.'} Invite a teammate to join you.</small>}</section>;
+}
+
+/** Opens the full pool game in the PlayBound launcher, or points the person to install it. */
+function RealPool(){
+ const [status,setStatus]=useState<'idle'|'opening'|PlayboundHandoff>('idle');
+ const play=()=>{setStatus('opening');void openPlayboundGame(POOL_GAME_SLUG,{desktop:Boolean(window.nucleasDesktop)}).then(setStatus);};
+ return <div className={styles.real}>
+  <button disabled={status==='opening'} onClick={play}>{status==='opening'?'Opening PlayBound…':'Play real pool'}</button>
+  {status==='missing'&&<small role="status">PlayBound didn&apos;t open. <a href={playboundLinks(POOL_GAME_SLUG).launchPage} target="_blank" rel="noopener noreferrer">Install PlayBound</a> to play real pool.</small>}
+  {status==='browser'&&<small role="status">Continue in your browser: it opens PlayBound, or helps you install it.</small>}
+ </div>;
 }
