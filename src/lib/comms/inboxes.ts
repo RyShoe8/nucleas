@@ -46,7 +46,7 @@ export interface InboxView {
   open: number;
 }
 
-export interface ConnectableAccount { connectionId: string; companyId: string | null; companyName: string | null; label: string; inboxName: string | null }
+export interface ConnectableAccount { connectionId: string; companyId: string | null; companyName: string | null; label: string; inboxName: string | null; /** The viewer has it in their Comms. */ added: boolean; /** Someone's legacy Personal inbox holds it, so it cannot be added. */ locked: boolean }
 
 const NOT_FOUND = { ok: false as const, status: 404 as const, error: 'Inbox not found.' };
 const FORBIDDEN = { ok: false as const, status: 403 as const, error: 'Only the inbox owner, its leads or an administrator can change this.' };
@@ -99,6 +99,7 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
   me: string;
   /** How many items are in the viewer's Needs You. */
   needsYou: number;
+  isAdmin: boolean;
 }> {
   const companies = await listCompanyProfiles(viewer);
   const companyName = new Map(companies.map((c) => [c.id, c.name]));
@@ -157,6 +158,7 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
     companies: companies.map((c) => ({ id: c.id, name: c.name })),
     me: viewer.userId,
     needsYou,
+    isAdmin,
   };
 }
 
@@ -167,13 +169,21 @@ async function connectableAccounts(viewer: CompanyViewer, companies: { id: strin
     .select('companyId accountLabel credentialHint')
     .lean<{ _id: Types.ObjectId; companyId?: Types.ObjectId | null; accountLabel?: string; credentialHint?: string }[]>();
   const used = await CommsSource.find({ organizationId: viewer.organizationId, connectionId: { $in: connections.map((c) => c._id) } }).select('connectionId inboxId').lean<{ connectionId: Types.ObjectId; inboxId: Types.ObjectId }[]>();
-  const inboxNames = new Map(
-    (await CommsInbox.find({ _id: { $in: used.map((u) => u.inboxId) } }).select('name kind ownerUserId').lean<InboxRow[]>()).map((i) => [String(i._id), i.kind === 'personal' && String(i.ownerUserId) !== viewer.userId ? 'someone’s personal inbox' : i.name])
-  );
-  const usedBy = new Map(used.map((u) => [String(u.connectionId), inboxNames.get(String(u.inboxId)) ?? 'another inbox']));
+  const holders = new Map((await CommsInbox.find({ _id: { $in: used.map((u) => u.inboxId) } }).select('name kind ownerUserId members').lean<InboxRow[]>()).map((i) => [String(i._id), i]));
+  const holderOf = new Map(used.map((u) => [String(u.connectionId), holders.get(String(u.inboxId))]));
   return connections.map((c) => {
     const companyId = c.companyId ? String(c.companyId) : null;
-    return { connectionId: String(c._id), companyId, companyName: companyId ? names.get(companyId) ?? null : null, label: c.accountLabel || c.credentialHint || 'Bluesky', inboxName: usedBy.get(String(c._id)) ?? null };
+    const inbox = holderOf.get(String(c._id));
+    const foreignPersonal = Boolean(inbox && inbox.kind === 'personal' && String(inbox.ownerUserId) !== viewer.userId);
+    return {
+      connectionId: String(c._id),
+      companyId,
+      companyName: companyId ? names.get(companyId) ?? null : null,
+      label: c.accountLabel || c.credentialHint || 'Bluesky',
+      inboxName: inbox ? (foreignPersonal ? 'someone’s personal inbox' : inbox.name) : null,
+      added: Boolean(inbox && inboxRole(inbox, accessViewer(viewer))),
+      locked: foreignPersonal,
+    };
   });
 }
 
@@ -356,4 +366,44 @@ export async function connectBlueskySource(viewer: CompanyViewer, inboxId: strin
   const { forgetSession } = await import('./bluesky/sync');
   forgetSession(id);
   return { ok: true, id: String(id) };
+}
+
+/**
+ * Add a company's social account to your Comms, or take it out. Anyone who works on the account's company may do this.
+ * Each account lives in one shared inbox (made the first time anyone adds it); adding joins it, removing leaves it.
+ */
+export async function setAccountInComms(viewer: CompanyViewer, connectionId: string, add: boolean): Promise<Result<{ sourceId?: string }>> {
+  const cid = oid(connectionId);
+  if (!cid) return { ok: false, status: 400, error: 'Choose an account.' };
+  const connection = await IntegrationConnection.findOne({ _id: cid, organizationId: viewer.organizationId, provider: 'bluesky' }).select('companyId accountLabel credentialHint status').lean<{ _id: Types.ObjectId; companyId?: Types.ObjectId | null; accountLabel?: string; credentialHint?: string; status?: string }>();
+  const companies = await listCompanyProfiles(viewer);
+  if (!connection?.companyId || !companies.some((c) => c.id === String(connection.companyId))) return { ok: false, status: 404, error: 'That account was not found.' };
+  const me = new Types.ObjectId(viewer.userId);
+  const existing = await CommsSource.findOne({ organizationId: viewer.organizationId, connectionId: cid }).select('_id inboxId').lean<{ _id: Types.ObjectId; inboxId: Types.ObjectId }>();
+  const holder = existing ? await CommsInbox.findOne({ _id: existing.inboxId, organizationId: viewer.organizationId }).lean<InboxRow>() : null;
+
+  if (!add) {
+    if (holder?.kind === 'team') await CommsInbox.updateOne({ _id: holder._id }, { $pull: { members: { userId: me } } });
+    return { ok: true };
+  }
+  if (holder) {
+    if (holder.kind === 'personal') return String(holder.ownerUserId) === viewer.userId ? { ok: true, sourceId: String(existing!._id) } : { ok: false, status: 409, error: 'This account is in someone’s personal inbox.' };
+    await CommsInbox.updateOne({ _id: holder._id, 'members.userId': { $ne: me } }, { $push: { members: { userId: me, role: 'member', addedAt: new Date() } } });
+    return { ok: true, sourceId: String(existing!._id) };
+  }
+  if (connection.status !== 'connected') return { ok: false, status: 400, error: 'Reconnect this Bluesky account in the company’s integrations first.' };
+  const inbox = await CommsInbox.create({
+    organizationId: viewer.organizationId,
+    kind: 'team',
+    name: (connection.accountLabel || connection.credentialHint || 'Bluesky').slice(0, 80),
+    companyId: connection.companyId,
+    members: [{ userId: me, role: 'lead' }],
+    createdByUserId: me,
+  });
+  const added = await addSource(viewer, String(inbox._id), connectionId);
+  if (added.ok) return { ok: true, sourceId: added.id };
+  await CommsInbox.deleteOne({ _id: inbox._id });
+  // Someone added it at the same moment: join theirs instead.
+  if (added.status === 409) return setAccountInComms(viewer, connectionId, true);
+  return added;
 }

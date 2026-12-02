@@ -1,4 +1,5 @@
 import { ownedMailFilter } from './access';
+import { mailFilterFor } from './visibility';
 import 'server-only';
 import { Types } from 'mongoose';
 import { MailAccount, MailMessage } from '@/lib/models/Mail';
@@ -37,7 +38,7 @@ export function threadForModel(rows: ThreadRow[], ownAddress: string): string {
 
 async function loadThread(viewer: CompanyViewer, accountId: string, threadId: string) {
   if (!Types.ObjectId.isValid(accountId)) return null;
-  const account = await MailAccount.findOne({ _id: new Types.ObjectId(accountId), ...ownedMailFilter(viewer) }).lean();
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(accountId), ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return null;
   const rows = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId, trashed: false }).sort({ internalDate: 1 }).limit(30).lean<ThreadRow[]>();
   return rows.length ? { account, rows } : null;

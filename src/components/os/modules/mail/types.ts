@@ -15,6 +15,10 @@ export interface Account {
     lastSyncOk: boolean | null;
     lastSyncError: string | null;
     needsReauth: boolean;
+    /** personal: only its owner. team: everyone who works on its company. */
+    visibility?: 'personal' | 'team';
+    /** The viewer connected it (only they can reconnect or remove it). */
+    mine?: boolean;
 }
 
 export interface Counts { inbox: number; updates: number; promotions: number; suspicious: number }

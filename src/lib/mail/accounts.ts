@@ -16,6 +16,7 @@ import { aiTriageUncertain } from './ai';
  */
 
 import { canUseMail, MAIL_FORBIDDEN, ownedMailFilter } from './access';
+import { mailFilterFor } from './visibility';
 export { canUseMail, MAIL_FORBIDDEN };
 
 const purposeFor = (email: string) => `mail-gmail:${email.toLowerCase()}`;
@@ -33,6 +34,9 @@ export interface MailAccountView {
   lastSyncOk: boolean | null;
   lastSyncError: string | null;
   needsReauth: boolean;
+  visibility: 'personal' | 'team';
+  /** The viewer connected it, so they can rename, reconnect or remove it. */
+  mine: boolean;
 }
 
 type AccountRow = MailAccountDoc & { _id: Types.ObjectId };
@@ -123,7 +127,7 @@ export async function syncDueAccounts(options: { olderThanMs?: number; limit?: n
 
 export async function listAccounts(viewer: CompanyViewer): Promise<MailAccountView[] | null> {
   if (!canUseMail(viewer)) return null;
-  const rows = await MailAccount.find(ownedMailFilter(viewer)).sort({ emailAddress: 1 }).lean<AccountRow[]>();
+  const rows = await MailAccount.find(await mailFilterFor(viewer)).sort({ emailAddress: 1 }).lean<AccountRow[]>();
   const unread = await MailMessage.aggregate<{ _id: Types.ObjectId; n: number }>([
     { $match: { organizationId: viewer.organizationId, accountId: { $in: rows.map(a => a._id) }, unread: true, inInbox: true, trashed: false } },
     { $group: { _id: '$accountId', n: { $sum: 1 } } },
@@ -142,6 +146,8 @@ export async function listAccounts(viewer: CompanyViewer): Promise<MailAccountVi
     lastSyncOk: a.lastSyncOk ?? null,
     lastSyncError: a.lastSyncError ?? null,
     needsReauth: Boolean(a.needsReauth),
+    visibility: a.visibility === 'team' ? 'team' : 'personal',
+    mine: String(a.createdByUserId) === viewer.userId,
   }));
 }
 
@@ -178,7 +184,7 @@ export async function removeAccount(viewer: CompanyViewer, id: string): Promise<
 export type ConnectResult = { ok: true; emailAddress: string; fetched: number } | { ok: false; error: string };
 
 /** Finishes Google sign-in: stores the mailbox (one per address), files it under a company if one was chosen, and runs a first sync. */
-export async function completeGmailConnection(viewer: CompanyViewer, input: { code: string; redirectUri: string; companyId?: string | null }, fetchImpl: typeof fetch = fetch): Promise<ConnectResult> {
+export async function completeGmailConnection(viewer: CompanyViewer, input: { code: string; redirectUri: string; companyId?: string | null; visibility?: 'personal' | 'team' }, fetchImpl: typeof fetch = fetch): Promise<ConnectResult> {
   if (!canUseMail(viewer)) return { ok: false, error: MAIL_FORBIDDEN };
   let creds: { clientId: string; clientSecret: string };
   try {
@@ -207,13 +213,16 @@ export async function completeGmailConnection(viewer: CompanyViewer, input: { co
 
   let companyId: Types.ObjectId | undefined;
   if (input.companyId && (await getCompanyProfile(viewer, input.companyId))) companyId = new Types.ObjectId(input.companyId);
+  const team = input.visibility === 'team';
+  if (team && viewer.role !== 'Administrator') return { ok: false, error: 'Only administrators can add Team email accounts.' };
+  if (team && !companyId) return { ok: false, error: 'Choose the company this Team email account is for.' };
   // Reconnection cannot transfer another person's mailbox or its stored history.
   const existing = await MailAccount.findOne({ organizationId: viewer.organizationId, emailAddress }).select('createdByUserId').lean();
   if (existing && String(existing.createdByUserId) !== viewer.userId) return { ok: false, error: 'This mailbox is already connected to another user. Its owner must disconnect it before it can be connected here.' };
   const account = await MailAccount.findOneAndUpdate(
     { ...ownedMailFilter(viewer), emailAddress },
     {
-      $set: { provider: 'gmail', refreshTokenSealed: sealSecret(purposeFor(emailAddress), tokens.refresh_token), scopes: [...granted], needsReauth: false, createdByUserId: new Types.ObjectId(viewer.userId), ...(companyId ? { companyId } : {}) },
+      $set: { provider: 'gmail', refreshTokenSealed: sealSecret(purposeFor(emailAddress), tokens.refresh_token), scopes: [...granted], needsReauth: false, createdByUserId: new Types.ObjectId(viewer.userId), visibility: team ? 'team' : 'personal', ...(companyId ? { companyId } : {}) },
       $setOnInsert: { label: emailAddress.split('@')[0] },
       $unset: { lastSyncError: 1 },
     },

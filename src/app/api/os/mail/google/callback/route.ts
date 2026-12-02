@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   const redirectUri = gmailRedirectUri(request.url);
   if (!code || !redirectUri) return failed('Missing sign-in code.');
   try {
-    const result = await completeGmailConnection(viewer, { code, redirectUri, companyId: state.companyId });
+    const result = await completeGmailConnection(viewer, { code, redirectUri, companyId: state.companyId, visibility: state.visibility ?? 'personal' });
     if (!result.ok) return failed(result.error);
     const notice = `${result.emailAddress} connected${result.fetched ? `: ${result.fetched} recent messages synced` : ''}.`;
     return state.desktopFlow ? completeDesktopConnection(request, state, { integration_notice: notice }) : backToMail(request, { mail_notice: notice }, state.returnTo);

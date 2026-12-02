@@ -13,6 +13,8 @@ const accountSchema = new Schema(
     label: { type: String, maxlength: 80, default: '' },
     color: { type: String, maxlength: 16, default: '' },
     companyId: { type: Schema.Types.ObjectId },
+    /** personal: only the person who connected it. team (administrators only): everyone who works on its company. */
+    visibility: { type: String, enum: ['personal', 'team'] as const, default: 'personal' },
     refreshTokenSealed: { type: String, required: true, maxlength: 4000 },
     scopes: { type: [String], default: [] },
     /** Gmail's history cursor: changes since this point are fetched next time. */

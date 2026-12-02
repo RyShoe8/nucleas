@@ -7,3 +7,15 @@ export const canUseMail = (viewer: CompanyViewer) => Boolean(viewer.userId && Ty
 export const ownedMailFilter = (viewer: Pick<CompanyViewer, 'organizationId' | 'userId'>) => ({
   organizationId: viewer.organizationId, createdByUserId: new Types.ObjectId(viewer.userId),
 });
+
+/**
+ * Mailboxes the viewer may read and answer: their own, plus Team mailboxes of companies they work on. Only the owner
+ * renames, removes or reconnects a mailbox (ownedMailFilter).
+ */
+export const readableMailFilter = (viewer: Pick<CompanyViewer, 'organizationId' | 'userId'>, companyIds: string[]) => ({
+  organizationId: viewer.organizationId,
+  $or: [
+    { createdByUserId: new Types.ObjectId(viewer.userId) },
+    { visibility: 'team', companyId: { $in: companyIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id)) } },
+  ],
+});

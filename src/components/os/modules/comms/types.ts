@@ -43,11 +43,12 @@ export interface InboxesResponse {
     inboxes: Inbox[];
     available: { id: string; name: string; companyName: string | null }[];
     administered: Inbox[];
-    connectable: { connectionId: string; companyId: string | null; companyName: string | null; label: string; inboxName: string | null }[];
+    connectable: { connectionId: string; companyId: string | null; companyName: string | null; label: string; inboxName: string | null; added: boolean; locked: boolean }[];
     canCreateTeam: boolean;
     companies: { id: string; name: string }[];
     me: string;
     needsYou: number;
+    isAdmin: boolean;
 }
 
 export interface QueueItem {

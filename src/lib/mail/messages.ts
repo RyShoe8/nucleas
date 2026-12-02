@@ -1,4 +1,5 @@
 import { ownedMailFilter } from './access';
+import { mailFilterFor } from './visibility';
 import 'server-only';
 import { Types, type PipelineStage } from 'mongoose';
 import { MailAccount, MailMessage, PersonalMailRule } from '@/lib/models/Mail';
@@ -92,7 +93,7 @@ interface LatestRow {
 
 export async function listThreads(viewer: CompanyViewer, query: ThreadQuery): Promise<ThreadSummary[] | null> {
   if (!canUseMail(viewer)) return null;
-  const accounts = await MailAccount.find({ ...ownedMailFilter(viewer),
+  const accounts = await MailAccount.find({ ...(await mailFilterFor(viewer)),
     ...(query.companyId && Types.ObjectId.isValid(query.companyId) ? { companyId: new Types.ObjectId(query.companyId) } : {}),
   }).select('_id').lean<{ _id: Types.ObjectId }[]>();
   const allowed = accounts.map(a => String(a._id));
@@ -136,7 +137,7 @@ export interface ThreadMessage {
 
 export async function getThread(viewer: CompanyViewer, accountId: string, threadId: string): Promise<ThreadMessage[] | null> {
   if (!canUseMail(viewer) || !Types.ObjectId.isValid(accountId)) return null;
-  if (!await MailAccount.exists({ _id: new Types.ObjectId(accountId), ...ownedMailFilter(viewer) })) return null;
+  if (!await MailAccount.exists({ _id: new Types.ObjectId(accountId), ...(await mailFilterFor(viewer)) })) return null;
   const rows = await MailMessage.find({ organizationId: viewer.organizationId, accountId: new Types.ObjectId(accountId), threadId, trashed: false }).sort({ internalDate: 1 }).limit(60).lean();
   return rows.map((m) => ({
     id: String(m._id),
@@ -176,7 +177,7 @@ export async function applyThreadAction(viewer: CompanyViewer, input: { accountI
   if (!canUseMail(viewer)) return { ok: false, status: 403, error: MAIL_FORBIDDEN };
   if (!Types.ObjectId.isValid(input.accountId)) return { ok: false, status: 404, error: 'Mailbox not found.' };
   const plan = actionPlan(input.action);
-  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...ownedMailFilter(viewer) }).lean();
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return { ok: false, status: 404, error: 'Mailbox not found.' };
   let messages = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId: input.threadId }).sort({ internalDate: 1 }).select('_id gmailId unread starred inInbox').lean();
   if (!messages.length) return { ok: false, status: 404, error: 'Conversation not found.' };
@@ -208,7 +209,7 @@ export async function applyThreadAction(viewer: CompanyViewer, input: { accountI
 /** How many unread conversations sit in each place, for the sidebar. */
 export async function mailCounts(viewer: CompanyViewer): Promise<Record<'inbox' | 'updates' | 'promotions' | 'suspicious', number> | null> {
   if (!canUseMail(viewer)) return null;
-  const accounts = await MailAccount.find(ownedMailFilter(viewer)).select('_id').lean();
+  const accounts = await MailAccount.find(await mailFilterFor(viewer)).select('_id').lean();
   const rows = await MailMessage.aggregate<{ _id: string; n: number }>([
     { $match: { organizationId: viewer.organizationId, accountId: { $in: accounts.map(a => a._id) }, inInbox: true, unread: true, trashed: false } },
     { $group: { _id: { bucket: '$triage.bucket', a: '$accountId', t: '$threadId' } } },
@@ -232,7 +233,7 @@ export async function teachFilter(
 ): Promise<MailActionResult> {
   if (!canUseMail(viewer)) return { ok: false, status: 403, error: MAIL_FORBIDDEN };
   if (!Types.ObjectId.isValid(input.accountId)) return { ok: false, status: 404, error: 'Mailbox not found.' };
-  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...ownedMailFilter(viewer) }).lean();
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return { ok: false, status: 404, error: 'Mailbox not found.' };
   const messages = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId: input.threadId }).select('_id gmailId from sent').lean();
   if (!messages.length) return { ok: false, status: 404, error: 'Conversation not found.' };
@@ -263,7 +264,7 @@ export async function teachFilter(
 export async function moveThread(viewer: CompanyViewer, input: { accountId: string; threadId: string; bucket: Bucket }): Promise<MailActionResult> {
   if (!canUseMail(viewer)) return { ok: false, status: 403, error: MAIL_FORBIDDEN };
   if (!Types.ObjectId.isValid(input.accountId)) return { ok: false, status: 404, error: 'Mailbox not found.' };
-  if (!await MailAccount.exists({ _id: new Types.ObjectId(input.accountId), ...ownedMailFilter(viewer) })) return { ok: false, status: 404, error: 'Mailbox not found.' };
+  if (!await MailAccount.exists({ _id: new Types.ObjectId(input.accountId), ...(await mailFilterFor(viewer)) })) return { ok: false, status: 404, error: 'Mailbox not found.' };
   const moved = await MailMessage.updateMany(
     { organizationId: viewer.organizationId, accountId: new Types.ObjectId(input.accountId), threadId: input.threadId },
     { $set: { 'triage.bucket': input.bucket, 'triage.by': 'user', 'triage.uncertain': false, 'triage.reasons': ['You moved it.'] } }
@@ -287,7 +288,7 @@ export type SendResult = { ok: true; threadId: string } | { ok: false; status: 4
 export async function sendMail(viewer: CompanyViewer, input: SendInput, fetchImpl: typeof fetch = fetch): Promise<SendResult> {
   if (!canUseMail(viewer)) return { ok: false, status: 403, error: MAIL_FORBIDDEN };
   if (!Types.ObjectId.isValid(input.accountId)) return { ok: false, status: 404, error: 'Mailbox not found.' };
-  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...ownedMailFilter(viewer) }).lean();
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return { ok: false, status: 404, error: 'Mailbox not found.' };
   if (account.needsReauth) return { ok: false, status: 400, error: 'This mailbox needs to be connected again before it can send.' };
   const to = parseAddressList(input.to);
@@ -329,7 +330,7 @@ export async function fetchAttachment(viewer: CompanyViewer, messageId: string, 
   const message = await MailMessage.findOne({ _id: new Types.ObjectId(messageId), organizationId: viewer.organizationId }).select('gmailId accountId attachments').lean();
   const meta = message?.attachments?.find((a) => a.attachmentId === attachmentId);
   if (!message || !meta) return null;
-  const account = await MailAccount.findOne({ _id: message.accountId, ...ownedMailFilter(viewer) }).lean();
+  const account = await MailAccount.findOne({ _id: message.accountId, ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return null;
   const api = await apiForAccount(account, fetchImpl);
   return { data: await api.attachment(message.gmailId, attachmentId), filename: meta.filename ?? 'attachment', mimeType: meta.mimeType || 'application/octet-stream' };

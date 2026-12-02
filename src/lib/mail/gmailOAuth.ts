@@ -23,7 +23,7 @@ export function gmailRedirectUri(requestUrl: string): string | null {
   return `${protocol}//${url.host}${GMAIL_CALLBACK_PATH}`;
 }
 
-type StatePayload = { userId: string; companyId: string | null; purpose: 'mail-google'; nonce: string; desktopFlow?: string; returnTo?: 'comms' };
+type StatePayload = { userId: string; companyId: string | null; purpose: 'mail-google'; nonce: string; desktopFlow?: string; returnTo?: 'comms'; visibility?: 'team' };
 
 function stateKey(): Uint8Array {
   const secret = process.env.NEXTAUTH_SECRET;
@@ -32,8 +32,8 @@ function stateKey(): Uint8Array {
 }
 
 /** The state carries who is connecting and which company (if any) the mailbox should be filed under. */
-export async function createGmailState(userId: string, companyId: string | null, desktopFlow?: string, returnTo?: 'comms'): Promise<string> {
-  return new SignJWT({ userId, companyId, purpose: 'mail-google', nonce: randomUUID(), ...(desktopFlow ? { desktopFlow } : {}), ...(returnTo === 'comms' ? { returnTo } : {}) } satisfies StatePayload)
+export async function createGmailState(userId: string, companyId: string | null, desktopFlow?: string, returnTo?: 'comms', visibility?: 'team'): Promise<string> {
+  return new SignJWT({ userId, companyId, purpose: 'mail-google', nonce: randomUUID(), ...(desktopFlow ? { desktopFlow } : {}), ...(returnTo === 'comms' ? { returnTo } : {}), ...(visibility === 'team' ? { visibility } : {}) } satisfies StatePayload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('10m')
@@ -44,7 +44,7 @@ export async function verifyGmailState(token: string): Promise<StatePayload | nu
   try {
     const { payload } = await jwtVerify(token, stateKey());
     if (payload.purpose !== 'mail-google' || typeof payload.userId !== 'string') return null;
-    return { userId: payload.userId, companyId: typeof payload.companyId === 'string' ? payload.companyId : null, purpose: 'mail-google', nonce: String(payload.nonce ?? ''), ...(payload.returnTo === 'comms' ? { returnTo: 'comms' as const } : {}), ...(typeof payload.desktopFlow === 'string' && /^[a-f0-9]{32}$/.test(payload.desktopFlow) ? { desktopFlow: payload.desktopFlow } : {}) };
+    return { userId: payload.userId, companyId: typeof payload.companyId === 'string' ? payload.companyId : null, purpose: 'mail-google', nonce: String(payload.nonce ?? ''), ...(payload.returnTo === 'comms' ? { returnTo: 'comms' as const } : {}), ...(payload.visibility === 'team' ? { visibility: 'team' as const } : {}), ...(typeof payload.desktopFlow === 'string' && /^[a-f0-9]{32}$/.test(payload.desktopFlow) ? { desktopFlow: payload.desktopFlow } : {}) };
   } catch {
     return null;
   }
