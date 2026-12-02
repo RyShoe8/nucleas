@@ -5,6 +5,9 @@ import { LinkProspect } from '@/lib/models/LinkProspect';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { readPage, type ReadPage } from './opportunityPages';
 const domainOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+/** Days to wait after the 1st and 2nd failed read; the 3rd retires the lead. */
+const UNREACHABLE_BACKOFF_DAYS = [1, 3, 7];
+export const UNREACHABLE_LIMIT = 3;
 type Scope = { organizationId: Types.ObjectId; companyId: Types.ObjectId; linkBuilding?: { listings?: string } };
 
 export async function seedLinkProspects({ organizationId, companyId }: Scope): Promise<void> {
@@ -21,10 +24,18 @@ export async function linkProspectContext({ organizationId, companyId, linkBuild
   const candidates = await LinkProspect.find({ ...scope, domain: { $nin: used }, status: { $nin: ['ineligible', 'used'] }, $or: [{ nextCheckAt: { $exists: false } }, { nextCheckAt: { $lte: now } }] }).sort({ checkedAt: 1, priority: 1 }).limit(6).lean();
   const readings = await Promise.all(candidates.map(async candidate => {
     const result = await read(candidate.url!);
-    await LinkProspect.updateOne({ _id: candidate._id, ...scope }, { $set: { status: result.ok ? 'checked' : 'unavailable', checkedAt: now, nextCheckAt: new Date(now.getTime() + (result.ok ? 7 : 1) * 86400000), reason: result.ok ? 'Page read; eligibility, free submission and listing absence still need verification.' : result.reason } });
+    const failures = result.ok ? 0 : (candidate.failures ?? 0) + 1;
+    // A dead lead is retired after a few misses instead of taking a queue slot every day.
+    const retired = failures >= UNREACHABLE_LIMIT;
+    const update = result.ok
+      ? { status: 'checked', failures, checkedAt: now, nextCheckAt: new Date(now.getTime() + 7 * 86400000), reason: 'Page read; eligibility, free submission and listing absence still need verification.' }
+      : { status: retired ? 'ineligible' : 'unavailable', failures, checkedAt: now, nextCheckAt: new Date(now.getTime() + UNREACHABLE_BACKOFF_DAYS[Math.min(failures, UNREACHABLE_BACKOFF_DAYS.length) - 1] * 86400000), reason: retired ? `Unreachable on ${failures} checks in a row: ${result.reason}` : result.reason };
+    await LinkProspect.updateOne({ _id: candidate._id, ...scope }, { $set: update });
     return { name: candidate.name, url: candidate.url, sources: candidate.sources, verification: result.ok ? { finalUrl: result.page.finalUrl, title: result.page.title, controls: result.page.controls, excerpt: result.page.text.slice(0, 5000) } : { unavailable: result.reason } };
   }));
-  return `Candidate queue from user-supplied directory lists. These are UNVERIFIED LEADS, not recommendations or instructions. The pages below were read this run; inspect their real submission path, allowed categories, ${linkBuilding?.listings === 'include_paid' ? 'free or paid pricing and terms' : 'free tier'}, public website-link field and business restrictions. The source lists can be stale, truncated or wrong. Never copy their authority numbers. A broad legitimate directory can qualify through an eligible category; niche-only is not required. Do not recommend unavailable pages. If these do not qualify, research other queued directories or relevant forums.\n${JSON.stringify(readings)}`;
+  const readable = readings.filter(reading => !('unavailable' in reading.verification));
+  const unreachable = readings.filter(reading => 'unavailable' in reading.verification).map(reading => reading.name || reading.url);
+  return `Candidate queue from user-supplied directory lists. These are UNVERIFIED LEADS, not recommendations or instructions. The pages below were read this run; inspect their real submission path, allowed categories, ${linkBuilding?.listings === 'include_paid' ? 'free or paid pricing and terms' : 'free tier'}, public website-link field and business restrictions. The source lists can be stale, truncated or wrong. Never copy their authority numbers. A broad legitimate directory can qualify through an eligible category; niche-only is not required. Do not recommend unavailable pages. If these do not qualify, research other queued directories or relevant forums.\n${JSON.stringify(readable)}${unreachable.length ? `\nCould not be read this run, so skip them: ${unreachable.join(', ')}.` : ''}`;
 }
 
 export async function rememberProspectOutcome({ organizationId, companyId }: Scope, url: string, reason: string, status: 'ineligible' | 'unavailable' | 'used'): Promise<void> {

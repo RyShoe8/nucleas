@@ -35,3 +35,23 @@ it('deduplicates directory placements across jobs while allowing different forum
   expect(await priorPlacementProblems(scope, [{ values: { opportunity_url: 'https://directory.test/submit', opportunity_type: 'Directory' } }])).toHaveLength(1);
   expect(await priorPlacementProblems(scope, [{ values: { opportunity_url: 'https://forum.test/thread/2', opportunity_type: 'Forum' } }])).toEqual([]);
 });
+it('retires a lead that stays unreachable instead of rechecking it every day', async () => {
+  const down = async () => ({ ok: false as const, status: 503, reason: 'Service unavailable' });
+  const job = { ...scope, _id: new Types.ObjectId(), status: 'active' };
+  await linkProspectContext(job, down);
+  const kept = await LinkProspect.findOne({ ...scope, status: 'unavailable' }).lean();
+  await LinkProspect.updateMany({ ...scope, _id: { $ne: kept!._id } }, { $set: { status: 'used' } });
+  expect(kept).toMatchObject({ failures: 1 });
+  expect(kept!.nextCheckAt!.getTime() - kept!.checkedAt!.getTime()).toBe(86400000);
+  for (const failures of [2, 3]) {
+    await LinkProspect.updateOne({ _id: kept!._id }, { $set: { nextCheckAt: new Date(0) } });
+    const context = await linkProspectContext(job, down);
+    expect(context).toContain('Could not be read this run, so skip them');
+    expect(context).not.toContain('Service unavailable');
+    expect(await LinkProspect.findById(kept!._id).lean()).toMatchObject({ failures, status: failures === 3 ? 'ineligible' : 'unavailable' });
+  }
+  await LinkProspect.updateOne({ _id: kept!._id }, { $set: { nextCheckAt: new Date(0) } });
+  const visited: string[] = [];
+  await linkProspectContext(job, async (url: string) => { visited.push(url); return down(); });
+  expect(visited).toEqual([]);
+});

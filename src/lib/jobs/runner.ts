@@ -24,7 +24,7 @@ import { discoveryMemory, saveCandidates } from '@/lib/casinoDiscovery/service';
 import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
 import { evidenceOnlyLinkFailure, linkRetryBrief } from './linkRetry';
-import { affordableLinkReview, LINK_REVIEW_TOKENS, LINK_WORK_CALLS } from './linkRunPolicy';
+import { affordableLinkReview, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { VOICE_TRAIT_GUIDANCE } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
@@ -1026,7 +1026,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: record.sources, company: { name: profile.name, description: profile.description } }, { judge })));
       for (const [index, result] of found.entries()) {
         result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
-        const rejected = result.hard.filter(problem => /Independent page check failed/.test(problem));
+        // A paid-only listing never becomes free on the next run, so it leaves this company's queue like any other ineligible lead.
+        const rejected = result.hard.filter(problem => /Independent page check failed|allows free listings only/.test(problem));
         if (rejected.length && /directory|profile/i.test(String(output.records[index].values.opportunity_type ?? ''))) await rememberProspectOutcome(job, String(output.records[index].values.opportunity_url ?? ''), rejected.join(' '), 'ineligible');
         if (result.missing && !excluded.has(normalizeUrl(output.records[index].values.opportunity_url) ?? '')) {
           await rememberMissingLinkOpportunity({ organizationId: job.organizationId, companyId: job.companyId, projectId: job.projectId,
@@ -1042,7 +1043,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let rounds = 0;
       let failedCheck = await runLinkChecks();
       // Free models try first. If they end with nothing, a paid model gets a real attempt before the run gives up.
-      const rescuer = level !== 'free' && review.primary && !review.primary.free ? review.primary : null;
+      const paidRescueWithheld = level !== 'free' && await repeatedPaidLinkFailures(job._id, run._id, run.trigger);
+      const rescuer = level !== 'free' && !paidRescueWithheld && review.primary && !review.primary.free ? review.primary : null;
+      let formatRepairUsed = false;
       let rescued = false;
       let executionBlock: string | null = null;
       while (failedCheck && (workCalls < maxWorkCalls || (rescuer && !rescued))) {
@@ -1056,7 +1059,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (!evidenceOnly) prospectContext = await linkProspectContext(job).catch(() => prospectContext);
         await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : `A recommendation failed validation; researching a verified replacement (attempt ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
-        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong)}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 18000)}` : ''}`, true);
+        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields.filter(field => field.required).map(field => field.key))}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
         if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
           // A different paid model or repeated request cannot fix admission. Keep the
           // evidence issues, but surface the actionable blocker instead of claiming research found nothing.
@@ -1074,10 +1077,22 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           continue;
         }
         if (retry.role !== 'assistant') {
-          issues = [...wrong, { record: -1, field: 'execution', problem: retry.text }];
+          // The chat layer promises a bigger-budget retry, but this run may have no calls left to make one.
+          const outOfSpace = /output token limit/i.test(retry.text) && workCalls >= maxWorkCalls;
+          issues = [...wrong, { record: -1, field: 'execution', problem: outOfSpace ? `${shortModel(activeWorker.model)} ran out of answer space before replying, and this run had no calls left to retry with more.` : retry.text }];
           continue;
         }
-        const corrected = parseJobOutput(retry.text, activeDesign.skill, activeDesign.fields);
+        let corrected = parseJobOutput(retry.text, activeDesign.skill, activeDesign.fields);
+        // A reply that only needs reformatting is reformatted once by a free model with no tools, instead of paying for new research.
+        if (!corrected.success && !formatRepairUsed) {
+          formatRepairUsed = true;
+          const formatter = (await selectModel(org, workNeed, 'free', { models: models.filter(model => model.free && !exhaustedProfiles.has(model.profileId)), settings })).primary;
+          if (formatter?.free) {
+            maxWorkCalls += 1;
+            const reformatted = await doWork(formatter, `Format the previous reply as the required JSON envelope. Preserve evidence, URLs and unknowns; add nothing. Put the opportunity page address in "opportunity_url" and in "sources". Previous reply:\n${retry.text.length > 12000 ? retry.text.slice(0, 6000) + '\n…\n' + retry.text.slice(-6000) : retry.text}`);
+            if (reformatted.role === 'assistant') corrected = parseJobOutput(reformatted.text, activeDesign.skill, activeDesign.fields);
+          }
+        }
         if (!corrected?.success) {
           issues = [...wrong, { record: 0, field: 'format', problem: 'The replacement was not valid result JSON. Return the complete records, sources, summary and gaps object.' }];
           continue;
@@ -1089,7 +1104,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       if (failedCheck) {
         const error = executionBlock
           ? `Link-building research stopped at the budget check. ${executionBlock} The candidate still needs verification; nothing was recommended.`
-          : 'No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.';
+          : `No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.${paidRescueWithheld ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }

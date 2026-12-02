@@ -14,11 +14,23 @@ it('replaces prohibited or unavailable placements even when evidence also failed
   expect(evidenceOnlyLinkFailure([])).toBe(false);
 });
 it('repairs incomplete recommendation fields before discarding the candidate', () => {
-  const issues = ['Why now is missing.', 'Opportunity is missing.', 'Relevance score is not a valid number.',
-    'No source link for this record.', 'Direct audience/topic relevance must score at least 75/100.',
-    'The recommendation has no opportunity page address.'].map(problem => ({ problem }));
+  const issues = ['Why now is missing.', 'Relevance score is not a valid number.',
+    'No source link for this record.', 'Direct audience/topic relevance must score at least 75/100.'].map(problem => ({ problem }));
   expect(evidenceOnlyLinkFailure(issues)).toBe(true);
   expect(linkRetryBrief(issues)).toContain('exact required field keys');
   expect(evidenceOnlyLinkFailure([{ problem: 'Direct audience/topic relevance must score at least 75/100.' }])).toBe(false);
   expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: affiliate sites are prohibited.' }])).toBe(false);
+});
+it('replaces a record that never named an opportunity page, since there is nothing to reopen', () => {
+  const issues = ['Opportunity is missing.', 'No source link for this record.', 'The recommendation has no opportunity page address.'].map(problem => ({ problem }));
+  expect(evidenceOnlyLinkFailure(issues)).toBe(false);
+  expect(linkRetryBrief(issues)).toContain('different eligible opportunity');
+  // A cited source still points at the page, so the candidate can be repaired.
+  expect(evidenceOnlyLinkFailure(issues.filter(({ problem }) => !/source link/.test(problem)))).toBe(true);
+});
+it('names the exact field keys next to the labels the checks report', () => {
+  const brief = linkRetryBrief([{ field: 'strategic_reason', problem: 'Why now is missing.' }, { field: 'format', problem: 'The replacement was not valid result JSON.' }], ['strategic_reason', 'opportunity_url']);
+  expect(brief).toContain('Why now is missing. (key: strategic_reason)');
+  expect(brief).not.toContain('(key: format)');
+  expect(brief).toContain('Use exactly these keys in each record\'s "values": strategic_reason, opportunity_url.');
 });

@@ -99,6 +99,8 @@ const runSchema = new Schema(
     propertyOverviewId: { type: Schema.Types.ObjectId, ref: 'PropertyOverview' },
     /** A dry run never applies anything; it shows what a real run would produce. */
     dryRun: { type: Boolean, default: false },
+    /** What started the run. Older runs have none. */
+    trigger: { type: String, enum: ['scheduled', 'manual'] },
     status: { type: String, enum: JOB_RUN_STATUSES, required: true, default: 'running' },
     startedAt: { type: Date, required: true },
     /** Monotonic execution attempt. Reconciliation increments this when an expired lease is reclaimed. */

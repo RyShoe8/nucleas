@@ -576,7 +576,7 @@ export async function runNow(viewer: CompanyViewer, id: string): Promise<ActionR
   }
   if (await JobRun.exists({ jobId: found.job._id, status: 'running' })) return { ok: false, status: 409, error: 'A run is already in progress.' };
   const startedAt = new Date();
-  const run = await JobRun.create({ organizationId: found.job.organizationId, jobId: found.job._id, companyId: found.job.companyId, dryRun: false, status: 'running', startedAt, ...initialRunLease(undefined, startedAt), progress: ['Starting'], progressState: { stage: 'preparing', label: 'Preparing the run', percent: 5, updatedAt: startedAt } });
+  const run = await JobRun.create({ organizationId: found.job.organizationId, jobId: found.job._id, companyId: found.job.companyId, dryRun: false, trigger: 'manual', status: 'running', startedAt, ...initialRunLease(undefined, startedAt), progress: ['Starting'], progressState: { stage: 'preparing', label: 'Preparing the run', percent: 5, updatedAt: startedAt } });
   await Job.updateOne({ _id: found.job._id }, { $set: { lastRunAt: new Date() }, $push: { events: event(viewer, 'run_started') } });
   const view = await done(viewer, id);
   return view.ok ? { ...view, runId: String(run._id) } : view;
@@ -865,7 +865,7 @@ export async function claimDueJobRuns(now = new Date(), limit = 2): Promise<stri
       if (!changed.modifiedCount) return false;
       await JobRun.create([{
         _id: runId, organizationId: job.organizationId, jobId: job._id, companyId: job.companyId,
-        dryRun: false, status: 'running', startedAt, ...initialRunLease(undefined, startedAt),
+        dryRun: false, trigger: 'scheduled', status: 'running', startedAt, ...initialRunLease(undefined, startedAt),
         progress: ['Starting scheduled run'],
         progressState: { stage: 'preparing', label: 'Preparing the scheduled run', percent: 5, updatedAt: startedAt },
       }], { session });
