@@ -84,6 +84,25 @@ export function withoutColorGaps(gaps: string[], colorsFilled: boolean): string[
     return colorsFilled ? gaps.filter(gap => !/\b(?:colou?rs?|hex)\b/i.test(gap)) : gaps;
 }
 
+const GAP_ALIASES: Record<string, string> = { cta_text: 'cta_label', accent_color: 'secondary_color', team_evidence: 'team_quote', growth_evidence: 'growth_quote' };
+
+/**
+ * Workers often keep an earlier attempt's "could not find" list after they find those fields, so a gap that names a
+ * field the record now fills is dropped. A gap that names no field, or an empty one, stays.
+ */
+export function withoutFilledGaps(gaps: string[], values: Record<string, unknown>): string[] {
+    const filled = (key: string) => {
+        const value = values[GAP_ALIASES[key] ?? key];
+        return value !== undefined && value !== null && String(value).trim() !== '';
+    };
+    return gaps
+        .flatMap(gap => gap.split(';').map(part => part.trim()).filter(Boolean))
+        .filter(gap => {
+            const key = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z]+)\b/.exec(gap)?.[1];
+            return !key || !(key in values || key in GAP_ALIASES) || !filled(key);
+        });
+}
+
 /** How many articles a feed holds, or null when what came back is not a feed at all. */
 export function feedEntries(text: string): number | null {
     if (!/<(?:rss|feed|rdf:RDF)[\s>]/i.test(text)) return null;
@@ -172,7 +191,8 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
         const url = String(values[key] ?? '').trim();
         if (!url) throw new Error(`Missing ${key}.`);
         try { assertSafePublicHttpsUrl(url); } catch { throw new Error(`${key} must be a public https address.`); }
-        if (!sources.some(source => source.replace(/\/$/, '') === url.replace(/\/$/, ''))) throw new Error(`Cite the exact ${key} URL in sources.`);
+        // The field already names the page, and Nucleas opens it itself, so a missing citation is added rather than failing a good record.
+        if (!sources.some(source => source.replace(/\/$/, '') === url.replace(/\/$/, ''))) sources.push(url);
     }
     const urls = [...new Set([candidate.team_source, candidate.growth_source, String(values.person_source), String(values.contact_source), candidate.website])];
     const pages = await Promise.all(urls.map(async url => {

@@ -10,7 +10,7 @@ import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedP
 import 'server-only';
 import { changedMethod, planResearch, scoutSources, strategyBrief, type ResearchStrategy } from '@/lib/ai/orchestrator/researchStrategy';
 import { upgradeSignatureFields } from './templates/signatureOutreach';
-import { qualifySignatureProspect, tidyPost, withoutColorGaps } from './signatureQualification';
+import { qualifySignatureProspect, tidyPost, withoutColorGaps, withoutFilledGaps } from './signatureQualification';
 import { captureOutreach } from './signatureOutreach';
 import { fillBrandColors } from './brandColors';
 import { checkPages, describeChecks, type PageCheck } from '@/lib/ai/research/pageChecks';
@@ -125,7 +125,7 @@ export function runnerPrompt(design: JobDesign, today: string): string {
 async function readySpotlightRecord(output: { records: { values: Record<string, unknown> }[]; gaps: string[] }): Promise<void> {
   const values = output.records[0]!.values;
   await fillBrandColors(values);
-  output.gaps = withoutColorGaps(output.gaps, Boolean(values.colors_source));
+  output.gaps = withoutFilledGaps(withoutColorGaps(output.gaps, Boolean(values.colors_source)), values);
   if (typeof values.post === 'string') values.post = tidyPost(values.post);
 }
 
