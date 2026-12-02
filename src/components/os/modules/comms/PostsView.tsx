@@ -30,23 +30,23 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
 
     if (open) {
         return (
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                <button type="button" onClick={() => setOpen(null)} className="text-xs text-text-secondary hover:underline">← All posts</button>
-                <article className="rounded border border-border p-3 space-y-2">
-                    <p className="text-[11px] text-text-secondary">@{open.post.account} · {shortDate(open.post.publishedAt)}{open.post.url ? <> · <a href={open.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+                <button type="button" onClick={() => setOpen(null)} className="text-[13px] text-text-secondary hover:text-text-primary">← All posts</button>
+                <article className="rounded-lg border border-border bg-background-card/40 p-4 space-y-3">
+                    <p className="text-xs text-text-secondary">@{open.post.account} · {shortDate(open.post.publishedAt)}{open.post.url ? <> · <a href={open.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
                     <PostBody text={open.post.text} embed={open.post.embed} url={open.post.url} />
                     <PostStats stats={open.post.stats} />
                 </article>
                 <section>
-                    <h3 className="text-xs font-semibold text-text-secondary mb-2">Comments ({open.conversations.length})</h3>
+                    <h3 className="text-sm font-semibold mb-2">Comments ({open.conversations.length})</h3>
                     {open.conversations.length ? (
-                        <ul className="divide-y divide-border border border-border rounded">
+                        <ul className="divide-y divide-border border border-border rounded-lg">
                             {open.conversations.map((c) => (
                                 <li key={c.id}>
-                                    <button type="button" onClick={() => onOpenConversation(c)} className="w-full text-left px-3 py-2 hover:bg-background-card">
-                                        <span className={`text-[13px] ${c.unread ? 'font-semibold' : ''}`}>{personName(c.contact)}</span>
-                                        <span className="text-[11px] text-text-secondary"> · {shortDate(c.lastMessageAt)} · {c.status === 'done' ? 'Answered' : 'Open'}{c.replying ? ` · ${c.replying.name} replying` : ''}</span>
-                                        <span className="block text-xs text-text-secondary truncate">{c.preview}</span>
+                                    <button type="button" onClick={() => onOpenConversation(c)} className="w-full text-left px-4 py-3 hover:bg-background-card/60">
+                                        <span className={`text-sm ${c.unread ? 'font-semibold' : ''}`}>{personName(c.contact)}</span>
+                                        <span className="text-xs text-text-secondary"> · {shortDate(c.lastMessageAt)} · {c.status === 'done' ? 'Answered' : 'Open'}{c.replying ? ` · ${c.replying.name} replying` : ''}</span>
+                                        <span className="block mt-0.5 text-[13px] text-text-secondary truncate">{c.preview}</span>
                                     </button>
                                 </li>
                             ))}
@@ -63,15 +63,20 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
     if (!posts) return <p className="p-4 text-sm text-text-secondary">Loading…</p>;
     if (!posts.length) return <p className="p-4 text-sm text-text-secondary">No posts yet. Posts from the connected accounts show here after the next sync.</p>;
     return (
+        <div className="flex-1 flex flex-col min-h-0">
+            <div className="px-4 py-3 border-b border-border">
+                <h2 className="text-base font-semibold leading-tight">Our posts</h2>
+                <p className="text-xs text-text-secondary mt-0.5">What the connected accounts published, with their numbers and new comments.</p>
+            </div>
         <ul className="flex-1 overflow-y-auto divide-y divide-border">
             {posts.map((p) => (
                 <li key={p.id}>
                     {/* A div, not a button: the post's own links and images sit inside it. */}
-                    <div role="button" tabIndex={0} onClick={() => void openPost(p)} onKeyDown={(e) => { if (e.key === 'Enter') void openPost(p); }} className="w-full text-left px-4 py-3 hover:bg-background-card space-y-2 cursor-pointer">
-                        <span className="flex items-center gap-2 text-[11px] text-text-secondary">
+                    <div role="button" tabIndex={0} onClick={() => void openPost(p)} onKeyDown={(e) => { if (e.key === 'Enter') void openPost(p); }} className="w-full text-left px-5 py-4 hover:bg-background-card/60 space-y-3 cursor-pointer">
+                        <span className="flex items-center gap-2 text-xs text-text-secondary">
                             <span>@{p.account} · {shortDate(p.publishedAt)}</span>
-                            {p.unread ? <span className="rounded-full bg-primary text-white px-1.5 text-[10px] font-semibold">{p.unread} new</span> : null}
-                            {p.open ? <span className="rounded-full border border-border px-1.5 text-[10px]">{p.open} open</span> : null}
+                            {p.unread ? <span className="rounded-full bg-primary text-white px-2 h-5 leading-5 text-[11px] font-semibold">{p.unread} new</span> : null}
+                            {p.open ? <span className="rounded-full border border-border px-2 h-5 leading-5 text-[11px]">{p.open} open</span> : null}
                         </span>
                         <PostBody text={p.text} embed={p.embed} compact />
                         <PostStats stats={p.stats} />
@@ -79,5 +84,6 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                 </li>
             ))}
         </ul>
+        </div>
     );
 }

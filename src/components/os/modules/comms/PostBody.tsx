@@ -10,7 +10,7 @@ import type { Embed } from './types';
 export default function PostBody({ text, embed, url, compact = false }: { text: string; embed: Embed | null; url?: string; compact?: boolean }) {
     return (
         <div className="space-y-2 min-w-0">
-            {text ? <p className={`whitespace-pre-wrap break-words ${compact ? 'text-[13px]' : 'text-sm'}`}>{text}</p> : null}
+            {text ? <p className={`whitespace-pre-wrap break-words leading-relaxed ${compact ? 'text-sm' : 'text-[15px]'}`}>{text}</p> : null}
             {embed?.images?.length ? (
                 <div className={`grid gap-1 ${embed.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     {embed.images.map((img, i) => (

@@ -60,7 +60,8 @@ export default function DesktopModule() {
                 </button> : <span className={styles.mark} aria-hidden>n</span>}
                 {/* An app can put its own control here (the Company window puts its company picker); the plain title then hides. */}
                 <span className={styles.titleBar}><span className={styles.title}>{title}</span><span id={TITLE_SLOT_ID} data-window-id={`desktop-${moduleId}`} className={styles.titleSlot} /></span>
-                {hasLauncher && !['office', 'assistant'].includes(moduleId) && <VoiceButton inline />}
+                {/* The header is a window drag area, which swallows clicks: the microphone must opt out of it. */}
+                {hasLauncher && !['office', 'assistant'].includes(moduleId) && <span className={styles.voice}><VoiceButton inline /></span>}
             </header>
             <main className={`${styles.body} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
                 {content ? <div className={styles.message}>{content}</div> : definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}

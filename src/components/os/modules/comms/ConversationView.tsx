@@ -102,31 +102,40 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
 
     return (
         <section className="flex-1 min-w-0 flex flex-col min-h-0" aria-label="Conversation">
-            <header className="px-4 py-2 border-b border-border flex items-center gap-2 flex-wrap">
-                <button type="button" onClick={onClose} className="md:hidden text-xs text-text-secondary">← Back</button>
+            <header className="px-5 py-3 border-b border-border flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                    <h2 className="text-sm font-semibold truncate">{personName(item.contact)} <span className="text-text-secondary font-normal">{item.contact.handle ? `@${item.contact.handle}` : ''}</span></h2>
-                    <p className="text-[11px] text-text-secondary">{KIND_LABEL[item.kind]} · Bluesky @{item.account} · {item.inboxName}</p>
+                    <h2 className="text-base font-semibold truncate leading-tight">
+                        {personName(item.contact)}
+                        {item.contact.handle && item.contact.displayName ? <span className="ml-2 text-sm text-text-secondary font-normal">@{item.contact.handle}</span> : null}
+                    </h2>
+                    <p className="mt-1 text-xs text-text-secondary">
+                        {KIND_LABEL[item.kind]} on Bluesky · @{item.account} · {item.inboxName}{item.status === 'done' ? ' · Answered' : ''}
+                    </p>
                 </div>
-                <select
-                    aria-label="Assign to"
-                    value={item.assignee?.userId ?? ''}
-                    onChange={(e) => void act({ action: 'assign', userId: e.target.value || null })}
-                    className="h-7 px-1 rounded border border-border bg-background-elevated text-xs"
-                >
-                    <option value="">Unassigned</option>
-                    {detail.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? 'Me' : m.name}</option>)}
-                </select>
-                {item.status === 'open' ? (
-                    <button type="button" onClick={() => void act({ action: 'done' })} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Mark done</button>
-                ) : (
-                    <button type="button" onClick={() => void act({ action: 'reopen' })} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Reopen</button>
-                )}
+                <label className="flex items-center gap-2 text-xs text-text-secondary shrink-0">
+                    Assign
+                    <select
+                        aria-label="Assign to"
+                        title="Assigning puts this in that person's Needs You"
+                        value={item.assignee?.userId ?? ''}
+                        onChange={(e) => void act({ action: 'assign', userId: e.target.value || null })}
+                        className="h-8 px-2 rounded-md border border-border bg-background-elevated text-[13px] text-text-primary"
+                    >
+                        <option value="">Nobody</option>
+                        {detail.members.map((m) => <option key={m.userId} value={m.userId}>{m.userId === me ? 'Me' : m.name}</option>)}
+                    </select>
+                </label>
+                <button type="button" onClick={onClose} aria-label="Close conversation" title="Close" className="h-8 w-8 shrink-0 rounded-md text-text-secondary hover:text-text-primary hover:bg-background-card">✕</button>
             </header>
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {item.assignee ? (
+                <p className="px-5 py-2 text-xs border-b border-border bg-primary/5 text-text-secondary">
+                    {item.assignee.userId === me ? 'Assigned to you. It is in your Needs You until it is answered.' : `Assigned to ${item.assignee.name}. It is in their Needs You until it is answered.`}
+                </p>
+            ) : null}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
                 {detail.post ? (
-                    <article className="rounded border border-border p-3 space-y-2" aria-label="Our post">
-                        <p className="text-[11px] text-text-secondary">Our post · @{detail.post.account} · {shortDate(detail.post.publishedAt)}{detail.post.url ? <> · <a href={detail.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
+                    <article className="rounded-lg border border-border bg-background-card/40 p-4 space-y-3" aria-label="Our post">
+                        <p className="text-xs text-text-secondary">Our post · @{detail.post.account} · {shortDate(detail.post.publishedAt)}{detail.post.url ? <> · <a href={detail.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
                         <PostBody text={detail.post.text} embed={detail.post.embed} url={detail.post.url} />
                         <PostStats stats={detail.post.stats} />
                     </article>
@@ -134,8 +143,8 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                 <ol className="space-y-3">
                     {detail.messages.map((m) => (
                         <li key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : ''}`}>
-                            <div className={`max-w-[85%] rounded-lg px-3 py-2 ${m.direction === 'out' ? 'bg-primary/10 border border-primary/30' : 'bg-background-card border border-border'}`}>
-                                <p className="text-[11px] text-text-secondary mb-1">
+                            <div className={`max-w-[85%] rounded-xl px-4 py-3 ${m.direction === 'out' ? 'bg-primary/10 border border-primary/30' : 'bg-background-card border border-border'}`}>
+                                <p className="text-xs text-text-secondary mb-1.5">
                                     {m.direction === 'out' ? (m.sentBy ? `${m.sentBy} via Nucleas` : 'Us, in Bluesky') : personName(m.author)} · {shortDate(m.sentAt)}
                                     {m.url ? <> · <a href={m.url} target="_blank" rel="noopener noreferrer" className="underline">View</a></> : null}
                                 </p>
@@ -146,11 +155,11 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                 </ol>
                 {detail.otherConversations.length ? (
                     <aside className="border-t border-border pt-3">
-                        <h3 className="text-xs font-semibold text-text-secondary mb-1">Other conversations with {personName(item.contact)}</h3>
+                        <h3 className="text-xs font-semibold text-text-secondary mb-2">Other conversations with {personName(item.contact)}</h3>
                         <ul className="space-y-1">
                             {detail.otherConversations.map((o) => (
                                 <li key={o.id}>
-                                    <button type="button" onClick={() => onOpen(o)} className="text-left text-xs hover:underline">
+                                    <button type="button" onClick={() => onOpen(o)} className="text-left text-[13px] hover:underline">
                                         {KIND_LABEL[o.kind]} · {shortDate(o.lastMessageAt)} · <span className="text-text-secondary">{o.preview.slice(0, 80)}</span>
                                     </button>
                                 </li>
@@ -159,7 +168,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                     </aside>
                 ) : null}
             </div>
-            <footer className="border-t border-border p-3 space-y-2">
+            <footer className="border-t border-border px-5 py-3 space-y-2">
                 {someoneElse && !claimBlocked ? <p className="text-xs text-amber-400">{someoneElse.name} is replying to this right now.</p> : null}
                 {claimBlocked ? (
                     <p className="text-xs text-amber-400">
@@ -183,11 +192,11 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                             rows={3}
                             placeholder={item.kind === 'dm' ? 'Write a message…' : 'Write a public reply…'}
                             aria-label="Reply"
-                            className="w-full rounded border border-border bg-background-elevated p-2 text-[13px]"
+                            className="w-full rounded-md border border-border bg-background-elevated px-3 py-2 text-sm leading-relaxed focus:outline-none focus:border-primary/60"
                         />
                         <div className="flex items-center justify-between">
-                            <span className={`text-[11px] ${length > detail.replyLimit ? 'text-red-400' : 'text-text-secondary'}`}>{length}/{detail.replyLimit}{item.kind === 'dm' ? '' : ' · posts publicly as the company'}</span>
-                            <button type="button" disabled={sending || !text.trim() || length > detail.replyLimit} onClick={() => void send(false)} className="h-8 px-3 rounded bg-primary text-white text-[13px] disabled:opacity-50">
+                            <span className={`text-xs ${length > detail.replyLimit ? 'text-red-400' : 'text-text-secondary'}`}>{length}/{detail.replyLimit}{item.kind === 'dm' ? '' : ' · posts publicly as the company'}</span>
+                            <button type="button" disabled={sending || !text.trim() || length > detail.replyLimit} onClick={() => void send(false)} className="h-9 px-4 rounded-md bg-primary text-white text-sm font-medium disabled:opacity-50">
                                 {sending ? 'Sending…' : 'Send'}
                             </button>
                         </div>

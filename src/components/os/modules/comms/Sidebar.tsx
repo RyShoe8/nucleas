@@ -1,0 +1,105 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
+
+export const samePlace = (a: Place, b: Place) =>
+    a.kind === b.kind && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId;
+
+function Row({ active, onClick, icon, label, hint, count, strong, indent }: { active: boolean; onClick: () => void; icon?: ReactNode; label: string; hint?: string; count?: number; strong?: boolean; indent?: boolean }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            aria-current={active ? 'page' : undefined}
+            title={hint ? `${label} · ${hint}` : label}
+            className={`w-full flex items-center gap-2 rounded-md text-left text-[13px] h-8 ${indent ? 'pl-7 pr-2' : 'px-2'} ${active ? 'bg-primary/15 text-text-primary font-medium' : 'text-text-secondary hover:bg-background-card hover:text-text-primary'}`}
+        >
+            {icon ? <span className="w-4 shrink-0 flex justify-center" aria-hidden>{icon}</span> : null}
+            <span className="truncate flex-1">{label}</span>
+            {count ? (
+                <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[11px] leading-5 text-center ${strong ? 'bg-primary text-white font-semibold' : 'bg-background-card text-text-secondary'}`}>{count > 99 ? '99+' : count}</span>
+            ) : null}
+        </button>
+    );
+}
+
+const Heading = ({ children }: { children: ReactNode }) => <p className="px-2 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary/80">{children}</p>;
+
+const Dot = ({ color }: { color: string }) => <span className="block w-2 h-2 rounded-full" style={{ background: color }} />;
+
+export function sourceLabel(s: Source) {
+    return s.handle ? `@${s.handle}` : s.displayName || CHANNEL_LABEL[s.channel] || 'Account';
+}
+
+/**
+ * The Comms sidebar, top to bottom: Needs You, Feed, Email (all, then each mailbox), Social (all, then each account,
+ * then our posts), Sync now and Setup.
+ */
+export default function Sidebar({
+    data,
+    mail,
+    place,
+    onPlace,
+    syncing,
+    onSync,
+    error,
+}: {
+    data: InboxesResponse;
+    mail: MailAccount[] | null;
+    place: Place;
+    onPlace: (p: Place) => void;
+    syncing: boolean;
+    onSync: () => void;
+    error: string | null;
+}) {
+    const sources = data.inboxes.flatMap((i) => i.sources.map((s) => ({ source: s, inbox: i.name })));
+    const manyInboxes = data.inboxes.length > 1;
+    const go = (p: Place) => () => onPlace(p);
+    const at = (p: Place) => samePlace(place, p);
+    const mailUnread = (mail ?? []).reduce((n, a) => n + a.unread, 0);
+    const socialOpen = sources.reduce((n, s) => n + s.source.open, 0);
+
+    return (
+        <nav className="w-60 shrink-0 border-r border-border bg-background-elevated/40 hidden sm:flex flex-col min-h-0" aria-label="Comms">
+            <div className="flex-1 overflow-y-auto p-2">
+                <Row active={at({ kind: 'needs' })} onClick={go({ kind: 'needs' })} icon="⚑" label="Needs You" count={data.needsYou} strong />
+                <Row active={at({ kind: 'feed' })} onClick={go({ kind: 'feed' })} icon="≡" label="Feed" />
+
+                {mail ? (
+                    <>
+                        <Heading>Email</Heading>
+                        <Row active={at({ kind: 'email' })} onClick={go({ kind: 'email' })} icon="✉" label="All email" count={mailUnread} />
+                        {mail.map((a) => (
+                            <Row key={a.id} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
+                        ))}
+                        {!mail.length ? <p className="px-2 py-1 text-xs text-text-secondary">No mailboxes yet. Connect one in Mail.</p> : null}
+                    </>
+                ) : null}
+
+                <Heading>Social</Heading>
+                <Row active={at({ kind: 'social' })} onClick={go({ kind: 'social' })} icon="◎" label="All social" count={socialOpen} />
+                {sources.map(({ source, inbox }) => (
+                    <Row
+                        key={source.id}
+                        indent
+                        active={at({ kind: 'social', sourceId: source.id })}
+                        onClick={go({ kind: 'social', sourceId: source.id })}
+                        icon={<Dot color={source.needsReauth ? '#f59e0b' : '#1185fe'} />}
+                        label={sourceLabel(source)}
+                        hint={`${CHANNEL_LABEL[source.channel] ?? source.channel}${manyInboxes ? ` · ${inbox}` : ''}${source.needsReauth ? ' · needs reconnecting' : ''}`}
+                        count={source.open}
+                    />
+                ))}
+                <Row indent active={at({ kind: 'posts' })} onClick={go({ kind: 'posts' })} label="Our posts" />
+                {!sources.length ? <p className="px-2 py-1 text-xs text-text-secondary">No social accounts yet. Add one in Setup.</p> : null}
+            </div>
+
+            <div className="border-t border-border p-2 space-y-1">
+                <Row active={false} onClick={onSync} icon="↻" label={syncing ? 'Syncing…' : 'Sync now'} />
+                <Row active={at({ kind: 'setup' })} onClick={go({ kind: 'setup' })} icon="⚙" label="Setup" />
+                {error ? <p className="px-2 pt-1 text-[11px] leading-snug text-amber-400" role="alert">{error}</p> : null}
+            </div>
+        </nav>
+    );
+}

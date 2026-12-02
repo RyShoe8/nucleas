@@ -9,6 +9,14 @@ Comms is the OS window for replies, mentions, quotes and direct messages from co
 - Each connected account is in **one inbox only**, so an item is never in two queues.
 - Existing Gmail mailboxes are not moved: Mail works exactly as before.
 
+## The window
+
+The sidebar runs top to bottom: **Needs You** (open items assigned to you, open direct messages nobody has taken, and
+important unread email), **Feed** (email and social together, with per-account filters), **Email** (all mailboxes, then
+each one; needs Mail access), **Social** (all accounts, then each one, then Our posts), **Sync now** and **Setup**. A
+search box filters whatever list is showing. There is no Mark done: replying answers an item, and assigning one puts it
+in that person's Needs You.
+
 ## Bluesky
 
 Uses the company's existing Bluesky integration (`handle:app-password`). In Setup, a manager or administrator who manages the inbox adds the account; it syncs right away and then every 5 minutes (`/api/cron/comms-sync`, protected by `CRON_SECRET`).

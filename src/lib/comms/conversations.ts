@@ -6,7 +6,7 @@ import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { blueskyFacets, blueskyMentions } from '@/lib/publishing/publishers';
 import { canWorkIn, inboxRole } from './access';
 import { CLAIM_MS, SEND_LOCK_MS, guardDecision, liveClaim, validIdempotencyKey } from './guard';
-import { workingInboxes, type InboxRow, type Result } from './inboxes';
+import { needsYouMatch, workingInboxes, type InboxRow, type Result } from './inboxes';
 import { BlueskyError, type FetchLike } from './bluesky/client';
 import { clientForSource, forgetSession, recordMessage, refreshThread, type SourceRow } from './bluesky/sync';
 import { person, type CommsEmbed, type CommsPerson } from './bluesky/parse';
@@ -84,7 +84,14 @@ const unreadFor = (c: Pick<ConversationRow, 'lastInboundAt'>, readAt: number | u
 
 export interface QueueFilter {
   inboxId?: string;
-  status?: 'open' | 'done';
+  /** Only these connected accounts. */
+  sourceIds?: string[];
+  /** Needs You: open items assigned to the viewer, and open direct messages nobody has taken. */
+  needs?: boolean;
+  /** Text search over the preview and the other person's name and handle. */
+  q?: string;
+  /** 'all' (the feed) shows answered items too. */
+  status?: 'open' | 'done' | 'all';
   assigned?: 'me' | 'unassigned';
   companyId?: string;
   kind?: 'dm' | 'public';
@@ -98,7 +105,18 @@ export async function listQueue(viewer: CompanyViewer, filter: QueueFilter = {})
   const inboxes = await workingInboxes(viewer);
   const allowed = filter.inboxId ? inboxes.filter((i) => String(i._id) === filter.inboxId) : inboxes;
   if (!allowed.length) return [];
-  const query: Record<string, unknown> = { organizationId: viewer.organizationId, inboxId: { $in: allowed.map((i) => i._id) }, status: filter.status ?? 'open' };
+  const query: Record<string, unknown> = { organizationId: viewer.organizationId, inboxId: { $in: allowed.map((i) => i._id) } };
+  const and: Record<string, unknown>[] = [];
+  if (filter.status !== 'all') query.status = filter.status ?? 'open';
+  if (filter.needs) and.push(needsYouMatch(viewer.userId));
+  const sourceIds = (filter.sourceIds ?? []).map(oid).filter((id): id is Types.ObjectId => Boolean(id));
+  if (filter.sourceIds?.length) query.sourceId = { $in: sourceIds };
+  const q = filter.q?.trim().slice(0, 100);
+  if (q) {
+    const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    and.push({ $or: [{ preview: pattern }, { 'contact.handle': pattern }, { 'contact.displayName': pattern }] });
+  }
+  if (and.length) query.$and = and;
   if (filter.assigned === 'me') query.assigneeUserId = new Types.ObjectId(viewer.userId);
   if (filter.assigned === 'unassigned') query.assigneeUserId = null;
   if (filter.companyId && oid(filter.companyId)) query.companyId = oid(filter.companyId);

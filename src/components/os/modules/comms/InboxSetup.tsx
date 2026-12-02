@@ -37,32 +37,36 @@ export default function InboxSetup({ data, onChanged }: { data: InboxesResponse;
     const manageable = [...data.inboxes.filter((i) => i.canManage), ...data.administered];
 
     return (
-        <div className="flex-1 overflow-y-auto p-4 space-y-6 text-[13px]">
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-8 text-sm max-w-3xl">
+            <header>
+                <h2 className="text-base font-semibold leading-tight">Setup</h2>
+                <p className="text-xs text-text-secondary mt-0.5">Inboxes, the accounts in them, and who works in each. Email accounts are connected in Mail.</p>
+            </header>
             {error ? <p className="text-xs text-amber-400" role="alert">{error}</p> : null}
 
             <section className="space-y-2">
-                <h3 className="text-sm font-semibold">New inbox</h3>
+                <h3 className="text-sm font-semibold text-text-primary">New inbox</h3>
                 <p className="text-xs text-text-secondary">A Personal inbox is yours alone. A Team inbox is shared: once an administrator makes one, everyone who works on its company can add it to their Comms.</p>
                 <div className="flex flex-wrap gap-2 items-center">
-                    <select aria-label="Inbox type" value={kind} onChange={(e) => setKind(e.target.value as 'personal' | 'team')} className="h-8 px-1 rounded border border-border bg-background-elevated">
+                    <select aria-label="Inbox type" value={kind} onChange={(e) => setKind(e.target.value as 'personal' | 'team')} className="h-9 px-2 rounded-md border border-border bg-background-elevated">
                         <option value="personal">Personal</option>
                         {data.canCreateTeam ? <option value="team">Team</option> : null}
                     </select>
-                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'team' ? 'e.g. Playbound community' : 'e.g. My Bluesky'} aria-label="Inbox name" className="h-8 px-2 rounded border border-border bg-background-elevated flex-1 min-w-40" />
+                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'team' ? 'e.g. Playbound community' : 'e.g. My Bluesky'} aria-label="Inbox name" className="h-9 px-3 rounded-md border border-border bg-background-elevated flex-1 min-w-40" />
                     {kind === 'team' ? (
-                        <select aria-label="Company" value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="h-8 px-1 rounded border border-border bg-background-elevated">
+                        <select aria-label="Company" value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="h-9 px-2 rounded-md border border-border bg-background-elevated">
                             <option value="">Whole organization</option>
                             {data.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                         </select>
                     ) : null}
-                    <button type="button" disabled={busy || !name.trim()} onClick={() => void create()} className="h-8 px-3 rounded bg-primary text-white disabled:opacity-50">Create</button>
+                    <button type="button" disabled={busy || !name.trim()} onClick={() => void create()} className="h-9 px-4 rounded-md bg-primary text-white font-medium disabled:opacity-50">Create</button>
                 </div>
-                {!data.canCreateTeam ? <p className="text-[11px] text-text-secondary">Team inboxes are created by administrators.</p> : null}
+                {!data.canCreateTeam ? <p className="text-xs text-text-secondary">Team inboxes are created by administrators.</p> : null}
             </section>
 
             {data.available.length ? (
                 <section className="space-y-2">
-                    <h3 className="text-sm font-semibold">Team inboxes you can add</h3>
+                    <h3 className="text-sm font-semibold text-text-primary">Team inboxes you can add</h3>
                     <ul className="space-y-1">
                         {data.available.map((a) => (
                             <li key={a.id} className="flex items-center gap-2">
@@ -94,7 +98,7 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
         <section className="rounded border border-border p-3 space-y-3">
             <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold flex-1">
-                    {inbox.name} <span className="text-[11px] font-normal text-text-secondary">{inbox.kind === 'personal' ? 'Personal' : 'Team'}{inbox.companyName ? ` · ${inbox.companyName}` : ''}{inbox.myRole ? '' : ' · you manage it but are not a member'}</span>
+                    {inbox.name} <span className="text-xs font-normal text-text-secondary">{inbox.kind === 'personal' ? 'Personal' : 'Team'}{inbox.companyName ? ` · ${inbox.companyName}` : ''}{inbox.myRole ? '' : ' · you manage it but are not a member'}</span>
                 </h3>
                 {inbox.kind === 'team' && !inbox.myRole ? <button type="button" disabled={busy} onClick={() => void run(() => patch(base, { action: 'join' }))} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Join</button> : null}
                 {inbox.kind === 'team' && inbox.myRole ? <button type="button" disabled={busy} onClick={() => void run(() => patch(base, { action: 'leave' }))} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Leave</button> : null}
@@ -131,16 +135,16 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
                 )}
                 {free.length ? (
                     <div className="flex gap-2 items-center">
-                        <select aria-label="Account to add" value={connectionId} onChange={(e) => setConnectionId(e.target.value)} className="h-7 px-1 rounded border border-border bg-background-elevated text-xs flex-1">
+                        <select aria-label="Account to add" value={connectionId} onChange={(e) => setConnectionId(e.target.value)} className="h-7 px-1 rounded-md border border-border bg-background-elevated text-xs flex-1">
                             <option value="">Add a Bluesky account…</option>
                             {free.map((c) => <option key={c.connectionId} value={c.connectionId}>{c.label}{c.companyName ? ` (${c.companyName})` : ''}</option>)}
                         </select>
                         <button type="button" disabled={busy || !connectionId} onClick={() => void run(async () => { const r = await post(`${base}/sources`, { connectionId }); if (r.ok) setConnectionId(''); return r; })} className="h-7 px-2 rounded bg-primary text-white text-xs disabled:opacity-50">Add</button>
                     </div>
                 ) : data.connectable.length ? (
-                    <p className="text-[11px] text-text-secondary">Every connected Bluesky account{inbox.companyId ? ' for this company' : ''} is already in an inbox.</p>
+                    <p className="text-xs text-text-secondary">Every connected Bluesky account{inbox.companyId ? ' for this company' : ''} is already in an inbox.</p>
                 ) : (
-                    <p className="text-[11px] text-text-secondary">Connect Bluesky in a company’s integrations first (handle and app password).</p>
+                    <p className="text-xs text-text-secondary">Connect Bluesky in a company’s integrations first (handle and app password).</p>
                 )}
             </div>
 
@@ -152,7 +156,7 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
                             {inbox.members.map((m) => (
                                 <li key={m.userId} className="flex items-center gap-2 text-xs">
                                     <span className="flex-1">{m.name}{m.userId === data.me ? ' (you)' : ''}</span>
-                                    <select aria-label={`${m.name}'s role`} value={m.role} disabled={busy} onChange={(e) => void run(() => patch(base, { action: 'set_role', userId: m.userId, role: e.target.value }))} className="h-6 px-1 rounded border border-border bg-background-elevated">
+                                    <select aria-label={`${m.name}'s role`} value={m.role} disabled={busy} onChange={(e) => void run(() => patch(base, { action: 'set_role', userId: m.userId, role: e.target.value }))} className="h-6 px-1 rounded-md border border-border bg-background-elevated">
                                         <option value="lead">Lead</option>
                                         <option value="member">Member</option>
                                     </select>
@@ -163,7 +167,7 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
                     ) : (
                         <p className="text-xs text-text-secondary">Nobody has added this inbox yet.</p>
                     )}
-                    <p className="text-[11px] text-text-secondary">People add this inbox themselves from Setup{inbox.companyName ? ` when they work on ${inbox.companyName}` : ''}.</p>
+                    <p className="text-xs text-text-secondary">People add this inbox themselves from Setup{inbox.companyName ? ` when they work on ${inbox.companyName}` : ''}.</p>
                 </div>
             ) : null}
         </section>

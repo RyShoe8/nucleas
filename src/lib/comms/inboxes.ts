@@ -27,6 +27,8 @@ export interface SourceView {
   lastSyncOk: boolean | null;
   lastSyncError: string | null;
   needsReauth: boolean;
+  /** Open items from this account, in inboxes the viewer works in. */
+  open: number;
 }
 
 export interface InboxView {
@@ -63,7 +65,7 @@ export async function workingInboxes(viewer: CompanyViewer): Promise<InboxRow[]>
     .lean<InboxRow[]>();
 }
 
-function sourceView(s: SourceRow): SourceView {
+function sourceView(s: SourceRow): Omit<SourceView, 'open'> {
   return {
     id: String(s._id),
     channel: s.channel,
@@ -80,6 +82,11 @@ function sourceView(s: SourceRow): SourceView {
 }
 
 /** Everything the Comms window needs to show inboxes and set them up. */
+/** What lands in someone's Needs You: open items assigned to them, and open direct messages nobody has taken. */
+export function needsYouMatch(userId: string): Record<string, unknown> {
+  return { status: 'open', $or: [{ assigneeUserId: new Types.ObjectId(userId) }, { assigneeUserId: null, kind: 'dm' }] };
+}
+
 export async function listInboxes(viewer: CompanyViewer): Promise<{
   inboxes: InboxView[];
   available: { id: string; name: string; companyName: string | null }[];
@@ -88,6 +95,8 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
   canCreateTeam: boolean;
   companies: { id: string; name: string }[];
   me: string;
+  /** How many items are in the viewer's Needs You. */
+  needsYou: number;
 }> {
   const companies = await listCompanyProfiles(viewer);
   const companyName = new Map(companies.map((c) => [c.id, c.name]));
@@ -99,16 +108,23 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
   const shown = [...mine, ...administered];
 
   const ids = shown.map((i) => i._id);
-  const [sources, openCounts, users] = await Promise.all([
+  const working = { organizationId: viewer.organizationId, inboxId: { $in: mine.map((i) => i._id) } };
+  const [sources, openCounts, users, needsYou] = await Promise.all([
     CommsSource.find({ organizationId: viewer.organizationId, inboxId: { $in: ids } }).lean<SourceRow[]>(),
-    CommsConversation.aggregate<{ _id: Types.ObjectId; n: number }>([
-      { $match: { organizationId: viewer.organizationId, inboxId: { $in: mine.map((i) => i._id) }, status: 'open' } },
-      { $group: { _id: '$inboxId', n: { $sum: 1 } } },
+    CommsConversation.aggregate<{ _id: { inbox: Types.ObjectId; source: Types.ObjectId }; n: number }>([
+      { $match: { ...working, status: 'open' } },
+      { $group: { _id: { inbox: '$inboxId', source: '$sourceId' }, n: { $sum: 1 } } },
     ]),
     User.find({ _id: { $in: shown.flatMap((i) => (i.members ?? []).map((m) => m.userId)) } }).select('name email').lean<{ _id: Types.ObjectId; name?: string; email?: string }[]>(),
+    mine.length ? CommsConversation.countDocuments({ ...working, ...needsYouMatch(viewer.userId) }) : 0,
   ]);
   const userName = new Map(users.map((u) => [String(u._id), u.name || u.email || 'Someone']));
-  const open = new Map(openCounts.map((c) => [String(c._id), c.n]));
+  const open = new Map<string, number>();
+  const sourceOpen = new Map<string, number>();
+  for (const c of openCounts) {
+    open.set(String(c._id.inbox), (open.get(String(c._id.inbox)) ?? 0) + c.n);
+    sourceOpen.set(String(c._id.source), c.n);
+  }
 
   const view = (i: InboxRow): InboxView => {
     const role = inboxRole(i, accessViewer(viewer));
@@ -121,7 +137,7 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
       myRole: role,
       canManage: canManage(i, accessViewer(viewer)),
       members: (i.members ?? []).map((m) => ({ userId: String(m.userId), name: userName.get(String(m.userId)) ?? 'Someone', role: m.role })),
-      sources: sources.filter((s) => String(s.inboxId) === String(i._id)).map(sourceView),
+      sources: sources.filter((s) => String(s.inboxId) === String(i._id)).map((s) => ({ ...sourceView(s), open: role ? sourceOpen.get(String(s._id)) ?? 0 : 0 })),
       open: role ? open.get(String(i._id)) ?? 0 : 0,
     };
   };
@@ -138,6 +154,7 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
     canCreateTeam: canCreate('team', accessViewer(viewer)),
     companies: companies.map((c) => ({ id: c.id, name: c.name })),
     me: viewer.userId,
+    needsYou,
   };
 }
 

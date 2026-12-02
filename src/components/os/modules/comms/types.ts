@@ -1,4 +1,7 @@
+import type { ThreadSummary } from '../mail/types';
+
 export { api, post, shortDate } from '../mail/types';
+export type { Account as MailAccount, ThreadSummary } from '../mail/types';
 
 export interface Person { id: string; handle: string; displayName: string; avatar: string }
 export interface Embed {
@@ -20,6 +23,7 @@ export interface Source {
     lastSyncOk: boolean | null;
     lastSyncError: string | null;
     needsReauth: boolean;
+    open: number;
 }
 
 export interface Inbox {
@@ -43,6 +47,7 @@ export interface InboxesResponse {
     canCreateTeam: boolean;
     companies: { id: string; name: string }[];
     me: string;
+    needsYou: number;
 }
 
 export interface QueueItem {
@@ -109,3 +114,19 @@ export function newSendKey(): string {
     if (c?.randomUUID) return c.randomUUID();
     return `k${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
 }
+
+/** Where the left sidebar points. */
+export type Place =
+    | { kind: 'needs' }
+    | { kind: 'feed' }
+    | { kind: 'email'; accountId?: string }
+    | { kind: 'social'; sourceId?: string }
+    | { kind: 'posts' }
+    | { kind: 'setup' };
+
+/** One row in a list: a social conversation or an email thread. */
+export type FeedEntry =
+    | { type: 'social'; key: string; date: string; unread: boolean; item: QueueItem }
+    | { type: 'email'; key: string; date: string; unread: boolean; thread: ThreadSummary };
+
+export const CHANNEL_LABEL: Record<string, string> = { bluesky: 'Bluesky', facebook_page: 'Facebook', gmail: 'Email' };
