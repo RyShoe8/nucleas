@@ -2,6 +2,8 @@ import 'server-only';
 import { fetchPublic } from '@/lib/publishing/fetchPublic';
 import { extractPageFacts } from '@/lib/publishing/pageFacts';
 import { publicFormControls } from '@/lib/ai/tools/publicFormControls';
+import { browserNavigate } from '@/lib/ai/tools/browserClient';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 
 /**
  * Verifies a link-building recommendation against the real page. A model can write a convincing case for an address
@@ -18,6 +20,10 @@ export interface PageReading {
   description: string;
   text: string;
   controls?: ReturnType<typeof publicFormControls>;
+  /** Same-site links that look like the way to submit a listing ("Add your listing", /submit). */
+  submitLinks?: string[];
+  /** True when the text came from the browser worker after JavaScript ran. */
+  rendered?: boolean;
 }
 
 export type ReadResult = { ok: true; page: PageReading } | { ok: false; status: number | null; reason: string };
@@ -48,14 +54,33 @@ const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: false })
 
 const SOFT_404 = /\b(?:page|article|content)\s+(?:not\s+found|(?:could\s+not|couldn'?t|can'?t)\s+be\s+found|does\s+not\s+exist|doesn'?t\s+exist|no\s+longer\s+(?:available|exists?))\b|\berror\s*404\b|\b404\s*(?:error|not\s+found|-\s*page)/i;
 
-/** Reads one page: redirects followed, not found and soft not-found pages reported as such. */
-export const readPage: ReadPage = async (url) => {
+const SUBMIT_LINK = /\bsubmit\b|\bsubmission|add[\s_-]+(?:your|a|new)[\s_-]+(?:listing|site|website|tool|product|startup|business|resource|link|app|company)|(?:post|list)[\s_-]+(?:your|a)?[\s_-]*(?:product|tool|startup|site|business|listing)|suggest[\s_-]+(?:a|your)[\s_-]+(?:site|tool|resource|link)|get[\s_-]+listed/i;
+const sameSite = (a: string, b: string) => {
+  try { return new URL(a).hostname.replace(/^www\./, '') === new URL(b).hostname.replace(/^www\./, ''); } catch { return false; }
+};
+
+/** Same-site links whose text or address says they lead to the submission page. */
+export function submissionLinks(html: string, pageUrl: string): string[] {
+  const out = new Set<string>();
+  for (const match of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const label = match[2]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    let href: string;
+    try { href = new URL(match[1]!, pageUrl).toString(); } catch { continue; }
+    if (!/^https:/i.test(href) || !sameSite(href, pageUrl) || href.replace(/\/$/, '') === pageUrl.replace(/\/$/, '')) continue;
+    if (SUBMIT_LINK.test(label) || SUBMIT_LINK.test(new URL(href).pathname)) out.add(href);
+    if (out.size >= 3) break;
+  }
+  return [...out];
+}
+
+/** Fetches one page without running JavaScript: redirects followed, not found and soft not-found pages reported as such. */
+export const fetchPage: ReadPage = async (url) => {
   try {
     const res = await fetchPublic(url, { accept: 'text/html,application/xhtml+xml', maxBytes: 1_500_000, timeoutMs: 15_000 });
     if (!/html|xml|text/i.test(res.contentType)) return { ok: false, status: null, reason: `The address is a ${res.contentType || 'non-page'} file, not a web page.` };
     const html = decode(res.bytes);
     const facts = extractPageFacts(html, res.url);
-    const page: PageReading = { url, finalUrl: res.url, title: facts.title, description: facts.description, text: facts.text, controls: publicFormControls(html) };
+    const page: PageReading = { url, finalUrl: res.url, title: facts.title, description: facts.description, text: facts.text, controls: publicFormControls(html), submitLinks: submissionLinks(html, res.url) };
     if (page.text.length < 1500 && SOFT_404.test(`${page.title} ${page.text}`)) return { ok: false, status: 404, reason: 'The page loads but says it was not found.' };
     return { ok: true, page };
   } catch (error) {
@@ -65,6 +90,33 @@ export const readPage: ReadPage = async (url) => {
     if (/invalid url|only https|not allowed|private network/i.test(message)) return { ok: false, status: 0, reason: 'The address is not a public HTTPS page.' };
     return { ok: false, status: null, reason: 'The page could not be reached.' };
   }
+};
+
+/** Reads a page in the browser worker, after its JavaScript runs. Many directories build their forms that way. */
+export const renderPage: ReadPage = async (url) => {
+  try {
+    const page = await browserNavigate(url);
+    if (!page.plainText.trim()) return { ok: false, status: null, reason: 'The rendered page had no text.' };
+    return { ok: true, page: { url, finalUrl: page.url, title: page.title ?? '', description: '', text: page.plainText, rendered: true,
+      submitLinks: page.links.filter(link => sameSite(link, page.url) && SUBMIT_LINK.test(new URL(link).pathname) && link.replace(/\/$/, '') !== page.url.replace(/\/$/, '')).slice(0, 3) } };
+  } catch {
+    return { ok: false, status: null, reason: 'The page could not be rendered.' };
+  }
+};
+
+/** Below this much text a fetched page is probably built by JavaScript, so it is rendered instead. */
+const THIN_PAGE = 800;
+
+/** Fetches a page, and renders it in the browser worker when the fetch was blocked or came back nearly empty. */
+export const readPage: ReadPage = async (url) => {
+  const fetched = await fetchPage(url);
+  if (fetched.ok ? fetched.page.text.length >= THIN_PAGE : fetched.status === 404 || fetched.status === 410 || fetched.status === 0) return fetched;
+  if (!isBrowserWorkerConfigured()) return fetched;
+  const rendered = await renderPage(url);
+  if (!rendered.ok) return fetched;
+  if (fetched.ok && rendered.page.text.length <= fetched.page.text.length) return fetched;
+  // The fetched HTML still has the form controls the rendered text lacks.
+  return fetched.ok ? { ok: true, page: { ...rendered.page, controls: fetched.page.controls, submitLinks: [...new Set([...(fetched.page.submitLinks ?? []), ...(rendered.page.submitLinks ?? [])])].slice(0, 3) } } : rendered;
 };
 
 const norm = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
@@ -95,9 +147,10 @@ function homeOf(url: string): string | null {
 /** Everything wrong with one recommendation, found by looking at the real page. */
 export async function verifyOpportunity(
   input: { url: string; evidence: string; claimedType: string; company: { name: string; description?: string }; requirements?: string; supportingUrls?: string[]; allowPaid?: boolean },
-  deps: { read?: ReadPage; judge?: Judge } = {}
+  deps: { read?: ReadPage; render?: ReadPage | null; judge?: Judge } = {}
 ): Promise<OpportunityProblems> {
   const read = deps.read ?? readPage;
+  const render = deps.render === undefined ? (isBrowserWorkerConfigured() ? renderPage : null) : deps.render;
   const hard: string[] = [];
   const soft: string[] = [];
   const url = input.url.trim();
@@ -112,14 +165,25 @@ export async function verifyOpportunity(
     return { hard, soft, ...(result.status === 404 || result.status === 410 ? { missing: true } : {}) };
   }
 
-  hard.push(...evidenceProblems(input.evidence, result.page));
+  let page = result.page;
+  let quoteProblems = evidenceProblems(input.evidence, page);
+  // The researcher may have read the page after its JavaScript ran, so a quote missing from the fetched HTML gets one rendered look.
+  if (quoteProblems.length && !page.rendered && render && quotedPassages(input.evidence).length) {
+    const rendered = await render(url);
+    if (rendered.ok && !evidenceProblems(input.evidence, rendered.page).length) {
+      page = { ...rendered.page, controls: page.controls, submitLinks: [...new Set([...(page.submitLinks ?? []), ...(rendered.page.submitLinks ?? [])])].slice(0, 3) };
+      quoteProblems = [];
+    }
+  }
+  hard.push(...quoteProblems);
   if (deps.judge) {
-    const homeUrl = homeOf(result.page.finalUrl);
-    const home = homeUrl && homeUrl !== result.page.finalUrl ? await read(homeUrl) : null;
-    const host = new URL(result.page.finalUrl).hostname.replace(/^www\./, '');
-    const supportingUrls = [...new Set(input.supportingUrls ?? [])].filter(url => { try { const name = new URL(url).hostname.replace(/^www\./, ''); return url !== input.url && (name === host || name.endsWith(`.${host}`)); } catch { return false; } }).slice(0, 3);
+    const homeUrl = homeOf(page.finalUrl);
+    const home = homeUrl && homeUrl !== page.finalUrl ? await read(homeUrl) : null;
+    const host = new URL(page.finalUrl).hostname.replace(/^www\./, '');
+    // The judge also sees the page the "Add your listing" link leads to, not only the page that links there.
+    const supportingUrls = [...new Set([...(page.submitLinks ?? []), ...(input.supportingUrls ?? [])])].filter(url => { try { const name = new URL(url).hostname.replace(/^www\./, ''); return url !== input.url && url !== page.finalUrl && (name === host || name.endsWith(`.${host}`)); } catch { return false; } }).slice(0, 3);
     const supporting = await Promise.all(supportingUrls.map(url => read(url)));
-    const verdict = await deps.judge({ allowPaid: input.allowPaid, company: input.company, page: result.page, home: home?.ok ? { title: home.page.title, description: home.page.description } : null, claimedType: input.claimedType, requirements: input.requirements, supporting: supporting.flatMap(result => result.ok ? [result.page] : []) }).catch(() => null);
+    const verdict = await deps.judge({ allowPaid: input.allowPaid, company: input.company, page, home: home?.ok ? { title: home.page.title, description: home.page.description } : null, claimedType: input.claimedType, requirements: input.requirements, supporting: supporting.flatMap(result => result.ok ? [result.page] : []) }).catch(() => null);
     if (verdict?.verdict === 'fail') hard.push(`Independent page check failed for ${url}: ${verdict.reason}`);
     if (!verdict) soft.push(`Eligibility review did not complete for ${url}; do not recommend it until the submission path is verified.`);
     if (verdict?.verdict === 'unverified') soft.push(`Eligibility is unverified for ${url}: ${verdict.reason}`);
@@ -154,7 +218,7 @@ export function judgePrompt(input: JudgeInput): { system: string; user: string }
       `Page title: ${input.page.title}`,
       `Page description: ${input.page.description}`,
       `Public form controls parsed from the page HTML (no hidden values): ${JSON.stringify(input.page.controls ?? [])}`,
-      ...(input.supporting ?? []).map(page => `Official supporting page: ${page.finalUrl}\n${page.title}\n${page.text.slice(0, 1500)}\n…\n${page.text.slice(-4500)}`),
+      ...(input.supporting ?? []).map(page => `Official supporting page: ${page.finalUrl}\n${page.title}\nPublic form controls: ${JSON.stringify(page.controls ?? [])}\n${page.text.slice(0, 1500)}\n…\n${page.text.slice(-4500)}`),
       `Page text (opening, submission-policy excerpts, ending):\n${[input.page.text.slice(0, 1800), ...relevant, input.page.text.slice(-4500)].join('\n…\n')}`,
     ].join('\n'),
   };
