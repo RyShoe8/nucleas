@@ -25,7 +25,7 @@ export function initialRunLease(owner?: string, now = new Date()) {
  * Atomically gives one executor a run. A second delivery is ignored while the lease is live;
  * an expired executor can be replaced without creating another run or losing its history.
  */
-export async function claimJobRunExecution(runId: string): Promise<{ run: { _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string }; owner: string } | null> {
+export async function claimJobRunExecution(runId: string): Promise<{ run: { _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string }; owner: string } | null> {
   if (!Types.ObjectId.isValid(runId)) return null;
   const now = new Date();
   const owner = `nucleas:${randomUUID()}`;
@@ -33,7 +33,7 @@ export async function claimJobRunExecution(runId: string): Promise<{ run: { _id:
     { _id: new Types.ObjectId(runId), status: 'running', executionStartedAt: { $exists: false } },
     { $set: { leaseOwner: owner, executionStartedAt: now, heartbeatAt: now, leaseExpiresAt: leaseExpiry(now) } },
     { new: true }
-  ).lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string }>();
+  ).lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string }>();
   if (first) return { run: first, owner };
 
   const reclaimed = await JobRun.findOneAndUpdate(
@@ -44,7 +44,7 @@ export async function claimJobRunExecution(runId: string): Promise<{ run: { _id:
       $push: { progress: { $each: ['Recovered an interrupted run'], $slice: -40 } },
     },
     { new: true }
-  ).lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string }>();
+  ).lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string }>();
   return reclaimed ? { run: reclaimed, owner } : null;
 }
 
