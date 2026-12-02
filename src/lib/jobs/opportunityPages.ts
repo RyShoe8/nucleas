@@ -48,9 +48,19 @@ export interface OpportunityProblems {
   hard: string[];
   /** Things Nucleas could not check; a person should look. */
   soft: string[];
+  /** Set when the site blocks automated readers (HTTP 403/429 or a CAPTCHA), so a person must submit it. */
+  blocked?: string;
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+
+/** Bot checks (Cloudflare "Just a moment", reCAPTCHA, hCaptcha). Never bypassed; the listing is handed to a person. */
+// Whole-page interstitials only: a real form that merely includes a reCAPTCHA field is still readable.
+const CHALLENGE = /just a moment\.\.\.|verify(?:ing)? you are (?:a )?human|attention required! \| cloudflare|checking your browser before|performing security verification/i;
+export const CHALLENGE_REASON = 'The page is showing a CAPTCHA or security challenge.';
+export function looksLikeChallenge(title: string, text: string): boolean {
+  return text.length < 1500 && CHALLENGE.test(`${title} ${text.slice(0, 1500)}`);
+}
 
 const SOFT_404 = /\b(?:page|article|content)\s+(?:not\s+found|(?:could\s+not|couldn'?t|can'?t)\s+be\s+found|does\s+not\s+exist|doesn'?t\s+exist|no\s+longer\s+(?:available|exists?))\b|\berror\s*404\b|\b404\s*(?:error|not\s+found|-\s*page)/i;
 
@@ -82,6 +92,7 @@ export const fetchPage: ReadPage = async (url) => {
     const facts = extractPageFacts(html, res.url);
     const page: PageReading = { url, finalUrl: res.url, title: facts.title, description: facts.description, text: facts.text, controls: publicFormControls(html), submitLinks: submissionLinks(html, res.url) };
     if (page.text.length < 1500 && SOFT_404.test(`${page.title} ${page.text}`)) return { ok: false, status: 404, reason: 'The page loads but says it was not found.' };
+    if (looksLikeChallenge(page.title, page.text)) return { ok: false, status: 403, reason: CHALLENGE_REASON };
     return { ok: true, page };
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -97,6 +108,7 @@ export const renderPage: ReadPage = async (url) => {
   try {
     const page = await browserNavigate(url);
     if (!page.plainText.trim()) return { ok: false, status: null, reason: 'The rendered page had no text.' };
+    if (looksLikeChallenge(page.title ?? '', page.plainText)) return { ok: false, status: 403, reason: CHALLENGE_REASON };
     return { ok: true, page: { url, finalUrl: page.url, title: page.title ?? '', description: '', text: page.plainText, rendered: true,
       submitLinks: page.links.filter(link => sameSite(link, page.url) && SUBMIT_LINK.test(new URL(link).pathname) && link.replace(/\/$/, '') !== page.url.replace(/\/$/, '')).slice(0, 3) } };
   } catch {
@@ -162,7 +174,8 @@ export async function verifyOpportunity(
     if (result.status === 404 || result.status === 410 || result.status === 0 || result.status === null && /not a web page/.test(result.reason)) {
       hard.push(`${url} does not exist (${result.reason}) Recommend only a real page you opened with a tool in this run, never an address you expect to exist.`);
     } else soft.push(`${url} could not be opened by Nucleas to verify it (${result.reason.replace(/\.$/, '')}). Check it before acting.`);
-    return { hard, soft, ...(result.status === 404 || result.status === 410 ? { missing: true } : {}) };
+    const blocked = result.status === 403 || result.status === 429 ? result.reason : undefined;
+    return { hard, soft, ...(result.status === 404 || result.status === 410 ? { missing: true } : {}), ...(blocked ? { blocked } : {}) };
   }
 
   let page = result.page;

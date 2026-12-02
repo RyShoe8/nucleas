@@ -61,6 +61,13 @@ export function queueFor(job: JobView): QueueItem[] {
     return items.sort((a, b) => a.since.localeCompare(b.since));
 }
 
+/** What still needs this person: nothing while dismissed, and after a new run only what changed since they dismissed it. */
+export function attentionQueue(job: JobView): QueueItem[] {
+    if (job.attentionDismissed) return [];
+    const at = job.attentionDismissedAt;
+    return at ? queueFor(job).filter((item) => item.since >= at) : queueFor(job);
+}
+
 /** The team member who owns this job. */
 export function memberOf(job: JobView): TeamRole {
     return job.teamRole ?? teamRoleFor(job);

@@ -100,5 +100,8 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   }
   const latestByJob = new Map(latestRuns.map(r => [String(r._id), String(r.run._id)]));
   const attention = await jobAttentionStates(viewer, jobs.map(j => ({ id: String(j._id), latestRunId: latestByJob.get(String(j._id)) })));
-  return items.filter(i => !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  return items.filter(i => {
+    const state = attention.get(i.payload.jobId);
+    return !state?.attentionDismissed && !(state?.attentionDismissedAt && i.since < state.attentionDismissedAt);
+  }).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

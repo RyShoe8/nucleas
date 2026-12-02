@@ -50,6 +50,11 @@ export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string
 async function queueSubmission(jobId: string, opportunityId: string, automatic: boolean, userId?: string): Promise<Result> {
     const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, dismissedAt: { $exists: false } }).lean();
     if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    if ((row.values as Record<string, unknown>)?.submission_mode === 'manual') {
+        const message = String((row.values as Record<string, unknown>).submission_mode_reason ?? 'This site blocks automated browsers. Submit it yourself with the prepared entry.');
+        if (automatic) await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: { submission: { state: 'manual', message, requestedAt: new Date(), finishedAt: new Date() } } });
+        return { ok: false, status: 409, error: message };
+    }
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };
     if (row.submission && (automatic || row.submission.state !== 'manual')) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
@@ -124,6 +129,9 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const uncertain = dispatched && !refused;
         receipt = { status: uncertain ? 'uncertain' : 'manual', url: row.opportunityUrl, message: uncertain ? 'The worker response was interrupted. Check the destination before resubmitting; no automatic retry will occur.' : refused && error.status === 404 ? 'Automatic submission needs a worker update. Nothing was sent. Use the prepared fields below to submit manually.' : error instanceof Error ? error.message.slice(0, 1000) : 'This opportunity needs manual submission.' };
     }
+    // A site that answered with a CAPTCHA or 403 will do it again: its other open listings for this company go to manual too.
+    const blockedBy = receipt.status === 'manual' ? [receipt.message, ...(receipt.stop?.reasons ?? [])].find(reason => /captcha|security challenge|HTTP 403|returned 403/i.test(reason ?? '')) : undefined;
+    if (blockedBy) await markSiteManual(row.organizationId, row.companyId, row.opportunityUrl, blockedBy);
     const savedContact = submissionContactSchema.safeParse(row.submission?.contact);
     if (savedContact.success) receipt.submissionContact = savedContact.data;
     const submitted = receipt.status === 'submitted';
@@ -157,4 +165,13 @@ export async function processLinkSubmissions(limit = 2): Promise<number> {
     const failed = outcomes.find(outcome => outcome.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
     return pending.length;
+}
+
+/** Marks every open listing on this site for this company as one a person submits, so Submit is not offered again. */
+async function markSiteManual(organizationId: Types.ObjectId, companyId: Types.ObjectId, url: string, reason: string): Promise<void> {
+    let host: string;
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
+    const sameSite = new RegExp(`^https?://(?:www\\.)?${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[:/]|$)`, 'i');
+    await LinkOpportunity.updateMany({ organizationId, companyId, opportunityUrl: sameSite, status: { $nin: ['submitted', 'live', 'rejected', 'nonexistent'] } },
+        { $set: { 'values.submission_mode': 'manual', 'values.submission_mode_reason': `Submit this one yourself: ${reason.slice(0, 300)}` } });
 }

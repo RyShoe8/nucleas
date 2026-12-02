@@ -221,6 +221,8 @@ it('dismisses only my attention until a new run without changing results, schedu
  await setJobAttention(owner,String(job._id),String(run._id));
  const newer=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'failed',startedAt:new Date()});
  expect((await attentionFor(owner)).some(i=>i.id===`run:${newer._id}`)).toBe(true);
+ // The review dismissed before the new run stays hidden; only the new run's item comes back.
+ expect((await attentionFor(owner)).some(i=>i.id===`run:${run._id}`)).toBe(false);
  expect(await setJobAttention(owner,String(job._id),String(run._id))).toMatchObject({ok:false,status:409});
  mocks.companies.mockResolvedValue([]);
  expect(await setJobAttention(owner,String(job._id),String(newer._id))).toMatchObject({ok:false,status:404});

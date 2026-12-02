@@ -124,3 +124,16 @@ describe('finding and reading the real submission page', () => {
     expect(seen).toEqual([form]);
   });
 });
+
+describe('sites that block automated readers', () => {
+  it('recognizes whole-page bot checks but not a form that merely has a CAPTCHA field', async () => {
+    const { looksLikeChallenge } = await import('./opportunityPages');
+    expect(looksLikeChallenge('Just a moment...', 'Checking your browser before accessing sourceforge.net.')).toBe(true);
+    expect(looksLikeChallenge('Submit your tool', 'Name Website Description Please complete the reCAPTCHA below before you submit.')).toBe(false);
+  });
+
+  it('flags a 403 page as one a person must submit', async () => {
+    const out = await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, { read: reads({ [URL1]: { ok: false, status: 403, reason: 'The page is showing a CAPTCHA or security challenge.' } }), render: null });
+    expect(out.blocked).toMatch(/CAPTCHA/);
+  });
+});
