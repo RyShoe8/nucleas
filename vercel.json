@@ -29,6 +29,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/api/cron/comms-sync",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/watches",
       "schedule": "*/15 * * * *"
     },

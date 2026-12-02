@@ -21,6 +21,7 @@ const BuildingModule = dynamic(() => import('./BuildingModule'));
 const JobsModule = dynamic(() => import('./JobsModule'));
 const ToolsModule = dynamic(() => import('./ToolsModule'));
 const MailModule = dynamic(() => import('./MailModule'));
+const CommsModule = dynamic(() => import('./CommsModule'));
 const BrandVoiceModule = dynamic(() => import('./BrandVoiceModule'));
 const ContentModule = dynamic(() => import('./ContentModule'));
 const AnimationModule = dynamic(() => import('./AnimationModule'));
@@ -197,6 +198,17 @@ export function registerOsModules(): void {
             canPopout: true,
             permissions: 'manager',
             render: () => createElement(MailModule),
+        },
+        {
+            // Social replies, mentions and DMs. Anyone can open it: what they see is decided per inbox.
+            id: 'comms',
+            title: 'Comms',
+            icon: '💬',
+            defaultSize: { width: 1160, height: 740 },
+            minSize: { width: 640, height: 400 },
+            canPopout: true,
+            permissions: 'member',
+            render: () => createElement(CommsModule),
         },
         {
             id: 'brand-voice',
