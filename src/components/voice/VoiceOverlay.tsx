@@ -13,23 +13,24 @@ export function VoiceButton({ inline = false }: { inline?: boolean }) {
             type="button"
             onClick={voice.state === 'listening' ? voice.stopListening : voice.startListening}
             disabled={voice.state === 'processing' || voice.state === 'confirming'}
-            className={`${inline ? 'inline-flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 self-end rounded-md' : 'hidden md:flex fixed bottom-20 md:bottom-6 right-6 z-[90] p-4 rounded-full shadow-2xl scale-110'} transition-colors items-center justify-center ${voice.state === 'listening'
+            className={`${inline ? 'inline-flex h-11 w-11 sm:h-10 sm:w-10 shrink-0 self-center rounded-full shadow-md' : 'hidden md:flex fixed bottom-20 md:bottom-6 right-6 z-[90] p-4 rounded-full shadow-2xl scale-110'} transition-colors items-center justify-center ${voice.state === 'listening'
                 ? 'bg-red-500 text-white animate-pulse ring-4 ring-red-500/20'
                 : voice.state === 'processing'
                     ? 'bg-yellow-500 text-white'
                     : voice.state === 'confirming'
                         ? 'bg-amber-600 text-white ring-4 ring-amber-500/25'
-                        : 'bg-primary text-white hover:bg-primary-hover'
+                        : 'bg-primary text-[var(--nucleas-ink)] hover:bg-primary-hover'
                 }`}
             aria-label={voice.state === 'listening' ? 'Finish speaking' : 'Talk to Nucleas'}
             data-tour="voice-button"
             title="Ask a question, open a workspace, or describe work"
         >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            {/* Dark ink on the light mint primary: a white icon there was nearly invisible. */}
+            <svg className="h-[22px] w-[22px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
                 <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    strokeWidth={2}
+                    strokeWidth={2.25}
                     d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4M12 15a3 3 0 003-3V5a3 3 0 00-6 0v7a3 3 0 003 3z"
                 />
             </svg>

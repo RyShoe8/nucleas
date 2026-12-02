@@ -20,7 +20,22 @@ import type { WorkDraft } from '@/lib/work/drafts';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 
 type Focus = { id: string; runId?: string; deliveryId?: string; opportunityId?: string };
-export default function WorkModule({ payload, embedded = false }: Partial<ModuleRenderContext> & { embedded?: boolean }) {
+/** The Work window lists every company. A link to one job or responsibility opens it there, so Back returns to all work
+ *  rather than to a list narrowed to that item's company. Company windows embed Work with their own scope. */
+function workWindowPayload(payload: Record<string, string> | undefined) {
+    if (!payload?.jobId && !payload?.responsibilityId) return payload;
+    const { companyId: _companyId, companyName: _companyName, role: _role, assignedMemberId: _member, ownerKind: _ownerKind, ...item } = payload;
+    return item;
+}
+/** Needs-you and activity links that point at Work content open in place instead of in another window. */
+function workItemIn(moduleId: string, payload: Record<string, string> = {}): Focus | { responsibilityId: string } | null {
+    const isWork = moduleId === 'work' || (moduleId === 'company' && payload.section === 'work');
+    if (!isWork) return null;
+    if (payload.jobId) return { id: payload.jobId, runId: payload.runId, deliveryId: payload.deliveryId, opportunityId: payload.opportunityId };
+    return payload.responsibilityId ? { responsibilityId: payload.responsibilityId } : null;
+}
+export default function WorkModule({ payload: requested, embedded = false }: Partial<ModuleRenderContext> & { embedded?: boolean }) {
+    const payload = embedded ? requested : workWindowPayload(requested);
     return <WorkspaceNavigation companyId={payload?.companyId} companyName={payload?.companyName}><WorkContent key={payload?.companyId ?? 'all'} payload={payload} embedded={embedded} /></WorkspaceNavigation>;
 }
 function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, 'payload'> & { embedded: boolean }) {
@@ -43,12 +58,18 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
     const [previousRoute, setPreviousRoute] = useState(routeKey);
     if (previousRoute !== routeKey) {
         setPreviousRoute(routeKey);
-        if(payload?.view) setView(payload.view);
+        setView(payload?.view ?? (initial || payload?.responsibilityId ? view : 'active'));
         setResponsibilityId(payload?.responsibilityId);
         if (initial) openJob(initial);
         else if (payload?.responsibilityId) openResponsibility(payload.responsibilityId);
         else { setSelected(undefined); setCreating(payload?.create === '1'); }
     }
+    const openTarget = (moduleId: string, target?: Record<string, string>) => {
+        const item = workItemIn(moduleId, target);
+        if (!item) wm.open(moduleId, target ? { payload: target } : undefined);
+        else if ('responsibilityId' in item) openResponsibility(item.responsibilityId);
+        else openJob(item);
+    };
     const back = () => { if (selected && responsibilityId) setSelected(undefined); else { setSelected(undefined); setResponsibilityId(undefined); } setRevision(n => n + 1); };
     useEffect(() => {
         if (!creating || !payload?.draftTurnId) return;
@@ -65,18 +86,14 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
     const rows = [
         ...(jobs ?? []).filter(j => !j.responsibilityId && memberMatches(j.assignedMemberId, teamRoleFor(j))).map(j => ({ key: 'job:' + j.id, companyId: j.companyId, company: j.companyName, title: j.design?.title ?? j.request, detail: `${j.ownerName ?? TEAM[teamRoleFor(j)].name} · ${j.design?.schedule.kind === 'once' ? 'One-off' : scheduleLabel(j.design?.schedule)}`, state: j.attentionDismissed ? 'Dismissed until next run' : workState(j).label, needs: !j.attentionDismissed && (queueFor(j).length > 0 || workState(j).tone === 'attention'), closed: ['done', 'archived', 'rejected'].includes(j.status), completed: j.status === 'done', open: () => openJob({ id: j.id }) })),
         ...responsibilities.rows.filter(r => memberMatches(r.agreement.assignedMemberId, r.agreement.role)).map(r => ({ key: 'responsibility:' + r.id, companyId: r.companyId, company: r.companyName, title: r.agreement.outcome, detail: `${TEAM[r.agreement.role].name} · Ongoing · ${r.targets.filter(t => t.status === 'current').length}/${r.targets.length} pages meet the standard`, state: r.error ? 'Blocked' : r.status === 'proposed' ? 'Confirm approach' : r.targets.some(t => t.status === 'review') ? 'Needs review' : r.status === 'active' ? 'Work enabled' : r.status === 'monitoring' ? 'Monitoring' : r.status, needs: responsibilityNeedsYou(r), closed: r.status === 'archived', completed: false, open: () => openResponsibility(r.id) })),
-        ...(activity?.items ?? []).filter(i => (!payload?.companyId || i.companyId === payload.companyId) && memberMatches(i.assignedMemberId, i.teamRole ?? '') && !(i.kind === 'overview' && jobs?.some(j => j.id === i.open.payload?.jobId))).map(i => ({ key: 'activity:' + i.id, companyId: i.companyId ?? 'organization', company: i.companyName ?? 'Organization', title: i.title, detail: i.detail, state: i.status, needs: ['you', 'failed'].includes(i.group), closed: !['you', 'failed', 'working', 'set'].includes(i.group), completed: false, open: () => wm.open(i.open.window, { payload: i.open.payload }) })),
+        ...(activity?.items ?? []).filter(i => (!payload?.companyId || i.companyId === payload.companyId) && memberMatches(i.assignedMemberId, i.teamRole ?? '') && !(i.kind === 'overview' && jobs?.some(j => j.id === i.open.payload?.jobId))).map(i => ({ key: 'activity:' + i.id, companyId: i.companyId ?? 'organization', company: i.companyName ?? 'Organization', title: i.title, detail: i.detail, state: i.status, needs: ['you', 'failed'].includes(i.group), closed: !['you', 'failed', 'working', 'set'].includes(i.group), completed: false, open: () => openTarget(i.open.window, i.open.payload) })),
     ].filter(r => matches(`${r.title} ${r.company} ${r.detail}`) && (view === 'history' || !r.closed || r.completed) && (view !== 'review' || r.needs));
     const companies = [...new Set(rows.map(r => r.companyId))].map(id => ({ id, name: rows.find(r => r.companyId === id)!.company, rows: rows.filter(r => r.companyId === id).sort((a,b) => Number(b.needs) - Number(a.needs)) })).sort((a,b) => Number(b.rows.some(r => r.needs)) - Number(a.rows.some(r => r.needs)) || a.name.localeCompare(b.name));
     return <div className={embedded ? "min-w-0" : "h-full min-h-0"}>
         <RetainedSection active={listVisible}><div className={`${embedded ? "" : "h-full overflow-y-auto"} p-4 sm:p-5 space-y-5`}>
             <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">{payload?.companyName ? `${payload.companyName} · Work` : 'Work'}</h2><p className="text-sm text-text-secondary">Outcomes, owners, and your next decision.</p></div>{canManage && <button className="ui-button-primary" onClick={() => setCreating(true)}>Give work</button>}</header>
             <div className="flex flex-wrap gap-2"><input className="ui-control min-w-0 flex-1" aria-label="Find work" placeholder="Find work…" value={query} onChange={e => setQuery(e.target.value)} /><select className="ui-control" aria-label="Work view" value={view} onChange={e => { setView(e.target.value); setJobs(null); }}><option value="active">Current & recent</option><option value="review">Needs me</option><option value="history">All work & history</option></select></div>
-            {view === 'review' ? <NeedsMe companyId={payload?.companyId} query={query} role={payload?.role} assignedMemberId={payload?.assignedMemberId} onOpen={item=>{
-                if(item.moduleId==='work'&&item.payload.jobId)openJob({id:item.payload.jobId,runId:item.payload.runId,deliveryId:item.payload.deliveryId,opportunityId:item.payload.opportunityId});
-                else if(item.moduleId==='work'&&item.payload.responsibilityId)openResponsibility(item.payload.responsibilityId);
-                else wm.open(item.moduleId,{payload:item.payload});
-            }}/> : <>            {(error || responsibilities.error || activity?.error) && <p role="alert" className="text-amber-300">{error || responsibilities.error || activity?.error}</p>}
+            {view === 'review' ? <NeedsMe companyId={payload?.companyId} query={query} role={payload?.role} assignedMemberId={payload?.assignedMemberId} onOpen={item => openTarget(item.moduleId, item.payload)}/> : <>            {(error || responsibilities.error || activity?.error) && <p role="alert" className="text-amber-300">{error || responsibilities.error || activity?.error}</p>}
             {!jobs && !error && <p>Loading work…</p>}{jobs && jobs.length >= 200 && <p className="text-sm text-amber-300">Showing the latest 200 assignments. Open a company to narrow the scope.</p>}
             {companies.map(c => <details key={c.id} open={Boolean(payload?.companyId || c.rows.some(r => r.needs))} className="rounded-xl border border-border"><summary className="cursor-pointer p-4 font-medium">{c.name} <span className="text-sm font-normal text-text-secondary">· {c.rows.filter(r => !r.closed).length} active{c.rows.some(r => r.needs) ? ` · ${c.rows.filter(r => r.needs).length} need you` : ''}</span></summary><ul className="divide-y divide-border border-t border-border">{c.rows.map(r => <li key={r.key}><button className="flex w-full flex-wrap items-center gap-3 p-4 text-left hover:bg-background-card" onClick={r.open}><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{r.title}</strong><span className="text-xs text-text-secondary">{r.detail}</span></span><span className={`text-sm ${r.needs ? 'text-primary' : 'text-text-secondary'}`}>{r.state} →</span></button></li>)}</ul></details>)}
             {jobs && !companies.length && !error && <p className="text-sm text-text-secondary">{view === 'review' ? 'Nothing needs your decision in this view.' : 'No work matches this view.'}</p>}
