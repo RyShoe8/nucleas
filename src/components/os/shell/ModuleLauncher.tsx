@@ -8,8 +8,8 @@ import { setAssistantFocus } from '@/lib/os/assistantFocus';
 import styles from './DesktopShell.module.css';
 
 const order = ['office', 'companies', 'work', 'attention', 'tools', 'mail', 'comms', 'settings'];
-const descriptions: Record<string, string> = { office: 'Your shared office', companies: 'Performance, people & context', work: 'Outcomes & responsibilities', attention: 'Decisions assigned to you', tools: 'Capture & record', mail: 'Conversations', settings: 'Engine & budgets' };
-const icons: Record<string, string> = { team: '◈', today: '◷', companies: '▦', work: '▤', growth: '↗', mail: '✉', agenda: '▤', settings: '⚙' };
+const descriptions: Record<string, string> = { office: 'Your shared office', companies: 'Performance, people & context', work: 'Outcomes & responsibilities', attention: 'Decisions assigned to you', tools: 'Capture & record', mail: 'Conversations', comms: 'Social replies & DMs', settings: 'Engine & budgets' };
+const icons: Record<string, string> = { team: '◈', today: '◷', companies: '▦', work: '▤', growth: '↗', mail: '✉', comms: '💬', agenda: '▤', settings: '⚙' };
 
 export function AppLauncherPanel({ onOpen }: { onOpen?: () => void }) {
     const modules = useModuleRegistry();
