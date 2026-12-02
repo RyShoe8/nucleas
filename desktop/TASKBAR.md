@@ -1,6 +1,6 @@
 # Windows taskbar bar
 
-The installed desktop app enables a small local bar on Windows 10/11 x64/ARM64 (the current installer targets x64). Left to right: Office, an Ask field, and minimized Nucleas windows. It occupies measured unused taskbar space, with a native overflow menu when the window buttons do not fit. Very narrow or vertical taskbars show an Ask button instead of the text field. Right-click the Nucleas tray icon to disable the bar or retry a failed attachment. Office also displays connection status and a retry button.
+The taskbar bar is **off by default** (opt-in from the tray: "Show Nucleas in the taskbar (experimental)"). It hooks into Explorer and polls it from the Electron main process, and on at least one PC that froze Nucleas and Explorer together. When turned on, the installed desktop app enables a small local bar on Windows 10/11 x64/ARM64 (the current installer targets x64). Left to right: Office, an Ask field, and minimized Nucleas windows. It occupies measured unused taskbar space, with a native overflow menu when the window buttons do not fit. Very narrow or vertical taskbars show an Ask button instead of the text field. Right-click the Nucleas tray icon to disable the bar or retry a failed attachment. Office also displays connection status and a retry button.
 
 ## Implementation
 
