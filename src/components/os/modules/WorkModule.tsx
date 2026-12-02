@@ -49,6 +49,15 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
     const [visitedJobs, setVisitedJobs] = useState<Focus[]>(initial ? [initial] : []), [visitedResponsibilities, setVisitedResponsibilities] = useState<string[]>(payload?.responsibilityId ? [payload.responsibilityId] : []);
     const [revision, setRevision] = useState(0), [createSession, setCreateSession] = useState(0), [draft, setDraft] = useState<WorkDraft>();
     const listVisible = !selected && !responsibilityId && !creating;
+    // Work changed while it is open leaves Needs me at once; the next list fetch decides if it comes back.
+    const [changedAt, setChangedAt] = useState<Record<string, number>>({});
+    const openKey = selected ? 'job:' + selected.id : responsibilityId ? 'responsibility:' + responsibilityId : '';
+    useEffect(() => {
+        if (!openKey) return;
+        const mark = () => setChangedAt(old => ({ ...old, [openKey]: Date.now() }));
+        window.addEventListener('nucleas:jobs-changed', mark);
+        return () => window.removeEventListener('nucleas:jobs-changed', mark);
+    }, [openKey]);
     const activity = useActivity(revision, listVisible && view !== 'review');
     const responsibilities = useResponsibilities(payload?.companyId, view === 'history', revision, listVisible && view !== 'review');
     const keyOf = (f: Focus) => [f.id, f.runId, f.deliveryId, f.opportunityId].join(':');
@@ -93,7 +102,7 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
         <RetainedSection active={listVisible}><div className={`${embedded ? "" : "h-full overflow-y-auto"} p-4 sm:p-5 space-y-5`}>
             <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">{payload?.companyName ? `${payload.companyName} · Work` : 'Work'}</h2><p className="text-sm text-text-secondary">Outcomes, owners, and your next decision.</p></div>{canManage && <button className="ui-button-primary" onClick={() => setCreating(true)}>Give work</button>}</header>
             <div className="flex flex-wrap gap-2"><input className="ui-control min-w-0 flex-1" aria-label="Find work" placeholder="Find work…" value={query} onChange={e => setQuery(e.target.value)} /><select className="ui-control" aria-label="Work view" value={view} onChange={e => { setView(e.target.value); setJobs(null); }}><option value="active">Current & recent</option><option value="review">Needs me</option><option value="history">All work & history</option></select></div>
-            {view === 'review' ? <NeedsMe companyId={payload?.companyId} query={query} role={payload?.role} assignedMemberId={payload?.assignedMemberId} onOpen={item => openTarget(item.moduleId, item.payload)}/> : <>            {(error || responsibilities.error || activity?.error) && <p role="alert" className="text-amber-300">{error || responsibilities.error || activity?.error}</p>}
+            {view === 'review' ? <NeedsMe companyId={payload?.companyId} query={query} changedAt={changedAt} role={payload?.role} assignedMemberId={payload?.assignedMemberId} onOpen={item => openTarget(item.moduleId, item.payload)}/> : <>            {(error || responsibilities.error || activity?.error) && <p role="alert" className="text-amber-300">{error || responsibilities.error || activity?.error}</p>}
             {!jobs && !error && <p>Loading work…</p>}{jobs && jobs.length >= 200 && <p className="text-sm text-amber-300">Showing the latest 200 assignments. Open a company to narrow the scope.</p>}
             {companies.map(c => <details key={c.id} open={Boolean(payload?.companyId || c.rows.some(r => r.needs))} className="rounded-xl border border-border"><summary className="cursor-pointer p-4 font-medium">{c.name} <span className="text-sm font-normal text-text-secondary">· {c.rows.filter(r => !r.closed).length} active{c.rows.some(r => r.needs) ? ` · ${c.rows.filter(r => r.needs).length} need you` : ''}</span></summary><ul className="divide-y divide-border border-t border-border">{c.rows.map(r => <li key={r.key}><button className="flex w-full flex-wrap items-center gap-3 p-4 text-left hover:bg-background-card" onClick={r.open}><span className="min-w-0 flex-1"><strong className="block break-words text-sm">{r.title}</strong><span className="text-xs text-text-secondary">{r.detail}</span></span><span className={`text-sm ${r.needs ? 'text-primary' : 'text-text-secondary'}`}>{r.state} →</span></button></li>)}</ul></details>)}
             {jobs && !companies.length && !error && <p className="text-sm text-text-secondary">{view === 'review' ? 'Nothing needs your decision in this view.' : 'No work matches this view.'}</p>}
