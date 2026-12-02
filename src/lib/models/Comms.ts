@@ -52,8 +52,9 @@ const sourceSchema = new Schema(
     organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true },
     inboxId: { type: Schema.Types.ObjectId, required: true },
     channel: { type: String, enum: COMMS_CHANNELS, required: true },
-    /** The company integration whose credential this source reads with. One inbox per account. */
+    /** Company integration ID, or a source-local identity for a credential connected directly in Comms. */
     connectionId: { type: Schema.Types.ObjectId, required: true },
+    credentialSealed: { type: String, maxlength: 4000, select: false },
     companyId: { type: Schema.Types.ObjectId, default: null },
     /** The account as the platform names it (handle) and its stable id (Bluesky DID). */
     handle: { type: String, maxlength: 300, default: '' },

@@ -13,7 +13,7 @@ afterAll(async () => { await mongoose.disconnect(); await database.stop(); });
 beforeEach(async () => { await Promise.all([MailAccount.deleteMany({}), WatchMailbox.deleteMany({})]); });
 
 describe('submission inbox scope', () => {
-    it('lists shared and company inboxes from both systems without exposing credentials', async () => {
+    it('lists only explicitly shared automation inboxes without exposing personal mail', async () => {
         await MailAccount.create([
             { organizationId, companyId, emailAddress: 'company@example.org', refreshTokenSealed: 'secret-one' },
             { organizationId, emailAddress: 'shared@example.org', refreshTokenSealed: 'secret-two', needsReauth: true },
@@ -25,8 +25,8 @@ describe('submission inbox scope', () => {
             { organizationId: otherOrg, emailAddress: 'other-scanner@example.org', refreshTokenSealed: 'secret-six' },
         ]);
         const list = await submissionInboxes(organizationId, companyId);
-        expect(list.map(item => item.email)).toEqual(['company@example.org', 'scanner@example.org', 'shared@example.org']);
-        expect(list[2].connected).toBe(false);
+        expect(list.map(item => item.email)).toEqual(['scanner@example.org']);
+
         expect(JSON.stringify(list)).not.toMatch(/secret-|refreshToken/);
         for (const inbox of list) expect(Object.keys(inbox).sort()).toEqual([...(inbox.companyId ? ['companyId'] : []), 'connected', 'email', 'id', 'kind', 'label']);
     });
@@ -35,10 +35,10 @@ describe('submission inbox scope', () => {
         const contact = { email: 'LISTINGS@example.org', inboxKind: 'mail', inboxId: String(mail._id) };
         expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false });
         await MailAccount.updateOne({ _id: mail._id }, { $unset: { companyId: '' } });
-        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: true, contact: { email: 'listings@example.org' } });
+        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false, error: expect.stringContaining('Personal Comms') });
         expect(await validateSubmissionContact(otherOrg, companyId, contact)).toMatchObject({ ok: false });
         await MailAccount.updateOne({ _id: mail._id }, { $set: { needsReauth: true } });
-        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false, error: expect.stringContaining('Reconnect') });
+        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false });
         await MailAccount.deleteOne({ _id: mail._id });
         expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false });
         for (const raw of [undefined, { ...contact, email: 'not email' }, { ...contact, inboxId: 'bad-id' }]) expect(await validateSubmissionContact(organizationId, companyId, raw)).toMatchObject({ ok: false });
@@ -49,7 +49,7 @@ describe('submission inbox scope', () => {
         expect(await validateSubmissionContact(organizationId, companyId, contact)).toEqual({ ok: true, contact });
         expect(await validateSubmissionContact(otherOrg, companyId, contact)).toMatchObject({ ok: false });
         await WatchMailbox.updateOne({ _id: watch._id }, { $set: { status: 'needs_reauth' } });
-        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false, error: expect.stringContaining('Reconnect') });
+        expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false });
         await WatchMailbox.collection.updateOne({ _id: watch._id }, { $unset: { status: '' } });
         expect(await validateSubmissionContact(organizationId, companyId, contact)).toMatchObject({ ok: false });
     });

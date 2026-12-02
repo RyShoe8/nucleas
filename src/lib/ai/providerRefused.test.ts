@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { providerRefusedAccount } from './companyChat';
+import { canUseStandIn, providerRefusedAccount } from './companyChat';
 
 const status = (text: string, debugHint = '', costMicros = 0) => ({ requestId: 'r', role: 'status' as const, text, debugHint, costMicros });
 
@@ -18,5 +18,19 @@ describe('when another provider should take over a call', () => {
     expect(providerRefusedAccount(status('Google returned HTTP 402: credits depleted.', 'httpStatus=402', 1200))).toBe(false);
     expect(providerRefusedAccount({ ...status('Google returned HTTP 402: credits depleted.', 'httpStatus=402'), costMicros: null })).toBe(false);
     expect(providerRefusedAccount({ ...status('Monthly quota exceeded.'), failureCategory: 'budget_exhausted' })).toBe(false);
+  });
+});
+
+
+describe('safe timeout recovery', () => {
+  const timeout = { requestId: 't', role: 'status' as const, text: 'Timed out', failureCategory: 'unavailable', debugHint: 'kind=timeout', toolsUsed: [] as string[] };
+  it('requires explicit evidence that no tools ran', () => {
+    expect(canUseStandIn(timeout)).toBe(true);
+    expect(canUseStandIn({ ...timeout, toolsUsed: undefined })).toBe(false);
+    expect(canUseStandIn({ ...timeout, toolsUsed: ['publish_post'] })).toBe(false);
+    expect(canUseStandIn({ ...timeout, failureCategory: 'cancelled' })).toBe(false);
+    expect(canUseStandIn({ ...timeout, failureCategory: 'budget_exhausted' })).toBe(false);
+    expect(canUseStandIn({ ...timeout, debugHint: 'kind=http httpStatus=400' })).toBe(false);
+    expect(canUseStandIn({ ...status('Account refused', 'httpStatus=402'), toolsUsed: ['publish_post'] })).toBe(false);
   });
 });

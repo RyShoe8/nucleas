@@ -1,8 +1,6 @@
 import 'server-only';
 import { Types } from 'mongoose';
-import { MailAccount } from '@/lib/models/Mail';
 import { WatchMailbox } from '@/lib/models/Watch';
-import { apiForAccount } from '@/lib/mail/accounts';
 import { GmailApi, refreshAccessToken } from '@/lib/mail/gmailClient';
 import { parseAddressList, parseGmailMessage, type GmailMessage } from '@/lib/mail/gmailParse';
 import { openSecret } from '@/lib/security/secretBox';
@@ -49,17 +47,11 @@ export async function findAccountVerification(scope: DirectoryAccountScope, cont
     const org = new Types.ObjectId(scope.organizationId), company = new Types.ObjectId(scope.companyId);
     const checked = await validateSubmissionContact(org, company, contact);
     if (!checked.ok || checked.contact.email !== scope.email) throw Error(checked.ok ? 'The submission email changed.' : checked.error);
-    let api: GmailApi;
-    if (contact.inboxKind === 'mail') {
-        const inbox = await MailAccount.findOne({ _id: contact.inboxId, organizationId: org, $or: [{ companyId: company }, { companyId: null }], needsReauth: { $ne: true } }).select('+refreshTokenSealed emailAddress').lean();
-        if (!inbox) throw Error('The submission inbox is no longer connected.');
-        api = await apiForAccount(inbox);
-    } else {
-        const inbox = await WatchMailbox.findOne({ _id: contact.inboxId, organizationId: org, status: 'connected' }).select('+refreshTokenSealed emailAddress').lean();
-        if (!inbox) throw Error('The submission inbox is no longer connected.');
-        const tokens = await refreshAccessToken(openSecret(watchMailboxPurpose(inbox.emailAddress), inbox.refreshTokenSealed), watchGoogleCredentials());
-        api = new GmailApi(tokens.accessToken);
-    }
+    if (contact.inboxKind !== 'watch') throw Error('Use a shared automation inbox for account verification.');
+    const inbox = await WatchMailbox.findOne({ _id: contact.inboxId, organizationId: org, status: 'connected' }).select('+refreshTokenSealed emailAddress').lean();
+    if (!inbox) throw Error('The submission inbox is no longer connected.');
+    const tokens = await refreshAccessToken(openSecret(watchMailboxPurpose(inbox.emailAddress), inbox.refreshTokenSealed), watchGoogleCredentials());
+    const api = new GmailApi(tokens.accessToken);
     const q = `after:${Math.floor(since / 1000)} to:${JSON.stringify(scope.email)} from:${new URL(scope.origin).hostname.replace(/^www\./, '')}`;
     for (let attempt = 0; attempt < 3; attempt++) {
         signal?.throwIfAborted();

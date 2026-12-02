@@ -35,10 +35,10 @@ describe('Comms inbox access', () => {
     expect(canWorkIn(team, admin)).toBe(false);
   });
 
-  it('allows only administrators to create Team inboxes', () => {
+  it('allows teammates to create shared social inboxes, never new private ones', () => {
     expect(canCreate('team', admin)).toBe(true);
-    expect(canCreate('team', outsider)).toBe(false);
-    expect(canCreate('personal', member)).toBe(true);
+    expect(canCreate('team', outsider)).toBe(true);
+    expect(canCreate('personal', member)).toBe(false);
   });
 
   it('offers a Team inbox to people who can see its company, plain Users included', () => {

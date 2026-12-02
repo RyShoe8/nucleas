@@ -534,7 +534,7 @@ async function runAskOrchestratorUncapped(
     const parsedPlan = decoded?.parsed ?? null;
     stages.push({
       stage: 'plan',
-      model: choice.model,
+      model: turn.model ?? choice.model,
       free: choice.free,
       costMicros: addCost(turn),
       note: parsedPlan?.success

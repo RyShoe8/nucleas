@@ -12,7 +12,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
   const body = (await request.json().catch(() => ({}))) as { action?: unknown; name?: unknown; userId?: unknown; role?: unknown };
   const id = (await params).id;
   const result =
-    body.action === 'join' || body.action === 'leave'
+    body.action === 'join' || body.action === 'leave' || body.action === 'share'
       ? await changeInbox(viewer, id, { action: body.action })
       : body.action === 'rename'
         ? await changeInbox(viewer, id, { action: 'rename', name: body.name })

@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ reply: null as string | null, prompts: [] as {
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/models/Mail', () => ({
-  MailAccount: {},
+  MailAccount: { find: () => ({ select: () => ({ lean: async () => [{ _id: new Types.ObjectId() }] }) }) },
   MailMessage: {
     find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: async () => state.rows }) }) }) }),
     updateOne: async (filter: Record<string, unknown>, update: { $set: Record<string, unknown> }) => { state.updates.push({ filter, set: update.$set }); },
@@ -20,7 +20,7 @@ vi.mock('@/lib/ai/companyChat', () => ({
 vi.mock('@/lib/ai/engine/select', () => ({ readEngineSettings: async () => ({ defaultCostLevel: 'low' }), selectModel: async () => ({ primary: { profileId: 'p', model: 'free-model' } }) }));
 vi.mock('@/lib/ai/company/assistantLedger', () => ({ assistantLedgerProjectId: () => new Types.ObjectId() }));
 vi.mock('@/lib/jobs/jobs', () => ({ createJob: vi.fn() }));
-vi.mock('./access', () => ({ canUseMail: () => true, MAIL_FORBIDDEN: 'x' }));
+vi.mock('./access', () => ({ canUseMail: () => true, MAIL_FORBIDDEN: 'x', ownedMailFilter: (viewer: unknown) => viewer }));
 
 import { acceptAiVerdict, aiTriageUncertain, threadForModel } from './ai';
 

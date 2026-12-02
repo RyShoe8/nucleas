@@ -6,7 +6,7 @@ import { IntegrationConnection, IntegrationSecret } from '@/lib/models/Integrati
 import { CommsConversation, CommsInbox, CommsMessage, CommsPost, CommsSource } from '@/lib/models/Comms';
 import { sealSecret } from '@/lib/security/secretBox';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { addSource, changeInbox, createInbox, listInboxes } from './inboxes';
+import { addSource, changeInbox, createInbox, listInboxes, connectBlueskySource } from './inboxes';
 import { getConversation, listQueue, replyToConversation } from './conversations';
 import { syncSource, forgetSession } from './bluesky/sync';
 
@@ -69,8 +69,8 @@ beforeEach(async () => {
 });
 
 describe('Comms inboxes', () => {
-  it('lets only administrators create Team inboxes, which teammates then add themselves', async () => {
-    expect(await createInbox(teammate, { kind: 'team', name: 'Community', companyId })).toMatchObject({ ok: false, status: 403 });
+  it('offers team inboxes to authorized company teammates', async () => {
+
     const created = await createInbox(admin, { kind: 'team', name: 'Community', companyId });
     if (!created.ok) throw new Error(created.error);
     expect((await listInboxes(teammate)).available.map((a) => a.name)).toEqual(['Community']);
@@ -81,15 +81,16 @@ describe('Comms inboxes', () => {
     expect(mine.inboxes.map((i) => [i.name, i.myRole])).toEqual([['Community', 'member']]);
   });
 
-  it('keeps a Personal inbox and its accounts to its owner', async () => {
-    const created = await createInbox(admin, { kind: 'personal', name: 'Mine' });
-    if (!created.ok) throw new Error(created.error);
-    expect(await addSource(admin, created.id, connectionId)).toMatchObject({ ok: true });
-    const other = await createInbox(admin, { kind: 'personal', name: 'Another' });
-    if (!other.ok) throw new Error(other.error);
-    expect(await addSource(admin, other.id, connectionId)).toMatchObject({ ok: false, status: 409 });
-    expect((await listInboxes(teammate)).inboxes).toEqual([]);
+  it('does not create private social inboxes and keeps legacy data private until its owner shares', async () => {
+    expect(await createInbox(teammate, { kind: 'personal', name: 'Mine' })).toMatchObject({ ok: false });
+    const legacy = await CommsInbox.create({ organizationId: orgId, kind: 'personal', name: 'Legacy', ownerUserId: teammate.userId, createdByUserId: teammate.userId });
+    expect(await changeInbox(admin, String(legacy._id), { action: 'share' })).toMatchObject({ ok: false });
+    expect(await addSource(teammate, String(legacy._id), connectionId)).toMatchObject({ ok: false });
+    expect(await changeInbox(teammate, String(legacy._id), { action: 'share' })).toEqual({ ok: true });
+    expect((await listInboxes(stranger)).available.map(i => i.name)).toContain('Legacy');
+    expect(await addSource(teammate, String(legacy._id), connectionId)).toMatchObject({ ok: true });
   });
+
 });
 
 describe('Comms with Bluesky', () => {
@@ -174,5 +175,38 @@ describe('Comms with Bluesky', () => {
     expect(after?.status).toBe('done');
     expect(after?.sendLock?.until ?? null).toBeNull();
     expect((posted[0] as { record: { reply: { parent: { uri: string } } } }).record.reply.parent.uri).toBe(alicePost);
+  });
+});
+
+
+describe('direct shared social connections', () => {
+  it('lets a regular employee connect a shared account and teammates join it', async () => {
+    const inbox = await createInbox(teammate, { kind: 'team', name: 'Team social', companyId });
+    if (!inbox.ok) throw Error('Fixture inbox missing');
+    const fetcher = vi.fn(fakeBluesky([]));
+    const result = await connectBlueskySource(teammate, inbox.id, { handle: 'me.bsky.social', appPassword: 'test-app-password' }, fetcher);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((await listInboxes(teammate)).inboxes.find(i => i.id === inbox.id)?.sources).toHaveLength(1);
+    expect((await listInboxes(admin)).inboxes.some(i => i.id === inbox.id)).toBe(false);
+    expect((await listInboxes(stranger)).inboxes.some(i => i.id === inbox.id)).toBe(false);
+    expect(JSON.stringify(await listInboxes(teammate))).not.toContain('test-app-password');
+    expect(await CommsSource.findById(result.id).lean()).not.toHaveProperty('credentialSealed');
+    const stored = await CommsSource.findById(result.id).select('+credentialSealed').lean();
+    expect(stored?.credentialSealed).toBeTruthy();
+    expect(stored?.credentialSealed).not.toContain('test-app-password');
+    expect(await connectBlueskySource(teammate, inbox.id, { handle: 'me.bsky.social', appPassword: 'new-test-password' }, fetcher)).toEqual(result);
+    expect(await CommsSource.countDocuments({ inboxId: inbox.id })).toBe(1);
+    fetcher.mockClear();
+    expect(await connectBlueskySource(stranger, inbox.id, { handle: 'me.bsky.social', appPassword: 'test-app-password' }, fetcher)).toMatchObject({ ok: false, status: 403 });
+    expect(fetcher).not.toHaveBeenCalled();
+    const synced = await syncSource(result.id, fakeBluesky([]));
+    expect(synced.ok).toBe(true);
+    const conversation = await CommsConversation.findOne({ inboxId: inbox.id }).lean();
+    expect(conversation).toBeTruthy();
+    expect(await getConversation(stranger, String(conversation!._id))).toMatchObject({ ok: false });
+    expect((await listInboxes(admin)).available.map(i => i.id)).toContain(inbox.id);
+    await changeInbox(admin, inbox.id, { action: 'join' });
+    expect(await getConversation(admin, String(conversation!._id))).toMatchObject({ ok: true });
   });
 });

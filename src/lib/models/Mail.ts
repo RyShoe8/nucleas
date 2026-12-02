@@ -109,3 +109,9 @@ export const MailAccount = modelFor<MailAccountDoc>('MailAccount', accountSchema
 export const MailMessage = modelFor<MailMessageDoc>('MailMessage', messageSchema);
 export type MailRuleDoc = InferSchemaType<typeof ruleSchema>;
 export const MailRule = modelFor<MailRuleDoc>('MailRule', ruleSchema);
+
+// Separate collection avoids changing the legacy globally-unique index in place.
+const personalRuleSchema = ruleSchema.clone();
+personalRuleSchema.clearIndexes();
+personalRuleSchema.index({ organizationId: 1, createdByUserId: 1, type: 1, value: 1 }, { unique: true });
+export const PersonalMailRule = modelFor<MailRuleDoc>('PersonalMailRule', personalRuleSchema);

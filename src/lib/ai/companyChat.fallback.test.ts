@@ -115,6 +115,36 @@ describe('paid account stand-ins', () => {
     expect(mocks.invokeModel.mock.calls.map(call => call[0].model)).toEqual([input.model, 'affordable-planner']);
   });
 
+  it('recovers a paid timeout on another credential and keeps unknown usage honest', async () => {
+    mocks.invokeModel.mockReset().mockRejectedValueOnce(new GatewayError('unavailable', { kind: 'timeout' }))
+      .mockResolvedValue({ content: 'Recovered answer', inputTokens: 3, outputTokens: 4, latencyMs: 1 });
+    const onProgress = vi.fn();
+    const turn = await attemptCompanyCredentialChat({ ...input, onProgress });
+    expect(turn).toMatchObject({ role: 'assistant', model: 'affordable-planner', standInFor: input.model, costMicros: null });
+    expect(mocks.invokeModel.mock.calls.map(call => call[0].model)).toEqual([input.model, 'affordable-planner']);
+    expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('Trying affordable-planner'));
+  });
+
+  it('bounds timeout recovery to one replacement', async () => {
+    mocks.invokeModel.mockReset().mockRejectedValue(new GatewayError('unavailable', { kind: 'timeout' }));
+    const turn = await attemptCompanyCredentialChat(input);
+    expect(turn.role).toBe('status');
+    expect(mocks.invokeModel).toHaveBeenCalledTimes(2);
+    expect(turn.text).toContain('Nucleas also tried affordable-planner');
+  });
+
+  it('does not replay a tool action after a timeout', async () => {
+    mocks.toolLoop.mockImplementationOnce(async (options) => {
+      options.onToolCall('publish_post', '{}');
+      throw new GatewayError('unavailable', { kind: 'timeout' });
+    });
+    const turn = await attemptCompanyCredentialChat({ ...input, forcePlain: false, forceToolLoop: true });
+    expect(turn.role).toBe('status');
+    expect(turn.toolsUsed).toContain('publish_post');
+    expect(mocks.toolLoop).toHaveBeenCalledTimes(1);
+    expect(mocks.invokeModel).not.toHaveBeenCalled();
+  });
+
   it('applies human-reviewed task scores before choosing a paid replacement', async () => {
     const failed = candidate('failed-content-review', 'c'.repeat(24), 99);
     failed.contentScores = [{ need: 'review', score: 0.4, cases: 3, reviewedAt: new Date().toISOString() }];

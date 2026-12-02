@@ -1,9 +1,9 @@
 /**
  * Who may do what in a Comms inbox. Pure, so the whole matrix is tested without a database.
  *
- * - Personal: only the owner, for everything. Administrators cannot read someone else's Personal inbox.
- * - Team: members read, claim, assign and reply; leads also manage members and sources. Only administrators create
- *   Team inboxes; they can manage membership and sources of any Team inbox without reading it, and join it like
+ * - Legacy Personal: owner-only until explicitly shared. New social inboxes are always Team.
+ * - Team: members read, claim, assign and reply; leads also manage members and sources. Any teammate can create
+ *   Team inboxes; administrators can manage membership and sources of any Team inbox without reading it, and join it like
  *   anyone else when they want to read it.
  */
 
@@ -42,8 +42,8 @@ export function canManage(inbox: InboxForAccess, viewer: ViewerForAccess): boole
   return inbox.kind === 'team' && isAdmin(viewer);
 }
 
-/** Only administrators create Team inboxes; anyone may make a Personal one. */
-export const canCreate = (kind: 'personal' | 'team', viewer: ViewerForAccess) => kind === 'personal' || isAdmin(viewer);
+/** Social inboxes are always team-available; any signed-in teammate can create one. */
+export const canCreate = (kind: 'personal' | 'team', _viewer: ViewerForAccess) => kind === 'team';
 
 /**
  * May the viewer add this Team inbox to their Comms? They must be able to see its company (checked by the caller,

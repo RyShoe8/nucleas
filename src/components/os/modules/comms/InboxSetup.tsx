@@ -9,25 +9,24 @@ const patch = (url: string, body: unknown) => api(url, { method: 'PATCH', header
 const remove = (url: string) => api(url, { method: 'DELETE' });
 
 /**
- * Setting up Comms: make a Personal inbox, add a Team inbox an administrator made, and (for owners, leads and
+ * Setting up Comms: connect private email, create or join a Team social inbox, and (for leads and
  * administrators) manage members and the accounts in each inbox.
  */
 export default function InboxSetup({ data, mail, googleConfigured, googleRedirectUri, notice, onChanged }: { data: InboxesResponse; mail: MailAccount[] | null; googleConfigured: boolean; googleRedirectUri: string | null; notice: ConnectionResult | null; onChanged: () => void }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
-    const [kind, setKind] = useState<'personal' | 'team'>('personal');
+    const kind = 'team' as const;
     const [name, setName] = useState('');
     const [companyId, setCompanyId] = useState('');
 
     const run = async (work: () => Promise<{ ok: boolean; error?: string }>) => {
         setBusy(true);
-        const res = await work();
-        setBusy(false);
-        if (!res.ok) setError(res.error ?? 'Something went wrong.');
-        else {
-            setError(null);
-            onChanged();
-        }
+        try {
+            const res = await work();
+            if (!res.ok) setError(res.error ?? 'Something went wrong.');
+            else { setError(null); onChanged(); }
+        } catch { setError('Could not connect. Please try again.'); }
+        finally { setBusy(false); }
     };
 
     const create = () => run(async () => {
@@ -48,7 +47,7 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
             {notice ? <p className={notice.error ? 'text-amber-300' : 'text-text-primary'} role={notice.error ? 'alert' : 'status'}>{notice.message}</p> : null}
             {mail !== null ? <section className={`${styles.post} p-4 space-y-3`}>
                 <h3 className="text-base font-semibold">Email accounts</h3>
-                <p className="text-sm text-text-secondary">Sign in with Google, then return here. Your mailbox appears in Comms automatically.</p>
+                <p className="text-sm text-text-secondary">Sign in with Google, then return here. Your mailbox is private to you, including its messages and attachments.</p>
                 {mail.map((account) => <div key={account.id} className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
                     <div className="flex-1 min-w-0">
                         <p className="font-medium break-all">{account.label || account.emailAddress}</p>
@@ -66,13 +65,9 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
 
             <section className="space-y-2">
                 <h3 className="text-sm font-semibold text-text-primary">New inbox</h3>
-                <p className="text-xs text-text-secondary">A Personal inbox is yours alone. A Team inbox is shared: once an administrator makes one, everyone who works on its company can add it to their Comms.</p>
+                <p className="text-xs text-text-secondary">Social accounts are shared with the team. Create an inbox, connect an account, and teammates can add it to their Comms. Email remains private to its owner.</p>
                 <div className="flex flex-wrap gap-2 items-center">
-                    <select aria-label="Inbox type" value={kind} onChange={(e) => setKind(e.target.value as 'personal' | 'team')} className="h-9 px-2 rounded-md border border-border bg-background-elevated">
-                        <option value="personal">Personal</option>
-                        {data.canCreateTeam ? <option value="team">Team</option> : null}
-                    </select>
-                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'team' ? 'e.g. Playbound community' : 'e.g. My Bluesky'} aria-label="Inbox name" className="h-9 px-3 rounded-md border border-border bg-background-elevated flex-1 min-w-40" />
+                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder={'e.g. Playbound community'} aria-label="Inbox name" className="h-9 px-3 rounded-md border border-border bg-background-elevated flex-1 min-w-40" />
                     {kind === 'team' ? (
                         <select aria-label="Company" value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="h-9 px-2 rounded-md border border-border bg-background-elevated">
                             <option value="">Whole organization</option>
@@ -81,7 +76,7 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
                     ) : null}
                     <button type="button" disabled={busy || !name.trim()} onClick={() => void create()} className="h-9 px-4 rounded-md bg-primary text-white font-medium disabled:opacity-50">Create</button>
                 </div>
-                {!data.canCreateTeam ? <p className="text-xs text-text-secondary">Team inboxes are created by administrators.</p> : null}
+                {!data.canCreateTeam ? <p className="text-xs text-text-secondary">Social inboxes are shared with your team.</p> : null}
             </section>
 
             {data.available.length ? (
@@ -112,13 +107,14 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
 
 function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesResponse; busy: boolean; run: (work: () => Promise<{ ok: boolean; error?: string }>) => Promise<void> }) {
     const [connectionId, setConnectionId] = useState('');
+    const [handle, setHandle] = useState(''), [appPassword, setAppPassword] = useState('');
     const free = data.connectable.filter((c) => !c.inboxName && (!inbox.companyId || c.companyId === inbox.companyId));
     const base = `/api/os/comms/inboxes/${inbox.id}`;
     return (
         <section className="rounded border border-border p-3 space-y-3">
             <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold flex-1">
-                    {inbox.name} <span className="text-xs font-normal text-text-secondary">{inbox.kind === 'personal' ? 'Personal' : 'Team'}{inbox.companyName ? ` · ${inbox.companyName}` : ''}{inbox.myRole ? '' : ' · you manage it but are not a member'}</span>
+                    {inbox.name} <span className="text-xs font-normal text-text-secondary">{inbox.kind === 'personal' ? 'Legacy private inbox' : 'Team'}{inbox.companyName ? ` · ${inbox.companyName}` : ''}{inbox.myRole ? '' : ' · you manage it but are not a member'}</span>
                 </h3>
                 {inbox.kind === 'team' && !inbox.myRole ? <button type="button" disabled={busy} onClick={() => void run(() => patch(base, { action: 'join' }))} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Join</button> : null}
                 {inbox.kind === 'team' && inbox.myRole ? <button type="button" disabled={busy} onClick={() => void run(() => patch(base, { action: 'leave' }))} className="h-7 px-2 rounded border border-border text-xs hover:bg-background-card">Leave</button> : null}
@@ -134,6 +130,18 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
 
             <div className="space-y-1">
                 <h4 className="text-xs font-semibold text-text-secondary">Accounts</h4>
+                {inbox.kind === 'team' ? <form className="space-y-2 rounded-lg border border-border p-3" onSubmit={event => { event.preventDefault(); void run(async () => {
+                    const result = await post(`${base}/sources`, { handle, appPassword });
+                    setAppPassword('');
+                    if (result.ok) setHandle('');
+                    return result;
+                }); }}>
+                    <h4 className="font-semibold">Connect Bluesky</h4>
+                    <p className="text-sm text-text-secondary">Members of this inbox can read and reply from this account. Use an app password with direct-message access to include DMs.</p>
+                    <label className="block text-sm">Bluesky handle<input className="ui-control block w-full mt-1" value={handle} onChange={e => setHandle(e.target.value)} placeholder="you.bsky.social" autoComplete="off" required /></label>
+                    <label className="block text-sm">App password<input className="ui-control block w-full mt-1" type="password" value={appPassword} onChange={e => setAppPassword(e.target.value)} autoComplete="new-password" required /></label>
+                    <button className="ui-button-primary" disabled={busy || !handle.trim() || !appPassword.trim()} type="submit">{busy ? 'Connecting…' : 'Connect account'}</button>
+                </form> : <div className="space-y-2"><p className="text-sm text-text-secondary">This is an older private social inbox. Share it with your team to connect social accounts here. Its existing posts and messages will become available to teammates who join.</p><button className="ui-button" disabled={busy} onClick={() => { if(window.confirm('Make this social inbox and its existing messages available to the team?')) void run(() => patch(base, { action: 'share' })); }}>Share with team</button></div>}
                 {inbox.sources.length ? (
                     <ul className="space-y-1">
                         {inbox.sources.map((s) => (
@@ -141,7 +149,7 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
                                 <span className="flex-1">
                                     Bluesky @{s.handle || 'account'}
                                     <span className="text-text-secondary">
-                                        {s.needsReauth ? ' · needs reconnecting in the company’s integrations' : s.lastSyncAt ? ` · synced ${shortDate(s.lastSyncAt)}` : ' · first sync pending'}
+                                        {s.needsReauth ? ' · needs reconnecting below' : s.lastSyncAt ? ` · synced ${shortDate(s.lastSyncAt)}` : ' · first sync pending'}
                                         {s.dmAccess === false ? ' · cannot read DMs (make an app password with DM access)' : ''}
                                         {s.lastSyncOk === false && s.lastSyncError && !s.needsReauth ? ` · ${s.lastSyncError}` : ''}
                                     </span>
@@ -164,7 +172,7 @@ function ManageInbox({ inbox, data, busy, run }: { inbox: Inbox; data: InboxesRe
                 ) : data.connectable.length ? (
                     <p className="text-xs text-text-secondary">Every connected Bluesky account{inbox.companyId ? ' for this company' : ''} is already in an inbox.</p>
                 ) : (
-                    <p className="text-xs text-text-secondary">Connect Bluesky in a company’s integrations first (handle and app password).</p>
+                    <p className="text-xs text-text-secondary">No shared company accounts are available to add. Connect a shared Bluesky account above.</p>
                 )}
             </div>
 

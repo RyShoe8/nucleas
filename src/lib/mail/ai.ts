@@ -1,3 +1,4 @@
+import { ownedMailFilter } from './access';
 import 'server-only';
 import { Types } from 'mongoose';
 import { MailAccount, MailMessage } from '@/lib/models/Mail';
@@ -36,7 +37,7 @@ export function threadForModel(rows: ThreadRow[], ownAddress: string): string {
 
 async function loadThread(viewer: CompanyViewer, accountId: string, threadId: string) {
   if (!Types.ObjectId.isValid(accountId)) return null;
-  const account = await MailAccount.findOne({ _id: new Types.ObjectId(accountId), organizationId: viewer.organizationId }).lean();
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(accountId), ...ownedMailFilter(viewer) }).lean();
   if (!account) return null;
   const rows = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId, trashed: false }).sort({ internalDate: 1 }).limit(30).lean<ThreadRow[]>();
   return rows.length ? { account, rows } : null;
@@ -131,7 +132,8 @@ interface UncertainRow {
 
 /** Looks at messages the rules flagged as uncertain, at no cost (free models only). Never touches a decision a person made. */
 export async function aiTriageUncertain(organizationId: Types.ObjectId, options: { userId: string; limit?: number } ): Promise<{ looked: number; moved: number }> {
-  const rows = await MailMessage.find({ organizationId, 'triage.uncertain': true, 'triage.by': 'rules', trashed: false })
+  const accounts = await MailAccount.find(ownedMailFilter({ organizationId, userId: options.userId })).select('_id').lean();
+  const rows = await MailMessage.find({ organizationId, accountId: { $in: accounts.map(a => a._id) }, 'triage.uncertain': true, 'triage.by': 'rules', trashed: false })
     .sort({ internalDate: -1 })
     .limit(options.limit ?? 10)
     .select('organizationId from subject snippet bodyText auth triage')

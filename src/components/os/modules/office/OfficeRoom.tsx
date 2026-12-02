@@ -8,7 +8,7 @@ import { useOfficeMotion } from './useOfficeMotion';
 import { AMENITIES, type OfficeVisit } from './officeActivities';
 import styles from './Office.module.css';
 
-const STATE_LABEL = { working: 'Working', waiting: 'Needs you', idle: 'Available', away: 'Unassigned' };
+const STATE_LABEL = { working: 'Working', waiting: 'Awaiting review', idle: 'Available', away: 'Unassigned' };
 
 function Person({ room, desk, index, animate, onOpen }: { room: Room; desk: Desk; index: number; animate: boolean; onOpen: (room: Room, desk: Desk) => void }) {
     const [hovered, setHovered] = useState(false);

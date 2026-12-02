@@ -1,8 +1,8 @@
 @import url('./theme.css');
 * { box-sizing: border-box; }
 :root { color-scheme: dark; font: 12px 'Segoe UI Variable', 'Segoe UI', sans-serif; --bar-text: #e3eee8; --bar-field: #142a25d9; --bar-line: #9dcdb638; --bar-hover: #9dcdb62b; }
-body { margin: 0; overflow: hidden; color: var(--bar-text); background: transparent; }
-body.light { color-scheme: light; --bar-text: #173b2e; --bar-field: #f2faf5e8; --bar-line: #34664b40; --bar-hover: #34664b20; }
+body { margin: 0; overflow: hidden; color: var(--bar-text); background: #14231f; }
+body.light { background: #e7f0eb; color-scheme: light; --bar-text: #173b2e; --bar-field: #f2faf5e8; --bar-line: #34664b40; --bar-hover: #34664b20; }
 main { display: flex; align-items: center; gap: 5px; height: 100vh; padding: 4px 6px; min-width: 0; }
 button { flex: 0 0 auto; height: 34px; border: 1px solid transparent; border-radius: 7px; color: inherit; background: transparent; cursor: pointer; font: inherit; }
 button:hover { background: var(--bar-hover); }
@@ -37,3 +37,6 @@ body.vertical .window::before { display: none; }
 body.vertical #notice { inset: 0; white-space: normal; }
 
 #tools.recording { color: #ef4444; box-shadow: inset 0 -2px #ef4444; }
+
+/* Controls are interactive, never draggable title-bar regions. */
+main, button, input, form { -webkit-app-region: no-drag; pointer-events: auto; }

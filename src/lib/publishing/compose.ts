@@ -108,10 +108,21 @@ export function composeUserPrompt(input: Pick<ComposeInput, 'facts' | 'link' | '
 
 const draftSchema = z.object({ title: z.string().optional(), body: z.string() });
 
+/** Serialization and field labels are never audience-facing copy, even if JSON parsing fails. */
+export function hasDraftWrapper(raw: string): boolean {
+  const text = raw.trim().replace(/^```(?:json)?\s*/i, '');
+  return /^(?:\{|\[\s*[{"])/.test(text)
+    || /^(?:["'({\[]\s*)?(?:body|post_copy|post_body|title)["')\]]?\s*:/i.test(text)
+    || /^\(body\)/i.test(text)
+    || /^#{1,6}\s*(?:body|post body)\s*\n/i.test(text);
+}
+
 /** Plain post text from model output: no fences, wrapping quotes or trailing spaces. */
 export function cleanCopy(raw: string, keepMarkdown: boolean): string {
   let text = raw.replace(/^```[a-z]*\n?|```$/gim, '').replace(/^["“]([\s\S]*)["”]$/, '$1');
-  if (!keepMarkdown) text = text.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '');
+  if (!keepMarkdown) text = text
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s]+)\)/g, '$1: $2')
+    .replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '');
   return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -170,10 +181,12 @@ export function relabelNewItemTitle(title: string, noun: string): string {
 /** Turns the model's reply into a draft that fits the platform; null when the reply is unusable. */
 export function parseDraft(platform: SocialPlatform, reply: string | null): Draft | null {
   if (!reply) return null;
+  if (/^\s*(?:```(?:json)?\s*)?\[\s*[{"]/.test(reply)) return null;
   const parsed = draftSchema.safeParse(extractJson(reply));
+  if (!parsed.success && hasDraftWrapper(reply)) return null;
   const rules = PLATFORM_RULES[platform];
   const body = cleanCopy(parsed.success ? parsed.data.body : reply, platform === 'reddit');
-  if (!body) return null;
+  if (!body || hasDraftWrapper(body)) return null;
   const title = rules.title ? cleanCopy(parsed.success ? parsed.data.title ?? '' : '', false).replace(/\s+/g, ' ') : '';
   if (rules.title && !title) return null;
   return { title: rules.title ? fitToLimit(title, 300) : null, body: fitToLimit(body, rules.maxChars) };
@@ -204,6 +217,7 @@ export async function composePost(input: ComposeInput, write: Writer): Promise<D
       const parsed = draftSchema.safeParse(extractJson(reply ?? ''));
       if (!parsed.success || !input.link) return null;
       const body = cleanCopy(parsed.data.body, input.platform === 'reddit');
+      if (!body || hasDraftWrapper(body)) return null;
       const urls: string[] = body.match(/https?:\/\/[^\s<>\)\]]+/g) ?? [];
       if (required.some(url => !urls.includes(url)) || urls.some(url => !required.includes(url) && url !== input.link) || charCount(body) > limit) return null;
       if (input.platform === 'reddit' && (!parsed.data.title?.trim() || charCount(parsed.data.title) > 300)) return null;
@@ -214,6 +228,9 @@ export async function composePost(input: ComposeInput, write: Writer): Promise<D
     return validate(await write({ system, user: `${user}\nInclude each of these exact URLs in the body: ${required.join(', ')}. No other URLs except the schedule URL. Stay within ${limit} characters. Never truncate a date or URL.`, maxTokens }));
   }
   const limit = PLATFORM_RULES[input.platform].maxChars;
+  if (first && !parseDraft(input.platform, first)) {
+    return parseDraft(input.platform, await write({ system, user: `${user}\n\nThe previous reply was not a usable post. Return valid JSON with a string body${input.platform === 'reddit' ? ' and a string title' : ''}. Put only the finished post inside body, without field labels or nested JSON. Escape paragraph breaks as JSON newlines.`, maxTokens }));
+  }
   const raw = first ? (draftSchema.safeParse(extractJson(first)).data?.body ?? first) : '';
   if (first && charCount(cleanCopy(raw, input.platform === 'reddit')) > limit) {
     const shorter = await write({ system, user: `${user}\n\nYour last draft was too long. Keep it under ${limit} characters.`, maxTokens: input.roomToThink ? 3000 : 700 });

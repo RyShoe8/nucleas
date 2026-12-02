@@ -12,12 +12,13 @@ function fixture({compatFails=true,recording=false}={}) {
   theme.shouldUseDarkColorsForSystemIntegratedUI = true;
   let controller, failed = false, menu, tool, creative;
   class Window extends EventEmitter {
-    constructor() {
-      super(); this.webContents = new EventEmitter();
+    constructor(options) {
+      super(); this.options = options; this.webContents = new EventEmitter();
       this.webContents.mainFrame = { url: pathToFileURL(path.join(__dirname, 'renderer/taskbar.html')).href };
       this.webContents.setWindowOpenHandler = () => {};
       this.webContents.send = () => {};
     }
+    setIgnoreMouseEvents(value) { this.ignoresMouse = value; }
     isDestroyed() { return Boolean(this.destroyed); }
     destroy() { this.destroyed = true; }
     loadFile() { return Promise.resolve(); }
@@ -102,4 +103,30 @@ test('failed native attachment falls back with the same draft and secure IPC',()
   assert.equal(f.handlers.get('taskbar:state')(f.event()).draft,'Show my office');
   assert.throws(()=>f.handlers.get('taskbar:state')(old),/Not allowed/);
   f.bar.stop();assert.equal(f.handlers.size,0);assert.equal(f.theme.listenerCount('updated'),0);
+});
+
+
+test('taskbar has an opaque, focusable mouse surface after attach and recreation', () => {
+  const f = fixture();
+  for (let i = 0; i < 2; i++) {
+    const win = f.controller.window;
+    assert.equal(win.options.transparent, false);
+    assert.equal(win.options.focusable, true);
+    assert.equal(win.ignoresMouse, false);
+    win.ignoresMouse = true;
+    f.controller.emit('attached', { mode: 'taskbar' });
+    assert.equal(win.ignoresMouse, false);
+    if (i === 0) f.controller.recreate();
+  }
+  f.bar.stop();
+});
+
+test('a broken native preload switches to compatibility mode instead of leaving dead buttons', () => {
+  const f = fixture({ compatFails: false });
+  const old = f.controller.window;
+  old.webContents.emit('preload-error', {}, 'preload.cjs', Error('Test bridge failure'));
+  assert.notEqual(f.controller.window, old);
+  assert.equal(f.controller.window.ignoresMouse, false);
+  assert.equal(f.bar.attached, true);
+  f.bar.stop();
 });

@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
-import { addSource } from '@/lib/comms/inboxes';
+import { addSource, connectBlueskySource } from '@/lib/comms/inboxes';
 import { syncSource } from '@/lib/comms/bluesky/sync';
 
 export const dynamic = 'force-dynamic';
@@ -11,8 +11,11 @@ type Context = { params: Promise<{ id: string }> };
 export async function POST(request: NextRequest, { params }: Context) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { connectionId?: unknown };
-  const result = await addSource(viewer, (await params).id, typeof body.connectionId === 'string' ? body.connectionId : '');
+  const body = (await request.json().catch(() => ({}))) as { connectionId?: unknown; handle?: unknown; appPassword?: unknown };
+  const id = (await params).id;
+  const result = body.handle !== undefined || body.appPassword !== undefined
+    ? await connectBlueskySource(viewer, id, body)
+    : await addSource(viewer, id, typeof body.connectionId === 'string' ? body.connectionId : '');
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   after(() => syncSource(result.id).then(() => undefined));
   return NextResponse.json({ id: result.id });

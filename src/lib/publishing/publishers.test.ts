@@ -5,6 +5,19 @@ import { platformsNamed, recognizeRequest, wantsMailbox } from './setup';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
+it.each(['{"body":"An old broken draft', '(body): An old draft'])('blocks saved malformed Facebook drafts before any network request', async text => {
+  const fetcher = vi.fn();
+  await expect(publishToFacebook('test', { text, link: null }, fetcher)).rejects.toMatchObject({ code: 'rejected' });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('sends Facebook paragraph breaks unchanged', async () => {
+  const fetcher = vi.fn().mockResolvedValue(json(200, { id: 'page_post' }));
+  const text = 'This week\n\nA useful description.\nhttps://example.com/events';
+  await publishToFacebook('test', { text, link: null }, fetcher);
+  expect(new URLSearchParams(fetcher.mock.calls[0][1].body).get('message')).toBe(text);
+});
+
 describe('Bluesky', () => {
   it('uploads approved video bytes and creates a native video embed rather than a link',async()=>{
     const calls:{url:string;init?:RequestInit}[]=[];

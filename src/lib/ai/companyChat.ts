@@ -131,6 +131,7 @@ function statusTurn(
     reservedMicros?: number | null;
     noProviderFee?: boolean;
     debugHint?: string;
+    toolsUsed?: string[];
   }
 ): TeamChatTurn {
   return {
@@ -143,6 +144,7 @@ function statusTurn(
     ...(cost?.reservedMicros !== undefined ? { reservedMicros: cost.reservedMicros } : {}),
     ...(cost?.noProviderFee !== undefined ? { noProviderFee: cost.noProviderFee } : {}),
     ...(cost?.debugHint ? { debugHint: cost.debugHint.slice(0, 400) } : {}),
+    ...(cost?.toolsUsed ? { toolsUsed: cost.toolsUsed } : {}),
   };
 }
 
@@ -228,7 +230,7 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
     }
   };
   const first = await once(input);
-  if (input.standIn === false || !providerRefusedAccount(first) || mongoose.connection.readyState !== 1) return first;
+  if (input.standIn === false || !canUseStandIn(first) || mongoose.connection.readyState !== 1) return first;
   // Health tracking may already bench the refused credential, and provider aliases need not match
   // catalog IDs. Use the settled turn's billing policy to decide whether this was a paid call.
   // Free calls (and calls without a known billing policy) must never start paying here.
@@ -241,7 +243,10 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   const level = input.standIn?.level ?? settings.defaultCostLevel;
   const attempted: string[] = [];
   let last = first;
-  for (let attempt = 0; attempt < MAX_BACKUPS && !input.signal?.aborted; attempt += 1) {
+  let totalCost = first.costMicros;
+  // One replacement after a slow deployment; account refusals are immediate and can try more.
+  const limit = providerRefusedAccount(first) ? MAX_BACKUPS : 1;
+  for (let attempt = 0; attempt < limit && !input.signal?.aborted; attempt += 1) {
     // Re-rank after each account refusal so sibling models on one empty account do not consume
     // all backup slots. Another credential at the same provider can still have its own credits.
     if (attempt > 0) models = await listAvailableModels().catch(() => [] as AvailableModel[]);
@@ -249,15 +254,26 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
     const choice = backupsFrom(models.filter((m) => !failedProfiles.has(m.profileId)), need, level, settings.priceCeilings)[0];
     if (!choice) break;
     attempted.push(choice.model);
+    input.onProgress?.(`${last.model ?? input.model} could not answer. Trying ${choice.model} within your routing budget.`);
     const turn = await once({ ...input, modelProfileId: choice.profileId, model: choice.model });
-    if (!providerRefusedAccount(turn)) {
-      if (turn.role === 'assistant') console.warn(`[companyChat] ${input.model} was refused by its provider; ${choice.model} (${choice.label}) answered instead`);
-      return { ...turn, model: turn.model ?? choice.model, standInFor: input.model };
+    totalCost = typeof totalCost === 'number' && typeof turn.costMicros === 'number' ? totalCost + turn.costMicros : null;
+    if (!canUseStandIn(turn)) {
+      if (turn.role === 'assistant') console.warn(`[companyChat] ${input.model} could not answer; ${choice.model} (${choice.label}) answered instead`);
+      return { ...turn, model: turn.model ?? choice.model, standInFor: input.model, costMicros: totalCost };
     }
     failedProfiles.add(choice.profileId);
     last = turn;
   }
-  return last === first ? first : { ...last, text: `${first.text} Nucleas also tried ${attempted.join(', ')}, which failed too.` };
+  return last === first ? first : { ...last, costMicros: totalCost, text: `${first.text} Nucleas also tried ${attempted.join(', ')}, which failed too.` };
+}
+
+/** A timeout can be retried only when no tool action was attempted. Never replay a partial workflow. */
+export function canUseStandIn(turn: TeamChatTurn | undefined): boolean {
+  if (turn?.toolsUsed?.length) return false;
+  if (providerRefusedAccount(turn)) return true;
+  return Boolean(turn?.role === 'status' && turn.failureCategory === 'unavailable'
+    && Array.isArray(turn.toolsUsed) && turn.toolsUsed.length === 0
+    && /(?:kind=timeout\b|httpStatus=504\b)/.test(turn.debugHint ?? ''));
 }
 
 /** Which task a stand-in has to be good at, from how the call is made. */
@@ -523,6 +539,7 @@ async function chatUncapped(input: {
   // Only release a rejection automatically when no earlier call could have incurred usage.
   let failedToolUsage: { inputTokens?: number | null; outputTokens?: number | null } | undefined;
   let priorInference = false;
+  const attemptedTools: string[] = [];
   let uncertainInference = false;
   const rejectedBeforeInference = (error: unknown) => error instanceof GatewayError
     && [400, 401, 402, 403, 404, 422, 429].includes(error.details?.httpStatus ?? 0);
@@ -811,7 +828,7 @@ async function chatUncapped(input: {
         runId,
         signal: input.signal,
         extraTools: input.extraTools,
-        onToolCall: input.onProgress ? (name, argsJson) => input.onProgress!(describeToolCall(name, argsJson)) : undefined,
+        onToolCall: (name, argsJson) => { attemptedTools.push(name); input.onProgress?.(describeToolCall(name, argsJson)); },
         onModelResponse: () => { priorInference = true; },
       }); priorInference = true; return result; } catch (error) {
         // Each failed attempt used tokens of its own, so they add up rather than replace each other.
@@ -1225,6 +1242,7 @@ async function chatUncapped(input: {
             reservedMicros: reservationMicros,
             noProviderFee,
             debugHint: hint,
+            toolsUsed: [...attemptedTools],
           }
         );
       }
@@ -1264,6 +1282,7 @@ async function chatUncapped(input: {
         reservedMicros: reservationMicros,
         noProviderFee,
         debugHint: hint,
+        toolsUsed: [...attemptedTools],
       });
     }
     return statusTurn('The model call failed.', failureCode, String(runId), {
@@ -1271,6 +1290,7 @@ async function chatUncapped(input: {
       reservedMicros: reservationMicros,
       noProviderFee,
       debugHint: hint,
+      toolsUsed: [...attemptedTools],
     });
   }
 }

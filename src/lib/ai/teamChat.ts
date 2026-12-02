@@ -69,7 +69,7 @@ export type TeamChatTurn = {
   evidence?: AnswerEvidence;
   /** The model that actually served this stage (after any automatic switch). */
   model?: string;
-  /** Set when the chosen model's provider refused the account (no credits) and this model answered instead. */
+  /** Set when another model answered after an account refusal or a safe timeout recovery. */
   standInFor?: string;
   /** This answer came from the tool-less compact retry after an upstream error. */
   compactRecovery?: boolean;

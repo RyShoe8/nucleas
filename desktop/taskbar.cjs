@@ -69,9 +69,12 @@ function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStat
     controller = new Controller(() => {
       attached = false;
       const win = new BrowserWindow(createTaskbarWindowOptions({
-        width: 600, height: 48, transparent: true, backgroundColor: '#00000000', title: 'Nucleas taskbar',
+        // An opaque surface keeps Windows hit-testing the entire control, including its padding.
+        width: 600, height: 48, transparent: false, focusable: true, backgroundColor: '#14231f', title: 'Nucleas taskbar',
         webPreferences: { preload: path.join(__dirname, 'taskbar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: true },
       }));
+      win.setIgnoreMouseEvents(false);
+      win.webContents.on('preload-error', (_event, _path, error) => fail(error));
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       win.webContents.on('will-navigate', event => event.preventDefault());
       win.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -85,7 +88,7 @@ function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStat
       animateLayoutChanges: false, highRefreshRateMode: false,
       layoutRefreshInterval: 500, eventPollInterval: 250,
     });
-    controller.on('attached', event => { clearTimeout(attachTimer);attached = true;onStatus({mode:event?.mode??'taskbar',detail:event?.mode==='edge'?'Quick bar beside the taskbar — no safe space inside it.':'Nucleas is in your taskbar.'});broadcast(); });
+    controller.on('attached', event => { controller.window?.setIgnoreMouseEvents(false); clearTimeout(attachTimer);attached = true;onStatus({mode:event?.mode??'taskbar',detail:event?.mode==='edge'?'Quick bar beside the taskbar — no safe space inside it.':'Nucleas is in your taskbar.'});broadcast(); });
     controller.on('taskbarEdgeChanged', event => { vertical = event.taskbarEdge==='vertical'||(typeof event.taskbarEdge!=='string'&&isVerticalTaskbarEdge(event.taskbarEdge)); broadcast(); });
     controller.on('attachFailed', fail);
     controller.on('layoutError', fail);

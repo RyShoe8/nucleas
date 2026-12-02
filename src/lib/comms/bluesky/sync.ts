@@ -1,3 +1,4 @@
+import { openSecret } from '@/lib/security/secretBox';
 import 'server-only';
 import { Types } from 'mongoose';
 import { CommsConversation, CommsMessage, CommsPost, CommsSource, type CommsSourceDoc } from '@/lib/models/Comms';
@@ -23,8 +24,11 @@ export async function clientForSource(source: Pick<SourceRow, '_id' | 'organizat
   const key = String(source._id);
   const cached = sessions.get(key);
   if (cached && cached.expires > Date.now()) return cached.client;
-  const credential = await readConnectionCredential(source.organizationId, source.connectionId);
-  if (!credential) throw new BlueskyError('auth', 'The Bluesky connection is missing or disconnected. Reconnect it in the company’s integrations.');
+  const direct = await CommsSource.findOne({ _id: source._id, organizationId: source.organizationId }).select('+credentialSealed').lean();
+  const credential = direct?.credentialSealed
+    ? openSecret(`comms-source:${source._id}`, direct.credentialSealed)
+    : await readConnectionCredential(source.organizationId, source.connectionId);
+  if (!credential) throw new BlueskyError('auth', 'The Bluesky connection is missing or disconnected. Reconnect it in Comms Setup.');
   const client = new BlueskyClient(await createSession(credential, fetcher), fetcher);
   sessions.set(key, { client, expires: Date.now() + SESSION_MS });
   return client;

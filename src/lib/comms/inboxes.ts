@@ -1,13 +1,15 @@
+import { sealSecret } from '@/lib/security/secretBox';
+import { createSession, type FetchLike } from './bluesky/client';
 import 'server-only';
 import { Types } from 'mongoose';
 import { CommsConversation, CommsInbox, CommsMessage, CommsPost, CommsReadState, CommsSource, type CommsInboxDoc, type CommsSourceDoc } from '@/lib/models/Comms';
 import { IntegrationConnection } from '@/lib/models/Integration';
 import User from '@/lib/models/User';
-import { isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { canCreate, canJoin, canManage, inboxRole, leavesALead, type InboxRole } from './access';
 
 /**
- * Comms inboxes: Personal (one owner) and Team (members share it). Administrators create Team inboxes; people who
+ * Social inboxes are shared with the team. Any teammate can create one; people who
  * can see the inbox's company add it to their own Comms. Each connected account is in one inbox only.
  */
 
@@ -158,9 +160,8 @@ export async function listInboxes(viewer: CompanyViewer): Promise<{
   };
 }
 
-/** Connected Bluesky accounts of companies the viewer manages, and which inbox (if any) already has each. */
+/** Connected Bluesky accounts of companies the viewer can access, and which inbox (if any) already has each. */
 async function connectableAccounts(viewer: CompanyViewer, companies: { id: string; name: string }[]): Promise<ConnectableAccount[]> {
-  if (!isCompanyManager(viewer)) return [];
   const names = new Map(companies.map((c) => [c.id, c.name]));
   const connections = await IntegrationConnection.find({ organizationId: viewer.organizationId, provider: 'bluesky', status: 'connected', companyId: { $in: companies.map((c) => new Types.ObjectId(c.id)) } })
     .select('companyId accountLabel credentialHint')
@@ -178,8 +179,8 @@ async function connectableAccounts(viewer: CompanyViewer, companies: { id: strin
 
 export async function createInbox(viewer: CompanyViewer, input: { kind?: unknown; name?: unknown; companyId?: unknown }): Promise<Result<{ id: string }>> {
   const kind = input.kind === 'team' ? 'team' : input.kind === 'personal' ? 'personal' : null;
-  if (!kind) return { ok: false, status: 400, error: 'Choose Personal or Team.' };
-  if (!canCreate(kind, accessViewer(viewer))) return { ok: false, status: 403, error: 'Only administrators can create Team inboxes.' };
+  if (!kind) return { ok: false, status: 400, error: 'Choose a Team inbox.' };
+  if (!canCreate(kind, accessViewer(viewer))) return { ok: false, status: 403, error: 'Social accounts use Team inboxes. Your email stays private.' };
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 80) : '';
   if (!name) return { ok: false, status: 400, error: 'Give the inbox a name.' };
   let companyId: Types.ObjectId | null = null;
@@ -195,12 +196,13 @@ export async function createInbox(viewer: CompanyViewer, input: { kind?: unknown
     name,
     companyId,
     createdByUserId: me,
-    ...(kind === 'personal' ? { ownerUserId: me } : { members: [{ userId: me, role: 'lead' }] }),
+    members: [{ userId: me, role: 'lead' }],
   });
   return { ok: true, id: String(created._id) };
 }
 
 type MemberChange =
+  | { action: 'share' }
   | { action: 'join' }
   | { action: 'leave' }
   | { action: 'rename'; name: unknown }
@@ -213,6 +215,12 @@ export async function changeInbox(viewer: CompanyViewer, inboxId: string, change
   const v = accessViewer(viewer);
   const me = new Types.ObjectId(viewer.userId);
   const members = inbox.members ?? [];
+
+  if (change.action === 'share') {
+    if (inbox.kind !== 'personal' || String(inbox.ownerUserId) !== viewer.userId) return FORBIDDEN;
+    await CommsInbox.updateOne({ _id: inbox._id, organizationId: viewer.organizationId, kind: 'personal', ownerUserId: me }, { $set: { kind: 'team', members: [{ userId: me, role: 'lead', addedAt: new Date() }] }, $unset: { ownerUserId: 1 } });
+    return { ok: true };
+  }
 
   if (change.action === 'join') {
     const companies = inbox.companyId ? await listCompanyProfiles(viewer) : [];
@@ -284,7 +292,7 @@ export async function addSource(viewer: CompanyViewer, inboxId: string, connecti
   const inbox = await loadInbox(viewer, inboxId);
   if (!inbox) return NOT_FOUND;
   if (!canManage(inbox, accessViewer(viewer))) return FORBIDDEN;
-  if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can bring company accounts into Comms.' };
+  if (inbox.kind !== 'team') return { ok: false, status: 400, error: 'Social accounts belong in a Team inbox.' };
   const cid = oid(connectionId);
   if (!cid) return { ok: false, status: 400, error: 'Choose an account.' };
   const connection = await IntegrationConnection.findOne({ _id: cid, organizationId: viewer.organizationId, provider: 'bluesky' })
@@ -294,6 +302,7 @@ export async function addSource(viewer: CompanyViewer, inboxId: string, connecti
   if (connection.status !== 'connected') return { ok: false, status: 400, error: 'Reconnect this Bluesky account in the company’s integrations first.' };
   const companies = await listCompanyProfiles(viewer);
   if (connection.companyId && !companies.some((c) => c.id === String(connection.companyId))) return { ok: false, status: 404, error: 'That account was not found.' };
+  if (inbox.companyId && String(inbox.companyId) !== String(connection.companyId)) return { ok: false, status: 400, error: 'Choose an account for this inbox’s company.' };
   try {
     const created = await CommsSource.create({
       organizationId: viewer.organizationId,
@@ -320,4 +329,31 @@ export async function removeSource(viewer: CompanyViewer, inboxId: string, sourc
   if (!source) return { ok: false, status: 404, error: 'Account not found in this inbox.' };
   await removeSourceData(viewer.organizationId, source._id);
   return { ok: true };
+}
+
+/** Authenticate a directly connected account; never expose its credentials to the company integration catalog. */
+export async function connectBlueskySource(viewer: CompanyViewer, inboxId: string, input: { handle?: unknown; appPassword?: unknown }, fetcher: FetchLike = fetch): Promise<Result<{ id: string }>> {
+  const inbox = await loadInbox(viewer, inboxId);
+  if (!inbox) return NOT_FOUND;
+  if (!canManage(inbox, accessViewer(viewer))) return FORBIDDEN;
+  if (inbox.kind !== 'team') return { ok: false, status: 400, error: 'Social accounts belong in a Team inbox.' };
+  const handle = typeof input.handle === 'string' ? input.handle.trim().replace(/^@/, '') : '';
+  const password = typeof input.appPassword === 'string' ? input.appPassword.trim() : '';
+  if (!/^[a-z0-9][a-z0-9.-]{1,250}\.[a-z]{2,}$/i.test(handle) || !password || password.length > 300 || /[:\s]/.test(password)) {
+    return { ok: false, status: 400, error: 'Enter your Bluesky handle and app password.' };
+  }
+  const credential = `${handle}:${password}`;
+  let session;
+  try { session = await createSession(credential, fetcher); }
+  catch { return { ok: false, status: 400, error: 'Bluesky could not verify this account. Check the handle and app password, then try again.' }; }
+  const existing = await CommsSource.findOne({ organizationId: viewer.organizationId, inboxId: inbox._id, channel: 'bluesky', accountId: session.did }).select('_id').lean();
+  const id = existing?._id ?? new Types.ObjectId();
+  await CommsSource.updateOne({ _id: id, organizationId: viewer.organizationId, inboxId: inbox._id }, {
+    $set: { credentialSealed: sealSecret(`comms-source:${id}`, credential), handle: session.handle, accountId: session.did, needsReauth: false },
+    $setOnInsert: { connectionId: id, channel: 'bluesky', companyId: inbox.companyId ?? null, addedByUserId: new Types.ObjectId(viewer.userId) },
+    $unset: { lastSyncError: 1 },
+  }, { upsert: true, runValidators: true });
+  const { forgetSession } = await import('./bluesky/sync');
+  forgetSession(id);
+  return { ok: true, id: String(id) };
 }

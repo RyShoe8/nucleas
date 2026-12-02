@@ -72,7 +72,7 @@ export function makeWorld(rooms: Room[]): World {
         const chairExit=facing==='south'?[back,{x:edgeX,y:back.y},{x:edgeX,y:aisleY}]:[back,{x:back.x,y:aisleY}];
         const hallX=client?suite.x-30:suite.x+suite.w+30,hallY=suite.y+suite.h+30;
         const id=desk.human?`human:${desk.employeeId}`:personId(suite.room.companyId,desk.instanceId ?? role);
-        return [{ id, room:suite.room,desk,home:{key:`desk:${id}`,point,facing,pose:'seated',label:desk.says ?? (desk.state==='waiting'?'Needs your review':desk.state==='away'?'No work assigned':'Available'), exit:[...chairExit,{x:suite.lane,y:aisleY},{x:suite.lane,y:suite.door.y},suite.door,{x:hallX,y:suite.door.y},{x:hallX,y:hallY},{x:SPINE,y:hallY}]} as Destination }];
+        return [{ id, room:suite.room,desk,home:{key:`desk:${id}`,point,facing,pose:'seated',label:desk.says ?? (desk.state==='waiting'?'Awaiting team review':desk.state==='away'?'No work assigned':'Available'), exit:[...chairExit,{x:suite.lane,y:aisleY},{x:suite.lane,y:suite.door.y},suite.door,{x:hallX,y:suite.door.y},{x:hallX,y:hallY},{x:SPINE,y:hallY}]} as Destination }];
     }));
     return {width:Math.max(1320,...suites.map(s=>s.x+s.w+60)),height:Math.max(700,...suites.map(s=>s.y+s.h+60)),suites,people,layoutVersion:OFFICE_LAYOUT_VERSION};
 }

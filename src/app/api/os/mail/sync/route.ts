@@ -1,3 +1,4 @@
+import { ownedMailFilter } from '@/lib/mail/access';
 import { NextRequest, NextResponse } from 'next/server';
 import { Types } from 'mongoose';
 import { MailAccount } from '@/lib/models/Mail';
@@ -13,7 +14,7 @@ export async function POST(request: NextRequest) {
   if (viewer instanceof NextResponse) return viewer;
   if (!canUseMail(viewer)) return NextResponse.json({ error: MAIL_FORBIDDEN }, { status: 403 });
   const body = (await request.json().catch(() => ({}))) as { accountId?: unknown };
-  const filter: Record<string, unknown> = { organizationId: viewer.organizationId };
+  const filter: Record<string, unknown> = ownedMailFilter(viewer);
   if (typeof body.accountId === 'string' && Types.ObjectId.isValid(body.accountId)) filter._id = new Types.ObjectId(body.accountId);
   const accounts = await MailAccount.find(filter).select('_id').limit(20).lean<{ _id: Types.ObjectId }[]>();
   const results = await Promise.all(accounts.map((a) => syncAccount(a._id)));

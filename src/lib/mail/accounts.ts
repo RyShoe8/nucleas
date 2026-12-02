@@ -12,10 +12,10 @@ import { aiTriageUncertain } from './ai';
 
 /**
  * Connected Gmail mailboxes: connecting (OAuth), listing, tagging with a company, removing, and keeping each
- * one synced. Mail is for managers and administrators only.
+ * one synced. Mail is private to the person who connected it.
  */
 
-import { canUseMail, MAIL_FORBIDDEN } from './access';
+import { canUseMail, MAIL_FORBIDDEN, ownedMailFilter } from './access';
 export { canUseMail, MAIL_FORBIDDEN };
 
 const purposeFor = (email: string) => `mail-gmail:${email.toLowerCase()}`;
@@ -85,7 +85,7 @@ export async function syncAccount(accountId: Types.ObjectId | string, fetchImpl:
   try {
     const api = await apiForAccount(account, fetchImpl);
     // Company domains count as "ours": mail from them is never triaged away.
-    const data = await loadOrgTriageData(account.organizationId);
+    const data = await loadOrgTriageData(account.organizationId, [], account.createdByUserId ?? undefined);
     const result = await syncMailbox(api, triagingStore(account.organizationId, account._id, data), account.historyId);
     await MailAccount.updateOne(
       { _id: id },
@@ -123,9 +123,9 @@ export async function syncDueAccounts(options: { olderThanMs?: number; limit?: n
 
 export async function listAccounts(viewer: CompanyViewer): Promise<MailAccountView[] | null> {
   if (!canUseMail(viewer)) return null;
-  const rows = await MailAccount.find({ organizationId: viewer.organizationId }).sort({ emailAddress: 1 }).lean<AccountRow[]>();
+  const rows = await MailAccount.find(ownedMailFilter(viewer)).sort({ emailAddress: 1 }).lean<AccountRow[]>();
   const unread = await MailMessage.aggregate<{ _id: Types.ObjectId; n: number }>([
-    { $match: { organizationId: viewer.organizationId, unread: true, inInbox: true, trashed: false } },
+    { $match: { organizationId: viewer.organizationId, accountId: { $in: rows.map(a => a._id) }, unread: true, inInbox: true, trashed: false } },
     { $group: { _id: '$accountId', n: { $sum: 1 } } },
   ]);
   const unreadBy = new Map(unread.map((u) => [String(u._id), u.n]));
@@ -159,7 +159,7 @@ export async function updateAccount(viewer: CompanyViewer, id: string, patch: { 
     else if (await getCompanyProfile(viewer, patch.companyId)) set.companyId = new Types.ObjectId(patch.companyId);
     else return { ok: false, status: 400, error: 'Company not found.' };
   }
-  const updated = await MailAccount.updateOne({ _id: new Types.ObjectId(id), organizationId: viewer.organizationId }, { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+  const updated = await MailAccount.updateOne({ _id: new Types.ObjectId(id), ...ownedMailFilter(viewer) }, { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) });
   return updated.matchedCount ? { ok: true } : { ok: false, status: 404, error: 'Mailbox not found.' };
 }
 
@@ -168,7 +168,7 @@ export async function removeAccount(viewer: CompanyViewer, id: string): Promise<
   if (!canUseMail(viewer)) return { ok: false, status: 403, error: MAIL_FORBIDDEN };
   if (!Types.ObjectId.isValid(id)) return { ok: false, status: 404, error: 'Mailbox not found.' };
   const _id = new Types.ObjectId(id);
-  const gone = await MailAccount.findOneAndDelete({ _id, organizationId: viewer.organizationId }).lean<AccountRow>();
+  const gone = await MailAccount.findOneAndDelete({ _id, ...ownedMailFilter(viewer) }).lean<AccountRow>();
   if (!gone) return { ok: false, status: 404, error: 'Mailbox not found.' };
   tokenCache.delete(id);
   await MailMessage.deleteMany({ organizationId: viewer.organizationId, accountId: _id });
@@ -207,8 +207,11 @@ export async function completeGmailConnection(viewer: CompanyViewer, input: { co
 
   let companyId: Types.ObjectId | undefined;
   if (input.companyId && (await getCompanyProfile(viewer, input.companyId))) companyId = new Types.ObjectId(input.companyId);
+  // Reconnection cannot transfer another person's mailbox or its stored history.
+  const existing = await MailAccount.findOne({ organizationId: viewer.organizationId, emailAddress }).select('createdByUserId').lean();
+  if (existing && String(existing.createdByUserId) !== viewer.userId) return { ok: false, error: 'This mailbox is already connected to another user. Its owner must disconnect it before it can be connected here.' };
   const account = await MailAccount.findOneAndUpdate(
-    { organizationId: viewer.organizationId, emailAddress },
+    { ...ownedMailFilter(viewer), emailAddress },
     {
       $set: { provider: 'gmail', refreshTokenSealed: sealSecret(purposeFor(emailAddress), tokens.refresh_token), scopes: [...granted], needsReauth: false, createdByUserId: new Types.ObjectId(viewer.userId), ...(companyId ? { companyId } : {}) },
       $setOnInsert: { label: emailAddress.split('@')[0] },

@@ -1,5 +1,6 @@
 import { FACEBOOK_GRAPH } from '@/lib/integrations/facebook/facebookOAuth';
 import { fetchPublic, type FetchLike } from './fetchPublic';
+import { hasDraftWrapper } from './compose';
 
 /**
  * Posting to the platforms that have an API. Each returns the live post's address, or throws a
@@ -184,6 +185,7 @@ ${input.link}` : input.text;
 }
 
 export async function publishToFacebook(token: string, input: PostInput, fetcher: FetchLike = fetch): Promise<{ url: string }> {
+  if (hasDraftWrapper(input.text)) throw new PublishError('rejected', 'This draft contains a body label or JSON wrapper. Edit or regenerate the post before publishing. Nothing was posted.');
   if(input.videoUrl){
     const target=new URL(input.videoUrl);if(target.origin!=='https://s3.rogly.net'||!target.pathname.startsWith('/playbound/nucleas/creative/organizations/'))throw new PublishError('rejected','Only an approved Nucleas video can be uploaded.');
     const response=await fetcher(`${FACEBOOK_GRAPH}/me/videos`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({file_url:input.videoUrl,title:input.linkTitle??'',description:input.text,published:'true'}).toString(),redirect:'error',signal:AbortSignal.timeout(120000)});

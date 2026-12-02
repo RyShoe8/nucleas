@@ -33,6 +33,25 @@ describe('prompts', () => {
 });
 
 describe('parsing drafts', () => {
+  it.each(['{"body":"Unclosed text', '{"body":"First paragraph\nSecond paragraph"}', '(body): Hello', '(body) Hello', 'body: Hello', '{"wrong_field":"Hello"}', '[{"body":"Hello"}]'])('rejects serialization instead of publishing it: %s', reply => {
+    expect(parseDraft('facebook', reply)).toBeNull();
+  });
+
+  it('rejects nested serialized bodies and retains real paragraphs and links', () => {
+    expect(parseDraft('facebook', JSON.stringify({ body: JSON.stringify({ body: 'Hello' }) }))).toBeNull();
+    expect(parseDraft('facebook', JSON.stringify({ body: '**This week**\n\n[Play together](https://example.com/events)' })))
+      .toEqual({ title: null, body: 'This week\n\nPlay together: https://example.com/events' });
+    expect(parseDraft('reddit', JSON.stringify({ title: 'This week', body: '[Play together](https://example.com/events)' }))?.body).toBe('[Play together](https://example.com/events)');
+  });
+
+  it('retries malformed output once and never falls back to the broken wrapper', async () => {
+    const write = vi.fn().mockResolvedValueOnce('{"body":"broken').mockResolvedValueOnce(JSON.stringify({ body: 'A clear opening.\n\nUseful detail.' }));
+    expect(await composePost({ ...base, platform: 'facebook', example: '' }, write)).toEqual({ title: null, body: 'A clear opening.\n\nUseful detail.' });
+    expect(write).toHaveBeenCalledTimes(2);
+    write.mockReset().mockResolvedValue('(body): Still malformed');
+    expect(await composePost({ ...base, platform: 'facebook', example: '' }, write)).toBeNull();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
   it('reads JSON, strips markdown outside Reddit and requires a Reddit title', () => {
     expect(parseDraft('bluesky', '```json\n{"body": "**New:** Deus Ex co-op"}\n```')).toEqual({ title: null, body: 'New: Deus Ex co-op' });
     expect(parseDraft('reddit', '{"title": "New Game Release: Deus Ex", "body": "**Co-op** is back"}')).toEqual({ title: 'New Game Release: Deus Ex', body: '**Co-op** is back' });
