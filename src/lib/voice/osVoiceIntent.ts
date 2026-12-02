@@ -2,11 +2,11 @@ import type { ParsedIntent } from './IntentParser';
 import type { WorkspaceIntentContextPayload } from './workspaceIntentContext';
 
 export type OsVoiceScope = { moduleId?: string; companyId?: string; companyName?: string; section?: string };
-const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'mail', 'video', 'audio', 'animation']);
-const destinations: Record<string, { moduleId: string; section?: string; tool?: string; create?: string; editor?: string }> = {
+const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'comms', 'video', 'audio', 'animation']);
+const destinations: Record<string, { moduleId: string; section?: string; tool?: string; create?: string; editor?: string; view?: string }> = {
     office: { moduleId: 'office' }, home: { moduleId: 'office' }, companies: { moduleId: 'companies' },
     work: { moduleId: 'work' }, jobs: { moduleId: 'work' }, responsibilities: { moduleId: 'work' },
-    inbox: { moduleId: 'attention' }, notifications: { moduleId: 'attention' }, approvals: { moduleId: 'attention' },
+    inbox: { moduleId: 'work', view: 'review' }, notifications: { moduleId: 'work', view: 'review' }, approvals: { moduleId: 'work', view: 'review' },
     tools: { moduleId: 'tools' }, screenshot: { moduleId: 'tools', tool: 'screenshot' },
     'screen recorder': { moduleId: 'tools', tool: 'recording' }, 'recent captures': { moduleId: 'tools', tool: 'recent' },
     ask: { moduleId: 'assistant' }, 'ask nucleas': { moduleId: 'assistant' }, settings: { moduleId: 'settings' },
@@ -17,7 +17,7 @@ const destinations: Record<string, { moduleId: string; section?: string; tool?: 
     integrations: { moduleId: 'company', section: 'connections' },
     marketing: { moduleId: 'marketing' }, growth: { moduleId: 'growth' }, content: { moduleId: 'content' },
     'brand voice': { moduleId: 'brand-voice' }, building: { moduleId: 'building' }, code: { moduleId: 'building' },
-    mail: { moduleId: 'mail' }, 'animation studio': { moduleId: 'animation' },
+    mail: { moduleId: 'comms', view: 'email' }, email: { moduleId: 'comms', view: 'email' }, comms: { moduleId: 'comms' }, 'needs you': { moduleId: 'work', view: 'review' }, 'needs me': { moduleId: 'work', view: 'review' }, 'animation studio': { moduleId: 'animation' },
     'video studio': { moduleId: 'video' }, 'video editor': { moduleId: 'video' }, 'video creator': { moduleId: 'video' },
     filmcraft: { moduleId: 'video', editor: 'filmcraft' },
     'motion graphics': { moduleId: 'video', editor: 'effectcraft' }, effectcraft: { moduleId: 'video', editor: 'effectcraft' },
@@ -94,6 +94,8 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
         ...(companyScoped && company ? { companyId: company.id, companyName: company.name } : {}),
         ...(moduleId === 'company' && ['overview', 'work', 'people', 'library', 'connections', 'settings', 'about'].includes(s.section) ? { section: s.section } : {}),
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
+        ...(moduleId === 'work' && s.view === 'review' ? { view: 'review' } : {}),
+        ...(moduleId === 'comms' && ['email', 'setup'].includes(s.view) ? { view: s.view } : {}),
         ...(moduleId === 'work' && s.create === '1' ? { create: '1' } : {}),
         ...(moduleId === 'tools' && ['screenshot', 'recording', 'recent'].includes(s.tool) ? { tool: s.tool } : {}),
         ...(moduleId === 'video' && ['filmcraft', 'effectcraft'].includes(s.editor) ? { editor: s.editor } : {}),

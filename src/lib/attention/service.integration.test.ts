@@ -6,6 +6,8 @@ vi.mock('@/lib/companies/companyProfile',()=>({listCompanyProfiles:mocks.compani
 vi.mock('@/lib/activity/activity',()=>({listActivity:mocks.activity}));
 vi.mock('@/lib/services/email',()=>({sendEmail:vi.fn()}));
 import {attentionFor} from './service';
+import {setJobAttention,jobAttentionStates} from './jobDismissal';
+import {JobAttentionDismissal} from '@/lib/models/JobAttentionDismissal';
 import {sendDueAttentionDigests} from './digest';
 import {AttentionPreference} from '@/lib/models/AttentionPreference';
 import User from '@/lib/models/User';
@@ -201,4 +203,31 @@ it('persists a different identity for the same role at different companies, even
  const staff=await companyAssignments(org,[String(company),String(second)]);
  expect(staff.find(s=>s.companyId===String(company)&&s.role==='marketing')?.displayName).toBe('Morgan');
  expect(await ensureEmployeeIdentity(org,String(second),'marketing')).toBe(names[2]);
+});
+
+it('dismisses only my attention until a new run without changing results, schedule or other reviewers',async()=>{
+ const next=new Date(Date.now()+86400000);
+ const job=await createJob({nextRunAt:next,publishing:{notifyUserIds:[String(person)]}});
+ const run=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
+ await JobAttentionDismissal.syncIndexes();
+ expect(await setJobAttention(owner,String(job._id),String(run._id))).toEqual({ok:true});
+ expect(await attentionFor(owner)).toEqual([]);
+ expect(await attentionFor(colleague)).toHaveLength(1);
+ expect((await Job.findById(job._id).lean())?.nextRunAt).toEqual(next);
+ expect((await JobRun.findById(run._id).lean())?.status).toBe('needs_review');
+ expect((await jobAttentionStates(owner,[{id:String(job._id),latestRunId:String(run._id)}])).get(String(job._id))?.attentionDismissed).toBe(true);
+ expect(await setJobAttention(owner,String(job._id),undefined,true)).toEqual({ok:true});
+ expect(await attentionFor(owner)).toHaveLength(1);
+ await setJobAttention(owner,String(job._id),String(run._id));
+ const newer=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'failed',startedAt:new Date()});
+ expect((await attentionFor(owner)).some(i=>i.id===`run:${newer._id}`)).toBe(true);
+ expect(await setJobAttention(owner,String(job._id),String(run._id))).toMatchObject({ok:false,status:409});
+ mocks.companies.mockResolvedValue([]);
+ expect(await setJobAttention(owner,String(job._id),String(newer._id))).toMatchObject({ok:false,status:404});
+});
+it('can dismiss a proposal before its first run and resurfaces it on the first run',async()=>{
+ const job=await createJob({status:'proposed'});
+ await setJobAttention(owner,String(job._id),'not-run');expect(await attentionFor(owner)).toEqual([]);
+ await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
+ expect((await attentionFor(owner)).length).toBeGreaterThan(0);
 });

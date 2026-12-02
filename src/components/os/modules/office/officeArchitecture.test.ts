@@ -4,6 +4,7 @@ import { makeWorld, amenityDestination, type Point } from './officeSimulation';
 import { buildingArchitecture, suiteArchitecture, suiteBackWall, suiteHasExteriorWindow, type Wall } from './officeArchitecture';
 import { companySignBounds } from './officeBrandSigns';
 import { sceneObjects } from './officeSceneObjects';
+import { COMMONS, POOL_PLACES } from './officeCommons';
 import { iso } from './gameCamera';
 
 function fixture() {
@@ -33,6 +34,23 @@ describe('office building boundaries', () => {
       expect(wall.point.y).toBe(suiteBackWall(s));
       expect(wall.destination.objectId).toBe(wall.id);
     }
+  });
+
+  it.each([false,true])('keeps pool players visible and equipment inside the room (portrait=%s)',portrait=>{
+    const table=iso(COMMONS.pool.point,0,portrait);
+    for(const place of POOL_PLACES){
+      const p=iso(place,0,portrait);
+      expect(p.x+32<=table.x-COMMONS.pool.width/2 || p.x-32>=table.x+COMMONS.pool.width/2 || p.y<=table.y-COMMONS.pool.height || p.y-90>=table.y).toBe(true);
+    }
+    const corner=iso({x:650,y:42},0,portrait);
+    for(const name of ['coffee','water'] as const){
+      const prop=COMMONS[name],p=iso(prop.point,0,portrait);
+      expect(p.y-prop.height).toBeGreaterThan(corner.y+12);
+      expect(p.x-prop.width/2).toBeGreaterThan(corner.x+12);
+    }
+    const desk=iso(COMMONS.reception.point,0,portrait);
+    const door=iso({x:530,y:530},0,portrait);
+    expect(door.x+36<desk.x-COMMONS.reception.width/2 || door.x-36>desk.x+COMMONS.reception.width/2 || door.y<desk.y-COMMONS.reception.height || door.y>desk.y).toBe(true);
   });
 
   it('keeps every desk, object and shared-room exit clear of physical partitions', () => {

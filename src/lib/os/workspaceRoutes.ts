@@ -2,6 +2,8 @@ import type { OpenWindowOptions } from './types';
 /** Preserve old office, notification and native-launcher links. */
 export function workspaceTarget(moduleId: string, options?: OpenWindowOptions) {
     const payload = options?.payload;
+    if (moduleId === 'mail') return { moduleId: 'comms', payload: { ...payload, view: payload?.view === 'setup' ? 'setup' : 'email' } };
+    if (moduleId === 'inbox' || moduleId === 'attention') return { moduleId: 'work', payload: { ...payload, view: 'review' } };
     if (moduleId === 'company' && payload?.section === 'library' && payload.view === 'decisions') return { moduleId: 'company', payload: { ...payload, section: 'work', view: 'history' } };
     // Older Team links can target either a Job or a BuildRequest. Keep their polymorphic resolver.
     if (moduleId === 'team' && payload?.jobId) return { moduleId, payload };

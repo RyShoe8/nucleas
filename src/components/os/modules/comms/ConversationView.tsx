@@ -136,8 +136,8 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
             ) : null}
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
                 {detail.post ? (
-                    <article className="rounded-lg border border-border bg-background-card p-4 space-y-3" aria-label="Our post">
-                        <p className="text-xs text-text-secondary">Our post · @{detail.post.account} · {shortDate(detail.post.publishedAt)}{detail.post.url ? <> · <a href={detail.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
+                    <article className="rounded-lg border border-border bg-background-card p-4 space-y-3" aria-label="Original post">
+                        <p className="text-xs text-text-secondary">Original post · @{detail.post.account} · {shortDate(detail.post.publishedAt)}{detail.post.url ? <> · <a href={detail.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
                         <PostBody text={detail.post.text} embed={detail.post.embed} url={detail.post.url} />
                         <PostStats stats={detail.post.stats} />
                     </article>

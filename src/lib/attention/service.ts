@@ -1,3 +1,4 @@
+import { jobAttentionStates } from './jobDismissal';
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import 'server-only';
 import { Types } from 'mongoose';
@@ -55,7 +56,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     PublishDelivery.find({ ...scope, jobId: { $in: ids }, $or:[{status:'ready',heldFor:{$ne:'reddit'}},{status:'failed'}] }).select('jobId platform status createdAt error').lean(),
     LinkOpportunity.find({ ...scope, jobId: { $in: ids }, status: { $in: ['recommended', 'approved'] }, 'submission.state': { $nin: ['queued', 'submitting'] } }).select('jobId status submission.state updatedAt').lean(),
     JobRun.aggregate<{ _id: Types.ObjectId; run: { _id: Types.ObjectId; status: string; updatedAt: Date; dryRun: boolean } }>([
-      { $match: { ...scope, jobId: { $in: ids } } }, { $sort: { createdAt: -1 } },
+      { $match: { ...scope, jobId: { $in: ids } } }, { $sort: { createdAt: -1, _id: -1 } },
       { $group: { _id: '$jobId', run: { $first: { _id: '$_id', status: '$status', updatedAt: '$updatedAt', dryRun: '$dryRun' } } } },
     ]),
   ]);
@@ -97,5 +98,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const standalone=audioProjects.has(String(run.projectId));
     add(`audio:${run._id}`,String(run.companyId),'video',`${run.request.kind.replace('_',' ')} ${run.status==='failed'?'needs help':'ready for review'}`,run.status==='failed'?run.error||'Audio generation needs help':standalone?'Listen, refine and save the audio':'Listen, refine and add the take to your video',run.updatedAt,standalone?'audio':'video',{projectId:String(run.projectId),audioId:String(run._id)},[String(run.userId)]);
   }
-  return items.sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  const latestByJob = new Map(latestRuns.map(r => [String(r._id), String(r.run._id)]));
+  const attention = await jobAttentionStates(viewer, jobs.map(j => ({ id: String(j._id), latestRunId: latestByJob.get(String(j._id)) })));
+  return items.filter(i => !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

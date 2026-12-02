@@ -95,6 +95,8 @@ export interface JobRunView {
 }
 
 export interface JobView {
+    attentionDismissed?: boolean;
+    attentionRunToken?: string;
     responsibilityId?: string;
     assignedMemberId?: string;
     ownerName?: string;

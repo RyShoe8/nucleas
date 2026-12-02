@@ -83,8 +83,8 @@ export default function Reader({
 
     const btn = 'h-7 px-2 rounded border border-border text-[12px] hover:bg-background-card';
     return (
-        <section className="flex-1 min-w-0 flex flex-col min-h-0" aria-label="Conversation">
-            <header className="px-4 py-2 border-b border-border space-y-1.5">
+        <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden" aria-label="Conversation">
+            <header className="shrink-0 px-4 py-2 border-b border-border space-y-1.5">
                 <div className="flex items-start gap-2">
                     <h2 className="flex-1 text-base font-semibold text-text-primary break-words">{thread.subject}</h2>
                     <button type="button" onClick={onClose} aria-label="Close conversation" className="text-text-secondary hover:text-text-primary">
@@ -137,7 +137,7 @@ export default function Reader({
                 {error ? <p className="text-xs text-red-400">{error}</p> : null}
             </header>
 
-            <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
                 {!messages ? <p className="text-sm text-text-secondary">Loading…</p> : null}
                 {messages?.map((m) => {
                     const isOpen = open.has(m.id);

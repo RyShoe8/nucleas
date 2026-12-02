@@ -93,7 +93,7 @@ describe('connected office simulation',()=>{
     const seated=visitors.map(p=>places.get(p.id)!).filter(d=>d.view==='rear');
     expect(seated).toHaveLength(3);
     expect(new Set(seated.map(d=>`${d.point.x}:${d.point.y}`)).size).toBe(3);
-    for(const seat of seated) {expect(seat.point.y).toBeGreaterThan(400);expect(seat.depth).toBe(475);}
+    for(const seat of seated) {expect(seat.point.y).toBeGreaterThan(400);expect(seat.depth).toBe(500);}
     expect(places.get(visitors[3].id)).toBe(visitors[3].home);
   });
   it('supports simultaneous shared amenities and gives explicit visits priority over ambient breaks',()=>{

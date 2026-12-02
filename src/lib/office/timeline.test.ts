@@ -11,6 +11,10 @@ describe('shared office timeline',()=>{
     first.actors=first.actors.map((actor,i)=>{if(i>=3)return actor;const destination=amenityDestination(visits[i],i===1?1:0);first.overrides[actor.id]=visits[i];return {...actor,destination,point:destination.point,arrived:true,route:[]};});
     const next=advanceScene(first,undefined,1011000);
     expect(next.recreation!.pool.shots).toBe(1);
+    const players=first.actors.slice(0,2).map(a=>a.id).sort();
+    expect(next.recreation!.pool.lastShot?.playerId).toBe(players[0]);
+    const later=advanceScene(next,undefined,1022000);
+    expect(later.recreation!.pool.lastShot?.playerId).toBe(players[1]);
     expect(next.recreation!.tv.open).toHaveLength(1);
     expect(advanceScene(JSON.parse(JSON.stringify(first)),undefined,1011000)).toEqual(next);
   });
@@ -49,10 +53,14 @@ describe('shared office timeline',()=>{
   });
   it('filters unauthorized companies without changing anyone else’s seat or room location',()=>{
     const scene=advanceScene(null,rooms(),1000000);
+    scene.recreation=changeRecreation(scene.recreation!,{kind:'pool-shot',revision:0,angle:0,power:200},1000000);
+    scene.recreation.pool.lastShot!.playerId='a:design';
     const filtered=visibleSnapshot({scene,revision:1,serverTime:1000000},new Set(['b']));
     expect(filtered.scene.world.suites).toEqual(scene.world.suites.filter(s=>s.room.companyId==='b'));
     expect(filtered.scene.actors).toEqual(scene.actors.filter(a=>a.id.startsWith('b:')));
     expect(JSON.stringify(filtered)).not.toContain('"companyId":"a"');
+    expect(filtered.scene.recreation?.pool.lastShot?.playerId).toBeUndefined();
+    expect(scene.recreation?.pool.lastShot?.playerId).toBe('a:design');
     expect(filtered.scene.overrides).toEqual({});
   });
   it('keeps human names visible while filtering their reporting links, including nested room data',()=>{

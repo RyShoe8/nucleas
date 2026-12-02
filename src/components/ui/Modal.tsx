@@ -79,7 +79,7 @@ export default function Modal({
   stackAboveOverlays = false,
   stackAboveLightbox = false,
   bodyPadding = true,
-  appearance = 'light',
+  appearance,
 }: ModalProps) {
   const mounted = useClientReady();
   const scrollLocked = useRef(false);
@@ -113,9 +113,10 @@ export default function Modal({
         ? 'z-[80]'
         : 'z-[70]';
 
-  const themeClass = appearance === 'light' ? 'inspector-light' : '';
+  const resolvedAppearance = appearance ?? (document.body.classList.contains('nucleas-os') ? 'theme' : 'light');
+  const themeClass = resolvedAppearance === 'light' ? 'inspector-light' : '';
   const panelClass =
-    `${themeClass} ${appearance === 'theme' ? 'nucleas-workflow' : ''} ui-panel bg-background-card overflow-hidden flex flex-col animate-fade-in animate-in slide-in-from-bottom-2 duration-200 ease-out`;
+    `${themeClass} ${resolvedAppearance === 'theme' ? 'nucleas-workflow' : ''} ui-panel bg-background-card overflow-hidden flex flex-col animate-fade-in animate-in slide-in-from-bottom-2 duration-200 ease-out`;
 
   const header = title ? (
     <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border flex-shrink-0">
@@ -168,7 +169,7 @@ export default function Modal({
     );
 
   return createPortal(
-    <InspectorLightProvider>{content}</InspectorLightProvider>,
+    <InspectorLightProvider value={resolvedAppearance === 'light'}>{content}</InspectorLightProvider>,
     document.body
   );
 }

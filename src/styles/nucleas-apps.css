@@ -1,6 +1,6 @@
 /* App surfaces share the launcher's materials without continuous animation or blur. */
 body.nucleas-os { font-family: 'Segoe UI Variable', 'Segoe UI', var(--font-geist-sans, Arial), sans-serif; }
-.nucleas-app-content { background: radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--primary-dark) 12.5%, transparent), transparent 55%), var(--background); }
+.nucleas-app-content { background: var(--background); }
 .nucleas-app-content :where(h1, h2) { letter-spacing: -0.025em; }
 .nucleas-app-content :where(h3) { letter-spacing: -0.01em; }
 .nucleas-app-content :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select) { border-radius: var(--radius-control); }
@@ -33,3 +33,24 @@ body.nucleas-os :where(dialog)::backdrop { background: color-mix(in srgb, var(--
 .nucleas-company-nav button:hover { color: var(--text-primary); background: var(--background-card); }
 .nucleas-company-nav button[aria-pressed=true] { color: var(--primary); background: color-mix(in srgb, var(--primary) 15%, transparent); }
 .nucleas-company-nav button[aria-pressed=true]:hover { background: color-mix(in srgb, var(--primary) 25%, transparent); }
+
+/* One readable control hierarchy across workspaces and nested modal portals. */
+body.nucleas-os :is(.nucleas-app-content, .nucleas-workflow) { color: var(--text-primary); font-size: 14px; line-height: 1.55; }
+body.nucleas-os :is(.ui-button, .ui-button-primary, .ui-button-danger) { min-height: 38px; border-radius: 8px; font-size: 13px; letter-spacing: .005em; transition: background-color 120ms, border-color 120ms; }
+body.nucleas-os .ui-button { background: #253936; color: #f2f7f5; border-color: #78958a; box-shadow: inset 0 1px #ffffff08; }
+body.nucleas-os .ui-button:hover:not(:disabled) { background: #344d44; border-color: #a0c7b5; }
+body.nucleas-os .ui-button-primary { background: var(--primary); color: var(--nucleas-ink); border-color: var(--primary); box-shadow: 0 2px 4px #0003; font-weight: 700; }
+body.nucleas-os .ui-button-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+body.nucleas-os .ui-button-danger { background: #392526; color: #ffb5ad; border-color: #a36360; box-shadow: none; }
+body.nucleas-os .ui-button-danger:hover:not(:disabled) { background: #503031; border-color: #ffb5ad; }
+body.nucleas-os :is(.ui-control, .nucleas-workflow input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), .nucleas-workflow textarea, .nucleas-workflow select) { background-color: #111d1e; color: var(--text-primary); border-color: #78958a; }
+body.nucleas-os :is(input, textarea)::placeholder { color: #a9beb4; opacity: 1; }
+body.nucleas-os :is(button, a, input, textarea, select, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+body.nucleas-os .nucleas-workflow :where(p, li, td) { line-height: 1.65; }
+body.nucleas-os .nucleas-workflow :where(summary) { color: var(--text-primary); font-weight: 550; }
+body.nucleas-os .nucleas-workflow :where(summary:hover) { color: var(--primary-hover); }
+body.nucleas-os :is(.nucleas-app-tabs button[aria-selected=true], .nucleas-company-nav button[aria-pressed=true], .nucleas-workflow nav button[aria-current=page]) { background: #263e34; color: #c1f4d7; box-shadow: inset 0 -3px var(--primary); font-weight: 650; }
+body.nucleas-os .ui-panel { border-color: var(--border-dark); box-shadow: 0 20px 64px #0009; }
+body.nucleas-os .nucleas-app-content :where(th) { color: var(--text-primary); font-weight: 650; background: var(--background-card); }
+@media(max-width:640px) { body.nucleas-os :is(.ui-button, .ui-button-primary, .ui-button-danger) { min-height: 44px; } }
+@media(prefers-reduced-motion:reduce) { body.nucleas-os :is(.ui-button, .ui-button-primary, .ui-button-danger) { transition: none; } }

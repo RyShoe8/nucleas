@@ -74,6 +74,8 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
     if(!poolBusy(recreation,now)&&occupants('pool').length>=2){
       const cue=recreation.pool.balls.find(b=>b.id===0)!,target=recreation.pool.balls.find(b=>b.id>0&&!b.pocketed);
       recreation=changeRecreation(recreation,target?{kind:'pool-shot',revision:recreation.revision,angle:Math.atan2(target.y-cue.y,target.x-cue.x),power:220}:{kind:'pool-reset',revision:recreation.revision},now);
+      const players=occupants('pool').sort((a,b)=>a.id.localeCompare(b.id));
+      if(target&&recreation.pool.lastShot)recreation.pool.lastShot.playerId=players[(recreation.pool.shots-1)%players.length].id;
     }
     if(occupants('gaming').length){
       if(!recreation.tv.on||recreation.tv.matched.length===12)recreation=changeRecreation(recreation,{kind:'tv-reset',revision:recreation.revision},now);
@@ -100,5 +102,9 @@ export function visibleSnapshot(snapshot:OfficeSnapshot,allowed:Set<string>):Off
     const person=people.find(p=>p.id===actor.id)!;
     return {id:actor.id,point:person.home.point,destination:person.home,route:[],arrived:true,facing:1};
   });
-  return {...snapshot,scene:{...snapshot.scene,reviews:snapshot.scene.reviews?.filter(r=>allowed.has(r.companyId)),world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors,overrides:{}}};
+  const recreation=snapshot.scene.recreation;
+  const shot=recreation?.pool.lastShot;
+  const visibleRecreation=recreation&&shot?.playerId&&!actors.some(a=>a.id===shot.playerId)
+    ? {...recreation,pool:{...recreation.pool,lastShot:{...shot,playerId:undefined}}}:recreation;
+  return {...snapshot,scene:{...snapshot.scene,recreation:visibleRecreation,reviews:snapshot.scene.reviews?.filter(r=>allowed.has(r.companyId)),world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors,overrides:{}}};
 }

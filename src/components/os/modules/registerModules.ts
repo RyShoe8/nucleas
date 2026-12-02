@@ -20,7 +20,6 @@ const AiRoutingModule = dynamic(() => import('./AiRoutingModule'));
 const BuildingModule = dynamic(() => import('./BuildingModule'));
 const JobsModule = dynamic(() => import('./JobsModule'));
 const ToolsModule = dynamic(() => import('./ToolsModule'));
-const MailModule = dynamic(() => import('./MailModule'));
 const CommsModule = dynamic(() => import('./CommsModule'));
 const BrandVoiceModule = dynamic(() => import('./BrandVoiceModule'));
 const ContentModule = dynamic(() => import('./ContentModule'));
@@ -42,12 +41,13 @@ export function registerOsModules(): void {
     const definitions: ModuleDefinition[] = [
         {
             id: 'attention',
-            title: 'Inbox',
+            title: 'Needs you',
             icon: '◉',
             defaultSize: { width: 600, height: 620 },
             minSize: { width: 340, height: 300 },
             canPopout: true,
             permissions: 'member',
+            launcherHidden: true,
             render: () => createElement(AttentionModule),
         },
         {
@@ -191,13 +191,14 @@ export function registerOsModules(): void {
         },
         {
             id: 'mail',
-            title: 'Mail',
+            title: 'Comms',
             icon: '✉️',
             defaultSize: { width: 1120, height: 720 },
             minSize: { width: 640, height: 400 },
             canPopout: true,
             permissions: 'manager',
-            render: () => createElement(MailModule),
+            launcherHidden: true,
+            render: (ctx) => createElement(CommsModule, { payload: { ...ctx.payload, view: ctx.payload?.view === 'setup' ? 'setup' : 'email' } }),
         },
         {
             // Social replies, mentions and DMs. Anyone can open it: what they see is decided per inbox.

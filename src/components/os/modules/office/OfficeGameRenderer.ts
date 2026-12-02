@@ -1,3 +1,5 @@
+import { officeInteraction } from './officeInteraction';
+import { COMMONS } from './officeCommons';
 import { iso, type Camera } from './gameCamera';
 import type { Amenity } from './officeActivities';
 import { amenityDestination, studioStyle, DESK_VECTOR, type DeskFacing, type Actor, type World, type Point } from './officeSimulation';
@@ -16,13 +18,13 @@ type Prop = { point: Point; art: number; width: number; height: number; target?:
 const COMMON: Record<Amenity, { point: Point; art: number; width: number; height: number }> = {
   conference: { point: { x: 285, y: 385 }, art: ART.conference, width: 235, height: 150 },
   projector: { point: { x: 285, y: 190 }, art: ART.projector, width: 165, height: 130 },
-  pool: { point: { x: 770, y: 405 }, art: ART.pool, width: 210, height: 145 },
-  gaming: { point: { x: 1100, y: 285 }, art: ART.tv, width: 190, height: 145 },
-  couch: { point: { x: 1100, y: 475 }, art: ART.sofa, width: 220, height: 115 },
-  coffee: { point: { x: 755, y: 175 }, art: ART.coffee, width: 170, height: 130 },
-  water: { point: { x: 930, y: 185 }, art: ART.water, width: 67, height: 110 },
+  pool: { ...COMMONS.pool, art: ART.pool },
+  gaming: { ...COMMONS.gaming, art: ART.tv },
+  couch: { ...COMMONS.couch, art: ART.sofa },
+  coffee: { ...COMMONS.coffee, art: ART.coffee },
+  water: { ...COMMONS.water, art: ART.water },
   plant: { point: { x: 1200, y: 140 }, art: ART.plant, width: 70, height: 90 },
-  reception: { point: { x: 480, y: 580 }, art: ART.reception, width: 145, height: 100 },
+  reception: { ...COMMONS.reception, art: ART.reception },
 };
 const DESK_ART = { north: ART.deskSouth, east: ART.deskEast, south: ART.deskNorth, west: ART.deskWest };
 const CHAIR_ART = { north: ART.chairNorth, east: ART.chairEast, south: ART.chairSouth, west: ART.chairWest };
@@ -155,10 +157,10 @@ export class OfficeGameRenderer {
     for (const door of building.doors) this.doorway(door);
     // Commons windows share the same facade as exterior company windows.
     for (const x of [180, 420, 700, 1000, 1140]) this.window(x, 42);
-    this.rug(170, 540, 205, 58, '#79664b', '#dec28a');
+    this.rug(240, 595, 160, 32, '#79664b', '#dec28a');
   }
-  private actorSprite(id: string, f: DeskFacing, pose: CharacterPose, time: number) {
-    const frame = pose === 'walk' ? Math.floor(time * 9) % 8 : ['idle', 'sit'].includes(pose) ? 0 : Math.floor(time * 3) % 2;
+  private actorSprite(id: string, f: DeskFacing, pose: CharacterPose, time: number, interactionFrame?: number) {
+    const frame = interactionFrame ?? (pose === 'walk' ? Math.floor(time * 9) % 8 : ['idle', 'sit'].includes(pose) ? 0 : Math.floor(time * 3) % 2);
     const key = `${id}:${f}:${pose}:${frame}`; let image = this.frames.get(key);
     if (!image) { image = this.staff.frame(id, f, pose, frame) ?? characterFrame(id, f, pose, frame); this.frames.set(key, image); if (this.frames.size > 384) { const oldest = this.frames.keys().next().value!; const old = this.frames.get(oldest)!; old.width = old.height = 0; this.frames.delete(oldest); } }
     return image;
@@ -170,7 +172,7 @@ export class OfficeGameRenderer {
       if (shot && shot.at !== this.shotAt) { this.shotAt = shot.at; this.shots = simulateShot(shot.balls, shot.angle, shot.power).frames; }
       const elapsed = shot ? time - shot.at / 1000 : Infinity;
       const balls = shot && elapsed < shot.duration && motion ? this.shots[Math.min(this.shots.length - 1, Math.max(0, Math.floor(elapsed * 30)))] : rec.pool.balls;
-      for (const b of balls ?? []) if (!b.pocketed) { const x = Math.round(p.x - 80 + b.x / 320 * 160), y = Math.round(p.y - 117 + b.y / 160 * 64); this.rect(x - 3, y - 2, 7, 6, '#272c33'); this.rect(x - 2, y - 3, 5, 5, BALL_COLORS[b.id]); this.rect(x - 1, y - 3, 2, 1, '#fff3c7'); }
+      for (const b of balls ?? []) if (!b.pocketed) { const x = Math.round(p.x - COMMONS.pool.width*.38 + b.x / 320 * COMMONS.pool.width*.76), y = Math.round(p.y - COMMONS.pool.height*.807 + b.y / 160 * COMMONS.pool.height*.441); this.rect(x - 3, y - 2, 7, 6, '#272c33'); this.rect(x - 2, y - 3, 5, 5, BALL_COLORS[b.id]); this.rect(x - 1, y - 3, 2, 1, '#fff3c7'); }
     }
     if (id === 'gaming' && rec?.tv.on) { this.rect(p.x - 63, p.y - 127, 126, 57, '#20394b'); for (let i = 0; i < 12; i++) { const open = rec.tv.matched.includes(i) || rec.tv.open.includes(i) && (rec.tv.open.length < 2 || time * 1000 < rec.tv.revealUntil); this.rect(p.x - 52 + i % 4 * 27, p.y - 121 + Math.floor(i / 4) * 16, 20, 11, open ? BALL_COLORS[rec.tv.cards[i] + 1] : '#658a91'); } }
     if (id === 'projector') {
@@ -201,7 +203,10 @@ export class OfficeGameRenderer {
         const art = prop.facing ? (prop.chair ? CHAIR_ART : DESK_ART)[this.facing(prop.facing)] : prop.art;
         if(prop.wallObject) { if (prop.wallObject === 'window') this.window(prop.point.x - 40, prop.point.y); else this.noticeboard(prop.point.x - 40, prop.point.y); }
         else if (prop.casino) { this.casinoDisplay ??= casinoDisplaySprite(); ctx.drawImage(this.casinoDisplay, Math.round(p.x - prop.width / 2), Math.round(p.y - prop.height), prop.width, prop.height); }
-        else this.atlas.draw(ctx, art, p.x, p.y, prop.width, prop.height);
+        else {
+          if (prop.target?.kind === 'amenity' && ['coffee','water','pool','reception'].includes(prop.target.id)) { ctx.fillStyle='#30282035'; ctx.beginPath(); ctx.ellipse(p.x,p.y-2,prop.width*.42,6,0,0,Math.PI*2); ctx.fill(); }
+          this.atlas.draw(ctx, art, p.x, p.y, prop.width, prop.height);
+        }
         if (prop.target) {
           const corner = this.point({ x: prop.point.x - 43, y: prop.point.y - 34 });
           const box = prop.wallObject ? { x: corner.x, y: corner.y, w: camera.portrait ? 38 : 86, h: camera.portrait ? 86 : 38 } : { x: p.x - prop.width / 2, y: p.y - prop.height, w: prop.width, h: prop.height };
@@ -216,17 +221,18 @@ export class OfficeGameRenderer {
     for (const actor of actors) {
       const person = people.get(actor.id), p = this.point(actor.point); if (!person || !this.visible(p, 100)) continue;
       const target = actor.route[0], direction = target ? this.point({ x: target.x - actor.point.x, y: target.y - actor.point.y }) : null;
+      const interaction = motion ? officeInteraction(actor, actors, time, recreation) : null;
       const facing: DeskFacing = direction ? Math.abs(direction.x) > Math.abs(direction.y) ? direction.x < 0 ? 'west' : 'east' : direction.y < 0 ? 'north' : 'south'
-        : this.facing(actor.destination.facing ?? (actor.destination.view === 'rear' ? 'north' : actor.destination.amenity === 'pool' ? actor.point.x < 770 ? 'east' : 'west' : ['coffee', 'water', 'projector', 'plant'].includes(actor.destination.amenity ?? '') ? 'north' : 'south'));
+        : this.facing(interaction?.facing ?? actor.destination.facing ?? (actor.destination.view === 'rear' ? 'north' : actor.destination.amenity === 'pool' ? actor.point.x < COMMONS.pool.point.x ? 'east' : 'west' : ['coffee', 'water', 'projector', 'plant'].includes(actor.destination.amenity ?? '') ? 'north' : 'south'));
       const object = actor.destination.objectId ? this.objects.find(o => o.id === actor.destination.objectId) : undefined;
-      const pose: CharacterPose = !actor.arrived ? 'walk' : object ? object.kind === 'window' ? 'idle' : object.kind === 'noticeboard' ? 'present' : object.kind === 'plant' ? 'water' : object.kind === 'easel' ? 'draw' : object.kind === 'arcade' ? 'arcade' : 'read'
+      const pose: CharacterPose = interaction?.pose ?? (!actor.arrived ? 'walk' : object ? object.kind === 'window' ? 'idle' : object.kind === 'noticeboard' ? 'present' : object.kind === 'plant' ? 'water' : object.kind === 'easel' ? 'draw' : object.kind === 'arcade' ? 'arcade' : 'read'
         : actor.destination.review === 'host' ? 'type' : actor.destination.review === 'guest' ? 'discuss'
         : actor.destination.amenity === 'gaming' ? 'game' : actor.destination.amenity === 'plant' ? 'water' : actor.destination.amenity === 'projector' ? 'present'
-        : actor.destination.pose === 'seated' ? person.desk.state === 'working' ? 'type' : 'sit' : actor.destination.pose;
+        : actor.destination.pose === 'seated' ? person.desk.state === 'working' ? 'type' : 'sit' : actor.destination.pose);
       entities.push({ depth: p.y + 1, paint: () => {
         this.rect(p.x - 14, p.y - 4, 28, 6, '#27213140');
         if (selected?.kind === 'person' && selected.id === actor.id) { ctx.strokeStyle = '#f1cf83'; ctx.lineWidth = 2; ctx.strokeRect(p.x - 27, p.y - 94, 54, 96); }
-        ctx.drawImage(this.actorSprite(actor.id, facing, pose, motion ? time : 0), Math.round(p.x - 32), Math.round(p.y - 90), 64, 90);
+        ctx.drawImage(this.actorSprite(actor.id, facing, pose, motion ? time : 0, interaction?.frame), Math.round(p.x - 32), Math.round(p.y - 90), 64, 90);
         hits.push({ target: { kind: 'person', id: actor.id }, x: p.x - 29, y: p.y - 90, w: 58, h: 90 });
       } });
       badges.push({ actor, p, name: person.desk.name, waiting: person.desk.waiting });

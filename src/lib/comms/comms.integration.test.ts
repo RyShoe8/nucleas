@@ -8,7 +8,7 @@ import { sealSecret } from '@/lib/security/secretBox';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { addSource, changeInbox, createInbox, listInboxes } from './inboxes';
 import { getConversation, listQueue, replyToConversation } from './conversations';
-import { syncSource } from './bluesky/sync';
+import { syncSource, forgetSession } from './bluesky/sync';
 
 let replica: MongoMemoryReplSet;
 const orgId = new Types.ObjectId();
@@ -32,7 +32,7 @@ function fakeBluesky(posted: unknown[]) {
     if (url.includes('getPosts')) return json({ posts: [{ uri: alicePost, cid: 'ca', author: alice, record: { text: 'Is it free?', createdAt: '2026-12-01T10:00:00Z', reply: { root: { uri: ourPost, cid: 'cr' }, parent: { uri: ourPost, cid: 'cr' } } } }] });
     if (url.includes('listConvos')) return json({ error: 'AuthMissing', message: 'Bad token method' }, 401);
     if (url.includes('getAuthorFeed')) return json({ feed: [{ post: { uri: ourPost, cid: 'cr', author: { did: OWN, handle: 'us.bsky.social' }, record: { text: 'We launched!', createdAt: '2026-11-30T10:00:00Z' }, embed: { $type: 'app.bsky.embed.images#view', images: [{ thumb: 'https://cdn.bsky.app/t.jpg', fullsize: 'https://cdn.bsky.app/f.jpg', alt: 'Banner' }] }, likeCount: 12, replyCount: 1 } }] });
-    if (url.includes('getPostThread')) return json({ thread: { post: { uri: ourPost, cid: 'cr', author: { did: OWN } }, replies: [] } });
+    if (url.includes('getPostThread')) return json({ thread: { post: { uri: ourPost, cid: 'cr', author: { did: OWN, handle: 'us.bsky.social' }, record: { text: 'We launched!', createdAt: '2026-11-30T10:00:00Z' }, likeCount: 12 }, replies: [] } });
     if (url.includes('createRecord')) {
       posted.push(JSON.parse(String(init?.body)));
       await new Promise((r) => setTimeout(r, 50));
@@ -112,6 +112,39 @@ describe('Comms with Bluesky', () => {
     expect(queue[0]).toMatchObject({ kind: 'reply', preview: 'Is it free?', unread: true, postUri: ourPost });
     expect((await CommsSource.findById(sourceId).lean())?.dmAccess).toBe(false);
     expect(await listQueue(stranger)).toEqual([]);
+  });
+
+  it('recovers the original post outside the cached feed even without new replies', async () => {
+    const sourceId = await teamWithAccount();
+    const fetcher = fakeBluesky([]);
+    await syncSource(sourceId, fetcher);
+    await CommsPost.deleteMany({});
+    const [item] = await listQueue(teammate);
+    const result = await getConversation(teammate, item.id, { refresh: true, fetcher });
+    expect(result).toMatchObject({ ok: true, detail: { post: { text: 'We launched!', account: 'us.bsky.social', stats: { likes: 12 } } } });
+    expect(await CommsPost.countDocuments({})).toBe(1);
+    forgetSession(sourceId);
+    const offline = await getConversation(teammate, item.id, { refresh: true, fetcher: async () => { throw new Error('offline'); } });
+    expect(offline).toMatchObject({ ok: true, detail: { post: { text: 'We launched!' } } });
+    const deniedFetcher = vi.fn(fetcher);
+    expect(await getConversation(stranger, item.id, { refresh: true, fetcher: deniedFetcher })).toMatchObject({ ok: false, status: 404 });
+    expect(deniedFetcher).not.toHaveBeenCalled();
+  });
+
+  it('shows an external original post without adding it to our published posts', async () => {
+    const sourceId = await teamWithAccount();
+    const fetcher = fakeBluesky([]);
+    await syncSource(sourceId, fetcher);
+    const [item] = await listQueue(teammate);
+    const saved = await CommsConversation.findById(item.id).lean();
+    await CommsConversation.updateOne({ _id: item.id }, { $set: { externalThreadId: saved!.externalThreadId.replace(ourPost, alicePost) }, $unset: { postUri: '' } });
+    const externalFetcher = async (url: string, init?: RequestInit) => url.includes('getPostThread')
+      ? json({ thread: { post: { uri: alicePost, cid: 'ca', author: alice, record: { text: 'An external discussion', createdAt: '2026-12-01T10:00:00Z' } }, replies: [] } })
+      : fetcher(url, init);
+    forgetSession(sourceId);
+    const result = await getConversation(teammate, item.id, { refresh: true, fetcher: externalFetcher });
+    expect(result).toMatchObject({ ok: true, detail: { post: { text: 'An external discussion', account: 'alice.bsky.social' } } });
+    expect(await CommsPost.exists({ uri: alicePost })).toBeNull();
   });
 
   it('posts exactly one reply when two people send at once', async () => {

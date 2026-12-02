@@ -87,6 +87,27 @@ const personSchema = new Schema(
   { _id: false }
 );
 
+const embedSchema = new Schema(
+  {
+    images: { type: [{ _id: false, thumb: String, full: String, alt: String }], default: undefined },
+    video: { type: new Schema({ playlist: String, thumbnail: String, alt: String }, { _id: false }), default: undefined },
+    external: { type: new Schema({ uri: String, title: String, description: String, thumb: String }, { _id: false }), default: undefined },
+    quote: { type: new Schema({ uri: String, url: String, handle: String, displayName: String, text: String }, { _id: false }), default: undefined },
+  },
+  { _id: false }
+);
+
+const contextPostSchema = new Schema({
+  uri: { type: String, required: true, maxlength: 600 },
+  url: { type: String, maxlength: 1000 },
+  text: { type: String, maxlength: 10_000, default: '' },
+  author: { type: personSchema, default: () => ({}) },
+  embed: { type: embedSchema, default: undefined },
+  publishedAt: { type: Date, required: true },
+  stats: { likes: Number, reposts: Number, replies: Number, quotes: Number },
+  statsAt: Date,
+}, { _id: false });
+
 const conversationSchema = new Schema(
   {
     organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true },
@@ -99,6 +120,8 @@ const conversationSchema = new Schema(
     externalThreadId: { type: String, required: true, maxlength: 600 },
     /** Our own post this conversation is under, when it is one of ours. */
     postUri: { type: String, maxlength: 600 },
+    /** Original thread post, including external authors; never added to Our posts. */
+    contextPost: { type: contextPostSchema, default: undefined },
     contact: { type: personSchema, default: () => ({}) },
     preview: { type: String, maxlength: 400, default: '' },
     lastInboundAt: { type: Date },
@@ -119,16 +142,6 @@ conversationSchema.index({ organizationId: 1, sourceId: 1, externalThreadId: 1 }
 conversationSchema.index({ organizationId: 1, inboxId: 1, status: 1, lastMessageAt: -1 });
 conversationSchema.index({ organizationId: 1, postUri: 1 });
 conversationSchema.index({ organizationId: 1, 'contact.id': 1 });
-
-const embedSchema = new Schema(
-  {
-    images: { type: [{ _id: false, thumb: String, full: String, alt: String }], default: undefined },
-    video: { type: new Schema({ playlist: String, thumbnail: String, alt: String }, { _id: false }), default: undefined },
-    external: { type: new Schema({ uri: String, title: String, description: String, thumb: String }, { _id: false }), default: undefined },
-    quote: { type: new Schema({ uri: String, url: String, handle: String, displayName: String, text: String }, { _id: false }), default: undefined },
-  },
-  { _id: false }
-);
 
 const messageSchema = new Schema(
   {

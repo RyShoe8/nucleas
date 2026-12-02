@@ -45,7 +45,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(null);
     const [connectionNotice, setConnectionNotice] = useState<{ error: boolean; message: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [place, setPlaceState] = useState<Place>({ kind: payload?.view === 'setup' ? 'setup' : 'needs' });
+    const [place, setPlaceState] = useState<Place>({ kind: payload?.view === 'setup' ? 'setup' : payload?.view === 'email' ? 'email' : 'needs' });
     const [search, setSearch] = useState('');
     const [q, setQ] = useState('');
     const [hidden, setHidden] = useState<Set<string>>(() => new Set());

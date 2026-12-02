@@ -40,7 +40,7 @@ export function simulateShot(input:Ball[],angle:number,power:number){
 }
 export interface Recreation {
  revision:number;updatedAt:number;
- pool:{balls:Ball[];shots:number;scratch:boolean;lastShot?:{at:number;balls:Ball[];angle:number;power:number;duration:number}};
+ pool:{balls:Ball[];shots:number;scratch:boolean;lastShot?:{at:number;balls:Ball[];angle:number;power:number;duration:number;playerId?:string}};
  tv:{on:boolean;cards:number[];open:number[];matched:number[];moves:number;revealUntil:number};
  projectorSlide?:number;
  objects:Partial<Record<'coffee'|'water'|'plant'|'projector'|'reception',number>>;

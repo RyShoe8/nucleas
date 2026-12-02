@@ -73,7 +73,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
     const open = useOpen();
     const [focus, setFocus] = useState<{ jobId: string; target: QueueItem['target']; at: number } | null>(null);
 
-    const queue = useMemo(() => jobs.flatMap((job) => queueFor(job).map((item) => ({ item, job }))).sort((a, b) => a.item.since.localeCompare(b.item.since)), [jobs]);
+    const queue = useMemo(() => jobs.flatMap((job) => (job.attentionDismissed ? [] : queueFor(job)).map((item) => ({ item, job }))).sort((a, b) => a.item.since.localeCompare(b.item.since)), [jobs]);
     const waitingActivity = activity.filter((item) => item.group === 'you' || item.group === 'failed');
 
     const companies = useMemo(() => {
@@ -85,7 +85,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
         for (const job of jobs) get(job.companyId, job.companyName).jobs.push(job);
         for (const item of activity) get(item.companyId || 'organization', item.companyName).activity.push(item);
         if (selected !== 'all') get(selected);
-        const waiting = (c: Company) => c.jobs.reduce((n, j) => n + queueFor(j).length, 0) + c.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
+        const waiting = (c: Company) => c.jobs.reduce((n, j) => n + (j.attentionDismissed ? [] : queueFor(j)).length, 0) + c.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
         return [...map.values()].map((c) => ({ ...c, waiting: waiting(c) })).sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0) || a.name.localeCompare(b.name));
     }, [jobs, activity, names, selected]);
 
@@ -162,7 +162,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                             <ul className="divide-y divide-border">
                                 {order.map(([role, group]) => {
                                     const memberKey = `m:${company.id}:${role}`;
-                                    const waiting = group.jobs.reduce((n, j) => n + queueFor(j).length, 0) + group.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
+                                    const waiting = group.jobs.reduce((n, j) => n + (j.attentionDismissed ? [] : queueFor(j)).length, 0) + group.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
                                     const working = group.jobs.some((j) => jobIsBusy(j)) || group.activity.some((a) => a.group === 'working');
                                     const memberOpen = open.is(memberKey, waiting > 0 || group.jobs.some((j) => j.id === createdId));
                                     const title = role === 'other' ? 'Other work' : memberName(role);
@@ -183,7 +183,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                                                     {group.jobs.map((job) => {
                                                         const jobKey = `j:${job.id}`;
                                                         const jobOpen = open.is(jobKey, job.id === createdId);
-                                                        const count = queueFor(job).length;
+                                                        const count = (job.attentionDismissed ? [] : queueFor(job)).length;
                                                         const mode = modeLine(job);
                                                         return (
                                                             <li key={job.id} id={`work-job-${job.id}`} className="scroll-mt-2">

@@ -208,6 +208,20 @@ export async function refreshThread(source: SourceRow, conversation: { _id: Type
   const own = client.session.did;
   const root = rootOfKey(conversation.externalThreadId);
   const posts: BskyPostView[] = flattenThread((await client.getPostThread(root)).thread);
+  const rootView = posts.find(p => p.uri === root);
+  const context = rootView ? postFields(rootView) : null;
+  if (context) {
+    const now = new Date();
+    await CommsConversation.updateOne({ _id: conversation._id, organizationId: source.organizationId, sourceId: source._id }, {
+      $set: { contextPost: { uri: context.uri, url: context.url, text: context.text, author: context.author,
+        embed: context.embed, publishedAt: context.sentAt, stats: context.stats, statsAt: now },
+        ...(context.author.id === own ? { postUri: context.uri } : {}) },
+    });
+    if (context.author.id === own) await CommsPost.updateOne(
+      { organizationId: source.organizationId, sourceId: source._id, uri: context.uri },
+      { $set: { inboxId: source.inboxId, channel: 'bluesky', cid: context.cid, url: context.url, text: context.text,
+        embed: context.embed, publishedAt: context.sentAt, stats: context.stats, statsAt: now } }, { upsert: true });
+  }
   const known = new Set((await CommsMessage.find({ organizationId: source.organizationId, conversationId: conversation._id }).select('externalId').lean()).map((m) => m.externalId));
   let added = 0;
   // Thread order is parent before child, so a reply to a newly found message is matched in the same pass.

@@ -17,8 +17,8 @@ import {TEAM} from '@/lib/companies/teamRoles';
 
 export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:Room[];shared:SharedOffice;onOpenRoom:(room:Room)=>void;onOpenDesk:(room:Room,desk:Desk)=>void}){
  const root=useRef<HTMLDivElement>(null),game=useRef<GameControls>(null);
- const [selection,setSelection]=useState<Selection|null>(null),[motionOverride,setMotion]=useState<boolean|null>(null),[view,setView]=useState<GameView|null>(null),[fullError,setFullError]=useState('');
- const systemAllowsMotion=useSyncExternalStore(motionSubscribe,systemMotion,()=>true),motion=motionOverride??systemAllowsMotion;
+ const [selection,setSelection]=useState<Selection|null>(null),[view,setView]=useState<GameView|null>(null);
+ const systemAllowsMotion=useSyncExternalStore(motionSubscribe,systemMotion,()=>true),motion=systemAllowsMotion;
  const world=shared.frame?.snapshot.scene.world;
  if(!world)return <p>Connecting to your office…</p>;
  const person=selection?.kind==='person'?world.people.find(p=>p.id===selection.id):null;
@@ -33,7 +33,7 @@ export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:
   if(next?.kind==='amenity')void shared.walk(next.id as Amenity);
   if(next?.kind==='object')void shared.walk(`object:${next.id}`);
  };
- const fullscreen=async()=>{setFullError('');try{if(document.fullscreenElement)await document.exitFullscreen();else await root.current?.requestFullscreen();}catch{setFullError('Full screen is unavailable in this window. You can maximize the app instead.');}};
+
  return <div ref={root} className={styles.world}>
   <OfficeGameCanvas ref={game} world={world} frame={shared.frame} motion={motion} selection={selection} onSelect={select} onView={setView}/>
   <div className={styles.top}>
@@ -52,10 +52,9 @@ export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:
    {shared.error&&<p role="alert">{shared.error}</p>}
   </aside>}
   <div className={styles.bottom}>
-   <div className={styles.navigation}><button type="button" aria-label="Zoom out" onClick={()=>game.current?.zoom(1/1.2)}>−</button><output>{Math.round((view?.camera.zoom??1)*100)}%</output><button type="button" aria-label="Zoom in" onClick={()=>game.current?.zoom(1.2)}>+</button><button type="button" onClick={()=>game.current?.fit()}>Whole office</button><button type="button" disabled={shared.saving} onClick={()=>void shared.walk('desk')}>My desk</button><button type="button" onClick={()=>void fullscreen()} aria-label="Toggle full screen">⛶</button><button type="button" aria-pressed={!motion} onClick={()=>setMotion(!motion)}>{motion?'Pause animation':motionOverride===null?'Enable animation':'Animate'}</button></div>
-   <span className={styles.help}>Drag to explore · scroll / pinch to zoom · click furniture to walk over</span>
+   <div className={styles.navigation}><button type="button" aria-label="Zoom out" onClick={()=>game.current?.zoom(1/1.2)}>−</button><output>{Math.round((view?.camera.zoom??1)*100)}%</output><button type="button" aria-label="Zoom in" onClick={()=>game.current?.zoom(1.2)}>+</button></div>
+
   </div>
   {shared.error&&!selection&&<p role="status" className={styles.error}>{shared.error}</p>}
-  {fullError&&<p role="alert" className={styles.error}>{fullError}</p>}
  </div>;
 }

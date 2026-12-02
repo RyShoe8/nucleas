@@ -14,3 +14,9 @@ it('keeps old asset and research links useful and sends decision history to Work
     expect(libraryCollection('plan')).toBe('plan');
     expect(workspaceTarget('company', { payload: { companyId: 'c', section: 'library', view: 'decisions' } })).toEqual({ moduleId: 'company', payload: { companyId: 'c', section: 'work', view: 'history' } });
 });
+
+it('redirects retired apps to their shared workspaces',()=>{
+ expect(workspaceTarget('mail')).toEqual({moduleId:'comms',payload:{view:'email'}});
+ expect(workspaceTarget('mail',{payload:{view:'setup'}})).toEqual({moduleId:'comms',payload:{view:'setup'}});
+ expect(workspaceTarget('inbox')).toEqual({moduleId:'work',payload:{view:'review'}});
+});

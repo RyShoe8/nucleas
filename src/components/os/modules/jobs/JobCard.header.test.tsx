@@ -32,7 +32,7 @@ describe('the job card header', () => {
 
   it('still says when a dry run failed, which the row above does not', () => {
     const failed = render(true, { status: 'proposed', runs: [{ id: 'r', status: 'failed', dryRun: true, createdAt: '2026-11-05T00:00:00Z' }] } as never);
-    expect(failed).toContain('Blocked');
+    expect(failed).toContain('Latest run failed');
   });
 
   it('labels each detail instead of running them together', () => {

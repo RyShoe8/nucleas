@@ -1,3 +1,4 @@
+import { jobAttentionStates } from '@/lib/attention/jobDismissal';
 import { resultRevisionMatch } from '@/lib/work/resultDraft';
 import { withWorkBudget, WorkBudgetUnavailable } from '@/lib/work/budgets';
 import { WorkBudget } from '@/lib/models/WorkBudget';
@@ -78,6 +79,8 @@ export interface JobRunView {
 }
 
 export interface JobView {
+  attentionDismissed?: boolean;
+  attentionRunToken?: string;
   responsibilityId?: string;
   assignedMemberId?: string;
   ownerName?: string;
@@ -286,7 +289,7 @@ export async function listJobs(viewer: CompanyViewer, options: { includeClosed?:
     JobRun.aggregate<{ _id: Types.ObjectId; runs: RunLean[] }>([
       { $match: { jobId: { $in: ids } } },
       { $project: { editHistory: 0 } },
-      { $group: { _id: '$jobId', runs: { $topN: { n: 5, sortBy: { createdAt: -1 }, output: '$$ROOT' } } } },
+      { $group: { _id: '$jobId', runs: { $topN: { n: 5, sortBy: { createdAt: -1, _id: -1 }, output: '$$ROOT' } } } },
     ]),
     monthSpendByJob(ids),
     CompanyTeam.find({ organizationId: viewer.organizationId, companyId: { $in: allowed } }).select('companyId role displayName identityName specialists').lean(),
@@ -298,7 +301,8 @@ export async function listJobs(viewer: CompanyViewer, options: { includeClosed?:
   }
   const byJob = new Map(recent.map((row) => [String(row._id), row.runs]));
   const canManage = isCompanyManager(viewer);
-  return Promise.all(jobs.map((j) => toView(j, byCompany.get(String(j.companyId)) ?? { name: 'Company' }, canManage, byJob.get(String(j._id)) ?? [], spend.get(String(j._id)) ?? 0)));
+  const attention = await jobAttentionStates(viewer, jobs.map(j => ({ id: String(j._id), latestRunId: byJob.get(String(j._id))?.[0]?._id.toString() })));
+  return Promise.all(jobs.map(async j => ({ ...await toView(j, byCompany.get(String(j.companyId)) ?? { name: 'Company' }, canManage, byJob.get(String(j._id)) ?? [], spend.get(String(j._id)) ?? 0), ...attention.get(String(j._id)) })));
 }
 
 export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: string, focus?: {deliveryId?:string;opportunityId?:string}): Promise<JobView | null> {
@@ -307,7 +311,7 @@ export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: str
   if (!job) return null;
   const profile = await getCompanyProfile(viewer, String(job.companyId));
   if (!profile) return null;
-  const runs = await JobRun.find({ jobId: job._id }).sort({ createdAt: -1 }).limit(20).select('-editHistory').lean<RunLean[]>();
+  const runs = await JobRun.find({ jobId: job._id }).sort({ createdAt: -1, _id: -1 }).limit(20).select('-editHistory').lean<RunLean[]>();
   if (focusRunId && Types.ObjectId.isValid(focusRunId) && !runs.some(r=>String(r._id)===focusRunId)) {
     const focus=await JobRun.findOne({_id:new Types.ObjectId(focusRunId),jobId:job._id,organizationId:viewer.organizationId}).lean<RunLean>();
     if(focus)runs.push(focus);
@@ -320,7 +324,8 @@ export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: str
   const primary = await CompanyTeam.findOne({ organizationId: viewer.organizationId, companyId: job.companyId, role: teamRoleFor(job) }).select('displayName identityName specialists').lean();
   const specialist = primary?.specialists?.find(m => String(m._id) === String(job.assignedMemberId));
   job.ownerName = specialist?.displayName || primary?.displayName || primary?.identityName || undefined;
-  return toView(job, { name: profile.name, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true);
+  const attention = await jobAttentionStates(viewer, [{ id, latestRunId: runs[0]?._id.toString() }]);
+  return { ...await toView(job, { name: profile.name, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true), ...attention.get(id) };
 }
 
 // ---------- Designing ----------

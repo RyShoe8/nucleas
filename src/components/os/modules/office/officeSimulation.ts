@@ -3,6 +3,7 @@ import { CHARACTER_ROLES } from './characters';
 import { AMENITIES, type Amenity } from './officeActivities';
 import { sceneObjects, type ObjectVisit } from './officeSceneObjects';
 import { officeTheme } from './officeTheme';
+import { COMMONS, POOL_PLACES, COMMONS_HALL_Y, COMMONS_SIDE_AISLE } from './officeCommons';
 import { FIRST_DESK_ROW } from './officeArchitecture';
 export { officeTheme } from './officeTheme';
 
@@ -15,13 +16,13 @@ export type Person = { id: string; room: Room; desk: Desk; home: Destination };
 export type World = { width: number; height: number; suites: Suite[]; people: Person[]; layoutVersion?: number };
 export const personId = (company: string, role: string) => `${company}:${role}`;
 export const SPINE = 90;
-export const OFFICE_LAYOUT_VERSION = 6;
+export const OFFICE_LAYOUT_VERSION = 7;
 export const DESK_VECTOR:Record<DeskFacing,Point>={north:{x:0,y:-1},east:{x:1,y:0},south:{x:0,y:1},west:{x:-1,y:0}};
 export const AMENITY_POSITION: Record<Amenity, Point & { size: number }> = {
     conference: { x: 285, y: 320, size: 230 }, projector: { x: 285, y: 140, size: 150 },
-    pool: { x: 770, y: 340, size: 195 }, gaming: { x: 1100, y: 230, size: 170 },
-    couch: { x: 1100, y: 385, size: 230 }, coffee: { x: 755, y: 135, size: 135 },
-    water: { x: 950, y: 150, size: 100 }, plant: { x: 1200, y: 140, size: 95 }, reception: { x: 480, y: 577, size: 105 },
+    pool: { ...COMMONS.pool.point, size: 195 }, gaming: { ...COMMONS.gaming.point, size: 170 },
+    couch: { ...COMMONS.couch.point, size: 230 }, coffee: { ...COMMONS.coffee.point, size: 135 },
+    water: { ...COMMONS.water.point, size: 100 }, plant: { x: 1200, y: 140, size: 95 }, reception: { ...COMMONS.reception.point, size: 105 },
 };
 
 export function makeWorld(rooms: Room[]): World {
@@ -73,28 +74,28 @@ export function makeWorld(rooms: Room[]): World {
         const id=desk.human?`human:${desk.employeeId}`:personId(suite.room.companyId,desk.instanceId ?? role);
         return [{ id, room:suite.room,desk,home:{key:`desk:${id}`,point,facing,pose:'seated',label:desk.says ?? (desk.state==='waiting'?'Needs your review':desk.state==='away'?'No work assigned':'Available'), exit:[...chairExit,{x:suite.lane,y:aisleY},{x:suite.lane,y:suite.door.y},suite.door,{x:hallX,y:suite.door.y},{x:hallX,y:hallY},{x:SPINE,y:hallY}]} as Destination }];
     }));
-    return {width:Math.max(1320,...suites.map(s=>s.x+s.w+60)),height:Math.max(640,...suites.map(s=>s.y+s.h+60)),suites,people,layoutVersion:OFFICE_LAYOUT_VERSION};
+    return {width:Math.max(1320,...suites.map(s=>s.x+s.w+60)),height:Math.max(700,...suites.map(s=>s.y+s.h+60)),suites,people,layoutVersion:OFFICE_LAYOUT_VERSION};
 }
 
 export function amenityDestination(amenity: Amenity, slot: number): Destination {
     const pos=AMENITY_POSITION[amenity];
     let point: Point;
     if(amenity==='conference') point={x:210+(slot%3)*75,y:slot<3?270:425};
-    else if(amenity==='pool') point={x:slot%2?865:675,y:slot%2?370:390};
-    else if(amenity==='gaming'||amenity==='couch') point={x:1055+slot*45,y:440};
-    else if(amenity==='coffee') point={x:730+slot*65,y:205};
-    else if(amenity==='water') point={x:930+slot*55,y:218};
-    else if(amenity==='reception') point={x:480,y:610};
+    else if(amenity==='pool') point={...POOL_PLACES[slot%2]};
+    else if(amenity==='gaming'||amenity==='couch') point={x:1100+slot*40,y:465};
+    else if(amenity==='coffee') point={x:775+slot*50,y:255};
+    else if(amenity==='water') point={x:940+slot*45,y:265};
+    else if(amenity==='reception') point={x:COMMONS.reception.point.x,y:645};
     else point={x:pos.x,y:pos.y+60};
     const left=amenity==='conference'||amenity==='projector';
     const door={x:left?530:980,y:520};
     const sofa=amenity==='gaming'||amenity==='couch';
-    const exit=sofa ? [{x:1220,y:point.y},{x:1220,y:490},{x:980,y:490},door,{x:980,y:580},{x:SPINE,y:580}] : amenity==='reception' ? [{x:SPINE,y:577}] : amenity==='conference' ? [
-        {x:point.x,y:slot<3?225:460},{x:545,y:slot<3?225:460},{x:545,y:470},{x:door.x,y:470},door,{x:door.x,y:580},{x:SPINE,y:580},
+    const exit=sofa ? [{x:1220,y:point.y},{x:1220,y:490},{x:980,y:490},door,{x:980,y:COMMONS_HALL_Y},{x:SPINE,y:COMMONS_HALL_Y}] : amenity==='reception' ? [{x:SPINE,y:COMMONS_HALL_Y}] : amenity==='conference' ? [
+        {x:point.x,y:slot<3?225:460},{x:545,y:slot<3?225:460},{x:545,y:470},{x:door.x,y:470},door,{x:door.x,y:COMMONS_HALL_Y},{x:SPINE,y:COMMONS_HALL_Y},
     ] : [
-        {x:point.x,y:amenity==='pool'?455:point.y+35}, {x:left?545:925,y:amenity==='pool'?455:point.y+35}, {x:left?545:925,y:470}, {x:door.x,y:470},door,{x:door.x,y:580},{x:SPINE,y:580},
+        {x:point.x,y:amenity==='pool'?455:point.y+35}, {x:left?545:COMMONS_SIDE_AISLE,y:amenity==='pool'?455:point.y+35}, {x:left?545:COMMONS_SIDE_AISLE,y:470}, {x:door.x,y:470},door,{x:door.x,y:COMMONS_HALL_Y},{x:SPINE,y:COMMONS_HALL_Y},
     ];
-    return {key:`${amenity}:${slot}`,point,exit,amenity,pose:amenity==='pool'?'pool':amenity==='coffee'||amenity==='water'?'coffee':amenity==='conference'||sofa?'seated':'idle',label:AMENITIES[amenity].action,...(amenity==='conference'?{facing:slot<3?'south' as const:'north' as const}:{}),...(sofa?{view:'rear' as const,depth:475}:{})};
+    return {key:`${amenity}:${slot}`,point,exit,amenity,pose:amenity==='pool'?'pool':amenity==='coffee'||amenity==='water'?'coffee':amenity==='conference'||sofa?'seated':'idle',label:AMENITIES[amenity].action,...(amenity==='conference'?{facing:slot<3?'south' as const:'north' as const}:{}),...(sofa?{view:'rear' as const,depth:500}:{})};
 }
 
 /** Exit via a room's aisle and door; every inter-room route uses the same central spine. */
@@ -141,11 +142,13 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
             meetingGroups.add(group.id);
             const slot=occupied.get('conference')??0;
             if(slot>=6) continue;
-            result.set(p.id,{...amenityDestination('conference',slot),label:`Team meeting: ${group.title}`,collaboration:true});
+            result.set(p.id,{...amenityDestination('conference',slot),label:`Team meeting: ${group.title}`,companyId:p.room.companyId,collaboration:true});
             occupied.set('conference',slot+1);
         } else if(participants.length===2) {
             const host=participants.find(other=>other.desk.role===group.host)??participants[0];
-            result.set(p.id,{...host.home,key:`consult:${group.id}:${p.id}`,point:{x:host.home.point.x+(p.id===host.id?0:55),y:host.home.point.y},pose:p.id===host.id?'seated':'idle',label:`Discussing: ${group.title}`,collaboration:true});
+            const v=DESK_VECTOR[host.home.facing??'north'],guest=p.id!==host.id;
+            const point=guest?{x:host.home.point.x-v.y*55-v.x*12,y:host.home.point.y+v.x*55-v.y*12}:host.home.point;
+            result.set(p.id,{...host.home,key:`consult:${group.id}:${p.id}`,point,exit:guest?[{x:point.x-v.x*17,y:point.y-v.y*17},...host.home.exit.slice(1)]:host.home.exit,pose:guest?'idle':'seated',label:`Discussing: ${group.title}`,companyId:p.room.companyId,collaboration:true});
         }
     }
     // Explicit visits reserve seats first, so ambient occupants cannot silently override a request.

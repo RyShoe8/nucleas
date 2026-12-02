@@ -216,8 +216,8 @@ export async function getConversation(viewer: CompanyViewer, conversationId: str
   const source = await CommsSource.findOne({ _id: found.conversation.sourceId, organizationId: viewer.organizationId }).lean<SourceRow>();
   if (options.refresh && source && !source.needsReauth) {
     // Best effort: a Bluesky hiccup still shows what we have.
-    const added = await refreshThread(source, found.conversation, options.fetcher).catch(() => 0);
-    if (added) found = (await loadForViewer(viewer, conversationId)) ?? found;
+    await refreshThread(source, found.conversation, options.fetcher).catch(() => 0);
+    found = (await loadForViewer(viewer, conversationId)) ?? found;
   }
   const { conversation, inbox } = found;
   const inboxes = await workingInboxes(viewer);
@@ -242,7 +242,15 @@ export async function getConversation(viewer: CompanyViewer, conversationId: str
       item: { ...item, unread: false },
       version: conversation.version ?? 0,
       messages: messages.map((m) => messageView(m, names)),
-      post: post ? postView(post, source?.handle ?? '') : null,
+      post: conversation.contextPost ? {
+        id: conversation.contextPost.uri, channel: conversation.channel,
+        account: conversation.contextPost.author?.handle ?? '', url: conversation.contextPost.url ?? '',
+        text: conversation.contextPost.text ?? '', embed: (conversation.contextPost.embed as CommsEmbed | undefined) ?? null,
+        publishedAt: iso(conversation.contextPost.publishedAt),
+        stats: { likes: conversation.contextPost.stats?.likes ?? 0, reposts: conversation.contextPost.stats?.reposts ?? 0,
+          replies: conversation.contextPost.stats?.replies ?? 0, quotes: conversation.contextPost.stats?.quotes ?? 0 },
+        statsAt: conversation.contextPost.statsAt ? iso(conversation.contextPost.statsAt) : null, open: 0, unread: 0,
+      } : post ? postView(post, source?.handle ?? '') : null,
       otherConversations: await queueItems(viewer, others, inboxes),
       members: memberIds.map((id) => ({ userId: id, name: names.get(id) ?? 'Someone' })),
       canReply: Boolean(source && !source.needsReauth && (conversation.kind !== 'dm' || source.dmAccess !== false)),

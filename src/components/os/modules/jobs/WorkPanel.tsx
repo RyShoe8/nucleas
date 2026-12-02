@@ -1,4 +1,5 @@
 'use client';
+import DismissAttention from './DismissAttention';
 
 import { useEffect, useState } from 'react';
 import SubmissionContactEditor from './SubmissionContactEditor';
@@ -307,7 +308,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
     return <WorkSurface title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
-        actions={job.canManage && job.status !== 'archived' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}
+        actions={<div className="flex flex-wrap items-center gap-2"><DismissAttention job={job} onChange={changed} />{job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}

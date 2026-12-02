@@ -1,14 +1,5 @@
 .root {
     /* Opaque reading surfaces, independent of the window's glass/theme backdrop. */
-    --background: #101917;
-    --background-card: #1b2a25;
-    --background-elevated: #263b32;
-    --text-primary: #f3f8f5;
-    --text-secondary: #c2d1c8;
-    --border: #526e60;
-    --border-dark: #6e8b7c;
-    --primary: #a4e2b9;
-    --nucleas-ink: #10291a;
     background: var(--background);
     color: var(--text-primary);
     color-scheme: dark;
@@ -27,9 +18,9 @@
 }
 .root button:disabled { opacity: .55; cursor: not-allowed; }
 .action {
-    background: #263b32;
+    background: #253936;
     color: #f3f8f5;
-    border: 1px solid #6e8b7c;
+    border: 1px solid var(--border-dark);
     border-radius: 6px;
     padding: 6px 10px;
     min-height: 34px;

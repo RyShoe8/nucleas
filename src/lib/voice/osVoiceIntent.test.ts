@@ -10,7 +10,7 @@ const deps = () => ({ companies: vi.fn(async () => [hearth, playbound]), open: v
 afterEach(() => vi.unstubAllGlobals());
 describe('OS voice and palette share workspace routing', () => {
     it.each([
-        ['open office', 'office', {}], ['show me all jobs', 'work', {}], ['open inbox', 'attention', { companyId: 'hearth' }],
+        ['open office', 'office', {}], ['open mail', 'comms', {view:'email',companyId:'hearth'}], ['open needs me', 'work', {view:'review',companyId:'hearth'}], ['show me all jobs', 'work', {}], ['open inbox', 'work', { companyId: 'hearth', view: 'review' }],
         ['open screenshot', 'tools', { tool: 'screenshot' }], ['open screen recorder', 'tools', { tool: 'recording' }],
         ['open recent captures', 'tools', { tool: 'recent' }], ['open marketing', 'marketing', { companyId: 'hearth' }],
         ['open video studio', 'video', { companyId: 'hearth' }],
