@@ -1,14 +1,26 @@
 # Nucleas
 
-A Next.js application for company planning and asset management.
+Nucleas OS (os.nucleas.app) is a workspace where AI team members run recurring work for your companies: content,
+marketing and link building, SEO, mail and social, and video, audio and animation studios. People stay in charge
+through budgets, review queues and verified results.
 
-## Features
+## Where things live
 
-- **Planning Map**: Visual calendar view for projects across multiple time horizons (Today, Weekly, Monthly, Quarterly, Yearly)
-- **Asset Repository**: Centralized directory of tools, documents, and resources
-- **Employee Management**: Track employee capacity, workload, and assignments
-- **Project Management**: Create projects with stages, estimated hours, and assignments
-- **Role-Based Access Control**: Administrator and User roles with appropriate permissions
+- `src/app`: marketing pages, the OS at `/os`, admin, and the API under `src/app/api`
+- `src/components/os`: the OS shell, Office and each app window (`modules/`)
+- `src/lib`: domain logic (jobs, AI routing, publishing, attention, billing and more); models in `src/lib/models`
+- `services/`: the AI runtime (browser and planning workers, media rendering) and the execution worker
+- `packages/`: shared AI contracts and core, and the billing engine
+- `desktop/`: the Windows desktop app and its taskbar
+- `docs/`: design and status notes
+
+## Checks
+
+```bash
+npx tsc --noEmit
+npx eslint .
+npx vitest run
+```
 
 ## Getting Started
 
