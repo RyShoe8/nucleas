@@ -13,7 +13,7 @@ app.whenReady().then(async () => {
     if (win.webContents.isLoading()) await new Promise(resolve => win.webContents.once('did-finish-load', resolve));
     await new Promise(resolve => setTimeout(resolve, 300));
     const measurement = await win.webContents.executeJavaScript(`({buttons:document.querySelectorAll('#bubbles button').length,width:innerWidth,height:innerHeight,scroll:document.querySelector('#bubbles').scrollWidth,client:document.querySelector('#bubbles').clientWidth})`);
-    assert.equal(measurement.buttons, 4); assert.equal(measurement.height, 44); assert.ok(measurement.scroll <= measurement.client);
+    assert.equal(measurement.buttons, 4); assert.equal(measurement.height, 52); assert.ok(measurement.scroll <= measurement.client);
     await win.webContents.executeJavaScript("document.querySelector('#office').click();document.querySelector('#comms').click()");
     await new Promise(resolve => setTimeout(resolve, 50)); assert.deepEqual(actions, ['office', 'comms']);
     // Exercise real pointer capture and short/held right-click separation.

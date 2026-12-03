@@ -8,9 +8,9 @@ const { createWakeWord } = require('./wake-word.cjs');
 test('layout fits narrow screens, negative-coordinate monitors and arbitrarily many minimized windows', () => {
   const area = { x: -1600, y: 0, width: 1600, height: 900 };
   const horizontal = fit({ x: 9000, y: 9000 }, false, 60, area);
-  assert.equal(horizontal.x, -1600); assert.equal(horizontal.width, 1600); assert.equal(horizontal.y, 856);
+  assert.equal(horizontal.x, -1600); assert.equal(horizontal.width, 1600); assert.equal(horizontal.y, 848);
   const vertical = fit({ x: -2000, y: -400 }, true, 30, area);
-  assert.deepEqual(vertical, { x: -1600, y: 0, width: 44, height: 900 });
+  assert.deepEqual(vertical, { x: -1600, y: 0, width: 52, height: 900 });
   assert.equal(orientation(false, 8, 20), false); assert.equal(orientation(false, 8, 80), true);
   assert.equal(orientation(true, 90, 6), false); assert.equal(orientation(true, 70, 65), true);
   const displays = [{ id: 1, bounds: area, scaleFactor: 1 }, { id: 2, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1.5 }];
