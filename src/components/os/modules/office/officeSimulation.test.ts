@@ -115,4 +115,13 @@ describe('connected office simulation',()=>{
     expect(routeBetween(amenityDestination('pool',0),there)).toContainEqual(suite.door);
     expect(chooseDestinations(world,300,{[world.people.find(p=>!p.desk.human)!.id]:'company:owned'}).get(world.people.find(p=>!p.desk.human)!.id)?.key).not.toMatch(/^company:/);
   });
+  it('seats everyone in a meeting, including busy staff and the host, in the conference room until it ends',()=>{
+    const input=rooms();input.unshift({...input[0],kind:'management',companyId:'management',desks:[{...input[0].desks[0],human:true,employeeId:'ryan',name:'Ryan'}]});
+    const world=makeWorld(input),staff=world.people.filter(p=>p.room.companyId==='owned');staff[0].desk.state='working';
+    const meeting={id:'m1',companyId:'owned',personIds:['human:ryan',staff[0].id,staff[1].id],title:'Growth plan',expiresAt:400_000};
+    const seated=chooseDestinations(world,300,{'human:ryan':'pool'},[],[meeting]);
+    for(const id of meeting.personIds)expect(seated.get(id)).toMatchObject({amenity:'conference',label:'Meeting: Growth plan',companyId:'owned'});
+    expect(new Set(meeting.personIds.map(id=>seated.get(id)!.key)).size).toBe(3);
+    expect(chooseDestinations(world,500,{},[],[meeting]).get(staff[0].id)).toBe(staff[0].home);
+  });
 });

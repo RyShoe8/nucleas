@@ -1,4 +1,4 @@
-import {chooseDestinations,makeWorld,routeBetween,type Actor,type World,type DeskCollaboration,type CompanyVisit} from '@/components/os/modules/office/officeSimulation';
+import {chooseDestinations,makeWorld,routeBetween,type Actor,type World,type DeskCollaboration,type CompanyVisit,type OfficeMeeting} from '@/components/os/modules/office/officeSimulation';
 import type {Room} from '@/components/os/modules/office/officeState';
 import type {Amenity} from '@/components/os/modules/office/officeActivities';
 import type {ObjectVisit} from '@/components/os/modules/office/officeSceneObjects';
@@ -15,6 +15,7 @@ export interface OfficeScene {
   recreation?:Recreation;
   ambientAt?:number;
   reviews?:DeskCollaboration[];
+  meetings?:OfficeMeeting[];
 }
 export interface OfficeSnapshot {revision:number;serverTime:number;scene:OfficeScene}
 
@@ -33,7 +34,7 @@ export function projectActor(actor:Actor,seconds:number):Actor {
   return next;
 }
 
-export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,now:number,command?:{personId:string;target:VisitTarget},reviews:DeskCollaboration[]=previous?.reviews??[]):OfficeScene {
+export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,now:number,command?:{personId:string;target:VisitTarget},reviews:DeskCollaboration[]=previous?.reviews??[],meetings:OfficeMeeting[]=previous?.meetings??[]):OfficeScene {
   const world=rooms?makeWorld(rooms):previous!.world;
   const overrides={...previous?.overrides};
   const people=new Map(world.people.map(p=>[p.id,p]));
@@ -43,7 +44,8 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
   }
   if(command)overrides[command.personId]=command.target;
   reviews=reviews.filter(r=>r.expiresAt>now);
-  const desired=chooseDestinations(world,now/1000,overrides,reviews);
+  meetings=meetings.filter(m=>m.expiresAt>now);
+  const desired=chooseDestinations(world,now/1000,overrides,reviews,meetings);
   const old=new Map(previous?.actors.map(actor=>[actor.id,actor]));
   const previousHomes=new Map(previous?.world.people.map(p=>[p.id,p.home.point]));
   const actors=world.people.map(person=>{
@@ -54,7 +56,7 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
     // Finish the current safe route, then start the next. Every viewer receives that same decision.
     if(actor.arrived) {
       if(actor.destination.key!==destination.key||actor.point.x!==destination.point.x||actor.point.y!==destination.point.y) {
-        const route=routeBetween(actor.destination,destination);
+        const route=routeBetween(actor.destination,destination,world);
         actor={...actor,destination,route,arrived:route.length===0,pending:undefined};
       } else actor={...actor,destination,pending:undefined};
     }
@@ -87,7 +89,7 @@ export function advanceScene(previous:OfficeScene|null,rooms:Room[]|undefined,no
       recreation=changeRecreation(recreation,{kind:'object-use',revision:recreation.revision,object},now);
     ambientAt=now;
   }
-  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation,ambientAt,reviews};
+  return {at:now,contextAt:rooms?now:previous!.contextAt,metricsAt:previous?.metricsAt??now,world,actors,overrides,recreation,ambientAt,reviews,...(meetings.length?{meetings}:{})};
 }
 
 /** Filter after allocation: permissions must never reposition shared studios or reshuffle seats. */
@@ -106,5 +108,5 @@ export function visibleSnapshot(snapshot:OfficeSnapshot,allowed:Set<string>):Off
   const shot=recreation?.pool.lastShot;
   const visibleRecreation=recreation&&shot?.playerId&&!actors.some(a=>a.id===shot.playerId)
     ? {...recreation,pool:{...recreation.pool,lastShot:{...shot,playerId:undefined}}}:recreation;
-  return {...snapshot,scene:{...snapshot.scene,recreation:visibleRecreation,reviews:snapshot.scene.reviews?.filter(r=>allowed.has(r.companyId)),world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors,overrides:{}}};
+  return {...snapshot,scene:{...snapshot.scene,recreation:visibleRecreation,reviews:snapshot.scene.reviews?.filter(r=>allowed.has(r.companyId)),meetings:snapshot.scene.meetings?.filter(m=>allowed.has(m.companyId)),world:{...world,people,suites:world.suites.filter(s=>permitted(s.room)).map(s=>({...s,room:cleanRoom(s.room)}))},actors,overrides:{}}};
 }

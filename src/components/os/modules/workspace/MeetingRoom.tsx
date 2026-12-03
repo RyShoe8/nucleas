@@ -11,11 +11,6 @@ export interface MeetingSession { id: string; topic: string; participants: Speci
 type Turn = TeamQuestion & { plan?: string | null };
 export type MeetingOutcome = { finalized: true; plan: string; topic: string } | { finalized: false };
 
-/** Tells the office scene (and anything else listening) a meeting began or ended. */
-export function announceMeeting(state: 'started' | 'ended', companyId: string, participantIds: string[]) {
-    window.dispatchEvent(new CustomEvent('nucleas:meeting', { detail: { state, companyId, participantIds } }));
-}
-
 function Working({ turn }: { turn: Turn }) {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);

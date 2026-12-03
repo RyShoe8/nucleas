@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { TEAM } from '@/lib/companies/teamRoles';
 import { MAX_MEETING_PARTICIPANTS } from '@/lib/companies/teamMeeting';
 import AnswerPresentation from '../assistant/AnswerPresentation';
-import MeetingRoom, { announceMeeting, type MeetingOutcome, type MeetingSession } from './MeetingRoom';
+import { officeMeeting } from '../office/useOfficeVisit';
+import MeetingRoom, { type MeetingOutcome, type MeetingSession } from './MeetingRoom';
 import type { Specialist } from './SpecialistEditor';
 
 type SavedPlan = { id: string; topic: string; plan: string; participants: string[]; createdAt: string };
@@ -29,12 +30,12 @@ export default function CompanyMeeting({ companyId, companyName, members, canMan
         setSession(null); setOutcome(result);
         if (result.finalized) setRevision(n => n + 1);
     }
-    // The office hears when a meeting starts and ends, including when this screen is left mid-meeting.
+    // Everyone invited (and you) sit in the conference room from Start until Finalize/Reject, or until you leave this screen.
     useEffect(() => {
         if (!session) return;
-        const ids = session.participants.map(p => p.id!);
-        announceMeeting('started', companyId, ids);
-        return () => announceMeeting('ended', companyId, ids);
+        const seats = { id: session.id, companyId, title: session.topic, participants: session.participants.map(p => ({ id: p.id!, role: p.role })) };
+        void officeMeeting('start', seats);
+        return () => { void officeMeeting('end', seats); };
     }, [session, companyId]);
 
     if (session) return <MeetingRoom key={session.id} companyId={companyId} companyName={companyName} session={session} onEnd={end} />;
