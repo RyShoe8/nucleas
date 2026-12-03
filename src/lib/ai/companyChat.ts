@@ -197,6 +197,7 @@ function gatewayDebugParts(error: unknown): Record<string, string | number | boo
     hasToolCalls: details?.hasToolCalls,
     hasReasoning: details?.hasReasoning,
     providerMessage: details?.providerMessage,
+    validationIssues: details?.validationIssues,
   };
 }
 
@@ -385,6 +386,8 @@ async function chatUncapped(input: {
             inputDigest: digestValue(input.userText.slice(0, 6000)),
             policyDigest: policy.digest,
             model: gateway.model,
+            provider: freeCredential ? 'rogly' : profile.provider,
+            modelProfileId: new Types.ObjectId(input.modelProfileId),
           },
         ],
         { session }
@@ -1270,7 +1273,11 @@ async function chatUncapped(input: {
             : 'This free/local host returned an invalid response. Check that the model id is loaded and the endpoint accepts the request (including tools if used). Browse may have run on Nucleas without usable model text.'
           : error.details?.finishReason === 'length' || error.details?.kind === 'empty_content'
             ? 'The remote model hit its output token limit before producing text (common on long Plan drafts). Try again — Nucleas retries with a larger budget automatically.'
-            : 'The remote response could not be validated.',
+            : error.details?.kind === 'schema'
+              ? `The model provider returned an unexpected response format${error.details.validationIssues ? `: ${error.details.validationIssues}` : ''}.`
+              : error.details?.kind === 'too_large'
+                ? 'The model provider response exceeded the supported response size.'
+                : 'The model provider returned an unreadable response.',
         cancelled: 'The chat request was cancelled before completion.',
       };
       // Say what the provider said (HTTP status and its own message) so failures are actionable.

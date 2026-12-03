@@ -56,6 +56,18 @@ beforeEach(async () => {
 });
 
 describe('organization AI spend', () => {
+  it('groups by the billed provider, not the model maker, and reconciles to the total', async () => {
+    const projectId = new Types.ObjectId();
+    await run({ projectId, user: ryan, model: 'claude-sonnet', costMicros: 1000, createdAt: '2026-12-02T23:59:59Z' });
+    await AiRun.updateMany({ organizationId: org }, { $set: { provider: 'openrouter' } });
+    await run({ projectId, user: ryan, model: 'claude-sonnet', costMicros: 2000, createdAt: '2026-12-03T00:00:00Z' });
+    await AiRun.updateMany({ organizationId: org, costMicros: 2000 }, { $set: { provider: 'anthropic' } });
+    await run({ projectId, user: ryan, costMicros: 3000, createdAt: '2026-12-03T00:00:01Z' });
+    const report = await getOrgAiSpend(org, '2026-12');
+    expect(report.byProvider.map(p => [p.key, p.costMicros])).toEqual([['unattributed',3000],['anthropic',2000],['openrouter',1000]]);
+    expect(report.byProvider.reduce((sum,p) => sum + p.costMicros,0)).toBe(report.totals.costMicros);
+    expect(report.byDay.map(p => [p.date,p.costMicros])).toEqual([['2026-12-02',1000],['2026-12-03',5000]]);
+  });
   it('totals the month, labels sources, splits by model and person, and excludes other months and orgs', async () => {
     const client = await Client.create({ organizationId: new Types.ObjectId(), name: 'Tailnote', color: '#111' });
     const project = await Project.create({ name: 'Tailnote', projectType: 'internal', category: 'website', status: 'launched', color: '#111', userId: ryan, clientId: client._id });
@@ -77,10 +89,10 @@ describe('organization AI spend', () => {
     expect(spend.totals).toEqual({ costMicros: 3_750_000, runs: 5, unknownCostRuns: 1, inputTokens: 500, outputTokens: 250 });
     expect(spend.budget).toEqual({ limitMicros: 50_000_000, spentMicros: 3_750_000, reservedMicros: 200_000 });
     expect(spend.byDay).toEqual([
-      { date: '2026-09-03', costMicros: 3_000_000, runs: 2 },
-      { date: '2026-09-10', costMicros: 500_000, runs: 1 },
-      { date: '2026-09-11', costMicros: 250_000, runs: 1 },
-      { date: '2026-09-12', costMicros: 0, runs: 1 },
+      { date: '2026-09-03', costMicros: 3_000_000, runs: 2, unknownCostRuns: 0 },
+      { date: '2026-09-10', costMicros: 500_000, runs: 1, unknownCostRuns: 0 },
+      { date: '2026-09-11', costMicros: 250_000, runs: 1, unknownCostRuns: 0 },
+      { date: '2026-09-12', costMicros: 0, runs: 1, unknownCostRuns: 1 },
     ]);
     expect(spend.bySource.map((s) => [s.label, s.costMicros, s.runs])).toEqual([
       ['Nucleas', 3_000_000, 2],

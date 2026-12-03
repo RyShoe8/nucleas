@@ -1,0 +1,45 @@
+import { beforeAll, afterAll, beforeEach, afterEach, expect, it, vi } from 'vitest';
+import mongoose, { Types } from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server-core';
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/ai/modelSecrets', () => ({ decryptModelSecret: () => 'test-management-key' }));
+import { ProviderBillingAccount } from '@/lib/models/ProviderBillingAccount';
+import { lowBalanceAttention, refreshBillingAccounts } from './accounts';
+let db: MongoMemoryServer;
+beforeAll(async () => { db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri()); await ProviderBillingAccount.init(); });
+afterAll(async () => { await mongoose.disconnect(); await db.stop(); });
+beforeEach(async () => { await ProviderBillingAccount.deleteMany({}); });
+afterEach(() => vi.unstubAllGlobals());
+it('refreshes a shared wallet once and emits one alert; failed refreshes never become zero', async () => {
+  const account = await ProviderBillingAccount.create({ organizationId: 'org', name: 'Wallet', provider: 'openrouter', source: 'api', secretCiphertext: 'encrypted', profileIds: [new Types.ObjectId(),new Types.ObjectId()], thresholdMicros: 2000000 });
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { total_credits: 10, total_usage: 9 } }));
+  vi.stubGlobal('fetch', fetcher);
+  await refreshBillingAccounts('org'); await refreshBillingAccounts('org');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/credits');
+  expect(await lowBalanceAttention('org')).toHaveLength(1);
+  expect((await ProviderBillingAccount.findById(account._id))?.balanceMicros).toBe(1000000);
+  await ProviderBillingAccount.updateOne({ _id: account._id }, { $set: { attemptedAt: new Date(0) } });
+  fetcher.mockResolvedValue(new Response('', { status: 403 }));
+  await refreshBillingAccounts('org');
+  const saved = await ProviderBillingAccount.findById(account._id);
+  expect(saved?.balanceMicros).toBe(1000000);
+  expect(saved?.error).toContain('management key');
+  expect(await lowBalanceAttention('org')).toEqual([]);
+});
+it('prevents a key being counted in two wallets within one organization', async () => {
+  const profileIds = [new Types.ObjectId()];
+  await ProviderBillingAccount.create({ organizationId: 'org', name: 'Wallet', provider: 'openrouter', profileIds });
+  await expect(ProviderBillingAccount.create({ organizationId: 'org', name: 'Duplicate', provider: 'openrouter', profileIds })).rejects.toMatchObject({ code: 11000 });
+  await ProviderBillingAccount.create({ organizationId: 'other', name: 'Other org', provider: 'openrouter', profileIds });
+});
+it('defaults alerts off, isolates organizations, resolves recovered or unavailable balances', async () => {
+  const account = await ProviderBillingAccount.create({ organizationId: 'org', name: 'Wallet', provider: 'openrouter', source: 'api', balanceMicros: 0, checkedAt: new Date() });
+  expect(account.thresholdMicros).toBeNull();
+  expect(await lowBalanceAttention('org')).toEqual([]);
+  account.thresholdMicros = 1000000; account.lowSince = new Date(); await account.save();
+  expect(await lowBalanceAttention('other')).toEqual([]);
+  expect(await lowBalanceAttention('org')).toMatchObject([{ moduleId: 'ai-budgets', title: 'Wallet: low credit balance' }]);
+  account.error = 'Unavailable'; await account.save(); expect(await lowBalanceAttention('org')).toEqual([]);
+  account.error = undefined; account.balanceMicros = 2000000; await account.save(); expect(await lowBalanceAttention('org')).toEqual([]);
+});

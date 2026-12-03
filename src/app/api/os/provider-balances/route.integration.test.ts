@@ -1,0 +1,34 @@
+import { beforeAll, afterAll, beforeEach, expect, it, vi } from 'vitest';
+import mongoose, { Types } from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server-core';
+import { NextRequest } from 'next/server';
+const mocks = vi.hoisted(() => ({ role: 'Administrator', org: 'billing-org', refresh: vi.fn() }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/companies/osRouteContext', () => ({ requireCompanyViewer: async () => ({ role: mocks.role, organizationId: mocks.org, userId: 'a'.repeat(24) }) }));
+vi.mock('@/lib/ai/billing/accounts', () => ({ refreshBillingAccounts: mocks.refresh }));
+import { ProviderBillingAccount } from '@/lib/models/ProviderBillingAccount';
+import { AiModelProfile } from '@/lib/models/AiModelProfile';
+import { GET, POST } from './route';
+let db: MongoMemoryServer;
+const url = 'https://nucleas.app/api/os/provider-balances';
+const post = (body: unknown, origin = 'https://nucleas.app') => POST(new NextRequest(url, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+beforeAll(async () => { db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri()); await ProviderBillingAccount.init(); });
+afterAll(async () => { await mongoose.disconnect(); await db.stop(); });
+beforeEach(async () => { mocks.role = 'Administrator'; mocks.org = 'billing-org'; vi.clearAllMocks(); await ProviderBillingAccount.deleteMany({}); await AiModelProfile.deleteMany({}); });
+it('requires admin access and same-origin changes', async () => {
+  mocks.role = 'User'; expect((await GET(new NextRequest(url))).status).toBe(403); expect((await post({ action: 'refresh' })).status).toBe(403);
+  mocks.role = 'Administrator'; expect((await post({ action: 'refresh' }, 'https://other.test')).status).toBe(403);
+});
+it('saves disabled alerts, protects secrets, and retains a manual observation date when only editing a threshold', async () => {
+  const key = new Types.ObjectId();
+  await AiModelProfile.collection.insertOne({ _id: key, provider: 'openai', tier: 'commercial', enabled: true, label: 'OpenAI', secretCiphertext: 'private-key' } as never);
+  const body = { name: 'OpenAI', provider: 'openai', profileIds: [String(key)], currency: 'USD', source: 'manual', manualBalance: 10, threshold: null };
+  expect((await post(body)).status).toBe(200);
+  const account = await ProviderBillingAccount.findOne().orFail();
+  expect(account.thresholdMicros).toBeNull();
+  const oldDate = new Date('2026-01-01'); await ProviderBillingAccount.updateOne({ _id: account._id }, { $set: { checkedAt: oldDate, secretCiphertext: 'billing-secret' } });
+  expect((await post({ ...body, id: String(account._id), manualBalance: null, threshold: 20 })).status).toBe(200);
+  const saved = await ProviderBillingAccount.findById(account._id).orFail(); expect(saved.checkedAt).toEqual(oldDate); expect(saved.lowSince).toBeNull();
+  const response = await (await GET(new NextRequest(url))).text(); expect(response).not.toContain('private-key'); expect(response).not.toContain('billing-secret');
+  mocks.org = 'foreign'; expect((await post({ ...body, id: String(account._id) })).status).toBe(404);
+});

@@ -105,3 +105,16 @@ it('shows the running attempt without a company saved-plan editor or duplicate h
   expect(html).toContain('Run details');
   expect(html).toContain('Generation');
 });
+
+it('puts failure and recovery first, leaving the full generation brief in settings', () => {
+  const current = job({ status: 'proposed', design: { ...job().design, skill: 'brand_voice', schedule: { kind: 'once' }, instructions: 'Internal generation specification', safeguards: [], findings: [] }, runs: [{ id: 'failed', status: 'failed', dryRun: true, startedAt: '2026-12-02T10:00:00Z', error: 'Provider returned invalid data', issues: [] }] });
+  const html = renderToStaticMarkup(createElement(JobPanel, { job: current, onChange: () => {} }));
+  expect(html.indexOf('Provider returned invalid data')).toBeLessThan(html.indexOf('Retry generation'));
+  expect(html).not.toContain('Internal generation specification');
+  expect(html).not.toContain('Spending is limited');
+  expect(html).toContain('Reject');
+});
+it('does not offer a second plan approval beside a trial-result review', () => {
+  const current = job({ status: 'proposed', runs: [{ id: 'review', status: 'needs_review', dryRun: true, startedAt: '2026-12-02T10:00:00Z' }] });
+  expect(queueFor(current)).toHaveLength(1); expect(queueFor(current)[0].target.kind).toBe('run');
+});

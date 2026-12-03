@@ -1,3 +1,4 @@
+import { hasReviewableVoice } from './readiness';
 import 'server-only';
 import { BRAND_VOICE_GUARD } from './guard';
 import { editorialContext } from './editorialExamples';
@@ -28,7 +29,7 @@ export async function getBrandVoice(viewer: CompanyViewer, companyId: string) {
 const editSchema = z.object({
   persona: z.string().max(20000), examples: z.string().max(16000),
   status: z.enum(['draft', 'approved']), revision: z.number().int().min(0),
-}).refine((v) => v.status !== 'approved' || v.persona.trim().length >= 40, 'Generate or write a persona before approving it.');
+}).refine((v) => v.status !== 'approved' || hasReviewableVoice(v.persona), 'Generate or write a persona before approving it.');
 
 export async function updateBrandVoice(viewer: CompanyViewer, companyId: string, input: unknown) {
   if (!isCompanyManager(viewer)) return { ok: false as const, status: 403, error: 'Only managers and administrators can edit Voice.' };

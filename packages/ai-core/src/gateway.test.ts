@@ -19,6 +19,16 @@ const config: GatewayConfiguration = { endpoint: 'https://llm.rogly.net/v1/chat/
 const request = { role: 'architect' as const, messages: [{ role: 'user' as const, content: 'Plan a synthetic task.' }], maxOutputTokens: 100 };
 const output = { choices: [{ message: { content: 'A plan' }, finish_reason: 'stop' }] };
 describe('remote inference gateway', () => {
+  it('identifies invalid response fields without leaking their values', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ choices: [{ message: { content: { private: 'do-not-expose' } } }] }));
+    try {
+      await invokeModel(config, request, { fetcher });
+      expect.fail('Expected response validation to fail');
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'invalid_response', details: { kind: 'schema', validationIssues: 'choices.0.message.content (invalid_type)' } });
+      expect(JSON.stringify(error)).not.toContain('do-not-expose');
+    }
+  });
   it('sends a server-side bearer token without redirects, cache, or tools', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json(output));
     const result = await invokeModel(config, request, { fetcher });

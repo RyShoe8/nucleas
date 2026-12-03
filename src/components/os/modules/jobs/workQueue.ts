@@ -23,7 +23,7 @@ export function queueFor(job: JobView): QueueItem[] {
         const count = job.design?.questions.length ?? 0;
         add('answers', count ? `Answer ${count} question${count === 1 ? '' : 's'} so the plan can be finished` : 'Answer the open questions', job.updatedAt, { kind: 'plan' });
     }
-    if (job.status === 'proposed') {
+    if (job.status === 'proposed' && !job.runs.some(r => r.status === 'running' || r.status === 'needs_review')) {
         const failed = job.runs.find((run) => run.dryRun && run.status === 'failed');
         add('plan', failed ? 'The trial run failed: retry it or reject the plan' : 'Approve the plan, or reject it', job.updatedAt, { kind: 'plan' });
     }

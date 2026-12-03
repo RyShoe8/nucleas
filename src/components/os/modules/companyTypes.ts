@@ -40,6 +40,9 @@ export interface OsCompanyDetail {
     canManage: boolean;
     /** approved: the company has an approved Voice that content tools write in. */
     voiceStatus?: 'approved' | 'draft' | 'none';
+    marketingStatus?: 'approved' | 'draft' | 'rejected' | 'none';
+    overviewStatus?: 'queued' | 'dispatching' | 'crawling' | 'complete' | 'failed' | 'none';
+    hasCompletedOverview?: boolean;
     company: OsCompanySummary & {
         description?: string;
         liveUrl?: string;

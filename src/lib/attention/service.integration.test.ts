@@ -1,3 +1,5 @@
+import { BrandVoice } from '@/lib/models/BrandVoice';
+import { ProviderBillingAccount } from '@/lib/models/ProviderBillingAccount';
 import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server-core';
@@ -26,6 +28,12 @@ let db:MongoMemoryServer;
 const org=new Types.ObjectId(),company=new Types.ObjectId(),person=new Types.ObjectId(),employee=new Types.ObjectId(),foreign=new Types.ObjectId();
 const owner:CompanyViewer={userId:String(org),organizationId:org,employeeId:null,role:'Administrator'};
 const colleague:CompanyViewer={...owner,userId:String(person),employeeId:String(employee),role:'User'};
+it('shows low provider balances only to administrators, including when there are no companies', async () => {
+  mocks.companies.mockResolvedValue([]);
+  await ProviderBillingAccount.create({ organizationId: String(org), name: 'OpenRouter', provider: 'openrouter', source: 'api', balanceMicros: 100, thresholdMicros: 1000, checkedAt: new Date(), lowSince: new Date() });
+  expect(await attentionFor(owner)).toMatchObject([{ moduleId: 'ai-budgets', title: 'OpenRouter: low credit balance' }]);
+  expect(await attentionFor(colleague)).toEqual([]);
+});
 const profile={id:String(company),name:'Our company',teamEmployeeIds:[String(employee)]} as CompanyProfile;
 const createJob=(extra:Record<string,unknown>={})=>Job.create({organizationId:org,companyId:company,createdByUserId:org,request:'Create a useful campaign',teamRole:'marketing',status:'active',design:{title:'Campaign'},...extra});
 beforeAll(async()=>{db=await MongoMemoryServer.create();await mongoose.connect(db.getUri('attention_test'));});
@@ -232,4 +240,23 @@ it('can dismiss a proposal before its first run and resurfaces it on the first r
  await setJobAttention(owner,String(job._id),'not-run');expect(await attentionFor(owner)).toEqual([]);
  await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
  expect((await attentionFor(owner)).length).toBeGreaterThan(0);
+});
+
+it('does not ask for Voice approval when only writing samples were saved before a failed generation', async () => {
+  const job = await createJob({ status: 'proposed', design: { title: 'Voice', skill: 'brand_voice' } });
+  await BrandVoice.create({ organizationId: org, companyId: company, persona: '   ', examples: 'Our writing sample', status: 'draft', revision: 1, updatedByUserId: org });
+  await JobRun.create({ organizationId: org, companyId: company, jobId: job._id, status: 'failed', dryRun: true, startedAt: new Date() });
+  const items = await attentionFor(owner);
+  expect(items).toHaveLength(1); expect(items[0].payload.jobId).toBe(String(job._id));
+  expect(items[0].detail).toContain('Generation failed');
+  await BrandVoice.updateOne({ companyId: company }, { $set: { persona: 'Write clear, practical advice for homeowners with an approachable and knowledgeable tone.' } });
+  const distinct = await attentionFor(owner);
+  expect(distinct).toHaveLength(2); // A real saved draft and an independent failed attempt both remain actionable.
+});
+it('a concrete run review replaces the generic proposed-work notice, while separate reviews remain', async () => {
+  const job = await createJob({ status: 'proposed' });
+  await JobRun.create({ organizationId: org, companyId: company, jobId: job._id, status: 'needs_review', dryRun: true, startedAt: new Date() });
+  const items = await attentionFor(owner); expect(items).toHaveLength(1); expect(items[0].id).toMatch(/^run:/);
+  await JobRun.updateMany({ jobId: job._id }, { $set: { status: 'running' } });
+  expect(await attentionFor(owner)).toEqual([]);
 });

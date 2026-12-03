@@ -451,13 +451,14 @@ async function buildModel(doc: BuildDoc): Promise<{ choice: ModelChoice; provide
 }
 
 /** Records a build in the AI run ledger so it counts in AI Spend (by project). */
-async function recordBuildRun(doc: BuildDoc, input: { model: string; ok: boolean; inputTokens?: number; outputTokens?: number; costMicros: number | null }) {
+async function recordBuildRun(doc: BuildDoc, input: { model: string; provider?: string; profileId?: string; ok: boolean; inputTokens?: number; outputTokens?: number; costMicros: number | null }) {
   await AiRun.create({
     organizationId: String(doc.organizationId),
     projectId: doc.projectId,
     role: 'worker',
     status: input.ok ? 'completed' : 'failed',
     model: input.model,
+    provider: input.provider, modelProfileId: input.profileId,
     inputDigest: `build:${String(doc._id)}:${doc.attempts ?? 1}`,
     policyDigest: 'building',
     createdByUserId: doc.approvedByUserId ?? doc.createdByUserId,
@@ -512,7 +513,7 @@ async function runBuildUncapped(id: string): Promise<void> {
       engineModel && model && result.usage
         ? await priceTokens({ model: model.choice.model, provider: model.provider, profileId: model.choice.profileId, free: model.choice.free, ...result.usage })
         : null;
-    await recordBuildRun(doc, { model: result.routing.requestedModel, ok: succeeded, ...(result.usage ?? {}), costMicros });
+    await recordBuildRun(doc, { model: result.routing.requestedModel, ...(engineModel && model ? { provider: model.choice.free ? 'rogly' : model.provider, profileId: model.choice.profileId } : {}), ok: succeeded, ...(result.usage ?? {}), costMicros });
     await BuildRequest.updateOne(
       { _id: doc._id, status: 'building' },
       {

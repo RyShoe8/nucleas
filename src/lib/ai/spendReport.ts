@@ -31,7 +31,7 @@ export interface OrgAiSpend {
   period: string;
   budget: { limitMicros: number | null; spentMicros: number; reservedMicros: number };
   totals: { costMicros: number; runs: number; unknownCostRuns: number; inputTokens: number; outputTokens: number };
-  byDay: { date: string; costMicros: number; runs: number }[];
+  byDay: { date: string; costMicros: number; runs: number; unknownCostRuns: number }[];
   bySource: SpendRow[];
   /**
    * By job, from the cost each job run already records (the job card's "Spent this month"), plus Ask from
@@ -39,6 +39,7 @@ export interface OrgAiSpend {
    */
   byJob: { key: string; label: string; detail?: string; costMicros: number; runs: number }[];
   byModel: SpendRow[];
+  byProvider: SpendRow[];
   byUser: SpendRow[];
   search: { braveQueries: number; googleQueries: number; estimatedMicros: number };
 }
@@ -97,16 +98,17 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
       { $sort: { costMicros: -1, runs: -1 } },
     ]);
 
-  const [days, sources, models, users, byJob] = await Promise.all([
-    AiRun.aggregate<Pick<Group, '_id' | 'costMicros' | 'runs'>>([
+  const [days, sources, models, users, byJob, providers] = await Promise.all([
+    AiRun.aggregate<Pick<Group, '_id' | 'costMicros' | 'runs'> & { unknownCostRuns: number }>([
       { $match: match },
-      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, costMicros: { $sum: costExpr }, runs: { $sum: 1 } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, costMicros: { $sum: costExpr }, runs: { $sum: 1 }, unknownCostRuns: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$costMicros', null] }, null] }, 1, 0] } } } },
       { $sort: { _id: 1 } },
     ]),
     group('$projectId'),
     group('$model'),
     group('$createdByUserId'),
     spendByJob(organizationId, start, end),
+    group('$provider'),
   ]);
 
   // Label sources: Ask Nucleas and Free Chat ledgers, otherwise the project (and its company).
@@ -158,8 +160,9 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
     period,
     budget: { limitMicros: budget?.limitMicros ?? null, spentMicros: budget?.spentMicros ?? 0, reservedMicros: budget?.reservedMicros ?? 0 },
     totals: totalsRow ?? { costMicros: 0, runs: 0, unknownCostRuns: 0, inputTokens: 0, outputTokens: 0 },
-    byDay: days.map((d) => ({ date: String(d._id), costMicros: d.costMicros, runs: d.runs })),
+    byDay: days.map((d) => ({ date: String(d._id), costMicros: d.costMicros, runs: d.runs, unknownCostRuns: d.unknownCostRuns })),
     bySource,
+    byProvider: providers.map(p => ({ key: String(p._id ?? 'unattributed'), label: p._id ? String(p._id) : 'Unattributed historical usage', ...usage(p) })),
     byJob,
     byModel: models.map((m) => ({ key: String(m._id ?? 'unknown'), label: m._id ? String(m._id) : 'Unknown model', ...(m.cacheReadTokens ? { detail: `${Math.round((m.cacheReadTokens / Math.max(1, m.inputTokens)) * 100)}% of input read from cache` } : {}), ...usage(m) })),
     byUser: users.map((u) => ({ key: String(u._id), label: userName.get(String(u._id)) ?? 'Unknown', ...usage(u) })),

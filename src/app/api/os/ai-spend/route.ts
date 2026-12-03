@@ -1,4 +1,4 @@
-import { pendingHolds, reconcileHold } from '@/lib/ai/pendingHolds';
+import { reconcileHold } from '@/lib/ai/pendingHolds';
 import { dollarsToMicros } from '@/lib/ai/settingsSchema';
 import { NextRequest, NextResponse } from 'next/server';
 import User from '@/lib/models/User';
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   }
   const period = request.nextUrl.searchParams.get('month') ?? new Date().toISOString().slice(0, 7);
   if (!isValidPeriod(period)) return NextResponse.json({ error: 'month must be YYYY-MM' }, { status: 400 });
-  return NextResponse.json({ ...await getOrgAiSpend(String(viewer.organizationId), period), pendingHolds: await pendingHolds(String(viewer.organizationId), period) }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json(await getOrgAiSpend(String(viewer.organizationId), period), { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /** Reconcile one finished run against confirmed provider usage; never clears all holds blindly. */

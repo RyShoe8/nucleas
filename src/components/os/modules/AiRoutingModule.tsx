@@ -463,7 +463,7 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
 }
 
 /** The AI engine: default cost level, what it picks per need and level, and optional pins (administrators). */
-export default function AiRoutingModule() {
+export default function AiRoutingModule({ embedded = false }: { embedded?: boolean }) {
     const wm = useWindowManager();
     const [data, setData] = useState<EngineData | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -560,7 +560,7 @@ export default function AiRoutingModule() {
             <section className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">Cost levels</h2>
-                    <button type="button" className="ui-button" onClick={() => wm.open('ai-budgets')}>Budgets</button>
+                    {!embedded && <button type="button" className="ui-button" onClick={() => wm.open('ai-budgets')}>Budgets</button>}
                     <button type="button" disabled={refreshingModels} onClick={() => reload(true)} className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card disabled:opacity-50">
                         {refreshingModels ? 'Refreshing models…' : 'Refresh model lists'}
                     </button>
@@ -598,16 +598,16 @@ export default function AiRoutingModule() {
 
             {data.health.length ? (
                 <section className="rounded-md border border-amber-400/50 p-3 space-y-1">
-                    <h2 className="text-sm font-semibold text-amber-400">Skipped for now</h2>
+                    <h2 className="text-sm font-semibold text-amber-400">Temporarily unavailable providers</h2>
                     <p className="text-[11px] text-text-secondary">
-                        Adaptive circuits temporarily skip providers after rejected credentials, rate limits, or repeated endpoint failures. Any successful call closes the circuit immediately.
+                        Model discovery and provider availability are separate. Nucleas temporarily skips these credentials after billing, authentication, rate-limit, or endpoint failures. Refreshing model lists does not restore provider credits. The times below are retry times, not confirmation that billing is resolved.
                     </p>
                     <ul className="text-xs space-y-0.5">
                         {data.health.map((h) => (
                             <li key={`${h.profileId}:${h.model ?? ''}`}>
                                 <span className="font-medium">{h.profileLabel}</span>
                                 {h.model ? ` · ${h.model}` : ' · every model'} — {h.httpStatus ? `HTTP ${h.httpStatus}` : 'transport failure'}
-                                {h.category ? ` · ${h.category.replace('_', ' ')}` : ''}
+                                {h.httpStatus === 402 ? ' · insufficient provider credits' : h.category ? ` · ${h.category.replace('_', ' ')}` : ''}
                                 {h.failureCount > 1 ? ` · ${h.failureCount} consecutive failures` : ''}
                                 {h.message ? `: ${h.message}` : ''}
                                 <span className="text-text-secondary"> (until {new Date(h.until).toLocaleTimeString()})</span>

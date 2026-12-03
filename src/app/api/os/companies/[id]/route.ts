@@ -13,6 +13,8 @@ import { recordActivity } from '@/lib/companies/activityLog';
 import { refetchSiteHistory } from '@/lib/metrics/siteHistory';
 import { CompanyAssistantTurn } from '@/lib/models/CompanyAssistantTurn';
 import { BrandVoice } from '@/lib/models/BrandVoice';
+import { MarketingPlan } from '@/lib/models/MarketingPlan';
+import { PropertyOverview } from '@/lib/models/PropertyOverview';
 import { BrandAsset } from '@/lib/models/BrandAsset';
 import { connectedSocialLinks, mergeSocialLinks } from '@/lib/companies/connectedSocialLinks';
 
@@ -26,7 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const profile = await getCompanyProfile(viewer, id);
     if (!profile) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
 
-    const [projects, connections, citationSources, voice, connectedLinks, logo] = await Promise.all([
+    const [projects, connections, citationSources, voice, connectedLinks, logo, marketing, overview, completedOverview] = await Promise.all([
       Project.aggregate<{ _id: Types.ObjectId; name: string; status: string; projectType: string; openTasks: number; totalTasks: number }>([
         { $match: { clientId: new Types.ObjectId(id) } },
         {
@@ -55,6 +57,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       BrandVoice.findOne({ organizationId: viewer.organizationId, companyId: new Types.ObjectId(id) }).select('status persona').lean<{ status?: string; persona?: string }>(),
       connectedSocialLinks(viewer.organizationId, id).catch(() => []),
       BrandAsset.findOne({organizationId:viewer.organizationId,companyId:new Types.ObjectId(id),kind:'logo'}).select('url').lean<{url:string}>(),
+      MarketingPlan.findOne({ organizationId: viewer.organizationId, companyId: id }).select('status').lean(),
+      PropertyOverview.findOne({ organizationId: viewer.organizationId, companyId: id }).sort({ createdAt: -1, _id: -1 }).select('status').lean(),
+      PropertyOverview.exists({ organizationId: viewer.organizationId, companyId: id, status: 'complete' }),
     ]);
 
     const citationSeries = Array.from({ length: 28 }, (_, index) => {
@@ -72,6 +77,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       company: { ...profile, logo:logo?.url??profile.logo, socialLinks: mergeSocialLinks(profile.socialLinks ?? [], connectedLinks) },
       // Approved means a persona exists and was approved; anything else (none, draft) is not used by content tools.
       voiceStatus: voice?.status === 'approved' && voice.persona?.trim() ? 'approved' : voice?.persona?.trim() ? 'draft' : 'none',
+      marketingStatus: marketing?.status ?? 'none',
+      overviewStatus: overview?.status ?? 'none',
+      hasCompletedOverview: Boolean(completedOverview),
       projects: projects.map((p) => ({
         id: String(p._id),
         name: p.name,

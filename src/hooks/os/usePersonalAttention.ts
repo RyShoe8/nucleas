@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
-import type { AttentionItem } from '@/lib/attention/types';
+import { ATTENTION_CHANGE_EVENTS, type AttentionItem } from '@/lib/attention/types';
 
 /** Personal overlays must never count the organization's shared office waiting state. */
 export function usePersonalAttention() {
@@ -19,9 +19,9 @@ export function usePersonalAttention() {
     };
     void refresh();
     const stop = visibleInterval(() => void refresh(), 60_000);
-    window.addEventListener('nucleas:jobs-changed', refresh);
+    ATTENTION_CHANGE_EVENTS.forEach(event => window.addEventListener(event, refresh));
     window.addEventListener('focus', refresh);
-    return () => { controller?.abort(); stop(); window.removeEventListener('nucleas:jobs-changed', refresh); window.removeEventListener('focus', refresh); };
+    return () => { controller?.abort(); stop(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); };
   }, []);
   return items;
 }
