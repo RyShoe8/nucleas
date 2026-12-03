@@ -24,7 +24,7 @@ export type WindowAction =
           payload?: Record<string, string>;
       }
     | { type: 'CLOSE'; windowId: string }
-    | { type: 'FOCUS'; windowId: string }
+    | { type: 'FOCUS'; windowId: string; payload?: Record<string, string> }
     | { type: 'MOVE'; windowId: string; x: number; y: number }
     | { type: 'RESIZE'; windowId: string; width: number; height: number }
     | { type: 'MINIMIZE'; windowId: string }
@@ -94,7 +94,7 @@ export function windowReducer(state: WorkspaceLayout, action: WindowAction): Wor
         case 'FOCUS': {
             const target = state.windows.find((w) => w.id === action.windowId);
             if (!target) return state;
-            if (state.activeWindowId === action.windowId && target.zIndex === state.nextZIndex) {
+            if (!action.payload && state.activeWindowId === action.windowId && target.zIndex === state.nextZIndex) {
                 return state;
             }
             const z = state.nextZIndex + 1;
@@ -103,7 +103,7 @@ export function windowReducer(state: WorkspaceLayout, action: WindowAction): Wor
                 activeWindowId: action.windowId,
                 nextZIndex: z,
                 windows: state.windows.map((w) =>
-                    w.id === action.windowId ? { ...w, zIndex: z, minimized: false } : w
+                    w.id === action.windowId ? { ...w, zIndex: z, minimized: false, ...(action.payload ? { payload: action.payload } : {}) } : w
                 ),
             };
         }

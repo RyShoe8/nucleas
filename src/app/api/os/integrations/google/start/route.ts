@@ -31,5 +31,5 @@ export async function GET(request: NextRequest) {
   if (!clientId || !redirectUri) return NextResponse.json({ error: 'Google sign-in is not available on this host.' }, { status: 500 });
 
   const state = await createGoogleIntegrationState(viewer.userId, companyId, /^[a-f0-9]{32}$/.test(request.nextUrl.searchParams.get("desktopFlow") ?? "") ? request.nextUrl.searchParams.get("desktopFlow")! : undefined);
-  return NextResponse.redirect(buildGoogleIntegrationAuthUrl({ clientId, redirectUri, state, adManager: request.nextUrl.searchParams.get("provider") === "admanager" }));
+  return NextResponse.redirect(buildGoogleIntegrationAuthUrl({ clientId, redirectUri, state, googleAds: request.nextUrl.searchParams.get("provider") === "googleads", adManager: request.nextUrl.searchParams.get("provider") === "admanager" }));
 }

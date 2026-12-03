@@ -242,7 +242,7 @@ export class OfficeGameRenderer {
       entities.push({ depth: p.y + 1, paint: () => {
         this.rect(p.x - 14, p.y - 4, 28, 6, '#27213140');
         if (selected?.kind === 'person' && selected.id === actor.id) { ctx.strokeStyle = '#f1cf83'; ctx.lineWidth = 2; ctx.strokeRect(p.x - 27, p.y - 94, 54, 96); }
-        ctx.drawImage(this.actorSprite(actor.id, facing, pose, motion ? time : 0, interaction?.frame), Math.round(p.x - 32), Math.round(p.y - 90), 64, 90);
+        ctx.drawImage(this.actorSprite(actor.id, facing, pose, motion || !actor.arrived ? time : 0, interaction?.frame), Math.round(p.x - 32), Math.round(p.y - 90), 64, 90);
         hits.push({ target: { kind: 'person', id: actor.id }, x: p.x - 29, y: p.y - 90, w: 58, h: 90 });
       } });
       badges.push({ actor, p, name: person.desk.name, waiting: person.desk.waiting });

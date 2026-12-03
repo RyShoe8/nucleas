@@ -1,3 +1,4 @@
+import { googleAdsKeywordIdeas } from './adapters/googleAds';
 import { admanagerRevenue, type AdxOutput } from './adapters/admanager';
 import { z } from 'zod';
 import { CapabilityError, type CapabilityDefinition } from './types';
@@ -251,7 +252,27 @@ const seoProjectCreate: CapabilityDefinition<Record<string, never>, { projectId:
   },
 };
 
+const keywordIdeasInput = z.object({
+  keywords: z.string().trim().min(1).max(1600).refine(v => { const words = v.split(',').map(s => s.trim()).filter(Boolean); return words.length > 0 && words.length <= 20 && words.every(w => w.length <= 80); }, 'Supply 1–20 comma-separated keywords, at most 80 characters each.'),
+  country: z.string().regex(/^\d{1,12}$/).default('2840'),
+  languageId: z.string().regex(/^\d{1,12}$/).default('1000'),
+  limit: z.number().int().min(1).max(100).default(30),
+}).strict();
+const keywordIdeas: CapabilityDefinition<z.infer<typeof keywordIdeasInput>, Awaited<ReturnType<typeof googleAdsKeywordIdeas>>> = {
+  id: 'search.keywords.ideas', version: 1, title: 'Keyword ideas and search demand', domain: 'search', kind: 'read', risk: 'read', approval: 'auto',
+  provider: 'googleads', requiresResource: 'customer', input: keywordIdeasInput, cacheSeconds: 86400,
+  toolDescription: 'Google Ads keyword ideas, historical monthly search volume and advertiser competition. Use for search-demand research and content planning. Estimates are not company traffic or organic ranking difficulty. Defaults to US/English; select the relevant market.',
+  toolParameters: {
+    keywords: { type: 'string', required: true, description: '1–20 seed keywords separated by commas' },
+    country: { type: 'string', description: 'Google geo target ID (default 2840 = United States)' },
+    languageId: { type: 'string', description: 'Google language ID (default 1000 = English)' },
+    limit: { type: 'integer', description: 'Maximum ideas returned, 1–100 (default 30)' },
+  },
+  async run(ctx, input) { const output = await googleAdsKeywordIdeas(ctx, input); return { output, summary: `${output.ideas.length} keyword ideas with Google search-demand estimates` }; },
+};
+
 export const CAPABILITIES: CapabilityDefinition[] = [
+  keywordIdeas,
   analyticsTraffic,
   searchPerformance,
   searchOpportunitiesRead,

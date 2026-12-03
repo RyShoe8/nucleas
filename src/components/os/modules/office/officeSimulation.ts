@@ -5,6 +5,7 @@ import { sceneObjects, type ObjectVisit } from './officeSceneObjects';
 import { officeTheme } from './officeTheme';
 import { COMMONS, POOL_PLACES, COMMONS_HALL_Y, COMMONS_SIDE_AISLE } from './officeCommons';
 import { FIRST_DESK_ROW } from './officeArchitecture';
+import { hallwayGrid, hallwayPath, insideRoom } from './officeNavigation';
 export { officeTheme } from './officeTheme';
 
 export type Point = { x: number; y: number };
@@ -12,6 +13,8 @@ export type Suite = { room: Room; x: number; y: number; w: number; h: number; do
 export type DeskFacing='north'|'east'|'south'|'west';
 export type Destination = { key: string; point: Point; exit: Point[]; pose: 'idle' | 'seated' | 'pool' | 'coffee'; label: string; amenity?: Amenity; objectId?: string; collaboration?: boolean; review?: 'host' | 'guest'; companyId?: string; view?: 'rear'; depth?: number; facing?:DeskFacing };
 export interface DeskCollaboration { humanId: string; virtualId: string; companyId: string; jobId: string; title: string; expiresAt: number }
+/** A meeting someone started in a company window: everyone invited, and the host, sit in the conference room. */
+export interface OfficeMeeting { id: string; companyId: string; personIds: string[]; title: string; expiresAt: number }
 export type Person = { id: string; room: Room; desk: Desk; home: Destination };
 export type World = { width: number; height: number; suites: Suite[]; people: Person[]; layoutVersion?: number };
 export const personId = (company: string, role: string) => `${company}:${role}`;
@@ -98,20 +101,50 @@ export function amenityDestination(amenity: Amenity, slot: number): Destination 
     return {key:`${amenity}:${slot}`,point,exit,amenity,pose:amenity==='pool'?'pool':amenity==='coffee'||amenity==='water'?'coffee':amenity==='conference'||sofa?'seated':'idle',label:AMENITIES[amenity].action,...(amenity==='conference'?{facing:slot<3?'south' as const:'north' as const}:{}),...(sofa?{view:'rear' as const,depth:500}:{})};
 }
 
-/** Exit via a room's aisle and door; every inter-room route uses the same central spine. */
-export function routeBetween(from: Destination,to: Destination): Point[] {
+/** Leave through the room's own aisle and door, take the shortest hallway walk, then enter the other room. */
+export function routeBetween(from: Destination,to: Destination,world?: Pick<World,'width'|'height'|'suites'>): Point[] {
     if(from.key===to.key || (from.point.x===to.point.x&&from.point.y===to.point.y)) return [];
+    const grid=world?hallwayGrid(world):null;
+    // The doorstep is the first exit point in the hallway; everything before it is inside the room.
+    const doorstep=(d:Destination)=>{if(!grid)return d.exit.length-1;const i=d.exit.findIndex(p=>!insideRoom(grid,p));return i<0?d.exit.length-1:i;};
+    const fromOut=doorstep(from),toOut=doorstep(to);
+    const tidy=(points:Point[])=>points.filter((p,i)=>!i||p.x!==points[i-1].x||p.y!==points[i-1].y);
     // Join at the nearest shared aisle, rather than leaving and re-entering the same room.
-    const join=from.exit.findIndex(p=>to.exit.some(q=>q.x===p.x&&q.y===p.y));
-    const other=join<0?-1:to.exit.findIndex(p=>p.x===from.exit[join].x&&p.y===from.exit[join].y);
-    const points=join<0?[...from.exit,...[...to.exit].reverse(),to.point]:[...from.exit.slice(0,join+1),...to.exit.slice(0,other).reverse(),to.point];
-    return points.filter((p,i)=>!i||p.x!==points[i-1].x||p.y!==points[i-1].y);
+    const joined=(limit:boolean)=>{
+        const join=from.exit.findIndex((p,i)=>(!limit||i<=fromOut)&&to.exit.some((q,j)=>(!limit||j<=toOut)&&q.x===p.x&&q.y===p.y));
+        if(join<0)return null;
+        const other=to.exit.findIndex(p=>p.x===from.exit[join].x&&p.y===from.exit[join].y);
+        return tidy([...from.exit.slice(0,join+1),...to.exit.slice(0,other).reverse(),to.point]);
+    };
+    const spine=joined(false)??tidy([...from.exit,...[...to.exit].reverse(),to.point]);
+    if(!grid)return spine;
+    const inside=joined(true);
+    if(inside)return inside;
+    const hall=from.exit.length&&to.exit.length?hallwayPath(grid,from.exit[fromOut],to.exit[toOut]):null;
+    if(!hall)return spine;
+    const direct=tidy([...from.exit.slice(0,fromOut+1),...hall,...to.exit.slice(0,toOut+1).reverse(),to.point]);
+    const length=(points:Point[])=>points.reduce((sum,p,i)=>sum+Math.hypot(p.x-(i?points[i-1]:from.point).x,p.y-(i?points[i-1]:from.point).y),0);
+    return length(direct)<=length(spine)?direct:spine;
 }
 const hash=(value:string)=>[...value].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0);
 
 /** Real work wins. Only live consultations occupy collaboration spaces; idle life is explicitly ambient. */
-export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit>={}, reviews:DeskCollaboration[]=[]):Map<string,Destination> {
+export type CompanyVisit=`company:${string}`;
+/** A standing spot in a company's walkway, where a person who opened that company goes to work with its team. */
+export function companyDestination(world:Pick<World,'suites'>,companyId:string,slot=0):Destination|null {
+    const suite=world.suites.find(s=>s.room.companyId===companyId);
+    if(!suite)return null;
+    const client=suite.room.relationship==='client',y=suite.y+suite.h-45;
+    const point={x:client?suite.x+70+(slot%3)*45:suite.lane-60-(slot%3)*45,y};
+    const hallX=client?suite.x-30:suite.x+suite.w+30;
+    return {key:`company:${companyId}:${slot}`,point,pose:'idle',facing:'north',label:`Working with the ${suite.room.name} team`,
+        companyId:suite.room.kind==='management'?undefined:companyId,
+        exit:[{x:suite.lane,y},{x:suite.lane,y:suite.door.y},suite.door,{x:hallX,y:suite.door.y},{x:hallX,y:suite.y+suite.h+30},{x:SPINE,y:suite.y+suite.h+30}]};
+}
+
+export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit|CompanyVisit>={}, reviews:DeskCollaboration[]=[], meetings:OfficeMeeting[]=[]):Map<string,Destination> {
     const result=new Map<string,Destination>();
+    const companyVisitors=new Map<string,number>();
     const occupied=new Map<Amenity,number>();
     const objects=sceneObjects(world),occupiedObjects=new Set<string>();
     let sofaSeats=0;
@@ -131,6 +164,17 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
             collaboration: true, review: 'guest', companyId: host.room.companyId, label: `Reviewing with ${host.desk.name}: ${review.title}` });
         guests.push(human); reviewers.set(host.id, guests);
         result.set(host.id, { ...host.home, collaboration: true, review: 'host', companyId: host.room.companyId, label: `Reviewing with ${guests.map(p => p.desk.name).join(' & ')}: ${review.title}` });
+    }
+    // A meeting you started outranks everything else for the people in it.
+    for(const meeting of meetings) {
+        if(meeting.expiresAt<=elapsedSeconds*1000) continue;
+        for(const id of meeting.personIds) {
+            const slot=occupied.get('conference')??0;
+            if(result.has(id)||slot>=6||!world.people.some(p=>p.id===id)) continue;
+            result.set(id,{...amenityDestination('conference',slot),label:`Meeting: ${meeting.title}`,companyId:meeting.companyId,collaboration:true});
+            occupied.set('conference',slot+1);
+            meetingGroups.add(meeting.id);
+        }
     }
     for(const p of world.people) {
         if(result.has(p.id)) continue;
@@ -158,6 +202,12 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
         if(p.desk.human&&!overrides[p.id]){result.set(p.id,p.home);continue;}
         if(p.desk.state==='working') {result.set(p.id,p.home);continue;}
         const preference=overrides[p.id];
+        if(preference?.startsWith('company:')) {
+            const companyId=preference.slice(8),slot=companyVisitors.get(companyId)??0;
+            const destination=p.desk.human?companyDestination(world,companyId,slot):null;
+            result.set(p.id,destination??p.home);if(destination)companyVisitors.set(companyId,slot+1);
+            continue;
+        }
         const seed=hash(p.id);
         // Stagger arrivals and rotate long breaks without a permanent crowd of every employee.
         const epoch=Math.floor((elapsedSeconds+seed%45)/90);

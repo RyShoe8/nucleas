@@ -23,6 +23,7 @@ import { registerOsServiceWorker } from '@/lib/os/pwaServiceWorker';
 import { VoiceWorkspaceContext } from './voice/VoiceWorkspace';
 import { executeOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
 import { askNucleas, setAssistantFocus } from '@/lib/os/assistantFocus';
+import { runVoiceCommand, type VoiceCommandUi } from './voice/runVoiceCommand';
 
 // Register modules once at module load so the registry is ready before any
 // render. `registerOsModules` itself is idempotent.
@@ -143,6 +144,22 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
         };
     }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext]);
 
+    // Spoken commands: read the focused window, let the AI engine pick each step, run it (confirming risky ones).
+    const runCommand = useCallback((text: string, ui: VoiceCommandUi) => {
+        const allowed = (id: string) => {
+            const mod = ModuleRegistry.get(id);
+            return Boolean(mod) && !(mod!.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') && !(mod!.permissions === 'manager' && !auth.isManagerOrAdmin);
+        };
+        return runVoiceCommand(text, ui, {
+            scope: () => getOsVoiceContext().os ?? {},
+            apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
+            appTitle: (id) => (id && ModuleRegistry.get(id)?.title) || 'Office',
+            openApps: () => wmRef.current.windows.filter(w => w.id !== wmRef.current.activeWindowId).map(w => ModuleRegistry.get(w.moduleId)?.title ?? w.moduleId),
+            execute: handleOsIntent,
+            opensElsewhere: typeof window !== 'undefined' && Boolean(window.nucleasDesktop),
+        });
+    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, handleOsIntent]);
+
     const onPaletteExecuted = useCallback(
         (r: { success: boolean; message: string }) => {
             setPaletteNlError(r.success ? null : r.message);
@@ -211,6 +228,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
                 isPlatformAdmin={auth.isAdmin}
                 getWorkspaceContext={getOsVoiceContext}
                 allowWakeWord={!moduleContext || moduleContext.moduleId === 'assistant'}
+                runCommand={runCommand}
             >
                 <OsCommandPaletteProvider
                     openCommandPalette={openPalette}

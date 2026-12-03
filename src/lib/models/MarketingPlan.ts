@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-export const MARKETING_PLAN_STATUSES = ['draft', 'approved'] as const;
+export const MARKETING_PLAN_STATUSES = ['draft', 'approved', 'rejected'] as const;
 
 const pageSchema = new Schema(
   { url: { type: String, required: true, maxlength: 4000 }, purpose: { type: String, required: true, maxlength: 500 }, keywords: { type: [String], default: [] } },

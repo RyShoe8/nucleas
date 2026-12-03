@@ -10,7 +10,7 @@ function fixture({compatFails=true,recording=false}={}) {
   const handlers = new Map();
   const theme = new EventEmitter();
   theme.shouldUseDarkColorsForSystemIntegratedUI = true;
-  let controller, failed = false, menu, tool, creative;
+  let controller, failed = false, menu, tool, creative, popupOptions;
   class Window extends EventEmitter {
     constructor(options) {
       super(); this.options = options; this.webContents = new EventEmitter();
@@ -19,6 +19,8 @@ function fixture({compatFails=true,recording=false}={}) {
       this.webContents.send = () => {};
     }
     setIgnoreMouseEvents(value) { this.ignoresMouse = value; }
+    showInactive() { this.visible = true; }
+    hide() { this.visible = false; this.emit('hide'); }
     isDestroyed() { return Boolean(this.destroyed); }
     destroy() { this.destroyed = true; }
     loadFile() { return Promise.resolve(); }
@@ -33,7 +35,7 @@ function fixture({compatFails=true,recording=false}={}) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'taskbar.cjs'), 'utf8'), {
     __dirname, module: exports, setTimeout, clearTimeout,
     require: name => {
-      if (name === 'electron') return { BrowserWindow: Window, nativeTheme: theme, Menu: { buildFromTemplate: entries => { menu = entries; return { popup() {} }; } }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) } };
+      if (name === 'electron') return { BrowserWindow: Window, nativeTheme: theme, screen: { getCursorScreenPoint: () => ({ x: 600, y: 1040 }) }, Menu: { buildFromTemplate: entries => { menu = entries; return { popup(options) { popupOptions = options; }, closePopup() { popupOptions?.callback(); } }; } }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) } };
       if (name === 'deskband11lib/electron') return { ElectronTaskbarWindowController: Controller, createTaskbarWindowOptions: value => value };
       if (name === './taskbar-compat.cjs') return { CompatibleTaskbarController: class extends Controller { start(){ if(compatFails)throw Error('Unavailable test shell');super.start();this.emit('attached',{mode:'taskbar'}); } } };
       if (name === './renderer/creative-tools.json') return require('../src/lib/creative/tools.json');
@@ -43,8 +45,32 @@ function fixture({compatFails=true,recording=false}={}) {
   });
   const bar = exports.exports.createTaskbar({ native:true, windows: new Map(), recording: () => recording, openOffice() {}, openAsk() {}, openTool: id => { tool = id; }, openCreativeTool: (moduleId,payload) => { creative = {moduleId,payload}; }, submit() {}, onFailure: () => { failed = true; } });
   const event = () => ({ sender: controller.window.webContents, senderFrame: controller.window.webContents.mainFrame });
-  return { handlers, theme, bar, event, get controller(){return controller;}, get menu(){return menu;}, get tool(){return tool;}, get creative(){return creative;}, failed: () => failed };
+  return { handlers, theme, bar, event, get controller(){return controller;}, get popup(){return popupOptions;}, get menu(){return menu;}, get tool(){return tool;}, get creative(){return creative;}, failed: () => failed };
 }
+
+test('Tools survives taskbar auto-hide and recreation, then releases its menu owner', () => {
+  const f = fixture();
+  f.handlers.get('taskbar:tools')(f.event());
+  const popup = f.popup, owner = popup.window;
+  assert.notEqual(owner, f.controller.window);
+  assert.equal(owner.options.skipTaskbar, true);
+  assert.equal(owner.options.opacity, 0);
+  assert.equal(owner.visible, true);
+  assert.equal(popup.x, 600); assert.equal(popup.y, 1040);
+  f.controller.window.hide(); f.controller.recreate();
+  assert.equal(owner.isDestroyed(), false);
+  f.menu[0].click(); assert.equal(f.tool, 'screenshot');
+  popup.callback(); assert.equal(owner.isDestroyed(), true);
+  f.bar.stop();
+});
+
+test('opening another menu and quitting dispose temporary menu windows', () => {
+  const f = fixture();
+  f.handlers.get('taskbar:tools')(f.event()); const first = f.popup.window;
+  f.handlers.get('taskbar:tools')(f.event()); const second = f.popup.window;
+  assert.equal(first.isDestroyed(), true); assert.notEqual(first, second);
+  f.bar.stop(); assert.equal(second.isDestroyed(), true);
+});
 test('capture tools work without any app window and reject foreign senders', () => {
   const f = fixture();
   assert.throws(() => f.handlers.get('taskbar:tools')({ sender: {}, senderFrame: {} }), /Not allowed/);

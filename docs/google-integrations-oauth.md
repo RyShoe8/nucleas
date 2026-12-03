@@ -73,3 +73,27 @@ Official references:
 - https://developers.google.com/ad-manager/api/beta/reports
 - https://developers.google.com/ad-manager/api/beta/reference/rest/v1/networks.reports/create
 - https://developers.google.com/ad-manager/api/beta/reference/rest/v1/networks.reports/run
+
+
+## Google Ads keyword research (December 2026)
+
+In Company → Connections, add Google Ads, connect Google, then Choose Ads account.
+Choose the actual customer (not a manager). Manager-accessible customers show their manager ID.
+One research account can be explicitly selected for several companies without moving the other company’s pin.
+The connection exposes `search.keywords.ideas` through the same capability runtime used by Ask and marketing workers.
+It reads ideas, historical monthly volumes, advertiser competition and bid estimates; it does not create campaigns or spend money.
+The requested `adwords` scope is broad because Google provides no read-only Ads OAuth scope. Nucleas exposes read operations only.
+
+Setup in the Google Cloud project that owns Nucleas’s existing OAuth client:
+1. Enable Google Ads API.
+2. Obtain production API access. **Keyword planning requires Basic or Standard**, not Test or Explorer.
+3. Complete Google brand/OAuth verification requirements and authorize the `https://www.googleapis.com/auth/adwords` scope.
+4. Keep the existing registered integration redirect URIs: `https://nucleas.app/api/os/integrations/google/callback` and `https://os.nucleas.app/api/os/integrations/google/callback`.
+5. Sign in through the new Google Ads connection with a Google user who can access the desired Ads customer.
+
+Google’s current migration documentation says developer tokens were sunset September 9, 2026; access follows the OAuth Cloud project. No new secret/environment variable is required by this adapter.
+Sources: https://developers.google.com/google-ads/api/docs/api-policy/developer-token and https://developers.google.com/google-ads/api/docs/api-policy/access-levels
+
+Keyword research is cached for 24 hours by company, connection and parameters. US/English defaults are explicit and overridable with Google geo/language IDs.
+Missing metrics remain null. Bids are converted from micros to account currency; competition is advertiser competition, **not** organic SEO difficulty. Search volume is estimated demand, **not** visits to the company.
+Serper remains the source for observed rankings, competing pages, People Also Ask and page outlines. Marketing research uses a shortlist (up to three queries per attempt) and cached results to limit credit consumption. Search Console supplies measured performance for the company’s own sites. All three are exposed only when connected.

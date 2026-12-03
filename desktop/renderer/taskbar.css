@@ -26,8 +26,8 @@ input::placeholder { color: inherit; opacity: .7; }
 @media (max-width: 290px) { form { flex: 1; } #windows { display: none; } }
 @media (max-width: 330px) { form { display: none; } #compact-ask { display: block; } }
 #tools { padding: 0 7px; }
-#voice { width: 30px; order: 0; }
-@media (max-width: 240px) { main { gap: 1px; padding: 2px; } #office, #attention { width: 29px; } #tools { padding: 0 4px; } }
+#voice { width: 36px; display: grid; place-items: center; color: var(--nucleas-primary-dark); }
+@media (max-width: 240px) { main { gap: 1px; padding: 2px; } #office, #attention, #voice { width: 29px; } #tools { padding: 0 4px; } }
 body.vertical main { flex-direction: column; padding: 4px; }
 body.vertical form { display: none; }
 body.vertical #compact-ask { display: block; }

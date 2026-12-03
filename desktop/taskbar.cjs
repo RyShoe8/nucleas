@@ -1,4 +1,4 @@
-const { BrowserWindow, ipcMain, Menu, nativeTheme } = require('electron');
+const { BrowserWindow, ipcMain, Menu, nativeTheme, screen } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { minimizedWindows, restoreWindow, MAX_QUESTION_LENGTH } = require('./taskbar-state.cjs');
@@ -9,6 +9,31 @@ const url = pathToFileURL(file).href;
 /** Owns only the local taskbar surface. No provider credentials, web content or general-purpose IPC. */
 function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStatus=()=>{}, native=true, attention = () => ({ count: 0 }), openAttention = () => {}, openVoice = () => {}, openTool = () => {}, openCreativeTool = () => {}, recording = () => false }) {
   let controller, draft = '', attached = false, vertical = false, stopping = false, compatibility=!native, attachTimer;
+  let popup;
+  const closePopup = () => {
+    const current = popup; popup = undefined;
+    if (!current) return;
+    try { current.menu.closePopup(current.owner); }
+    finally { if (!current.owner.isDestroyed()) current.owner.destroy(); }
+  };
+  // Explorer can hide/recreate the toolbar while the pointer travels up a native menu.
+  // Give menus a short-lived, independent owner so taskbar auto-hide cannot dismiss them.
+  const showMenu = entries => {
+    closePopup();
+    const { x, y } = screen.getCursorScreenPoint();
+    const owner = new BrowserWindow({ x, y, width: 1, height: 1, frame: false, show: false,
+      opacity: 0, skipTaskbar: true, resizable: false, alwaysOnTop: true,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: true },
+    });
+    const menu = Menu.buildFromTemplate(entries);
+    const current = { owner, menu }; popup = current;
+    const finished = () => {
+      if (popup === current) popup = undefined;
+      if (!owner.isDestroyed()) owner.destroy();
+    };
+    try { owner.showInactive(); menu.popup({ window: owner, x, y, callback: finished }); }
+    catch (error) { finished(); throw error; }
+  };
   const snapshot = () => ({ windows: minimizedWindows(windows), draft, vertical, attention: attention(), recording: recording(), dark: nativeTheme.shouldUseDarkColorsForSystemIntegratedUI });
   const senderAllowed = event => {
     const win = controller?.window;
@@ -24,19 +49,19 @@ function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStat
     'taskbar:open-ask': openAsk,
     'taskbar:attention': openAttention,
     'taskbar:voice': openVoice,
-    'taskbar:tools': () => Menu.buildFromTemplate([
+    'taskbar:tools': () => showMenu([
       { label: 'Screenshot', click: () => openTool('screenshot') },
       { label: recording() ? '● Recording — open controls' : 'Record screen', click: () => openTool('recording') },
       { label: 'Recent captures', click: () => openTool('recent') },
       { type: 'separator' },
       ...creativeTools.map(tool => ({ label: tool.title, click: () => openCreativeTool(tool.moduleId, tool.payload) })),
-    ]).popup({ window: controller.window }),
+    ]),
     'taskbar:ask': text => { submit(text); draft = ''; },
     'taskbar:draft': value => { if (typeof value === 'string' && value.length <= MAX_QUESTION_LENGTH) draft = value; },
     'taskbar:restore': key => { if (!restoreWindow(windows, key)) throw new Error('This window has closed. Open it from Office.'); },
     'taskbar:overflow': () => {
       const entries = minimizedWindows(windows);
-      if (entries.length) Menu.buildFromTemplate(entries.map(entry => ({ label: entry.title, click: () => restoreWindow(windows, entry.key) }))).popup({ window: controller.window });
+      if (entries.length) showMenu(entries.map(entry => ({ label: entry.title, click: () => restoreWindow(windows, entry.key) })));
     },
   };
   for (const [channel, action] of Object.entries(channels)) ipcMain.handle(channel, (event, value) => {
@@ -47,6 +72,7 @@ function createTaskbar({ windows, openOffice, openAsk, submit, onFailure, onStat
   function stop() {
     if (stopping) return;
     stopping = true;
+    closePopup();
     clearTimeout(attachTimer);
     nativeTheme.removeListener('updated', broadcast);
     for (const channel of Object.keys(channels)) ipcMain.removeHandler(channel);

@@ -80,7 +80,7 @@ export default function BrandAssetsPanel({ companyId, companyName }: { companyId
         <section className="space-y-3">
             <div>
                 <h3 className="text-sm font-semibold">Brand identity</h3>
-                <p className="text-xs text-text-secondary">Add {companyName}'s logo for its company header and office signage. Nucleas also uses these files when creating images, videos and creative briefs.</p>
+                <p className="text-xs text-text-secondary">Add {companyName}&apos;s logo for its company header and office signage. Nucleas also uses these files when creating images, videos and creative briefs.</p>
             </div>
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             <div className="grid gap-3 sm:grid-cols-2">

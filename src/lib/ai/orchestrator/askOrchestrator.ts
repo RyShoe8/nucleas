@@ -1,3 +1,4 @@
+import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
 import { CONTENT_STANDARD, coverageSchema, coverageBrief, evaluateQuality, qualityReviewPrompt, sourcePassages, type ContentQuality } from '@/lib/ai/research/contentQuality';
 import { numericClaimWarnings, numericTokens } from '@/lib/ai/research/numericClaims';
@@ -253,6 +254,13 @@ function seoFacts(company: string, tool: string, result: Record<string, unknown>
       ...rows(output.decliningPages, (r) => `${String(r.page)} · ${String(r.previousClicks)} → ${String(r.clicks)} clicks (${String(r.changePct)}%)`),
     ];
   }
+  if (tool === 'search_keywords_ideas' && output && Array.isArray(output.ideas)) {
+    return [
+      `${company}: Google Ads keyword estimates, fetched ${String(output.fetchedAt)}, geo ${String(output.geoTargetId)}, language ${String(output.languageId)}, currency ${String(output.currency)}. ${String(output.caveat)}`,
+      ...output.ideas.map((r: Record<string, unknown>) => `${String(r.keyword)}: average monthly searches ${r.averageMonthlySearches ?? 'unknown'}; advertiser competition ${r.advertiserCompetition ?? 'unknown'}; top-of-page bids ${r.lowTopOfPageBid ?? 'unknown'}–${r.highTopOfPageBid ?? 'unknown'}; monthly history ${JSON.stringify(r.monthlySearches)}`),
+      ...(output.hasMore ? ['This is a limited sample; additional ideas exist.'] : []),
+    ];
+  }
   if (tool === 'search_results_read' && output && Array.isArray(output.organic)) {
     return [
       `Google results for "${String(output.query)}" (${String(output.country)}${output.location ? `, ${String(output.location)}` : ''}): ${output.companyPosition ? `${company} ranks #${String(output.companyPosition)} (${String(output.companyUrl)})` : `${company} is not in the top 10`}.`,
@@ -343,6 +351,7 @@ function plannerPrompt(context: PortfolioContext, toolCatalog: string, today: st
     `- qualifies: for any list or search, ${WHAT_COUNTS_GUIDANCE}`,
     '- compareSiteSize: true when the user wants websites sorted or compared by how big or popular they are. Nucleas looks that up itself.',
     `- fetch: at most ${MAX_FETCH_JOBS} jobs, only for company data. Prefer company_metrics. Only request tools listed for that company. Put a tool's own arguments (listed after "Args:") in args, e.g. {"company":"<name>","tool":"search_results_read","args":{"query":"best slot apps","outlineTop":3}}.`,
+    SEARCH_RESEARCH_GUIDANCE,
     '- SEO data, cheapest first: keyword_ideas (free) for discovery and long-tail ideas from a seed; search_opportunities_read (free, the company\'s own Search Console) for what to improve, striking-distance queries, competing pages and declining pages; page_outline (free) for one page\'s structure; search_results_read (paid: one credit per phrase) only for a few shortlisted phrases, at most 3 per answer, with outlineTop 3 when the user wants a content brief or to know what ranks. keyword_ideas and page_outline need no company: set company to the company the question is about, or "general". Autocomplete has no search volumes; never invent volumes.',
     `- actions: only when the user explicitly asks for a change; at most ${MAX_ACTIONS}.`,
     '- A job is a draft of the shared Give work agreement, not permission to start. Include mode once/repeating/ongoing, the owner role, and a concrete standard when supported by the request. Ongoing means improving a bounded collection until a measurable quality standard is met. Include a structured schedule only when the user specifies timing; do not invent a timezone or time. The user confirms missing details in Give work.',
@@ -520,7 +529,7 @@ async function runAskOrchestratorUncapped(
       routing: { need: 'plan', level: input.level },
       viewer,
       projectId: input.projectId,
-      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question. End with one recommendation, tradeoffs, open decisions and proposed next steps. Do not claim work was assigned or approved.` : ''].filter(Boolean).join('\n\n'),
+      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question in the team array. Return ONLY the routing JSON schema, never the meeting plan or Markdown. The writer, not this routing step, will produce the human-readable plan. Treat requests for a "## Plan" heading as instructions for that later writer; include that requirement in outline. Do not claim work was assigned or approved.` : ''].filter(Boolean).join('\n\n'),
       user: [
         input.text,
         input.attachments ? `\n# Attached files (the writer receives them in full)\n${input.attachments.slice(0, 6000)}${input.attachments.length > 6000 ? '\n[…]' : ''}` : '',
@@ -548,10 +557,10 @@ async function runAskOrchestratorUncapped(
     return { turn, parsedPlan };
   };
 
-  const CORRECTION = 'Your previous reply was not a valid plan. Reply with ONLY the JSON object described above, no prose.';
+  const correctionFor = (attempt: Awaited<ReturnType<typeof planOnce>>) => 'Your previous reply was not valid routing JSON. Reply with ONLY the JSON object described above, no prose or Markdown. Validation errors: ' + (attempt.parsedPlan && !attempt.parsedPlan.success ? attempt.parsedPlan.error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'plan'}: ${issue.message}`).join('; ') : 'No usable JSON object was returned.');
   let attempt = await planOnce(planRoute.primary);
   // Correct the same model only when it answered badly; a failed call (unavailable, error) moves on.
-  if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(planRoute.primary, CORRECTION);
+  if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(planRoute.primary, correctionFor(attempt));
   if (!attempt.parsedPlan?.success) {
     // Re-read the models: a provider that just rejected its key is now benched. Pick again at this
     // level (another provider); if that is still the same model, go up a level (high: medium).
@@ -573,9 +582,9 @@ async function runAskOrchestratorUncapped(
     }
     if (!other) other = { ...planRoute, primary: null };
     if (other.primary && other.primary.model !== failed.model) {
-      attempt = await planOnce(other.primary, CORRECTION);
+      attempt = await planOnce(other.primary, correctionFor(attempt));
       // The replacement answered but not in the required shape: one correction, as for the first model.
-      if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(other.primary, CORRECTION);
+      if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(other.primary, correctionFor(attempt));
     }
     if (!planRoute.primary) planRoute = { ...planRoute, primary: failed };
   }
@@ -584,9 +593,9 @@ async function runAskOrchestratorUncapped(
   if (attempt.parsedPlan?.success) {
     plan = attempt.parsedPlan.data;
   } else {
-    const recovered = recoverObviousCodeChange(input.text, input.context.companies, new Set(repos.keys()));
+    const recovered = input.meeting ? null : recoverObviousCodeChange(input.text, input.context.companies, new Set(repos.keys()));
     if (!recovered) {
-      return status(planTurn.role !== 'assistant' ? planTurn.text || 'Planning failed.' : 'The planner did not return a usable plan after retrying. Try again, or use Direct mode.');
+      return status(input.meeting ? 'The meeting could not start because its planning step failed. Retry the draft; nothing was assigned or changed.' : planTurn.role !== 'assistant' ? planTurn.text || 'Planning failed.' : 'The planner did not return a usable plan after retrying. Try again, or use Direct mode.');
     }
     plan = recovered;
     stages.push({ stage: 'plan', free: true, costMicros: 0, note: 'recovered obvious code change from the request and connected repository' });
@@ -942,7 +951,7 @@ async function runAskOrchestratorUncapped(
   const coverage = [{ id: 'request', question: input.text.slice(0, 500), required: true, evidence: 'Answer the full user request using original sources or connected company data; distinguish facts, advertised claims and analysis.' }, ...requestedCoverage.filter(c => c.id !== 'request')].slice(0, 16);
   const workUser = [
     `Question: ${input.text}`,
-    ...(input.meeting ? [`Planning meeting. Produce a recommendation, tradeoffs, open decisions and proposed next steps. Nothing has been assigned, approved or executed. Invited: ${input.meeting.participants.map(p => p.name).join(', ')}. Actually answered: ${teamInput.map(p => p.name ?? TEAM[p.member].name).join(', ') || 'nobody; state that the meeting could not gather advice'}. Do not invent contributions or consensus.`] : []),
+    ...(input.meeting ? [`Planning meeting. Produce a recommendation, tradeoffs, open decisions and proposed next steps. If the question asks for a plan, end with the complete current plan under a "## Plan" heading. Nothing has been assigned, approved or executed. Invited: ${input.meeting.participants.map(p => p.name).join(', ')}. Actually answered: ${teamInput.map(p => p.name ?? TEAM[p.member].name).join(', ') || 'nobody; state that the meeting could not gather advice'}. Do not invent contributions or consensus.`] : []),
     ...(plan.deepResearch || plan.content ? [coverageBrief(coverage), CONTENT_STANDARD] : []),
     ...(plan.qualifies ? ['', `# What counts\n${plan.qualifies}`] : []),
     '',

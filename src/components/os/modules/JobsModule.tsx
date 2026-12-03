@@ -292,7 +292,6 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
                     {creating ? 'Cancel' : 'New responsibility'}
                 </button>
             </div>
-            <p className="border-b border-border px-3 py-2 text-xs text-text-secondary">{marketing ? 'Review and manage marketing work here. The same responsibilities appear under each company’s Team.' : title === 'Content' ? 'Content responsibilities also appear under each company’s Team. Create articles and update posts from the other Content tabs.' : 'All work in one place. Open an item to review results or manage its settings.'}</p>
 
             {showOverview && title === 'Marketing' && company !== 'all' ? (
                 <div className={`${embedded ? "" : "min-h-0 flex-1 overflow-y-auto"} p-3`}>

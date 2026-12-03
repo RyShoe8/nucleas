@@ -11,6 +11,8 @@ const turnSchema = new Schema(
     companyIds: { type: [Schema.Types.ObjectId], ref: 'Client', default: [] },
     /** Private planning conversation; excluded from ordinary Ask's follow-up context. */
     meetingCompanyId: { type: Schema.Types.ObjectId, ref: 'Client' },
+    /** Which meeting (start to Finalize/Reject) this message belongs to. */
+    meetingSessionId: { type: String },
     /** Capability receipts produced while answering. */
     invocationIds: { type: [Schema.Types.ObjectId], default: [] },
     runId: { type: Schema.Types.ObjectId, ref: 'AiRun' },

@@ -66,7 +66,7 @@ describe('the office', () => {
     expect(rooms[0]?.name).toBe('Tailnote');
     expect(rooms[0]?.waiting).toBe(1);
     expect(rooms[0]?.desks.slice(0, 2).map((d) => [d.role, d.state, d.says])).toEqual([
-      ['marketing', 'waiting', 'Approve or skip a link opportunity: Resource page'],
+      ['marketing', 'waiting', 'Prepare, submit or skip a link opportunity: Resource page'],
       ['operations', 'working', 'Working on Spend check: Reading sites'],
     ]);
     expect(rooms[1]?.desks.find((d) => d.role === 'creative')?.state).toBe('idle');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildOffice } from './officeState';
-import { makeWorld, amenityDestination, type Point } from './officeSimulation';
+import { makeWorld, amenityDestination, routeBetween, type Point } from './officeSimulation';
 import { buildingArchitecture, suiteArchitecture, suiteBackWall, suiteHasExteriorWindow, type Wall } from './officeArchitecture';
 import { companySignBounds } from './officeBrandSigns';
 import { sceneObjects } from './officeSceneObjects';
@@ -84,5 +84,25 @@ describe('office building boundaries', () => {
         expect(p.x - 32 >= box.x + box.w || p.x + 32 <= box.x || p.y - 90 >= box.y + box.h || p.y <= box.y).toBe(true);
       }
     }
+  });
+
+  it('walks between offices by the shortest hallway route without crossing walls', () => {
+    const world = fixture(), walls = [...buildingArchitecture(world).walls, ...world.suites.flatMap(s => suiteArchitecture(s).walls)];
+    const length = (points: Point[]) => points.reduce((sum, p, i) => i ? sum + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0, 0);
+    const homes = world.suites.map(s => world.people.find(p => p.room.companyId === s.room.companyId)!.home);
+    const targets = [...homes, amenityDestination('pool', 0), amenityDestination('conference', 0), amenityDestination('reception', 0)];
+    for (const from of targets) for (const to of targets) {
+      if (from === to) continue;
+      const route = [from.point, ...routeBetween(from, to, world)];
+      expect(route.at(-1)).toEqual(to.point);
+      for (let i = 1; i < route.length; i++) for (const wall of walls)
+        expect(crosses(route[i - 1], route[i], wall), `${from.key} -> ${to.key}: ${JSON.stringify([route[i - 1], route[i]])}`).toBe(false);
+      // Never longer than the old walk out to the far-left spine and back.
+      expect(length(route)).toBeLessThanOrEqual(length([from.point, ...routeBetween(from, to)]) + 1);
+    }
+    // Neighbouring offices are next door, not a trip around the building.
+    const [a, b] = world.suites.filter(s => s.y === world.suites[2].y && s.room.relationship !== 'client');
+    const fromA = homes[world.suites.indexOf(a)], toB = homes[world.suites.indexOf(b)];
+    expect(length([fromA.point, ...routeBetween(fromA, toB, world)])).toBeLessThan(length([fromA.point, ...routeBetween(fromA, toB)]) * 0.75);
   });
 });

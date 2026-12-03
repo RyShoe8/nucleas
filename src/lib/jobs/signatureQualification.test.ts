@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 const worker = vi.hoisted(() => ({ navigate: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserNavigate: worker.navigate, browserFetch: worker.fetch }));
-import { feedEntries, withoutColorGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, teamEvidenceProblem, tidyPost } from './signatureQualification';
+import { feedEntries, withoutColorGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, teamEvidenceProblem, tidyPost } from './signatureQualification';
 describe('signature prospect qualification', () => {
   const candidate = {
     website: 'https://smallcompany.com', social: 'https://bsky.app/profile/smallcompany.com', team_size: 10,
@@ -23,7 +23,7 @@ describe('signature prospect qualification', () => {
     for (const post of ['@smallcompany Love this. Try tailnote.io', '@smallcompany See https://example.com', '@smallcompany See www.example.com']) {
       await expect(qualifySignatureProspect({ ...candidate, post }, [], [], true)).rejects.toThrow('Leave every link out');
     }
-    await expect(qualifySignatureProspect({ ...candidate, post: '@smallcompany.com How did the launch go? cc @tailnote.io' }, [], [], true)).rejects.toThrow('Cite the exact');
+    await expect(qualifySignatureProspect({ ...candidate, post: '@smallcompany.com How did the launch go? cc @tailnote.io' }, [], [], true)).rejects.toThrow('Missing person_source');
   });
   it.each([
     ['I run this solo.'], ['A small team of 12 building newsletters.'], ['Our team page lists Ana, Ben and Cy.'],
@@ -178,9 +178,17 @@ describe('signature prospect qualification', () => {
     await expect(qualifySignatureProspect({ ...candidate, post: '@smallcompany.com Nice launch. [Unsolicited Concept: Signature]' }, [], [], true)).rejects.toThrow('bracketed');
   });
 
-  it('rejects owned companies and missing citations before opening any pages', async () => {
+  it('rejects owned companies and missing evidence before opening any pages', async () => {
     await expect(qualifySignatureProspect(candidate, [], ['smallcompany.com'], true)).rejects.toThrow('Owned properties');
-    await expect(qualifySignatureProspect(candidate, [], [], true)).rejects.toThrow('Cite the exact');
+    await expect(qualifySignatureProspect(candidate, [], [], true)).rejects.toThrow('Missing person_source');
+  });
+
+  it('adds an evidence page the record names but forgot to cite, instead of failing', async () => {
+    const full = { ...candidate, person_source: 'https://smallcompany.com/team', contact_source: 'https://smallcompany.com/contact', cta_url: 'https://smallcompany.com/register', feed: 'https://smallcompany.com/feed.xml' };
+    const sources = ['https://smallcompany.com/team/', 'https://smallcompany.com/news', 'https://smallcompany.com/contact', 'https://smallcompany.com/feed.xml'];
+    worker.navigate.mockRejectedValueOnce(new Error('pages opened'));
+    await expect(qualifySignatureProspect(full, sources, [], true)).rejects.toThrow('pages opened');
+    expect(sources).toEqual(['https://smallcompany.com/team/', 'https://smallcompany.com/news', 'https://smallcompany.com/contact', 'https://smallcompany.com/feed.xml', 'https://smallcompany.com/register']);
   });
 });
 
@@ -189,6 +197,12 @@ describe('what Nucleas settles itself', () => {
     const gaps = ['Officially stated brand hex colors were not found; both color fields are intentionally empty.', 'The feed has no autodiscovery tag.'];
     expect(withoutColorGaps(gaps, true)).toEqual(['The feed has no autodiscovery tag.']);
     expect(withoutColorGaps(gaps, false)).toEqual(gaps);
+  });
+
+  it('drops a stale "could not find" entry once the record fills that field', () => {
+    const values = { primary_color: '#1f2961', secondary_color: '#7778ec', cta_label: 'register', cta_url: 'https://plausible.io/register', team_size: 11, team_quote: 'Today Plausible is a team of 11.', phone: '' };
+    const gaps = ['primary_color; secondary_color; cta_text; cta_url; team_size (exact headcount count - listed as core team of 11); team_quote', 'phone', 'The feed has no autodiscovery tag.'];
+    expect(withoutFilledGaps(gaps, values)).toEqual(['phone', 'The feed has no autodiscovery tag.']);
   });
 
   it('counts the articles in a feed, and knows a page is not one', () => {

@@ -1,0 +1,138 @@
+import type { ParsedIntent } from '@/lib/voice/IntentParser';
+import { parseOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
+import { MAX_VOICE_STEPS, describeStep, isRiskyControl, type VoiceApp, type VoiceCommandReply, type VoiceScreen, type VoiceStepRecord } from '@/lib/voice/voiceCommand';
+import { chooseOption, pressControl, readScreen, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
+
+export interface VoiceCommandUi {
+    /** Ask the person before a step that changes something real. Resolves false when they decline. */
+    confirm: (description: string) => Promise<boolean>;
+    /** What is happening now, shown while the command runs. */
+    progress: (message: string) => void;
+    /** True once the person cancelled or started another command. */
+    cancelled: () => boolean;
+}
+
+export interface VoiceCommandOutcome {
+    success: boolean;
+    message: string;
+    /** Read the message aloud: an answer or a question back, not a routine "Opened Work". */
+    speak?: boolean;
+}
+
+export interface VoiceCommandDeps {
+    scope: () => OsVoiceScope;
+    apps: () => VoiceApp[];
+    appTitle: (moduleId: string | undefined) => string;
+    openApps: () => string[];
+    /** Runs OS_NAVIGATE and ASK_NUCLEAS intents (company lookup, permissions, opening windows). */
+    execute: (intent: ParsedIntent) => Promise<{ success: boolean; message: string }>;
+    /** Opening an app moves to another window (the desktop app), so later steps cannot read it from here. */
+    opensElsewhere: boolean;
+    fetch?: typeof fetch;
+    read?: () => ScreenRead;
+    settle?: () => Promise<void>;
+}
+
+const SEARCH_FIELD = /\b(search|find|filter)\b/i;
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+function localToday(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Whether a step must be confirmed: the model says so, or the control's own words say it changes something. */
+export function stepIsRisky(reply: VoiceCommandReply, screen: VoiceScreen): boolean {
+    if (reply.risky) return true;
+    const step = reply.step;
+    const label = 'target' in step ? screen.controls.find(c => c.id === step.target)?.label ?? '' : '';
+    if (reply.step.action === 'click') return isRiskyControl(label);
+    // Enter in a message box sends it; Enter in a search box only searches.
+    if (reply.step.action === 'type' && reply.step.submit) return !SEARCH_FIELD.test(label);
+    return false;
+}
+
+/**
+ * Runs one spoken command. Plain "open X" commands go straight to navigation. Everything else reads the
+ * screen, asks the server for the next step, runs it, and repeats (up to MAX_VOICE_STEPS) until done.
+ */
+export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: VoiceCommandDeps): Promise<VoiceCommandOutcome> {
+    const scope = deps.scope();
+    const quick = parseOsVoiceIntent(text, { os: scope, projectId: null, projectName: null, phase: null, view: { lens: 'os', pathname: '/os' }, referenceDate: localToday() });
+    if (quick.type === 'OS_NAVIGATE') {
+        const result = await deps.execute(quick).catch(() => null);
+        // A miss (no company by that name, say) is not the end: the AI step reads what was meant.
+        if (result?.success) return result;
+        if (ui.cancelled()) return { success: false, message: 'Cancelled.' };
+    }
+
+    const history: VoiceStepRecord[] = [];
+    const post = deps.fetch ?? fetch;
+    for (let round = 0; round < MAX_VOICE_STEPS; round++) {
+        const read = (deps.read ?? readScreen)();
+        const current = deps.scope();
+        const screen: VoiceScreen = {
+            app: deps.appTitle(current.moduleId), appId: current.moduleId, company: current.companyName || undefined, section: current.section || undefined,
+            headings: read.headings, controls: read.controls, openApps: deps.openApps(), dialog: read.dialog || undefined,
+        };
+        ui.progress(round === 0 ? 'Working out what to do…' : 'Next step…');
+        let reply: VoiceCommandReply | null = null;
+        let failure = 'No AI model could read that command right now.';
+        try {
+            const response = await post('/api/os/voice/command', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ transcript: text, today: localToday(), screen, apps: deps.apps(), history }),
+            });
+            const body = await response.json().catch(() => ({}));
+            if (response.ok) reply = body as VoiceCommandReply; else failure = body.error || failure;
+        } catch { failure = 'Could not reach Nucleas. Check your connection and try again.'; }
+        if (ui.cancelled()) return { success: false, message: 'Cancelled.' };
+        if (!reply) {
+            // Without the AI step the request still reaches Ask Nucleas, as voice did before.
+            if (!history.length) {
+                const sent = await deps.execute({ type: 'ASK_NUCLEAS', confidence: 1, rawTranscript: text, slots: { text, ...(scope.companyId ? { companyId: scope.companyId, companyName: scope.companyName ?? '' } : {}) } });
+                return sent.success ? { success: true, message: `${failure} Sent it to Ask Nucleas instead.` } : sent;
+            }
+            return { success: false, message: failure };
+        }
+
+        const { step } = reply;
+        if (step.action === 'reply') return { success: true, message: reply.say, speak: true };
+        if (step.action === 'done') return { success: true, message: reply.say || history.at(-1)?.result || 'Done.' };
+        const description = describeStep(step, screen);
+        if (stepIsRisky(reply, screen)) {
+            const yes = await ui.confirm(reply.say ? `${description}. ${reply.say}` : description);
+            if (!yes || ui.cancelled()) return { success: false, message: 'Cancelled. Nothing was changed.' };
+        }
+        ui.progress(reply.say || description);
+
+        let result: string;
+        try {
+            if (step.action === 'open_app' || step.action === 'ask_nucleas') {
+                const company: Record<string, string> = step.company ? { companyQuery: step.company } : current.companyId ? { companyId: current.companyId, companyName: current.companyName ?? '' } : {};
+                const intent: ParsedIntent = step.action === 'open_app'
+                    ? { type: 'OS_NAVIGATE', confidence: 1, rawTranscript: text, slots: { moduleId: step.app, ...company, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}) } }
+                    : { type: 'ASK_NUCLEAS', confidence: 1, rawTranscript: text, slots: { text: step.request, ...company } };
+                const outcome = await deps.execute(intent);
+                if (!outcome.success) return outcome;
+                result = outcome.message;
+                if (step.action === 'ask_nucleas' || deps.opensElsewhere) return { success: true, message: reply.say || result };
+            } else {
+                const el = read.elements.get(step.target);
+                if (!el?.isConnected) throw Error('That control is no longer on screen.');
+                if (step.action === 'click') { pressControl(el); result = `pressed ${description}`; }
+                else if (step.action === 'type') { typeInto(el, step.text, Boolean(step.submit)); result = 'typed'; }
+                else result = `chose ${chooseOption(el, step.option)}`;
+            }
+        } catch (error) {
+            result = `failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+            if (round === MAX_VOICE_STEPS - 1) return { success: false, message: `Could not finish: ${result.slice(8)}` };
+        }
+        history.push({ action: step.action, detail: description, result });
+        if (reply.done && !result.startsWith('failed')) return { success: true, message: reply.say || description };
+        // Give the window time to show what the step opened before reading it again.
+        await (deps.settle?.() ?? wait(700));
+        if (ui.cancelled()) return { success: false, message: 'Cancelled.' };
+    }
+    return { success: false, message: `Stopped after ${MAX_VOICE_STEPS} steps. Say what to do next.` };
+}

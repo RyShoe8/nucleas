@@ -14,7 +14,6 @@ let replica: MongoMemoryReplSet;
 const org = new Types.ObjectId();
 const admin: CompanyViewer = { userId: String(new Types.ObjectId()), organizationId: org, employeeId: null, role: 'Administrator' };
 const manager: CompanyViewer = { ...admin, userId: String(new Types.ObjectId()), role: 'Manager' };
-let kept: string;
 let gone: string;
 
 beforeAll(async () => {
@@ -29,7 +28,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all([Client.deleteMany({}), IntegrationConnection.deleteMany({})]);
-  kept = String((await Client.create({ organizationId: org, name: 'Frugal Gambler', color: '#111', relationship: 'owned' }))._id);
+  await Client.create({ organizationId: org, name: 'Frugal Gambler', color: '#111', relationship: 'owned' });
   gone = String((await Client.create({ organizationId: org, name: 'Old Client', color: '#222', relationship: 'client' }))._id);
 });
 

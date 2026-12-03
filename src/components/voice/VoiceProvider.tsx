@@ -18,6 +18,7 @@ import type { WorkspaceIntentContextPayload } from '@/lib/voice/workspaceIntentC
 import { speakClientTts } from '@/lib/voice/clientTts';
 import { isFeatureEnabled } from '@/lib/utils/featureFlags';
 import { usePageActivity } from '@/hooks/usePageActivity';
+import type { VoiceCommandOutcome, VoiceCommandUi } from '@/components/os/voice/runVoiceCommand';
 
 export type VoiceState = 'idle' | 'listening' | 'processing' | 'confirming';
 
@@ -46,6 +47,8 @@ export interface VoiceContextValue {
     wakeWordSupported: boolean;
     enabled: boolean;
     pendingActionDescription: string | null;
+    /** What a running command is doing now ("Opening Work…"). */
+    progressMessage: string | null;
 }
 
 const VoiceContext = createContext<VoiceContextValue | null>(null);
@@ -76,6 +79,7 @@ export function useVoice(): VoiceContextValue {
             wakeWordSupported: false,
             enabled: false,
             pendingActionDescription: null,
+            progressMessage: null,
         };
     }
     return ctx;
@@ -87,9 +91,11 @@ interface VoiceProviderProps {
     /** Voice is enabled only when the feature flag is on and the user is a platform admin. */
     isPlatformAdmin?: boolean;
     allowWakeWord?: boolean;
+    /** Runs a spoken command end to end (screen context, AI step, confirmation). Without it, the older intent dialog is used. */
+    runCommand?: (text: string, ui: VoiceCommandUi) => Promise<VoiceCommandOutcome>;
 }
 
-export default function VoiceProvider({ children, getWorkspaceContext, isPlatformAdmin = false, allowWakeWord = true }: VoiceProviderProps) {
+export default function VoiceProvider({ children, getWorkspaceContext, isPlatformAdmin = false, allowWakeWord = true, runCommand }: VoiceProviderProps) {
     const intentCtx = useIntentConfirmation();
     const pageActivity = usePageActivity();
     const enabled = isFeatureEnabled('voiceEnabled') && isPlatformAdmin;
@@ -99,6 +105,9 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const [error, setError] = useState<string | null>(null);
     const [resultMessage, setResultMessage] = useState<string | null>(null);
     const [pendingActionDescription, setPendingActionDescription] = useState<string | null>(null);
+    const [progressMessage, setProgressMessage] = useState<string | null>(null);
+    /** Answers the confirmation a running command is waiting on. */
+    const confirmResolver = useRef<((yes: boolean) => void) | null>(null);
     const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
     const speechCaptureRef = useRef<SpeechCapture | null>(null);
     const requestEpoch = useRef(0);
@@ -153,6 +162,9 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const resetVoiceChrome = useCallback(() => {
         setState('idle');
         setPendingActionDescription(null);
+        setProgressMessage(null);
+        confirmResolver.current?.(false);
+        confirmResolver.current = null;
     }, []);
 
     const summarizeIntent = useCallback((intent: ParsedIntent) => {
@@ -187,8 +199,39 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const processTranscript = useCallback(
         async (text: string) => {
             setState('processing');
+            setTranscript(text);
 
             const epoch = ++requestEpoch.current;
+            if (runCommand) {
+                const stale = () => epoch !== requestEpoch.current;
+                const ui: VoiceCommandUi = {
+                    cancelled: stale,
+                    progress: (message) => { if (!stale()) setProgressMessage(message); },
+                    confirm: (description) => new Promise<boolean>((resolve) => {
+                        if (stale()) { resolve(false); return; }
+                        confirmResolver.current?.(false);
+                        confirmResolver.current = resolve;
+                        setPendingActionDescription(description);
+                        stateRef.current = 'confirming';
+                        setState('confirming');
+                    }),
+                };
+                let outcome: VoiceCommandOutcome;
+                try { outcome = await runCommand(text, ui); }
+                catch (failure) { outcome = { success: false, message: failure instanceof Error ? failure.message : 'That command failed. Try again.' }; }
+                if (stale()) return;
+                confirmResolver.current = null;
+                setPendingActionDescription(null);
+                setProgressMessage(null);
+                setTranscript('');
+                if (outcome.success) { setResultMessage(outcome.message); setError(null); }
+                else { setError(outcome.message); setResultMessage(null); }
+                if (outcome.speak) speakClientTts(outcome.message);
+                stateRef.current = 'idle';
+                setState('idle');
+                clearMessages();
+                return;
+            }
             const wsCtx = commandContext.current ?? getWorkspaceContext?.() ?? null;
             const llmResult = await fetchLlmVoiceIntent(text, wsCtx);
             if (epoch !== requestEpoch.current) return;
@@ -245,7 +288,7 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
             setState('confirming');
             speakClientTts('Please confirm the action in the dialog.');
         },
-        [getWorkspaceContext, intentCtx, summarizeIntent, clearMessages]
+        [getWorkspaceContext, intentCtx, summarizeIntent, clearMessages, runCommand]
     );
 
     const flushAndProcess = useCallback(() => {
@@ -443,6 +486,8 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
 
     const cancelListening = useCallback(() => {
         requestEpoch.current++;
+        confirmResolver.current?.(false); confirmResolver.current = null;
+        setPendingActionDescription(null); setProgressMessage(null);
         const capture = speechCaptureRef.current; speechCaptureRef.current = null; capture?.cancel();
         if (endOfUtteranceTimerRef.current) clearTimeout(endOfUtteranceTimerRef.current);
         endOfUtteranceTimerRef.current = null;
@@ -616,6 +661,15 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     }, []);
 
     const confirmAction = useCallback(async () => {
+        if (confirmResolver.current) {
+            const resolve = confirmResolver.current;
+            confirmResolver.current = null;
+            setPendingActionDescription(null);
+            stateRef.current = 'processing';
+            setState('processing');
+            resolve(true);
+            return;
+        }
         const r = await intentCtx.confirm();
         resetVoiceChrome();
         if (r) {
@@ -633,6 +687,16 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const cancelAction = useCallback(() => {
         if (wakeWordEnabled && state === 'confirming') {
             setWakeUserCancels((v) => v + 1);
+        }
+        if (confirmResolver.current) {
+            // The running command hears "no" and reports that nothing changed.
+            const resolve = confirmResolver.current;
+            confirmResolver.current = null;
+            setPendingActionDescription(null);
+            stateRef.current = 'processing';
+            setState('processing');
+            resolve(false);
+            return;
         }
         intentCtx.cancel();
         resetVoiceChrome();
@@ -668,6 +732,7 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
             wakeWordSupported,
             enabled,
             pendingActionDescription,
+            progressMessage,
         }),
         [
             state,
@@ -692,6 +757,7 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
             wakeWordSupported,
             enabled,
             pendingActionDescription,
+            progressMessage,
         ]
     );
 

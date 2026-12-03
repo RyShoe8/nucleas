@@ -90,3 +90,18 @@ describe('the Work board', () => {
   });
 
 });
+
+it('shows the running attempt without a company saved-plan editor or duplicate heading', () => {
+  const current = job({ design: { ...job().design, skill: 'marketing_plan', title: 'New marketing plan', schedule: { kind: 'once' } }, runs: [
+    { id: 'old', status: 'needs_review', startedAt: '2026-12-01T10:00:00Z', issues: [], output: { records: [], gaps: [], summary: 'Older draft content' } },
+    { id: 'new', status: 'running', startedAt: '2026-12-02T10:00:00Z', progress: [], progressState: { label: 'Preparing context', stage: 'preparing', percent: 8, updatedAt: '2026-12-02T10:00:00Z' } },
+  ] });
+  const html = renderToStaticMarkup(createElement(JobPanel, { job: current, embedded: true, onChange: () => {} }));
+  expect(html).toContain('Preparing context');
+  expect(html).not.toContain('Older draft content');
+  expect(html).not.toContain('Loading marketing plan');
+  expect(html).not.toContain('<h2');
+  expect(html).not.toContain('Delete responsibility');
+  expect(html).toContain('Run details');
+  expect(html).toContain('Generation');
+});

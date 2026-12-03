@@ -14,7 +14,7 @@ import { readEngineSettings } from '@/lib/ai/engine/select';
 export interface MarketingPlanView {
   companyId: string;
   companyName: string;
-  status: 'draft' | 'approved';
+  status: 'draft' | 'approved' | 'rejected';
   summary: string;
   audience: string;
   goals: string[];
@@ -124,6 +124,18 @@ export async function updateMarketingPlan(viewer: CompanyViewer, companyId: stri
   if (!Types.ObjectId.isValid(companyId)) return { ok: false, status: 404, error: 'Company not found.' };
   const profile = await getCompanyProfile(viewer, companyId);
   if (!profile) return { ok: false, status: 404, error: 'Company not found.' };
+  if (input.status === 'rejected') {
+    const scope = { organizationId: viewer.organizationId, companyId: new Types.ObjectId(companyId), status: 'draft' };
+    const existing = await MarketingPlan.exists(scope);
+    if (!existing) return { ok: false, status: 400, error: 'Only a draft plan can be rejected. Refresh to see its current status.' };
+    await preserveArtifact(viewer.organizationId, new Types.ObjectId(companyId), 'marketing_plan');
+    const rejected = await MarketingPlan.findOneAndUpdate(scope, {
+      $set: { status: 'rejected', updatedByUserId: new Types.ObjectId(viewer.userId) },
+      $unset: { approvedAt: 1, approvedByUserId: 1 }, $inc: { revision: 1 },
+    }, { new: true }).lean<MarketingPlanLean>();
+    if (!rejected) return { ok: false, status: 400, error: 'The plan changed. Refresh before rejecting it.' };
+    return { ok: true, plan: view(rejected) };
+  }
   const summary = String(input.summary ?? '').trim(); const audience = String(input.audience ?? '').trim();
   if (!summary || !audience) return { ok: false, status: 400, error: 'Company summary and target audience are required.' };
   const approve = input.status === 'approved';

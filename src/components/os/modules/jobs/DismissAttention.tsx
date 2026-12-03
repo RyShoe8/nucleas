@@ -19,12 +19,12 @@ export default function DismissAttention({ job, onChange }: { job: JobView; onCh
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not update your attention list.'); }
         finally { setBusy(false); }
     };
-    return <div className="flex flex-col items-start gap-1">
+    // No wrapper box: the button sits in the same row as the other work actions, and an error takes its own line.
+    return <>
         <button type="button" className="ui-button" disabled={busy} onClick={() => void act()}
-            title="Only clears your attention list. Results, approvals and the schedule stay unchanged.">
+            title={job.attentionDismissed ? 'Dismissed for you. Work stays available here.' : 'Only clears your attention list. Results, approvals and the schedule stay unchanged.'}>
             {busy ? 'Saving…' : job.attentionDismissed ? 'Show in Needs me' : 'Dismiss until next run'}
         </button>
-        {job.attentionDismissed && <span role="status" className="text-xs text-text-secondary">Dismissed for you. Work stays available here.</span>}
-        {error && <p role="alert" className="max-w-sm text-sm text-red-300">{error}</p>}
-    </div>;
+        {error && <p role="alert" className="basis-full text-sm text-red-300">{error}</p>}
+    </>;
 }

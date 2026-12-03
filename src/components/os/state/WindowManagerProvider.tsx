@@ -117,8 +117,16 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
         }
 
         const current = layoutRef.current;
-        // A module plus its payload identifies one logical window. Payload-free modules such as
-        // Jobs are singletons; opening them again should restore/focus, not create a duplicate.
+        // Work is one window for every company: opening it again (Needs you, an Office desk, a link)
+        // navigates that window instead of starting another company-scoped copy.
+        const work = moduleId === 'work' ? current.windows.find((w) => w.moduleId === 'work' && !w.poppedOut) : undefined;
+        if (work) {
+            const payload = { ...options?.payload, navigationKey: String(Date.now()) };
+            dispatch({ type: 'FOCUS', windowId: work.id, payload });
+            return work.id;
+        }
+        // A module plus its payload identifies one logical window. Payload-free modules are
+        // singletons; opening them again should restore/focus, not create a duplicate.
         const existing = current.windows.find(
             (w) => w.moduleId === moduleId && payloadsMatch(w.payload, options?.payload)
         );

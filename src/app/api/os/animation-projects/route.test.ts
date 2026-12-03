@@ -5,7 +5,7 @@ import {Types} from 'mongoose';
 const mocks=vi.hoisted(()=>({viewer:vi.fn(),profile:vi.fn(),read:vi.fn(),save:vi.fn(),find:vi.fn()}));
 vi.mock('@/lib/companies/osRouteContext',()=>({requireCompanyViewer:mocks.viewer}));
 vi.mock('@/lib/companies/companyProfile',()=>({getCompanyProfile:mocks.profile}));
-vi.mock('@/lib/animation/animationStorage',()=>({readAnimationBytes:mocks.read,saveAnimationVersion:mocks.save}));
+vi.mock('@/lib/animation/animationStorage',()=>({readAnimationBytes:mocks.read,saveAnimationVersion:mocks.save,animationDownloadUrl:async()=>null}));
 vi.mock('@/lib/models/Asset',()=>({default:{findOne:mocks.find}}));
 import {GET,POST} from './route';
 const company='b'.repeat(24),id='c'.repeat(24),viewer={userId:'a'.repeat(24),organizationId:new Types.ObjectId(),role:'Administrator',employeeId:null};

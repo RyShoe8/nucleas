@@ -224,17 +224,6 @@ export function registerOsModules(): void {
             render: (ctx) => createElement(BrandVoiceModule, ctx),
         },
         {
-            id: 'jobs',
-            title: 'All responsibilities',
-            icon: '🗂️',
-            defaultSize: { width: 800, height: 660 },
-            minSize: { width: 460, height: 320 },
-            canPopout: true,
-            permissions: 'member',
-            launcherHidden: true,
-            render: () => createElement(JobsModule),
-        },
-        {
             id: 'marketing',
             title: 'Marketing',
             icon: '📣',

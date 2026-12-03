@@ -1,3 +1,4 @@
+import { listGoogleAdsAccounts } from '@/lib/capabilities/adapters/googleAds';
 import { Types } from 'mongoose';
 import { ExternalResource, IntegrationConnection, IntegrationSecret } from '@/lib/models/Integration';
 import { openSecret } from '@/lib/security/secretBox';
@@ -23,6 +24,7 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
  * and choosing it never takes it from another company. legacyTypes: older kinds of choice replaced when this is chosen.
  */
 export const PINNABLE: Record<string, { resourceType: string; secretProvider: string; noun: string; shared?: boolean; legacyTypes?: string[] }> = {
+  googleads: { resourceType: 'customer', secretProvider: 'google', noun: 'Google Ads customer account', shared: true },
   ga4: { resourceType: 'property', secretProvider: 'google', noun: 'Analytics property' },
   gsc: { resourceType: 'site', secretProvider: 'google', noun: 'Search Console site' },
   ahrefs: { resourceType: 'project', secretProvider: 'ahrefs', noun: 'Ahrefs project' },
@@ -55,6 +57,9 @@ export interface PinOptions {
 }
 
 async function candidatesFor(provider: string, credential: string, fetchImpl: FetchLike): Promise<Omit<PinCandidate, 'pinnedTo'>[]> {
+  if (provider === 'googleads') {
+    return listGoogleAdsAccounts(fetchImpl, await refreshGoogleAccessToken(credential, fetchImpl));
+  }
   if (provider === 'admanager') {
     const token = await refreshGoogleAccessToken(credential, fetchImpl);
     // Networks by name and code: a network's name often has nothing to do with the websites it serves.
