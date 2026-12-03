@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   connections: vi.fn(),
   citations: vi.fn(),
   voice: vi.fn(),
+  marketing: vi.fn(),
+  overview: vi.fn(),
+  completedOverview: vi.fn(),
   connected: vi.fn(async () => [] as { network: string; url: string }[]),
   refetch: vi.fn(),
 }));
@@ -26,6 +29,8 @@ vi.mock('@/lib/companies/companyProfile', () => ({
 vi.mock('@/lib/models/Client', () => ({ default: { findOne: (...args: unknown[]) => mocks.findCompany(...args) } }));
 vi.mock('@/lib/models/Project', () => ({ default: { aggregate: (...args: unknown[]) => mocks.projects(...args) } }));
 vi.mock('@/lib/models/BrandVoice', () => ({ BrandVoice: { findOne: () => ({ select: () => ({ lean: () => mocks.voice() }) }) } }));
+vi.mock('@/lib/models/MarketingPlan', () => ({ MarketingPlan: { findOne: () => ({ select: () => ({ lean: () => mocks.marketing() }) }) } }));
+vi.mock('@/lib/models/PropertyOverview', () => ({ PropertyOverview: { findOne: () => ({ sort: () => ({ select: () => ({ lean: () => mocks.overview() }) }) }), exists: () => mocks.completedOverview() } }));
 vi.mock('@/lib/models/BrandAsset', () => ({ BrandAsset: { findOne: () => ({ select: () => ({ lean: async () => null }) }) } }));
 vi.mock('@/lib/models/CompanyAssistantTurn', () => ({ CompanyAssistantTurn: { aggregate: (...args: unknown[]) => mocks.citations(...args) } }));
 vi.mock('@/lib/integrations/connections', () => ({ listCompanyConnections: (...args: unknown[]) => mocks.connections(...args) }));
@@ -49,6 +54,9 @@ describe('company production domain', () => {
     mocks.profile.mockResolvedValue({ id: companyId, name: 'PlayBound', relationship: 'owned' });
     mocks.projects.mockResolvedValue([]);
     mocks.voice.mockResolvedValue(null);
+    mocks.marketing.mockResolvedValue(null);
+    mocks.overview.mockResolvedValue(null);
+    mocks.completedOverview.mockResolvedValue(null);
     mocks.connections.mockResolvedValue([]);
     mocks.citations.mockResolvedValue([
       { _id: 'https://example.com/a', firstSeen: new Date('2026-09-01T00:00:00Z') },
@@ -141,6 +149,17 @@ describe('company production domain', () => {
     // Approved with no persona text is not a usable Voice.
     mocks.voice.mockResolvedValue({ status: 'approved', persona: '   ' });
     expect(await get()).toBe('none');
+  });
+
+  it('reports saved approvals and preserves the available overview when a refresh fails', async () => {
+    const get = async () => (await GET(new NextRequest(`https://os.nucleas.test/api/os/companies/${companyId}`), { params: Promise.resolve({ id: companyId }) })).json();
+    expect(await get()).toMatchObject({ marketingStatus: 'none', overviewStatus: 'none', hasCompletedOverview: false });
+    mocks.overview.mockResolvedValue({ status: 'failed' });
+    mocks.completedOverview.mockResolvedValue({ _id: 'older-success' });
+    for (const status of ['draft', 'approved', 'rejected']) {
+      mocks.marketing.mockResolvedValue({ status });
+      expect(await get()).toMatchObject({ marketingStatus: status, overviewStatus: 'failed', hasCompletedOverview: true });
+    }
   });
 
   it('shows connected Bluesky and Facebook accounts as social links without duplicating listed ones', async () => {

@@ -12,6 +12,7 @@ import CompanyPeople from './workspace/CompanyPeople';
 import CompanySwitcher from './CompanySwitcher';
 import CompanyAbout from './CompanyAbout';
 import CompanySnapshot from './CompanySnapshot';
+import CompanyReadiness from './CompanyReadiness';
 import { setAssistantFocus } from '@/lib/os/assistantFocus';
 import CompanyTimeline from './CompanyTimeline';
 import CodeRepositories from './CodeRepositories';
@@ -76,11 +77,17 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
         window.addEventListener('nucleas:voice-generated', load);
         window.addEventListener('nucleas:companies-changed', load);
         window.addEventListener('nucleas:company-facts-changed', load);
+        window.addEventListener('nucleas:marketing-plan-changed', load);
+        window.addEventListener('nucleas:jobs-changed', load);
+        window.addEventListener('focus', load);
         return () => {
             window.removeEventListener('nucleas:voice-changed', load);
             window.removeEventListener('nucleas:voice-generated', load);
             window.removeEventListener('nucleas:companies-changed', load);
             window.removeEventListener('nucleas:company-facts-changed', load);
+            window.removeEventListener('nucleas:marketing-plan-changed', load);
+            window.removeEventListener('nucleas:jobs-changed', load);
+            window.removeEventListener('focus', load);
         };
     }, [load]);
 
@@ -166,7 +173,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                     />
                 </section></RetainedSection>
             <RetainedSection key={company.id + 'people'} active={section === 'people'}><CompanyPeople key={company.id} companyId={company.id} companyName={company.name} /></RetainedSection>
-            <RetainedSection key={company.id + 'overview'} active={section === 'overview'}><CompanySnapshot
+            <RetainedSection key={company.id + 'overview'} active={section === 'overview'}><div className="space-y-4"><CompanyReadiness detail={detail} onOpen={view => { setLibraryView(view); setSection('library'); }} /><CompanySnapshot
                 key={company.id}
                 companyId={company.id}
                 site={site}
@@ -176,7 +183,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 aiCitations={detail.stats?.aiCitations ?? 0}
                 aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
                 onActivity={() => setActivityKey((k) => k + 1)}
-            /></RetainedSection>
+            /></div></RetainedSection>
             <RetainedSection key={company.id + 'connections'} active={section === 'settings' && settingsView === 'connections'}><section className="ui-card p-3">
             <h3 className="text-sm font-medium">Connections and setup</h3>
             <div className="mt-3 space-y-4">
