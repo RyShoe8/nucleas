@@ -1,0 +1,9 @@
+@import url('./theme.css');
+* { box-sizing: border-box; }
+:root { color-scheme: dark; font: 13px 'Segoe UI Variable', 'Segoe UI', sans-serif; --text: #e3eee8; --line: #9dcdb638; --hover: #9dcdb62b; }
+body { margin: 0; overflow: hidden; color: var(--text); background: #14231f; border: 1px solid var(--line); border-radius: 8px; height: 100vh; }
+body.light { background: #f2faf5; color-scheme: light; --text: #173b2e; --line: #34664b40; --hover: #34664b20; }
+#menu { display: flex; flex-direction: column; padding: 5px; }
+button { height: 34px; padding: 0 12px; border: 0; border-radius: 6px; text-align: left; color: inherit; background: transparent; font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button:hover, button:focus-visible { background: var(--hover); outline: none; }
+hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }

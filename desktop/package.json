@@ -40,6 +40,7 @@
       "taskbar.cjs",
       "taskbar-state.cjs",
       "taskbar-preload.cjs",
+      "tools-menu-preload.cjs",
       "attention.cjs",
       "attention-preload.cjs",
       "window-lifecycle.cjs",

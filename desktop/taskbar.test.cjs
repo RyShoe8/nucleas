@@ -10,7 +10,7 @@ function fixture({compatFails=true,recording=false}={}) {
   const handlers = new Map();
   const theme = new EventEmitter();
   theme.shouldUseDarkColorsForSystemIntegratedUI = true;
-  let controller, failed = false, menu, tool, creative;
+  let controller, failed = false, menuWindow, tool, creative;
   class Window extends EventEmitter {
     constructor(options) {
       super(); this.options = options; this.webContents = new EventEmitter();
@@ -21,7 +21,10 @@ function fixture({compatFails=true,recording=false}={}) {
     setIgnoreMouseEvents(value) { this.ignoresMouse = value; }
     isDestroyed() { return Boolean(this.destroyed); }
     destroy() { this.destroyed = true; }
-    loadFile() { return Promise.resolve(); }
+    loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; if (file.endsWith('tools-menu.html')) menuWindow = this; return Promise.resolve(); }
+    setAlwaysOnTop() {}
+    show() { this.visible = true; }
+    focus() {}
   }
   class Controller extends EventEmitter {
     constructor(factory) { super(); controller = this; this.factory = factory; }
@@ -33,7 +36,7 @@ function fixture({compatFails=true,recording=false}={}) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'taskbar.cjs'), 'utf8'), {
     __dirname, module: exports, setTimeout, clearTimeout,
     require: name => {
-      if (name === 'electron') return { BrowserWindow: Window, nativeTheme: theme, Menu: { buildFromTemplate: entries => { menu = entries; return { popup() {} }; } }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) } };
+      if (name === 'electron') return { BrowserWindow: Window, nativeTheme: theme, screen: { getCursorScreenPoint: () => ({ x: 900, y: 1060 }), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1032 } }) }, Menu: { buildFromTemplate: () => ({ popup() {} }) }, ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: key => handlers.delete(key) } };
       if (name === 'deskband11lib/electron') return { ElectronTaskbarWindowController: Controller, createTaskbarWindowOptions: value => value };
       if (name === './taskbar-compat.cjs') return { CompatibleTaskbarController: class extends Controller { start(){ if(compatFails)throw Error('Unavailable test shell');super.start();this.emit('attached',{mode:'taskbar'}); } } };
       if (name === './renderer/creative-tools.json') return require('../src/lib/creative/tools.json');
@@ -43,19 +46,38 @@ function fixture({compatFails=true,recording=false}={}) {
   });
   const bar = exports.exports.createTaskbar({ native:true, windows: new Map(), recording: () => recording, openOffice() {}, openAsk() {}, openTool: id => { tool = id; }, openCreativeTool: (moduleId,payload) => { creative = {moduleId,payload}; }, submit() {}, onFailure: () => { failed = true; } });
   const event = () => ({ sender: controller.window.webContents, senderFrame: controller.window.webContents.mainFrame });
-  return { handlers, theme, bar, event, get controller(){return controller;}, get menu(){return menu;}, get tool(){return tool;}, get creative(){return creative;}, failed: () => failed };
+  const menuEvent = () => ({ sender: menuWindow.webContents, senderFrame: menuWindow.webContents.mainFrame });
+  // Mirrors the old native-menu shape so tests read naturally: [{ label, click() }].
+  const menu = () => handlers.get('tools-menu:items')(menuEvent()).items.map(item => item.separator ? { type: 'separator' } : { label: item.label, click: () => handlers.get('tools-menu:choose')(menuEvent(), item.index) });
+  return { handlers, theme, bar, event, menuEvent, get controller(){return controller;}, get menuWindow(){return menuWindow;}, get menu(){return menu();}, get tool(){return tool;}, get creative(){return creative;}, failed: () => failed };
 }
 test('capture tools work without any app window and reject foreign senders', () => {
   const f = fixture();
   assert.throws(() => f.handlers.get('taskbar:tools')({ sender: {}, senderFrame: {} }), /Not allowed/);
   f.handlers.get('taskbar:tools')(f.event());
   assert.deepEqual(f.menu.filter(item=>item.label).map(item => item.label).join(','), 'Screenshot,Record screen,Recent captures,Video Studio,Motion Graphics,Audio Studio,Animation Studio');
-  f.menu[1].click(); assert.equal(f.tool, 'recording'); f.menu[2].click(); assert.equal(f.tool, 'recent');
+  f.menu[1].click(); assert.equal(f.tool, 'recording'); assert.equal(f.menuWindow.destroyed, true);
+  f.handlers.get('taskbar:tools')(f.event()); // Reopens: the earlier close was a choice, not a blur from this click.
+  f.menu[2].click(); assert.equal(f.tool, 'recent');
+  f.bar.stop();
+});
+test('tools list stays open until a choice, Esc or a click elsewhere, and only its own window can drive it', () => {
+  const f = fixture();
+  f.handlers.get('taskbar:tools')(f.event());
+  const win = f.menuWindow;
+  assert.ok(win.options.y + win.options.height <= 1032, 'opens upward above a bottom taskbar');
+  win.emit('ready-to-show'); assert.equal(win.visible, true);
+  assert.throws(() => f.handlers.get('tools-menu:items')(f.event()), /Not allowed/);
+  assert.throws(() => f.handlers.get('tools-menu:choose')(f.menuEvent(), 3), /Unknown tool/);
+  assert.equal(win.destroyed, undefined);
+  win.emit('blur'); assert.equal(win.destroyed, true);
+  f.handlers.get('taskbar:tools')(f.event()); // The same click that blurred it toggles it closed.
+  assert.equal(f.menuWindow, win);
   f.bar.stop();
 });
 test('opens creative programs directly from the taskbar without an office window',()=>{
-  const f=fixture();f.handlers.get('taskbar:tools')(f.event());
-  for(const tool of require('../src/lib/creative/tools.json')){
+  const f=fixture();for(const tool of require('../src/lib/creative/tools.json')){
+    f.handlers.get('taskbar:tools')(f.event());
     f.menu.find(item=>item.label===tool.title).click();
     assert.deepEqual(f.creative,{moduleId:tool.moduleId,payload:tool.payload});
   }
