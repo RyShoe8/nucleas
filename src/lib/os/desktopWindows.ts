@@ -55,21 +55,23 @@ export function openPagesInOwnWindow(): () => void {
 }
 
 /** Events that tell other windows to refresh. On the web they share a page; desktop windows are separate processes. */
-const SHARED_EVENTS = ['nucleas:jobs-changed', 'nucleas:companies-changed', 'nucleas:company-facts-changed', 'nucleas:marketing-plan-changed', 'nucleas:voice-changed', 'nucleas:voice-generated'];
+const SHARED_EVENTS = ['nucleas:attention-dismissed', 'nucleas:jobs-changed', 'nucleas:companies-changed', 'nucleas:company-facts-changed', 'nucleas:marketing-plan-changed', 'nucleas:voice-changed', 'nucleas:voice-generated'];
 
 /** Relays those events between desktop windows. Returns a function that stops relaying. */
 export function shareWindowEvents(target: Window = window, channel: BroadcastChannel = new BroadcastChannel('nucleas-desktop-events')): () => void {
     let relaying = false;
     const send = (event: Event) => {
-        if (!relaying) channel.postMessage(event.type);
+        if (!relaying) channel.postMessage(event.type === 'nucleas:attention-dismissed' ? { type: event.type, detail: (event as CustomEvent).detail } : event.type);
     };
     for (const name of SHARED_EVENTS) target.addEventListener(name, send);
     const receive = (message: MessageEvent) => {
-        if (!SHARED_EVENTS.includes(message.data)) return;
+        const name = typeof message.data === 'string' ? message.data : message.data?.type;
+        if (!SHARED_EVENTS.includes(name)) return;
+        if (name === 'nucleas:attention-dismissed' && (typeof message.data?.detail?.jobId !== 'string' || typeof message.data?.detail?.dismissed !== 'boolean')) return;
         // dispatchEvent runs listeners synchronously, so this keeps a received event from being sent back out.
         relaying = true;
         try {
-            target.dispatchEvent(new Event(message.data as string));
+            target.dispatchEvent(name === 'nucleas:attention-dismissed' ? new CustomEvent(name, { detail: message.data.detail }) : new Event(name));
         } finally {
             relaying = false;
         }

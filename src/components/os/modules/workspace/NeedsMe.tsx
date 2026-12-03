@@ -16,9 +16,16 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
     const refresh = () => { c?.abort(); c = new AbortController(); void load(c.signal); };
     refresh();
     const stop = visibleInterval(refresh, 60_000);
+    const dismissed = (event: Event) => {
+      const change = (event as CustomEvent<{ jobId: string; dismissed: boolean }>).detail;
+      if (!change || typeof change.jobId !== 'string') return;
+      if (change.dismissed) setItems(old => old.filter(item => item.payload.jobId !== change.jobId));
+      void refresh();
+    };
+    window.addEventListener('nucleas:attention-dismissed', dismissed);
     ATTENTION_CHANGE_EVENTS.forEach(event => window.addEventListener(event, refresh));
     window.addEventListener('focus', refresh);
-    return () => { stop(); c.abort(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); };
+    return () => { stop(); c.abort(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); window.removeEventListener('nucleas:attention-dismissed', dismissed); };
   }, [load]);
   const pending=(i:AttentionItem)=>[i.payload.jobId&&`job:${i.payload.jobId}`,i.payload.responsibilityId&&`responsibility:${i.payload.responsibilityId}`].some(k=>k&&(changedAt[k]??0)>fetchedAt);
   const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&(!role||i.payload.role===role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));

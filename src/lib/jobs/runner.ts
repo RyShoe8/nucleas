@@ -52,7 +52,7 @@ import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
 import { claimJobRunExecution, heartbeatJobRun, startJobRunHeartbeat, queueIfBusy, wakeJobQueue } from './runLifecycle';
 import { checkRecords, jobDesignSchema, type JobDesign, type JobRunOutput } from './schema';
 import { linkOpportunityMemory, syncLinkOpportunities, missingLinkOpportunityUrls, rememberMissingLinkOpportunity, normalizeUrl } from './linkOpportunities';
-import { judgePrompt, verifyOpportunity, type Judge } from './opportunityPages';
+import { judgePrompt, verifyOpportunity, placementSupportingUrls, type Judge } from './opportunityPages';
 import { approvedSeoBrief, seoBriefContext } from './seoBriefs';
 import { approvedMarketingPlan, marketingPlanContext } from './marketingPlans';
 import Project from '@/lib/models/Project';
@@ -1054,7 +1054,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const excluded = await missingLinkOpportunityUrls(job.organizationId, job.companyId, output.records.map((record) => String(record.values.opportunity_url ?? '')));
       const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
-        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: record.sources, company: { name: profile.name, description: profile.description } }, { judge })));
+        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge })));
       for (const [index, result] of found.entries()) {
         result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
         // A paid-only listing never becomes free on the next run, so it leaves this company's queue like any other ineligible lead.

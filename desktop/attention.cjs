@@ -74,6 +74,11 @@ function startAttention({ profile, catalog, openModule, changed, notify }) {
   };
   profile.cookies.on('changed', cookieChanged);
   void refresh();
-  return { show, open: id => handlers['attention:open'](id), snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
+  return { show, open: id => handlers['attention:open'](id), changed(change) {
+    // The authenticated window has saved its dismissal. Remove it without waiting for the polling interval.
+    generation++; controller?.abort();
+    if (change.dismissed) current = { ...current, items: current.items.filter(item => item.payload?.jobId !== change.jobId) };
+    publish(); clearTimeout(timer); void refresh();
+  }, snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
 }
 module.exports = { startAttention, INTERVALS };

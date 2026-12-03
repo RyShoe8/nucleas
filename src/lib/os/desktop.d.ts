@@ -2,6 +2,7 @@ export {};
 declare global {
     interface Window {
         nucleasDesktop?: {
+            attentionChanged?: (change: { jobId: string; dismissed: boolean }) => Promise<void>;
             showLauncher?: () => Promise<void>;
             captureState?: (active: boolean) => Promise<void>;
             openModule: (moduleId: string, payload?: Record<string, string>) => Promise<void>;

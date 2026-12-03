@@ -315,6 +315,10 @@ else {
     ipcMain.handle('voice:activity', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed'); wakeWord?.state(event.sender.id, active); });
     ipcMain.handle('capture:state', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw new Error('Not allowed'); const win = BrowserWindow.fromWebContents(event.sender); if (!win) return; if (active) captureWindows.add(win); else captureWindows.delete(win); taskbar?.broadcast(); });
     ipcMain.handle('launcher:show', event => { if (!moduleSender(event)) throw new Error('Not allowed'); showLauncher(); });
+    ipcMain.handle('attention:changed', (event, change) => {
+      if (!moduleSender(event) || !change || typeof change.jobId !== 'string' || !/^[a-f\d]{24}$/i.test(change.jobId) || typeof change.dismissed !== 'boolean') throw Error('Not allowed');
+      attention?.changed(change);
+    });
     ipcMain.handle('module:open', (event, value) => { if (!moduleSender(event)) throw new Error('Not allowed'); return openModule(value); });
     ipcMain.handle('ask:pending', event => { if (!askSender(event)) throw new Error('Not allowed'); return questions.peek(); });
     ipcMain.handle('ask:accept', (event, id) => { if (!askSender(event)) throw new Error('Not allowed'); return questions.accept(id); });

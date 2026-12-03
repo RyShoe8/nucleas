@@ -63,4 +63,14 @@ describe('sharing refresh events between desktop windows', () => {
     expect(inTwo).not.toHaveBeenCalled();
     stop.forEach((s) => s());
   });
+  it('relays a saved dismissal with its job ID exactly once', async () => {
+    const { one, two, stop } = pair();
+    const received = vi.fn();
+    two.addEventListener('nucleas:attention-dismissed', received);
+    one.dispatchEvent(new CustomEvent('nucleas:attention-dismissed', { detail: { jobId: 'job1', dismissed: true } }));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(received).toHaveBeenCalledTimes(1);
+    expect((received.mock.calls[0][0] as CustomEvent).detail).toEqual({ jobId: 'job1', dismissed: true });
+    stop.forEach(s => s());
+  });
 });

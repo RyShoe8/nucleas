@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/publishing/fetchPublic', () => ({ fetchPublic: vi.fn() }));
 
-import { evidenceProblems, judgePrompt, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
+import { evidenceProblems, judgePrompt, placementSupportingUrls, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
 
 const URL1 = 'https://directory.example/submit/';
 const PAGE: PageReading = { url: URL1, finalUrl: URL1, title: 'Submit your site', description: 'Add your resource to our free directory.', text: 'Submit your site for free. Our directory lists helpful tools for budget gamers and accepts suggestions through the form below.' };
@@ -27,6 +27,18 @@ describe('evidence quotes', () => {
 });
 
 describe('verifying a recommended opportunity', () => {
+  it('prioritizes cited submission and pricing pages within the three-page review limit', async () => {
+    const root = 'https://directory.example/';
+    const submission = root + 'submit', pricing = root + 'pricing';
+    const sources = [root + 'about', root + 'news', root + 'contact', submission, pricing];
+    const read: ReadPage = async url => ({ ok: true, page: { ...PAGE, url, finalUrl: url } });
+    const judge = vi.fn<Judge>(async () => ({ verdict: 'pass', reason: 'Official listing documentation verified.' }));
+    await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company,
+      supportingUrls: placementSupportingUrls({ submission_url: submission, listing_cost_source: pricing }, sources),
+    }, { read, judge });
+    expect(judge.mock.calls[0][0].supporting?.map(page => page.url)).toEqual([submission, pricing, root + 'about']);
+    expect(placementSupportingUrls({ submission_url: root + 'guessed' }, sources)).not.toContain(root + 'guessed');
+  });
   it('passes a real page with real evidence and a passing judge', async () => {
     expect(await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, { read: reads({ [URL1]: { ok: true, page: PAGE } }), judge: pass })).toEqual({ hard: [], soft: [] });
   });

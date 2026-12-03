@@ -23,6 +23,14 @@ export interface PageReading {
 export type ReadResult = { ok: true; page: PageReading } | { ok: false; status: number | null; reason: string };
 export type ReadPage = (url: string) => Promise<ReadResult>;
 
+/** Review the worker's cited submission/pricing evidence before generic source pages. */
+export function placementSupportingUrls(values: Record<string, unknown>, sources: string[]): string[] {
+  const cited = new Set(sources);
+  const priority = [values.submission_url, values.listing_cost_source]
+    .filter((url): url is string => typeof url === 'string' && cited.has(url));
+  return [...new Set([...priority, ...sources])];
+}
+
 export interface JudgeInput {
   allowPaid?: boolean;
   company: { name: string; description?: string };

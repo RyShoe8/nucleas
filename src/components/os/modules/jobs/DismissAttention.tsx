@@ -15,6 +15,9 @@ export default function DismissAttention({ job, onChange }: { job: JobView; onCh
                 body: JSON.stringify({ action: job.attentionDismissed ? 'restore' : 'dismiss', runToken: job.attentionRunToken }) });
             const body = await response.json();
             if (!response.ok) throw Error(body.error ?? 'Could not update your attention list.');
+            const change = { jobId: job.id, dismissed: !job.attentionDismissed };
+            window.dispatchEvent(new CustomEvent('nucleas:attention-dismissed', { detail: change }));
+            void window.nucleasDesktop?.attentionChanged?.(change).catch(() => {});
             onChange({ ...job, attentionDismissed: !job.attentionDismissed });
         } catch (e) { setError(e instanceof Error ? e.message : 'Could not update your attention list.'); }
         finally { setBusy(false); }

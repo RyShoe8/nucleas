@@ -52,3 +52,12 @@ it('retains the candidate when a reviewer outage accompanies repairable evidence
   expect(brief).toContain('JSON arrays');
   expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: gambling content is prohibited.' }])).toBe(false);
 });
+it('investigates missing submission evidence on the same site before replacing a candidate', () => {
+  const issues = [{ problem: "Eligibility is unverified for https://directory.example/: The homepage only shows Sign up." }];
+  expect(evidenceOnlyLinkFailure(issues)).toBe(true);
+  const brief = linkRetryBrief(issues);
+  expect(brief).toContain('SAME candidate');
+  expect(brief).toContain('Follow actual site links');
+  expect(brief).toContain('listing_cost_source');
+  expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: this category only accepts local licensed services.' }])).toBe(false);
+});

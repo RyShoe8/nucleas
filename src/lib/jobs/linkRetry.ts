@@ -1,7 +1,7 @@
 /** A record with no opportunity page and no source has nothing to reopen, so it cannot be repaired, only replaced. */
 const NO_PAGE = /^opportunity is missing\.$|no opportunity page address/i;
 const NO_SOURCE = /no source link for this record/i;
-const REVIEW_INTERRUPTED = /eligibility review did not complete/i;
+const REVIEW_INTERRUPTED = /eligibility review did not complete|eligibility is unverified/i;
 
 /** Missing record fields and evidence formatting failures do not establish that a placement is unsuitable. */
 export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean {
@@ -17,7 +17,7 @@ export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean 
  */
 export function linkRetryBrief(issues: { problem: string; field?: string }[], fields: (string | { key: string; type: string; required: boolean })[] = []): string {
   const action = evidenceOnlyLinkFailure(issues)
-    ? 'The problem is incomplete fields or unsupported evidence, not proven ineligibility. Repair the SAME candidate using the exact required field keys. Reopen the SAME candidate page and its submission instructions. Fill missing fields only from the supplied context or live evidence; keep unknowns explicit. Correct the relevance evidence using an exact passage you actually read; preserve the opportunity if it qualifies. Do not invent quotations. Replace it only if the live page does not support eligibility.'
+    ? 'The problem is incomplete fields or unsupported evidence, not proven ineligibility. Repair the SAME candidate using the exact required field keys. Reopen the SAME candidate page and its submission instructions. Follow actual site links to submission, eligibility, pricing and listing documentation; do not stop at a homepage or signup button. Cite the exact pages you read in sources, submission_url and listing_cost_source as appropriate. Do not guess URLs or treat registration alone as proof of a public website link. Fill missing fields only from the supplied context or live evidence; keep unknowns explicit. Correct the relevance evidence using an exact passage you actually read; preserve the opportunity if it qualifies. Do not invent quotations. Replace it only if the live page does not support eligibility.'
     : 'Replace each failed recommendation with a different eligible opportunity whose page you opened and read in this run.';
   const lines = issues.map(issue => `- ${issue.problem}${issue.field && /^[a-z][a-z0-9_]*$/.test(issue.field) && issue.field !== 'format' && issue.field !== 'execution' ? ` (key: ${issue.field})` : ''}`);
   const keys = fields.length
