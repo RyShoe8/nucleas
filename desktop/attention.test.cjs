@@ -38,3 +38,13 @@ test('resolved work disappears, repeated polls do not create duplicate popups, a
  f.profile.cookies.emit('changed',{}, {name:'session',domain:'nucleas.app'});assert.equal(f.app.snapshot().count,0);assert.ok([...f.timers.values()].some(t=>t.ms===1500));
  f.app.stop();assert.equal(f.profile.cookies.listenerCount('changed'),0);
 });
+test('a saved dismissal updates the badge immediately without waiting for a poll',async()=>{
+ const f=fixture();
+ f.data({userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{jobId:'job1'}}]});
+ await flush();assert.equal(f.app.snapshot().count,1);
+ f.data({userId:'user',intervalMinutes:0,items:[]});
+ f.app.changed({jobId:'job1',dismissed:true});
+ assert.equal(f.app.snapshot().count,0);
+ await flush();assert.equal(f.requests.length,2);assert.equal(f.app.snapshot().count,0);
+ f.app.stop();
+});

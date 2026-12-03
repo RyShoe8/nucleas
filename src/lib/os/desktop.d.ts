@@ -2,10 +2,14 @@ export {};
 declare global {
     interface Window {
         nucleasDesktop?: {
+            attentionChanged?: (change: { jobId: string; dismissed: boolean }) => Promise<void>;
             showLauncher?: () => Promise<void>;
             captureState?: (active: boolean) => Promise<void>;
             openModule: (moduleId: string, payload?: Record<string, string>) => Promise<void>;
             /** The main Nucleas window asked this window to start listening. Returns a function that stops listening for it. */
+            speechActivity?: (active: boolean) => Promise<void>;
+            voiceActivity?: (active: boolean) => Promise<void>;
+            pendingVoice?: () => Promise<boolean>;
             onVoiceStart?: (callback: () => void) => () => void;
             /** Only the main Ask window may read/accept taskbar questions, after sign-in and history load. */
             pendingTaskbarAsk?: () => Promise<{ id: string; text: string } | null>;

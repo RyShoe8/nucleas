@@ -35,6 +35,10 @@ export function speakClientTts(text: string): void {
       const voice = getHalVoice();
       if (voice) utterance.voice = voice;
     }
+    // Pause the local wake recognizer during spoken replies, including queued utterances.
+    utterance.onstart = () => { void window.nucleasDesktop?.speechActivity?.(true).catch(() => {}); };
+    const finished = () => { void window.nucleasDesktop?.speechActivity?.(false).catch(() => {}); };
+    utterance.onend = finished; utterance.onerror = finished;
     window.speechSynthesis.speak(utterance);
   }
 }

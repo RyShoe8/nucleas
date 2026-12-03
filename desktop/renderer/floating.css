@@ -1,0 +1,16 @@
+/* Quiet desktop presence; only the individual controls catch the eye. */
+:root{color-scheme:dark;font-family:Segoe UI,system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:transparent;user-select:none}
+#bar{position:relative;height:44px;display:flex;align-items:center;padding:0;color:#d7dfdb}
+#bar:before{content:'';position:absolute;left:12px;right:12px;top:21px;height:2px;background:#7a8c8270;pointer-events:none}
+#bubbles{position:relative;display:flex;gap:8px;align-items:center;overflow:auto;scrollbar-width:none;padding:4px 0;min-width:0;min-height:0}
+button{flex-shrink:0;position:relative;display:grid;place-items:center;width:32px;height:32px;border:1px solid #86978d55;border-radius:50%;background:#202824ed;color:#d7dfdb;cursor:pointer;font:500 10px Segoe UI,system-ui;outline-offset:2px;padding:0;transition:background 100ms,color 100ms}
+button:hover,button:focus-visible{background:#35483c;color:#fff;border-color:#a2b9aa}button:active{background:#47604f}
+.symbol{font-size:19px;line-height:1;font-weight:400}
+.badge{position:absolute;right:-2px;top:-3px;min-width:13px;height:13px;padding:0 3px;border-radius:7px;background:#d5bf91;color:#20271f;font-size:9px;line-height:13px}
+#recording{background:#e0a999}#wake{position:absolute;bottom:2px;width:4px;height:4px;background:#a2c6af;border-radius:50%}
+#ask.holding{box-shadow:inset 0 0 0 2px #cfbc90;animation:hold 700ms linear forwards}@keyframes hold{from{filter:brightness(1)}to{filter:brightness(1.4)}}
+.handle{position:relative;flex:0 0 13px;height:32px;cursor:grab;touch-action:none}.handle:after{content:'';display:block;width:2px;height:10px;background:#9caaa1aa;border-radius:3px;margin:11px auto}.handle:hover:after{background:#d4e3d9}.handle:active{cursor:grabbing}
+#minimized{display:flex;gap:8px;align-items:center}#minimized:not(:empty){padding-left:10px;margin-left:2px}#minimized button{background:#252a2ded;color:#cdd5d9;border-color:#91a0a855}
+#bar.vertical{height:100vh;width:44px;flex-direction:column}.vertical#bar:before{top:12px;bottom:12px;left:21px;width:2px;height:auto;right:auto}.vertical #bubbles,.vertical #minimized{flex-direction:column}.vertical #bubbles{padding:0 4px}.vertical .handle{width:32px;height:13px;flex-basis:13px}.vertical .handle:after{width:10px;height:2px;margin:5px auto}.vertical #minimized:not(:empty){padding:10px 0 0;margin:2px 0 0}
+[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){#ask.holding{animation:none}button{transition:none}}

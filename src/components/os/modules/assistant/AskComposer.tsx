@@ -60,17 +60,25 @@ function currentUserId(): Promise<string | null> {
  * (button, drag and drop, or paste). Files upload straight to storage as soon as they are added.
  */
 export default function AskComposer({
+    draftKey,
     disabled,
     busy,
     placeholder,
     onSend,
 }: {
+    draftKey?: string;
     disabled: boolean;
     busy: boolean;
     placeholder: string;
     onSend: (text: string, attachments: AttachmentRef[]) => Promise<boolean>;
 }) {
-    const [text, setText] = useState('');
+    const [text, setText] = useState(() => {
+        try { return draftKey && typeof window !== 'undefined' ? window.localStorage.getItem(draftKey) || '' : ''; } catch { return ''; }
+    });
+    useEffect(() => {
+        if (!draftKey) return;
+        try { if (text) window.localStorage.setItem(draftKey, text); else window.localStorage.removeItem(draftKey); } catch { /* Storage may be disabled. */ }
+    }, [draftKey, text]);
     const [files, setFiles] = useState<Pending[]>([]);
     const [height, setHeight] = useState(() => (typeof window === 'undefined' ? DEFAULT_HEIGHT : readHeight()));
     const [dragging, setDragging] = useState(false);

@@ -3,6 +3,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 const local = location.protocol === 'file:';
 if (local || location.origin === 'https://nucleas.app') {
   contextBridge.exposeInMainWorld('nucleasDesktop', Object.freeze({
+    attentionChanged: change => ipcRenderer.invoke('attention:changed', change),
+    speechActivity: active => ipcRenderer.invoke('voice:speech', Boolean(active)),
+    voiceActivity: active => ipcRenderer.invoke('voice:activity', Boolean(active)),
+    pendingVoice: () => ipcRenderer.invoke('voice:pending'),
     captureState: active => ipcRenderer.invoke('capture:state', Boolean(active)),
     showLauncher: () => ipcRenderer.invoke('launcher:show'),
     openModule: (moduleId, payload) => ipcRenderer.invoke('module:open', { moduleId, payload }),

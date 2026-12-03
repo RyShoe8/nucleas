@@ -19,9 +19,16 @@ export function usePersonalAttention() {
     };
     void refresh();
     const stop = visibleInterval(() => void refresh(), 60_000);
+    const dismissed = (event: Event) => {
+      const change = (event as CustomEvent<{ jobId: string; dismissed: boolean }>).detail;
+      if (!change || typeof change.jobId !== 'string') return;
+      if (change.dismissed) setItems(old => old.filter(item => item.payload.jobId !== change.jobId));
+      void refresh();
+    };
+    window.addEventListener('nucleas:attention-dismissed', dismissed);
     ATTENTION_CHANGE_EVENTS.forEach(event => window.addEventListener(event, refresh));
     window.addEventListener('focus', refresh);
-    return () => { controller?.abort(); stop(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); };
+    return () => { controller?.abort(); stop(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); window.removeEventListener('nucleas:attention-dismissed', dismissed); };
   }, []);
   return items;
 }

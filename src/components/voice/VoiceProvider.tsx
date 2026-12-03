@@ -100,6 +100,10 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const pageActivity = usePageActivity();
     const enabled = isFeatureEnabled('voiceEnabled') && isPlatformAdmin;
     const [state, setState] = useState<VoiceState>('idle');
+    useEffect(() => {
+        void window.nucleasDesktop?.voiceActivity?.(state !== 'idle').catch(() => {});
+        return () => { void window.nucleasDesktop?.voiceActivity?.(false).catch(() => {}); };
+    }, [state]);
     const [transcript, setTranscript] = useState('');
     const [lastIntent, setLastIntent] = useState<ParsedIntent | null>(null);
     const [error, setError] = useState<string | null>(null);

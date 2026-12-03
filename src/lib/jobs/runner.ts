@@ -52,7 +52,7 @@ import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
 import { claimJobRunExecution, heartbeatJobRun, startJobRunHeartbeat, queueIfBusy, wakeJobQueue } from './runLifecycle';
 import { checkRecords, jobDesignSchema, type JobDesign, type JobRunOutput } from './schema';
 import { linkOpportunityMemory, syncLinkOpportunities, missingLinkOpportunityUrls, rememberMissingLinkOpportunity, normalizeUrl } from './linkOpportunities';
-import { judgePrompt, verifyOpportunity, type Judge } from './opportunityPages';
+import { judgePrompt, verifyOpportunity, placementSupportingUrls, type Judge } from './opportunityPages';
 import { approvedSeoBrief, seoBriefContext } from './seoBriefs';
 import { approvedMarketingPlan, marketingPlanContext } from './marketingPlans';
 import Project from '@/lib/models/Project';
@@ -1032,23 +1032,29 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       // The write-up can be convincing and still wrong: Nucleas opens the real page and checks it.
       const judge: Judge = async (input) => {
         const prompt = judgePrompt(input);
-        const pick = await selectModel(org, 'review', 'free', { models: models.filter(model => model.free && !exhaustedProfiles.has(model.profileId)), settings });
-        if (!pick.primary?.free) return null;
-        const choice = pick.primary;
-        const answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, stopOnUpstreamFailure: true, maxOutputTokensOverride: 500, signal: AbortSignal.timeout(45000) });
-        cost += answer.costMicros ?? 0;
-        usedModels.push(choice.model);
-        recordStep('review', 'Placement eligibility check', served(choice, answer), 'auto', false, answer.costMicros ?? null, answer.role === 'assistant' ? undefined : answer.text);
-        const verdict = answer.role === 'assistant' ? (extractJson(answer.text) as { verdict?: unknown; reason?: unknown } | null) : null;
-        const step = modelPath[modelPath.length - 1];
-        step.assignment = 'Check the proposed placement against the page evidence and eligibility requirements.';
-        if (verdict) step.outcome = stepText([verdict.verdict, verdict.reason].filter(Boolean).join(' · '));
-        return verdict && (verdict.verdict === 'pass' || verdict.verdict === 'fail' || verdict.verdict === 'unverified') ? { verdict: verdict.verdict, reason: String(verdict.reason ?? '').slice(0, 300) } : null;
+        // Retry only the small review on another eligible provider; do not repeat discovery for an outage.
+        for (let reviewAttempt = 0; reviewAttempt < 2; reviewAttempt++) {
+          const pick = await selectModel(org, 'review', level, { models: models.filter(model => !exhaustedProfiles.has(model.profileId)), settings });
+          if (!pick.primary) return null;
+          const choice = pick.primary;
+          const answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, stopOnUpstreamFailure: true, maxOutputTokensOverride: 500, signal: AbortSignal.timeout(45000) });
+          cost += answer.costMicros ?? 0;
+          usedModels.push(choice.model);
+          recordStep('review', 'Placement eligibility check', served(choice, answer), pick.source === 'pinned' ? 'pinned' : 'auto', reviewAttempt > 0, answer.costMicros ?? null, answer.role === 'assistant' ? undefined : answer.text);
+          if (retryableProviderFailure(answer)) exhaustedProfiles.add(choice.profileId);
+          const verdict = answer.role === 'assistant' ? (extractJson(answer.text) as { verdict?: unknown; reason?: unknown } | null) : null;
+          const step = modelPath[modelPath.length - 1];
+          step.assignment = 'Check the proposed placement against the page evidence and eligibility requirements.';
+          if (verdict) step.outcome = stepText([verdict.verdict, verdict.reason].filter(Boolean).join(' · '));
+          if (retryableProviderFailure(answer)) continue;
+          return verdict && (verdict.verdict === 'pass' || verdict.verdict === 'fail' || verdict.verdict === 'unverified') ? { verdict: verdict.verdict, reason: String(verdict.reason ?? '').slice(0, 300) } : null;
+        }
+        return null;
       };
       const excluded = await missingLinkOpportunityUrls(job.organizationId, job.companyId, output.records.map((record) => String(record.values.opportunity_url ?? '')));
       const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
-        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: record.sources, company: { name: profile.name, description: profile.description } }, { judge })));
+        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge })));
       for (const [index, result] of found.entries()) {
         // A site that blocks automated readers will block the automated submitter too, so it is a manual listing from the start.
         if ('blocked' in result && result.blocked) Object.assign(output.records[index].values, { submission_mode: 'manual', submission_mode_reason: `Submit this one yourself: ${result.blocked}` });
@@ -1076,6 +1082,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let rescued = false;
       let executionBlock: string | null = null;
       while (failedCheck && (workCalls < maxWorkCalls || (rescuer && !rescued))) {
+        // A model outage alone is not a reason to rerun research or discard the candidate.
+        if (issues.length && issues.every(issue => /Eligibility review did not complete/.test(issue.problem))) break;
         if (workCalls >= maxWorkCalls && rescuer) {
           rescued = true;
           maxWorkCalls += RESEARCH_METHOD.rescueWorkCalls;
@@ -1086,7 +1094,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (!evidenceOnly) prospectContext = await linkProspectContext(job).catch(() => prospectContext);
         await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : `A recommendation failed validation; researching a verified replacement (attempt ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
-        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields.filter(field => field.required).map(field => field.key))}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
+        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
         if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
           // A different paid model or repeated request cannot fix admission. Keep the
           // evidence issues, but surface the actionable blocker instead of claiming research found nothing.
@@ -1131,11 +1139,13 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       if (failedCheck) {
         const error = executionBlock
           ? `Link-building research stopped at the budget check. ${executionBlock} The candidate still needs verification; nothing was recommended.`
+          : issues.some(issue => /Eligibility review did not complete/.test(issue.problem))
+          ? 'The candidate was retained, but its eligibility review could not complete. Nothing was recommended or submitted. See Models used for the reviewer failure; retry verification when a model is available.'
           : `No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.${paidRescueWithheld ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }
-        await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { issues } });
+        await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues } });
         await fail(error, { costMicros: cost, models: usedModels });
         return;
       }

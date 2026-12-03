@@ -1,12 +1,13 @@
 /** A record with no opportunity page and no source has nothing to reopen, so it cannot be repaired, only replaced. */
 const NO_PAGE = /^opportunity is missing\.$|no opportunity page address/i;
 const NO_SOURCE = /no source link for this record/i;
+const REVIEW_INTERRUPTED = /eligibility review did not complete|eligibility is unverified/i;
 
 /** Missing record fields and evidence formatting failures do not establish that a placement is unsuitable. */
 export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean {
   if (issues.some(({ problem }) => NO_PAGE.test(problem)) && issues.some(({ problem }) => NO_SOURCE.test(problem))) return false;
   const missingScore = issues.some(({ problem }) => /relevance score is (?:missing|not a valid number)/i.test(problem));
-  return issues.length > 0 && issues.every(({ problem }) => /relevance evidence quotes nothing|none of the passages quoted as evidence appear|exact quotation.*copied from that page| is missing\.$| is not a valid (?:number|url|list|date)\.$|no source link for this record|no opportunity page address|relevance evidence must specifically prove|chosen strategy needs specific sourced evidence/i.test(problem)
+  return issues.length > 0 && issues.every(({ problem }) => REVIEW_INTERRUPTED.test(problem) || /relevance evidence quotes nothing|none of the passages quoted as evidence appear|exact quotation.*copied from that page| is missing\.$| is not a valid (?:number|url|list|date)\.$|no source link for this record|no opportunity page address|relevance evidence must specifically prove|chosen strategy needs specific sourced evidence/i.test(problem)
     || (missingScore && /relevance must score at least 75/i.test(problem)));
 }
 
@@ -14,13 +15,13 @@ export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean 
  * The issues name fields by their labels ("Why now"), so the brief also names the exact keys.
  * Without them models invent keys from the labels (why_now, link_text) and the same fields fail again.
  */
-export function linkRetryBrief(issues: { problem: string; field?: string }[], requiredKeys: string[] = []): string {
+export function linkRetryBrief(issues: { problem: string; field?: string }[], fields: (string | { key: string; type: string; required: boolean })[] = []): string {
   const action = evidenceOnlyLinkFailure(issues)
-    ? 'The problem is incomplete fields or unsupported evidence, not proven ineligibility. Repair the SAME candidate using the exact required field keys. Reopen the SAME candidate page and its submission instructions. Fill missing fields only from the supplied context or live evidence; keep unknowns explicit. Correct the relevance evidence using an exact passage you actually read; preserve the opportunity if it qualifies. Do not invent quotations. Replace it only if the live page does not support eligibility.'
+    ? 'The problem is incomplete fields or unsupported evidence, not proven ineligibility. Repair the SAME candidate using the exact required field keys. Reopen the SAME candidate page and its submission instructions. Follow actual site links to submission, eligibility, pricing and listing documentation; do not stop at a homepage or signup button. Cite the exact pages you read in sources, submission_url and listing_cost_source as appropriate. Do not guess URLs or treat registration alone as proof of a public website link. Fill missing fields only from the supplied context or live evidence; keep unknowns explicit. Correct the relevance evidence using an exact passage you actually read; preserve the opportunity if it qualifies. Do not invent quotations. Replace it only if the live page does not support eligibility.'
     : 'Replace each failed recommendation with a different eligible opportunity whose page you opened and read in this run.';
   const lines = issues.map(issue => `- ${issue.problem}${issue.field && /^[a-z][a-z0-9_]*$/.test(issue.field) && issue.field !== 'format' && issue.field !== 'execution' ? ` (key: ${issue.field})` : ''}`);
-  const keys = requiredKeys.length
-    ? `\nUse exactly these keys in each record's "values": ${requiredKeys.join(', ')}. Put the exact opportunity page address in "opportunity_url" and also list it in the record's "sources".`
+  const keys = fields.length
+    ? `\nUse exactly these keys in each record's "values": ${fields.map(field => typeof field === 'string' ? field : field.key).join(', ')}. Put the exact opportunity page address in "opportunity_url" and also list it in the record's "sources".${fields.some(field => typeof field !== 'string') ? `\nField types: ${fields.filter(field => typeof field !== 'string').map(field => `${field.key}: ${field.type}${field.required ? ' (required)' : ' (optional)'}`).join('; ')}. List fields must be JSON arrays, not strings or objects; use [] when no items are established. Preserve sourced submission fields, pricing evidence and assets; never drop them merely because they are optional.` : ''}`
     : '';
   return `These recommendations failed validation:\n${lines.join('\n')}\n${action} It must load, be an independent third-party site, show a free self-service way to add a link, and accept this company and its audience. Include at least one exact quotation (25+ characters, in double quotes) from that page in the relevance evidence. Do not guess addresses.${keys} Return only the required JSON.`;
 }

@@ -34,3 +34,30 @@ it('names the exact field keys next to the labels the checks report', () => {
   expect(brief).not.toContain('(key: format)');
   expect(brief).toContain('Use exactly these keys in each record\'s "values": strategic_reason, opportunity_url.');
 });
+it('retains the candidate when a reviewer outage accompanies repairable evidence errors', () => {
+  const issues = [
+    { problem: 'Required assets is not a valid list.', field: 'submission_assets' },
+    { problem: 'The relevance evidence quotes nothing from the opportunity page.' },
+    { problem: 'Eligibility review did not complete for https://example.com/submit; do not recommend it until the submission path is verified.' },
+  ];
+  expect(evidenceOnlyLinkFailure(issues)).toBe(true);
+  const brief = linkRetryBrief(issues, [
+    { key: 'opportunity_url', type: 'url', required: true },
+    { key: 'submission_assets', type: 'list', required: false },
+    { key: 'listing_cost_source', type: 'url', required: false },
+  ]);
+  expect(brief).toContain('SAME candidate');
+  expect(brief).toContain('opportunity_url, submission_assets, listing_cost_source');
+  expect(brief).toContain('submission_assets: list (optional)');
+  expect(brief).toContain('JSON arrays');
+  expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: gambling content is prohibited.' }])).toBe(false);
+});
+it('investigates missing submission evidence on the same site before replacing a candidate', () => {
+  const issues = [{ problem: "Eligibility is unverified for https://directory.example/: The homepage only shows Sign up." }];
+  expect(evidenceOnlyLinkFailure(issues)).toBe(true);
+  const brief = linkRetryBrief(issues);
+  expect(brief).toContain('SAME candidate');
+  expect(brief).toContain('Follow actual site links');
+  expect(brief).toContain('listing_cost_source');
+  expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: this category only accepts local licensed services.' }])).toBe(false);
+});

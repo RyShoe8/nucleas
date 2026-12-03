@@ -18,7 +18,13 @@ import { TITLE_SLOT_ID } from '@/lib/os/titleSlot';
 function VoiceFromMainWindow() {
     const voice = useVoice();
     const start = voice.startListening;
-    useEffect(() => window.nucleasDesktop?.onVoiceStart?.(() => { void start(); }), [start]);
+    useEffect(() => {
+        let disposed = false;
+        const receive = () => { void window.nucleasDesktop?.pendingVoice?.().then(pending => { if (pending && !disposed) void start(); }).catch(() => {}); };
+        const unsubscribe = window.nucleasDesktop?.onVoiceStart?.(receive);
+        receive();
+        return () => { disposed = true; unsubscribe?.(); };
+    }, [start]);
     return null;
 }
 registerOsModules();
@@ -52,7 +58,7 @@ export default function DesktopModule() {
     // Ask owns inline microphone/wake controls. Never float them over its composer.
     const talksHere = !hasLauncher && moduleId !== 'assistant';
     return <Activity mode={visible || capturing ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
-        {hasLauncher && moduleId === 'assistant' ? <VoiceFromMainWindow /> : null}
+        {hasLauncher && auth.userId && !auth.loading && moduleId === 'assistant' ? <VoiceFromMainWindow /> : null}
         <div className={styles.window}>
             <header className={styles.header}>
                 {hasLauncher ? <button type="button" className={styles.launcher} title="Open the main Nucleas window" onClick={() => void window.nucleasDesktop?.showLauncher?.()} aria-label="Open the main Nucleas window">
