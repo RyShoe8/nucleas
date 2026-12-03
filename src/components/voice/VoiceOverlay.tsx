@@ -3,6 +3,7 @@
 import { useVoice } from '@/components/voice/VoiceProvider';
 import VoiceIntentConfirmModal from '@/components/voice/VoiceIntentConfirmModal';
 import { useIntentConfirmation } from '@/components/intent/IntentConfirmationContext';
+import { useEffect } from 'react';
 
 export function VoiceButton({ inline = false }: { inline?: boolean }) {
     const voice = useVoice();
@@ -58,6 +59,18 @@ export function InlineVoiceControls() {
 export default function VoiceOverlay({ controls = true }: { controls?: boolean } = {}) {
     const intentCtx = useIntentConfirmation();
     const voice = useVoice();
+    // A spoken command waiting on "yes" (not the older intent dialog): Enter confirms, Escape cancels.
+    const askingHere = voice.state === 'confirming' && !intentCtx.pending && Boolean(voice.pendingActionDescription);
+    const { confirmAction, cancelAction } = voice;
+    useEffect(() => {
+        if (!askingHere) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Enter') { e.preventDefault(); void confirmAction(); }
+            else if (e.key === 'Escape') { e.preventDefault(); cancelAction(); }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, [askingHere, confirmAction, cancelAction]);
 
     const handleModalConfirm = async () => {
         const pendingBefore = intentCtx.pending;
@@ -102,7 +115,7 @@ export default function VoiceOverlay({ controls = true }: { controls?: boolean }
                 </button>
             )}
             {voice.enabled &&
-                (voice.state === 'listening' || voice.state === 'processing' || voice.error || voice.resultMessage) && (
+                (voice.state === 'listening' || voice.state === 'processing' || askingHere || voice.error || voice.resultMessage) && (
                     <div
                         className="fixed bottom-[max(6rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[100] w-[calc(100%_-_1rem)] max-w-md max-h-[50dvh] overflow-y-auto break-words"
                         role="status"
@@ -136,12 +149,26 @@ export default function VoiceOverlay({ controls = true }: { controls?: boolean }
                             {voice.state === 'processing' && (
                                 <div className="flex items-center gap-3">
                                     <div className="w-5 h-5 border-2 border-yellow-400/30 border-t-yellow-400 rounded-full animate-spin" />
-                                    <p className="flex-1 text-yellow-400 text-sm">Processing: &ldquo;{voice.transcript}&rdquo;</p>
+                                    <div className="flex-1 min-w-0">
+                                        {voice.transcript && <p className="text-gray-300 text-sm italic">&ldquo;{voice.transcript}&rdquo;</p>}
+                                        <p className="text-yellow-400 text-sm">{voice.progressMessage ?? 'Working on it…'}</p>
+                                    </div>
                                     <button type="button" className="min-h-11 px-2 text-sm text-white" onClick={voice.cancelListening}>Cancel</button>
                                 </div>
                             )}
 
-                            {voice.state === 'confirming' && voice.pendingActionDescription && (
+                            {askingHere && (
+                                <div>
+                                    <p className="text-xs uppercase tracking-wide text-gray-400">Confirm this step</p>
+                                    <p className="mt-1 text-white text-sm font-medium">{voice.pendingActionDescription}</p>
+                                    <div className="mt-3 flex justify-end gap-2">
+                                        <button type="button" onClick={voice.cancelAction} className="min-h-11 rounded-lg px-3 text-sm text-gray-300 hover:text-white">Cancel <span className="text-gray-500">(Esc)</span></button>
+                                        <button type="button" onClick={() => void voice.confirmAction()} className="min-h-11 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-gray-950 hover:bg-amber-400" autoFocus>Do it <span className="text-gray-800">(Enter)</span></button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {voice.state === 'confirming' && !askingHere && voice.pendingActionDescription && (
                                 <div>
                                     <p className="text-orange-400 text-sm font-medium">
                                         Confirm in the dialog: {voice.pendingActionDescription}

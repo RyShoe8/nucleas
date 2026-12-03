@@ -94,7 +94,7 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
         ...(companyScoped && company ? { companyId: company.id, companyName: company.name } : {}),
         ...(moduleId === 'company' && ['overview', 'work', 'people', 'library', 'connections', 'settings', 'about'].includes(s.section) ? { section: s.section } : {}),
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
-        ...(moduleId === 'work' && s.view === 'review' ? { view: 'review' } : {}),
+        ...(moduleId === 'work' && ['review', 'history'].includes(s.view) ? { view: s.view } : {}),
         ...(moduleId === 'comms' && ['email', 'setup'].includes(s.view) ? { view: s.view } : {}),
         ...(moduleId === 'work' && s.create === '1' ? { create: '1' } : {}),
         ...(moduleId === 'tools' && ['screenshot', 'recording', 'recent'].includes(s.tool) ? { tool: s.tool } : {}),
