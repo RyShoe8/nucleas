@@ -62,4 +62,13 @@ describe('job output recovery', () => {
     expect(parseJobOutput('{"records": [{', 'brand_voice').success).toBe(false);
     expect(parseJobOutput('The brand sounds friendly.', 'brand_voice').success).toBe(false);
   });
+
+  it('keeps a declared summary field inside values instead of treating it as the envelope summary', () => {
+    const fields = [{ key: 'summary', label: 'Company and offering', type: 'long_text' as const, required: true, description: '' }, { key: 'social_strategy', label: 'Social strategy', type: 'long_text' as const, required: true, description: '' }];
+    const reply = JSON.stringify({ records: [{ values: { summary: 'Gutter cleaning and repair in Austin, TX.', 'Social strategy': 'Before and after posts.' }, sources: [] }], summary: 'Run summary', gaps: [] });
+    const parsed = parseJobOutput(reply, 'marketing_plan', fields);
+    expect(parsed.success && parsed.data.records[0].values).toMatchObject({ summary: 'Gutter cleaning and repair in Austin, TX.', social_strategy: 'Before and after posts.' });
+    expect(parsed.success && parsed.data.summary).toBe('Run summary');
+  });
 });
+
