@@ -1,6 +1,6 @@
 const api = window.nucleasBar;
 const bar = document.querySelector('#bar');
-const HINT_DELAY = 600;
+const HINT_DELAY = 1000;
 let hintTimer, holdTimer, held = false, drag = false, movePending = false, askPointer;
 const call = (name, value) => api.action(name, value).catch(error => api.hint({ text: error.message.replace(/^Error invoking remote method[^:]*: /, ''), error: true }));
 function hideHint() { clearTimeout(hintTimer); void api.hint(null); }
