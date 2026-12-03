@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { marketingPlanCoverageIssues, seoBriefIssues } from './runner';
+import { marketingPlanCoverageIssues, seoBriefIssues, withVerifiedPageSources } from './runner';
 
 describe('SEO brief grounding', () => {
   it('rejects unsupported market identity, missing first-party citations, and relative pages', () => {
@@ -136,5 +136,14 @@ describe('Marketing Plan coverage', () => {
       new Set(['https://frugalgambler.club/', 'https://frugalgambler.club/casinos', 'https://frugalgambler.club/money-feed']),
       'The company provides a money feed and a sweepstakes casinos directory.'
     )).toEqual([]);
+  });
+
+  it('counts verified priority pages as first-party sources, never unverified ones', () => {
+    const pages = [{ url: 'https://dwightsgutters.com/gutter-cleaning' }, { url: 'https://dwightsgutters.com/services' }, { url: 'https://dwightsgutters.com/api/catalog/' }];
+    const output = withVerifiedPageSources(
+      { records: [{ values: { priority_pages: JSON.stringify(pages) }, sources: ['https://dwightsgutters.com/services'] }], summary: '', gaps: [] },
+      new Set(['https://dwightsgutters.com/gutter-cleaning', 'https://dwightsgutters.com/services'])
+    );
+    expect(output.records[0].sources).toEqual(['https://dwightsgutters.com/services', 'https://dwightsgutters.com/gutter-cleaning']);
   });
 });

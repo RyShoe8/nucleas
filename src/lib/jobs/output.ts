@@ -37,7 +37,8 @@ function namedFields(raw: unknown, fields: JobDesign['fields']): unknown {
     if (alias) values[field.key] = input[alias];
   }
   const sources = object(raw.sources) && !('url' in raw.sources) ? Object.values(raw.sources) : raw.sources;
-  for (const key of ['values', 'sources', 'summary', 'gaps', 'screened']) delete values[key];
+  // Envelope keys never belong in values, unless the job declares one as a field (the Marketing Plan's "summary").
+  for (const key of ['values', 'sources', 'summary', 'gaps', 'screened']) if (!fields.some(field => field.key === key)) delete values[key];
   return { values, sources };
 }
 
