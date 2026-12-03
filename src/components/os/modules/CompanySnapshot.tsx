@@ -1,4 +1,5 @@
 'use client';
+import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import AnalyticsBreakdown from './workspace/AnalyticsBreakdown';
 import AnalyticsDateSelector from './workspace/AnalyticsDateSelector';
 
@@ -97,36 +98,7 @@ export function dayTicks(firstMs: number, lastMs: number): { ms: number; label: 
 }
 
 export function Sparkline({ series, label, start, end, format, height = 56 }: { series: { value: number; date?: string }[]; label: string; start?: string; end?: string; format?: (value: number) => string; height?: number }) {
-    if (!series.length) return null;
-    const show = format ?? ((value: number) => new Intl.NumberFormat('en-US').format(Math.round(value)));
-    const dated = series.every(p => p.date);
-    const dates = series.map((p, i) => p.date ? Date.parse(p.date + 'T00:00:00Z') : i);
-    const first = start ? Date.parse(start + 'T00:00:00Z') : dates[0];
-    const last = end ? Date.parse(end + 'T00:00:00Z') : dates.at(-1)!;
-    const min = Math.min(...series.map(p => p.value));
-    const max = Math.max(...series.map(p => p.value));
-    // Position across the chart as a share of its width, so the day labels underneath line up with the points above.
-    const across = (ms: number) => last === first ? 50 : ((ms - first) / (last - first)) * 100;
-    const points = series.map((p, i) => ({ x: across(dates[i]), y: max === min ? 20 : 37 - (p.value - min) / (max - min) * 34 }));
-    const ticks = dated && last > first ? dayTicks(first, last) : [];
-    const edge = (x: number) => x < 8 ? 'translate-x-0' : x > 92 ? '-translate-x-full' : '-translate-x-1/2';
-    return <figure className="text-primary" aria-label={`${label}; ${start ?? series[0].date ?? ''} to ${end ?? series.at(-1)?.date ?? ''}; ${series.length} observations`}>
-        <div className="flex justify-between text-[10px] tabular-nums text-text-secondary"><span>High {show(max)}</span><span>Low {show(min)}</span></div>
-        <div className="mx-1">
-            <svg viewBox="0 0 100 40" width="100%" height={height} preserveAspectRatio="none" role="img" aria-label={`${label} by day`} className="block overflow-visible">
-                <title>{label}: a missing day is a gap, not zero</title>
-                {ticks.map(tick => <line key={tick.ms} x1={across(tick.ms)} x2={across(tick.ms)} y1={tick.major ? 0 : 37} y2={40} stroke="currentColor" strokeOpacity={tick.major ? 0.18 : 0.3} strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-                <line x1="0" x2="100" y1="40" y2="40" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-                {points.map((p, i) => i > 0 && (!series[i].date || dates[i] - dates[i - 1] === DAY_MS)
-                    ? <line key={`l${i}`} x1={points[i - 1].x} y1={points[i - 1].y} x2={p.x} y2={p.y} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-                    : null)}
-                {points.map((p, i) => <line key={`p${i}`} x1={p.x} y1={p.y} x2={p.x} y2={p.y} stroke="currentColor" strokeWidth="5" strokeLinecap="round" vectorEffect="non-scaling-stroke"><title>{series[i].date ? `${series[i].date}: ` : ''}{show(series[i].value)}</title></line>)}
-            </svg>
-            {ticks.length > 0 && <div className="relative mt-0.5 h-3.5 text-[10px] text-text-secondary" aria-hidden>
-                {ticks.filter(tick => tick.major).map(tick => <span key={tick.ms} className={`absolute top-0 whitespace-nowrap ${edge(across(tick.ms))}`} style={{ left: `${across(tick.ms)}%` }}>{tick.label}</span>)}
-            </div>}
-        </div>
-    </figure>;
+    return <TimeSeriesChart label={label} points={series.filter(p => p.date).map(p => ({ date: p.date!, value: p.value }))} start={start} end={end} format={format} height={height} />;
 }
 
 interface MetricSlot {

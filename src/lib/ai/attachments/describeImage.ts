@@ -81,6 +81,8 @@ export async function describeImage(input: {
         role: 'worker',
         status: 'completed',
         model: choice.model,
+        provider: choice.free ? 'rogly' : provider,
+        modelProfileId: new Types.ObjectId(choice.profileId),
         inputDigest: `attachment:${input.name}:${started.getTime()}`,
         policyDigest: 'attachment-vision',
         createdByUserId: new Types.ObjectId(input.userId),

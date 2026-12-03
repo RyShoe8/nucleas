@@ -132,6 +132,7 @@ export async function routeDirectRequest(input: {
         role: 'worker',
         status: 'completed',
         model: input.model,
+        provider: 'rogly',
         inputDigest: `router:${token}`,
         policyDigest: 'direct-router',
         createdByUserId: new Types.ObjectId(input.ledger.userId),

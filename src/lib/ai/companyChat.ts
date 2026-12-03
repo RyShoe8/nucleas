@@ -386,6 +386,8 @@ async function chatUncapped(input: {
             inputDigest: digestValue(input.userText.slice(0, 6000)),
             policyDigest: policy.digest,
             model: gateway.model,
+            provider: freeCredential ? 'rogly' : profile.provider,
+            modelProfileId: new Types.ObjectId(input.modelProfileId),
           },
         ],
         { session }

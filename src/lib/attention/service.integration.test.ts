@@ -1,4 +1,5 @@
 import { BrandVoice } from '@/lib/models/BrandVoice';
+import { ProviderBillingAccount } from '@/lib/models/ProviderBillingAccount';
 import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server-core';
@@ -27,6 +28,12 @@ let db:MongoMemoryServer;
 const org=new Types.ObjectId(),company=new Types.ObjectId(),person=new Types.ObjectId(),employee=new Types.ObjectId(),foreign=new Types.ObjectId();
 const owner:CompanyViewer={userId:String(org),organizationId:org,employeeId:null,role:'Administrator'};
 const colleague:CompanyViewer={...owner,userId:String(person),employeeId:String(employee),role:'User'};
+it('shows low provider balances only to administrators, including when there are no companies', async () => {
+  mocks.companies.mockResolvedValue([]);
+  await ProviderBillingAccount.create({ organizationId: String(org), name: 'OpenRouter', provider: 'openrouter', source: 'api', balanceMicros: 100, thresholdMicros: 1000, checkedAt: new Date(), lowSince: new Date() });
+  expect(await attentionFor(owner)).toMatchObject([{ moduleId: 'ai-budgets', title: 'OpenRouter: low credit balance' }]);
+  expect(await attentionFor(colleague)).toEqual([]);
+});
 const profile={id:String(company),name:'Our company',teamEmployeeIds:[String(employee)]} as CompanyProfile;
 const createJob=(extra:Record<string,unknown>={})=>Job.create({organizationId:org,companyId:company,createdByUserId:org,request:'Create a useful campaign',teamRole:'marketing',status:'active',design:{title:'Campaign'},...extra});
 beforeAll(async()=>{db=await MongoMemoryServer.create();await mongoose.connect(db.getUri('attention_test'));});

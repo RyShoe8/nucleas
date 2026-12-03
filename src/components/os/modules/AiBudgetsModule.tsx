@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { dollarsToMicros, microsToDollars } from '@/lib/ai/settingsSchema';
+import ProviderBalances from './ProviderBalances';
 
 const DEFAULT_ITEM_CAP_MICROS = 2_000_000;
 type View = {
@@ -89,5 +90,6 @@ export default function AiBudgetsModule() {
                 </fieldset>
             </form>
         </> : null}
+        <ProviderBalances />
     </div>;
 }

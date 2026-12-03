@@ -49,6 +49,7 @@ const runSchema = new Schema({
   status: { type: String, enum: runStateSchema.options, default: 'queued', required: true },
   revision: { type: Number, default: 0, required: true },
   model: String, nodeId: Schema.Types.ObjectId, inputDigest: { type: String, required: true },
+  provider: String, modelProfileId: Schema.Types.ObjectId,
   policyDigest: { type: String, required: true },
   createdByUserId: { type: Schema.Types.ObjectId, required: true },
   startedAt: Date, completedAt: Date,
