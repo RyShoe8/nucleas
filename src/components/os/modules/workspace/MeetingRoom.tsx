@@ -41,7 +41,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
         const update = (patch: Partial<Turn>) => setTurns(old => old.map(t => t.id === id ? { ...t, ...patch } : t));
         try {
             const result = await askTeam(companyId, request, text => setTurns(old => old.map(t => t.id === id ? { ...t, progress: [...t.progress.filter(p => p !== text), text].slice(-30) } : t)), { participants: participantIds, sessionId: session.id });
-            if (result.error || !result.reply?.text || result.reply.role === 'status') update({ status: 'failed', error: result.error || result.reply?.text || 'The team did not answer.' });
+            if (result.error || !result.reply?.text || result.reply.role === 'status') update({ ...result.reply, status: 'failed', error: result.error || result.reply?.text || 'The team did not answer.' });
             else {
                 const revised = extractPlan(result.reply.text);
                 update({ ...result.reply, status: 'done', plan: revised });
@@ -102,11 +102,11 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                         : <p className="text-sm text-text-secondary">{busy ? 'The team is drafting a plan…' : <>No plan yet. Ask the team for one below, or <button type="button" className="text-primary underline" onClick={() => setEditing(true)}>write it yourself</button>.</>}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
-                    <button type="button" className="ui-button-primary" disabled={!plan.trim() || busy || saving} onClick={() => void finalize()}>{saving ? 'Saving…' : 'Finalize plan'}</button>
+                    {plan.trim() ? <button type="button" className="ui-button-primary" disabled={busy || saving} onClick={() => void finalize()}>{saving ? 'Saving…' : 'Finalize plan'}</button> : !busy && <button type="button" className="ui-button-primary" onClick={() => void send(session.topic, draftRequest(session.topic))}>{turns.some(t => t.status === 'failed') ? 'Retry draft' : 'Draft plan'}</button>}
                     {confirmReject
                         ? <><span className="text-xs text-text-secondary">Discard this plan and end the meeting?</span><button type="button" className="ui-button text-red-400" onClick={() => onEnd({ finalized: false })}>Yes, reject</button><button type="button" className="ui-button" onClick={() => setConfirmReject(false)}>Keep going</button></>
-                        : <button type="button" className="ui-button" disabled={saving} onClick={() => setConfirmReject(true)}>Reject plan</button>}
-                    <span className="text-[11px] text-text-secondary">Either one ends the meeting.</span>
+                        : <button type="button" className="ui-button" disabled={saving} onClick={() => setConfirmReject(true)}>{plan.trim() ? 'Reject plan' : 'End meeting'}</button>}
+                    {plan.trim() && <span className="text-[11px] text-text-secondary">Finalize saves the plan; it does not assign work.</span>}
                 </div>
             </section>
 
@@ -117,7 +117,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                         <div className="flex justify-end"><p className="max-w-[92%] whitespace-pre-wrap rounded-xl border border-primary/35 bg-primary/15 px-3 py-2 text-sm">{t.question}</p></div>
                         <div className="ui-card rounded-xl px-3 py-2 text-sm">
                             {t.status === 'working' && <Working turn={t} />}
-                            {t.status === 'failed' && <p role="alert" className="text-amber-300">{t.error}</p>}
+                            {t.status === 'failed' && <><p role="alert" className="text-amber-300">{t.error}</p>{plan.trim() && <button type="button" className="ui-button" disabled={busy} onClick={() => void send(t.question, discussRequest(plan, t.question))}>Retry discussion</button>}<AnswerDetails stages={t.stages} evidence={t.evidence} contextSources={t.contextSources} costMicros={t.costMicros} /></>}
                             {t.status === 'done' && t.text && <>
                                 <AnswerPresentation text={t.text} />
                                 {t.plan && t.plan !== plan && <button type="button" className="ui-button mt-2" onClick={() => { setPlan(t.plan!); setEdited(false); }}>{edited ? 'Replace my edits with this plan' : 'Use this version of the plan'}</button>}

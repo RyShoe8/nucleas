@@ -627,7 +627,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
     return (
         <div className="rounded border border-border p-2 space-y-2">
             <p className="text-xs font-medium">
-                {run.dryRun ? 'Dry run' : 'Run'} · {new Date(run.startedAt).toLocaleString()} ·{' '}
+                {job.design?.schedule.kind === 'once' ? 'Generation' : run.dryRun ? 'Trial run' : 'Run'} · {new Date(run.startedAt).toLocaleString()} ·{' '}
                 <span className={run.status === 'failed' ? 'text-red-400' : run.status === 'needs_review' ? 'text-amber-400' : 'text-text-secondary'}>
                     {run.status === 'needs_review' ? 'waiting for your review' : run.status}
                 </span>
@@ -641,12 +641,12 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" aria-label={`Progress: ${run.progressState.percent}%`}>
                         <div className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out" style={{ width: `${run.progressState.percent}%` }} />
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-text-secondary">
-                        <span className="capitalize">{run.progressState.stage} · milestone progress</span>
+                    <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">Run details</summary><div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                        <span>Stage: {run.progressState.stage} · estimated progress</span>
                         <span>Worker active {new Date(run.heartbeatAt ?? run.progressState.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{run.attempt > 1 ? ` · recovery attempt ${run.attempt}` : ''}</span>
                     </div>
                     {run.progress.length > 1 ? <details className="mt-2"><summary className="cursor-pointer text-[10px] text-text-secondary hover:text-text-primary">Activity log</summary><ul className="mt-1 space-y-0.5 text-[11px] text-text-secondary">{run.progress.slice(-8).map((p, i, list) => <li key={`${p}-${i}`} className={i === list.length - 1 ? 'text-text-primary' : ''}>{i === list.length - 1 ? '● ' : '✓ '}{p}</li>)}</ul></details> : null}
-                    <p className="mt-2 text-[10px] text-text-secondary">Research time varies with the number of sources and tools needed.</p>
+                    </details>
                 </div>
             ) : null}
             {run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}

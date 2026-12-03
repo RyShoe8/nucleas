@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { workState } from '@/lib/work/presentation';
 import type { ActivityItem } from '@/lib/activity/types-client';
-import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
+import { TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { jobIsBusy, scheduleLabel, type JobView } from './JobPrimitives';
-import { jobLine, memberName, memberOf, modeLine, queueFor, type QueueItem } from './workQueue';
+import { jobLine, memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 
 /**
  * The Work window: what needs you first, as one list across every job, then each company's team members
@@ -137,7 +137,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
 
             {companies.map((company) => {
                 const companyKey = `c:${company.id}`;
-                const companyOpen = open.is(companyKey, company.waiting > 0 || selected === company.id || company.jobs.some((j) => j.id === createdId));
+                const companyOpen = open.is(companyKey, company.waiting > 0 || selected === company.id || company.jobs.some((j) => j.id === createdId || jobIsBusy(j)));
                 const members = new Map<TeamRole | 'other', { jobs: JobView[]; activity: ActivityItem[] }>();
                 for (const job of company.jobs) {
                     const role = memberOf(job);
@@ -155,50 +155,41 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                         <button type="button" aria-expanded={companyOpen} onClick={() => open.set(companyKey, !companyOpen)} className="flex w-full items-center gap-3 bg-background-elevated/40 px-3 py-2.5 text-left hover:bg-background-elevated">
                             <span aria-hidden="true" className="w-3 text-text-secondary">{companyOpen ? '▾' : '▸'}</span>
                             <strong className="min-w-0 flex-1 truncate text-sm">{company.name}</strong>
-                            <span className="text-[11px] text-text-secondary">{company.jobs.length} job{company.jobs.length === 1 ? '' : 's'}</span>
+                            <span className="text-[11px] text-text-secondary">{company.jobs.length} work item{company.jobs.length === 1 ? '' : 's'}</span>
                             {company.waiting ? <Pill tone="wait">{company.waiting} need{company.waiting === 1 ? 's' : ''} you</Pill> : null}
                         </button>
                         {companyOpen ? (
                             <ul className="divide-y divide-border">
                                 {order.map(([role, group]) => {
-                                    const memberKey = `m:${company.id}:${role}`;
                                     const waiting = group.jobs.reduce((n, j) => n + (j.attentionDismissed ? [] : queueFor(j)).length, 0) + group.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
-                                    const working = group.jobs.some((j) => jobIsBusy(j)) || group.activity.some((a) => a.group === 'working');
-                                    const memberOpen = open.is(memberKey, waiting > 0 || group.jobs.some((j) => j.id === createdId));
                                     const title = role === 'other' ? 'Other work' : memberName(role);
                                     return (
                                         <li key={role}>
-                                            <button type="button" aria-expanded={memberOpen} onClick={() => open.set(memberKey, !memberOpen)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-background-elevated/40">
-                                                <span aria-hidden="true" className="w-3 text-text-secondary">{memberOpen ? '▾' : '▸'}</span>
-                                                <Member role={role === 'other' ? null : role} />
-                                                <span className="min-w-0 flex-1">
-                                                    <span className="block text-sm">{title}</span>
-                                                    <span className="block truncate text-[11px] text-text-secondary">{role === 'other' ? 'Inboxes, articles and site crawls' : TEAM[role].remit}</span>
-                                                </span>
-                                                {working ? <Pill tone="busy">Working</Pill> : null}
-                                                {waiting ? <Pill tone="wait">{waiting} need{waiting === 1 ? 's' : ''} you</Pill> : <span className="text-[11px] text-text-secondary">{group.jobs.length} job{group.jobs.length === 1 ? '' : 's'}</span>}
-                                            </button>
-                                            {memberOpen ? (
+                                            <div className="flex items-center gap-2 px-3 py-2 text-xs text-text-secondary"><span>{title}</span>{waiting > 0 && <span>· {waiting} need you</span>}</div>
                                                 <ul className="divide-y divide-border border-t border-border bg-background-elevated/10">
-                                                    {group.jobs.map((job) => {
+                                                    {[false, true].map(history => {
+                                                        const items = group.jobs.filter(job => (['done', 'rejected', 'archived'].includes(job.status) && !jobIsBusy(job) && !queueFor(job).length) === history);
+                                                        if (!items.length) return null;
+                                                        const rows = items.map((job) => {
                                                         const jobKey = `j:${job.id}`;
                                                         const jobOpen = open.is(jobKey, job.id === createdId);
                                                         const count = (job.attentionDismissed ? [] : queueFor(job)).length;
-                                                        const mode = modeLine(job);
                                                         return (
                                                             <li key={job.id} id={`work-job-${job.id}`} className="scroll-mt-2">
                                                                 <button type="button" aria-expanded={jobOpen} onClick={() => open.set(jobKey, !jobOpen)} className="flex w-full items-center gap-2 py-2.5 pl-4 pr-3 text-left hover:bg-background-elevated/40 sm:pl-9">
                                                                     <span aria-hidden="true" className="w-3 text-text-secondary">{jobOpen ? '▾' : '▸'}</span>
                                                                     <span className="min-w-0 flex-1">
                                                                         <span className="block truncate text-sm">{job.design?.title ?? job.request}</span>
-                                                                        <span className="block truncate text-[11px] text-text-secondary">{jobLine(job, scheduleLabel(job.design?.schedule))}{mode ? ` · ${mode}` : ''}</span>
+                                                                        <span className="block truncate text-[11px] text-text-secondary">{job.ownerName ? `${job.ownerName} · ` : ''}{jobOpen ? scheduleLabel(job.design?.schedule) : jobLine(job, scheduleLabel(job.design?.schedule))}</span>
                                                                     </span>
                                                                     {count ? <Pill tone="wait">{count} waiting</Pill> : null}
                                                                     {statePill(job)}
                                                                 </button>
-                                                                {jobOpen ? <JobPanel key={focus?.jobId === job.id ? focus.at : 0} job={job} focus={focus?.jobId === job.id ? focus.target : undefined} onChange={onChange} /> : null}
+                                                                {jobOpen ? <div className="px-3 pb-4 sm:px-6"><JobPanel embedded key={focus?.jobId === job.id ? focus.at : 0} job={job} focus={focus?.jobId === job.id ? focus.target : undefined} onChange={onChange} /></div> : null}
                                                             </li>
                                                         );
+                                                        });
+                                                        return history ? <li key="history"><details open={items.some(job => job.id === createdId || job.id === focus?.jobId)} className="border-t border-border"><summary className="cursor-pointer px-4 py-3 text-sm text-text-secondary">Completed & declined · {items.length}</summary><ul>{rows}</ul></details></li> : rows;
                                                     })}
                                                     {group.activity.map((item) => (
                                                         <li key={item.id}>
@@ -213,7 +204,6 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                                                         </li>
                                                     ))}
                                                 </ul>
-                                            ) : null}
                                         </li>
                                     );
                                 })}

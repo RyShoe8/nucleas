@@ -69,9 +69,7 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
 function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onViewRun: (run: JobRunView) => void }) {
     const d = job.design;
     const publishing = d?.skill === 'social_publish';
-    const [pinnedRun, setPinnedRun] = useState<string | undefined>();
-    const reviewRun = (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : job.runs.find(r => r.id === pinnedRun)) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
-    if (!pinnedRun && reviewRun) setPinnedRun(reviewRun.id);
+    const reviewRun = (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : undefined) ?? job.runs.find(r => r.status === 'running') ?? job.runs.find(r => r.status === 'needs_review') ?? job.runs[0];
     const refresh = () => { void fetchJob(job.id).then((fresh) => { if (fresh) onChange(fresh); }); };
     // A publishing job being set up keeps its own step-by-step flow: approve, trial posts, switch on.
     if (publishing && ['proposed', 'testing', 'designing'].includes(job.status)) return <PublishingJobBody job={job} onChange={onChange} />;
@@ -86,11 +84,10 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && ['running', 'failed'].includes(reviewRun.status) ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
             {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
-            {!focus && job.runs[0] && job.runs[0].id !== reviewRun?.id ? <button className="ui-button" onClick={() => setPinnedRun(job.runs[0].id)}>Open latest result</button> : null}
             {d?.skill === 'signature_outreach' ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={() => refresh()} /> : null}
             {d?.skill === 'casino_discovery' ? <CasinoDiscoveryPanel job={job} onChange={refresh} /> : null}
             {d?.skill === 'seo_brief' ? <SeoBriefEditor job={job} /> : null}
-            {d?.skill === 'marketing_plan' ? <MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} /> : null}
+
             {!waiting && !reviewRun && !['designing', 'needs_answers', 'proposed'].includes(job.status) ? (
                 <p className="text-sm text-text-secondary">Nothing is waiting for you.{job.status === 'active' && job.nextRunAt ? ` Next run ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
             ) : null}
@@ -259,7 +256,7 @@ function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (ru
     );
 }
 
-export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
+export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded = false }: { embedded?: boolean; job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
     const [section, setSection] = useState<WorkSection>('result');
     const [viewRunId, setViewRunId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -270,7 +267,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : focus;
     const needsPerson = queueFor(job).some(item => !resultFocus || item.target.kind === resultFocus.kind && item.target.id === resultFocus.id);
     useReviewPresence(job.id, section !== 'settings' && needsPerson);
-    const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (resultFocus?.kind === 'run' ? job.runs.find(r => r.id === resultFocus.id) : undefined) ?? job.runs.find(r => r.status === 'needs_review' || r.status === 'running') ?? job.runs[0];
+    const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (resultFocus?.kind === 'run' ? job.runs.find(r => r.id === resultFocus.id) : undefined) ?? job.runs.find(r => r.status === 'running') ?? job.runs.find(r => r.status === 'needs_review') ?? job.runs[0];
     const changed = (next: JobView) => {
         const decided = job.runs.find(r => r.status === 'needs_review' && next.runs.some(n => n.id === r.id && ['completed', 'rejected'].includes(n.status)));
         if (decided) {
@@ -307,15 +304,15 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun }: { job: J
     const schedule = job.design?.schedule;
     const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
-    return <WorkSurface title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
-        actions={<div className="flex flex-wrap items-center gap-2"><DismissAttention job={job} onChange={changed} />{job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
+    return <WorkSurface embedded={embedded} title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+        actions={<div className="flex flex-wrap items-center gap-2"><DismissAttention job={job} onChange={changed} />{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
             {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
         </div>}
-        evidence={<div className="space-y-5">{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
+        evidence={<div className="space-y-5">{job.design?.skill === 'marketing_plan' && <details><summary className="cursor-pointer font-medium">Saved company marketing plan</summary><p className="my-3 text-sm text-text-secondary">This is the company’s saved strategy, not the output of the run shown above. A new run only replaces it after its result is accepted.</p><MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} hideEmpty /></details>}{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
             {selectedRun && <><p className="text-sm text-text-secondary">{new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.status.replaceAll('_', ' ')}</p><Results job={job} run={selectedRun} view="evidence" />{viewRunId && <details><summary className="cursor-pointer">Result from this run</summary><div className="mt-4"><Results job={job} run={selectedRun} view="content" /></div></details>}</>}
             {selectedRun && <button className="ui-button" onClick={() => { setResultRunId(selectedRun.id); setSection('result'); }}>Open this result</button>}
             {selectedRun?.editHistory?.length ? <details><summary className="cursor-pointer">Draft versions · {selectedRun.editHistory.length} retained revisions</summary><div className="mt-4 space-y-4">{selectedRun.editHistory.map(h => <details key={h.revision}><summary className="cursor-pointer text-sm">Version {h.revision} · replaced {new Date(h.editedAt).toLocaleString()}</summary><div className="mt-3"><Results job={job} run={{ ...selectedRun, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality }} /></div></details>)}</div></details> : null}

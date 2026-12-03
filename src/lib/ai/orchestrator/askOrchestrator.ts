@@ -529,7 +529,7 @@ async function runAskOrchestratorUncapped(
       routing: { need: 'plan', level: input.level },
       viewer,
       projectId: input.projectId,
-      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question. End with one recommendation, tradeoffs, open decisions and proposed next steps. Do not claim work was assigned or approved. When the user asks for a plan, put the complete current plan under a "## Plan" heading.` : ''].filter(Boolean).join('\n\n'),
+      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question in the team array. Return ONLY the routing JSON schema, never the meeting plan or Markdown. The writer, not this routing step, will produce the human-readable plan. Treat requests for a "## Plan" heading as instructions for that later writer; include that requirement in outline. Do not claim work was assigned or approved.` : ''].filter(Boolean).join('\n\n'),
       user: [
         input.text,
         input.attachments ? `\n# Attached files (the writer receives them in full)\n${input.attachments.slice(0, 6000)}${input.attachments.length > 6000 ? '\n[…]' : ''}` : '',
@@ -557,10 +557,10 @@ async function runAskOrchestratorUncapped(
     return { turn, parsedPlan };
   };
 
-  const CORRECTION = 'Your previous reply was not a valid plan. Reply with ONLY the JSON object described above, no prose.';
+  const correctionFor = (attempt: Awaited<ReturnType<typeof planOnce>>) => 'Your previous reply was not valid routing JSON. Reply with ONLY the JSON object described above, no prose or Markdown. Validation errors: ' + (attempt.parsedPlan && !attempt.parsedPlan.success ? attempt.parsedPlan.error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || 'plan'}: ${issue.message}`).join('; ') : 'No usable JSON object was returned.');
   let attempt = await planOnce(planRoute.primary);
   // Correct the same model only when it answered badly; a failed call (unavailable, error) moves on.
-  if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(planRoute.primary, CORRECTION);
+  if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(planRoute.primary, correctionFor(attempt));
   if (!attempt.parsedPlan?.success) {
     // Re-read the models: a provider that just rejected its key is now benched. Pick again at this
     // level (another provider); if that is still the same model, go up a level (high: medium).
@@ -582,9 +582,9 @@ async function runAskOrchestratorUncapped(
     }
     if (!other) other = { ...planRoute, primary: null };
     if (other.primary && other.primary.model !== failed.model) {
-      attempt = await planOnce(other.primary, CORRECTION);
+      attempt = await planOnce(other.primary, correctionFor(attempt));
       // The replacement answered but not in the required shape: one correction, as for the first model.
-      if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(other.primary, CORRECTION);
+      if (!attempt.parsedPlan?.success && attempt.turn.role === 'assistant') attempt = await planOnce(other.primary, correctionFor(attempt));
     }
     if (!planRoute.primary) planRoute = { ...planRoute, primary: failed };
   }
@@ -593,9 +593,9 @@ async function runAskOrchestratorUncapped(
   if (attempt.parsedPlan?.success) {
     plan = attempt.parsedPlan.data;
   } else {
-    const recovered = recoverObviousCodeChange(input.text, input.context.companies, new Set(repos.keys()));
+    const recovered = input.meeting ? null : recoverObviousCodeChange(input.text, input.context.companies, new Set(repos.keys()));
     if (!recovered) {
-      return status(planTurn.role !== 'assistant' ? planTurn.text || 'Planning failed.' : 'The planner did not return a usable plan after retrying. Try again, or use Direct mode.');
+      return status(input.meeting ? 'The meeting could not start because its planning step failed. Retry the draft; nothing was assigned or changed.' : planTurn.role !== 'assistant' ? planTurn.text || 'Planning failed.' : 'The planner did not return a usable plan after retrying. Try again, or use Direct mode.');
     }
     plan = recovered;
     stages.push({ stage: 'plan', free: true, costMicros: 0, note: 'recovered obvious code change from the request and connected repository' });

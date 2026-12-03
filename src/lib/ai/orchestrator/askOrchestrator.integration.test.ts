@@ -158,6 +158,7 @@ describe('engine selection in Ask', () => {
     ];
     consult.mockResolvedValue(participants.map(p => ({ member: p.role, memberId: p.id, name: p.name, question: 'What next?', advice: p.specialty, model: 'test', costMicros: 0 })));
     const result = await runAskOrchestrator(admin, { text: 'Publish our campaign daily and change the homepage.', context, projectId: new Types.ObjectId(), history: [], level: 'low', meeting: { companyId: context.companies[0].id, participants } });
+    expect(chat.mock.calls.find(([input]) => stageOf(input) === 'plan')?.[0].systemPrompt).toContain('Return ONLY the routing JSON schema');
     expect(consult).toHaveBeenCalledOnce();
     expect(consult.mock.calls[0][2].map((a: { participant: unknown }) => a.participant)).toEqual(participants);
     expect(consult.mock.calls[0][4]).toMatchObject({ remember: false });
@@ -838,4 +839,12 @@ it('keeps Ads estimates, unknowns and market context in the writer fact sheet', 
   } } }]);
   expect(sheet).toContain('geo 2840'); expect(sheet).toContain('average monthly searches unknown');
   expect(sheet).toContain('top-of-page bids 0–3.5'); expect(sheet).toContain('not organic difficulty');
+});
+
+it('a failed meeting routing step explains retry without Direct mode or dispatch', async () => {
+  chat.mockImplementation(async () => reply('## Plan\nA prose plan instead of routing JSON.'));
+  const context = await resolvePortfolioContext(admin, { message: 'Frugal Gambler growth' });
+  const result = await runAskOrchestrator(admin, { text: 'Draft a marketing plan.', context, projectId: new Types.ObjectId(), history: [], level: 'low', meeting: { companyId: context.companies[0].id, participants: [] } });
+  expect(result.role).toBe('status'); expect(result.text).toContain('Retry the draft'); expect(result.text).not.toContain('Direct mode');
+  expect(result.stages.length).toBeGreaterThan(1); expect(propose).not.toHaveBeenCalled(); expect(createJob).not.toHaveBeenCalled();
 });
