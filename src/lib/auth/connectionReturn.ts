@@ -24,7 +24,7 @@ export function connectionReturnPath(value: string | undefined): string | null {
         const flow = url.searchParams.get('desktopFlow');
         if (flow && /^[a-f0-9]{32}$/.test(flow)) result.set('desktopFlow', flow);
         const provider = url.searchParams.get('provider');
-        if (provider && ['ga4', 'gsc', 'adsense', 'admanager'].includes(provider)) result.set('provider', provider);
+        if (provider && ['ga4', 'gsc', 'adsense', 'admanager', 'googleads'].includes(provider)) result.set('provider', provider);
         return `${url.pathname}?${result}`;
     } catch { return null; }
 }

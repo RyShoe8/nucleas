@@ -70,3 +70,9 @@ it('requests Ad Manager permission only when that connection is selected', () =>
   expect(new URL(buildGoogleIntegrationAuthUrl(options)).searchParams.get('scope')).not.toContain('/auth/admanager');
   expect(new URL(buildGoogleIntegrationAuthUrl({ ...options, adManager: true })).searchParams.get('scope')).toContain('/auth/admanager');
 });
+
+it('requests Google Ads only when explicitly connecting Ads', () => {
+  const options = { clientId: 'cid', redirectUri: 'https://nucleas.app/cb', state: 's' };
+  expect(new URL(buildGoogleIntegrationAuthUrl(options)).searchParams.get('scope')).not.toContain('/auth/adwords');
+  expect(new URL(buildGoogleIntegrationAuthUrl({ ...options, googleAds: true })).searchParams.get('scope')).toBe('email https://www.googleapis.com/auth/adwords');
+});

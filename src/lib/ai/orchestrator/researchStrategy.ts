@@ -1,3 +1,4 @@
+import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { z } from 'zod';
 import { coverageSchema, coverageBrief, CONTENT_STANDARD } from '@/lib/ai/research/contentQuality';
 
@@ -13,6 +14,7 @@ export const researchStrategy = z.object({
 export type ResearchStrategy = z.infer<typeof researchStrategy>;
 
 export const strategyInstructions = [
+  SEARCH_RESEARCH_GUIDANCE,
   'Choose a concrete research method. Return JSON with five string fields: source, rationale, discovery, verification, pivot. Classify the source in family: launch_platform, industry_directory, social_network, association, first_party, partner_network, public_index or other.',
   'Name a promising accessible source and explain why its population fits. Consider specialty directories, launch platforms, industry associations, public profiles or first-party indexes as appropriate. Use public search and page fetch; never assume authenticated access.',
   'Discovery is one narrowly scoped assignment: find candidate identities or sources with exact URLs. Screen broadly before spending effort. Verification is a separate assignment: open primary pages and check the rarest mandatory signal first.',

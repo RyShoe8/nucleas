@@ -5,7 +5,7 @@ import ArtifactHistory from './ArtifactHistory';
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';
 type MarketingPlanView = {
-    companyId: string; companyName: string; status: 'draft' | 'approved'; summary: string; audience: string; goals: string[]; positioning: string; messagingPillars: string[];
+    companyId: string; companyName: string; status: 'draft' | 'approved' | 'rejected'; summary: string; audience: string; goals: string[]; positioning: string; messagingPillars: string[];
     primaryTopics: string[]; competitors: string[]; excludedTopics: string[]; geographicTargets: string[]; priorityPages: { url: string; purpose: string; keywords: string[] }[]; seoStrategy: string;
     aiCitationStrategy: string; aiTargetQuestions: string[]; aiSourceTargets: string[]; socialStrategy: string; socialPlatforms: string[]; socialContentPillars: string[]; socialCadence: string; kpis: string[]; notes: string;
     revision: number; approvedAt: string | null;
@@ -45,6 +45,18 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
         setForm({ summary: plan.summary, audience: plan.audience, goals: plan.goals.join('\n'), positioning: plan.positioning, messagingPillars: plan.messagingPillars.join('\n'), primaryTopics: plan.primaryTopics.join('\n'), competitors: plan.competitors.join('\n'), excludedTopics: plan.excludedTopics.join('\n'), geographicTargets: plan.geographicTargets.join('\n'), priorityPages: JSON.stringify(plan.priorityPages, null, 2), seoStrategy: plan.seoStrategy, aiCitationStrategy: plan.aiCitationStrategy, aiTargetQuestions: plan.aiTargetQuestions.join('\n'), aiSourceTargets: plan.aiSourceTargets.join('\n'), socialStrategy: plan.socialStrategy, socialPlatforms: plan.socialPlatforms.join('\n'), socialContentPillars: plan.socialContentPillars.join('\n'), socialCadence: plan.socialCadence, kpis: plan.kpis.join('\n'), notes: plan.notes });
         setEditing(true);
     };
+    const reject = async () => {
+        setBusy(true); setError(null); setSaved(false);
+        try {
+            const res = await fetch(`/api/os/marketing-plans/${companyId}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'rejected' }) });
+            const body = await res.json();
+            if (!res.ok || !body.plan) throw new Error(body.error ?? 'Could not reject the plan.');
+            setPlan(body.plan); setEditing(false);
+            window.dispatchEvent(new Event('nucleas:marketing-plan-changed'));
+            window.dispatchEvent(new Event('nucleas:jobs-changed'));
+        } catch (err) { setError(err instanceof Error ? err.message : 'Could not reject the plan.'); }
+        finally { setBusy(false); }
+    };
     const save = async (status: 'draft' | 'approved') => {
         setBusy(true); setError(null); setSaved(false);
         const list = (key: string) => (form[key] ?? '').split('\n').map((value) => value.trim()).filter(Boolean);
@@ -69,7 +81,7 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
     const textarea = (key: string, label: string, rows = 3) => <label className="block space-y-1"><span className="text-xs font-medium">{label}</span><textarea value={form[key] ?? ''} onChange={(event) => setForm((value) => ({ ...value, [key]: event.target.value }))} rows={rows} className="ui-control w-full resize-y" /></label>;
     return <>
         {saved && <p role="status" className="text-sm text-primary">Marketing plan saved.</p>}
-        <div className="rounded border border-border p-3 flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium">Marketing Plan · {plan.companyName}</p><p className="text-[11px] text-text-secondary">{plan.status === 'approved' ? `Approved · revision ${plan.revision} · execution jobs use this strategy` : `Draft · revision ${plan.revision}`}</p></div><button type="button" className={PRIMARY} onClick={open}>{plan.status === 'approved' ? 'View or edit plan' : 'Edit and approve'}</button></div>
+        <div className="rounded border border-border p-3 flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium">Marketing Plan · {plan.companyName}</p><p className="text-[11px] text-text-secondary">{plan.status === 'approved' ? `Approved · revision ${plan.revision} · execution jobs use this strategy` : `${plan.status === 'rejected' ? 'Rejected' : 'Draft'} · revision ${plan.revision}`}</p></div><button type="button" className={PRIMARY} onClick={open}>{plan.status !== 'draft' ? 'View or edit plan' : 'Edit and approve'}</button></div>
         <div className="rounded border border-border p-3 space-y-3 text-sm">
             <p className="whitespace-pre-wrap">{plan.summary}</p>
             <details><summary className="cursor-pointer font-medium">Read full marketing plan</summary><div className="mt-3 space-y-4">
@@ -90,8 +102,9 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
         <Modal isOpen={editing} onClose={() => { if (!busy) setEditing(false); }} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme" footer={<div className="space-y-2">
             {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
             <div className="flex flex-wrap gap-2">
-                <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save(plan.status)}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
+                <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save(plan.status === 'approved' ? 'approved' : 'draft')}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
                 {plan.status === 'draft' && <button type="button" className={BUTTON} disabled={busy} onClick={() => void save('approved')}>Approve plan</button>}
+                {plan.status === 'draft' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => void reject()}>Reject plan</button>}
                 <button type="button" className={BUTTON} disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
             </div>
         </div>}>

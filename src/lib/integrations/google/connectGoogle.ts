@@ -74,6 +74,7 @@ export function matchGscSite(domain: string, sites: GscSite[]): GscSite | undefi
 
 export interface GoogleConnectSummary {
   accountEmail: string;
+  googleAds?: { granted: boolean };
   analytics: { granted: boolean; connected: string[]; unmatched: string[] };
   searchConsole: { granted: boolean; connected: string[]; unmatched: string[] };
   adsense: { granted: boolean; connected: string[]; error?: string };
@@ -118,8 +119,9 @@ export async function completeGoogleConnection(
   const analyticsGranted = granted.has('https://www.googleapis.com/auth/analytics.readonly');
   const searchGranted = granted.has('https://www.googleapis.com/auth/webmasters.readonly');
   const adsenseGranted = granted.has('https://www.googleapis.com/auth/adsense.readonly');
+  const googleAdsGranted = granted.has('https://www.googleapis.com/auth/adwords');
   const admanagerGranted = granted.has('https://www.googleapis.com/auth/admanager');
-  if (!analyticsGranted && !searchGranted && !adsenseGranted && !admanagerGranted) {
+  if (!analyticsGranted && !searchGranted && !adsenseGranted && !admanagerGranted && !googleAdsGranted) {
     return { ok: false, error: 'No supported Google integration access was granted.' };
   }
 
@@ -152,6 +154,7 @@ export async function completeGoogleConnection(
   const companies = await listCompanyProfiles({ ...viewer, role: 'Administrator' });
   const summary: GoogleConnectSummary = {
     accountEmail,
+    googleAds: { granted: googleAdsGranted },
     analytics: { granted: analyticsGranted, connected: [], unmatched: [] },
     searchConsole: { granted: searchGranted, connected: [], unmatched: [] },
     adsense: { granted: adsenseGranted, connected: [] },

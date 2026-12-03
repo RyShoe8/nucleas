@@ -347,6 +347,16 @@ describe('designing', () => {
     expect(created).toMatchObject({ ok: true, job: { companyId, projectId: null, status: 'proposed', design: { skill: 'marketing_plan', title: 'Marketing plan · Playbound.club' } } });
   });
 
+  it('rejects a saved draft without creating work or requiring editable fields', async () => {
+    await updateMarketingPlan(admin, companyId, { status: 'draft', summary: 'Draft offering', audience: 'Audience' });
+    expect(await updateMarketingPlan(admin, companyId, { status: 'rejected', proposeWork: true })).toMatchObject({ ok: true, plan: { status: 'rejected', summary: 'Draft offering', revision: 2 } });
+    expect(await Job.countDocuments({ companyId })).toBe(0);
+    expect(await MarketingPlan.countDocuments({ companyId, status: 'draft' })).toBe(0);
+    expect(await updateMarketingPlan(admin, companyId, { status: 'rejected' })).toMatchObject({ ok: false, status: 400 });
+    await updateMarketingPlan(admin, companyId, { status: 'approved', summary: 'Approved offering', audience: 'Audience' });
+    expect(await updateMarketingPlan(admin, companyId, { status: 'rejected' })).toMatchObject({ ok: false, status: 400 });
+  });
+
   it('saves approved strategy without creating work or reviving deleted jobs', async () => {
     const original = await updateMarketingPlan(admin, companyId, { status: 'approved', summary: 'Original offering', audience: 'Our audience' });
     expect(original.ok).toBe(true);

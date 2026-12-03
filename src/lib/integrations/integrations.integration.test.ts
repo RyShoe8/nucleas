@@ -453,3 +453,35 @@ describe('Ad Manager at Google sign-in', () => {
     expect(await ExternalResource.countDocuments({ provider: 'admanager' })).toBe(0);
   });
 });
+
+it('pins a Google Ads customer per company, validates access, and keeps shared pins separate', async () => {
+  const { pinResource } = await import('./resourcePicker');
+  const { sealSecret } = await import('@/lib/security/secretBox');
+  vi.stubEnv('GOOGLE_CLIENT_ID', 'test'); vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test');
+  const secret = await IntegrationSecret.create({ organizationId: orgId, provider: 'google', sealed: sealSecret('integration:google', 'refresh'), hint: 'test account' });
+  const fetchImpl = vi.fn(async (url: string) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (url.endsWith('listAccessibleCustomers')) return new Response(JSON.stringify({ resourceNames: ['customers/1234567890'] }));
+    return new Response(JSON.stringify({ results: [{ customerClient: { id: '9876543210', status: 'ENABLED', descriptiveName: 'Ads account' } }] }));
+  });
+  const input = { secretId: String(secret._id), externalId: '1234567890/9876543210' };
+  expect(await pinResource(member, ownedId, 'googleads', input, fetchImpl)).toMatchObject({ ok: false, status: 403 });
+  expect(await pinResource(admin, ownedId, 'googleads', { ...input, externalId: '1234567890/1111111111' }, fetchImpl)).toMatchObject({ ok: false, status: 400 });
+  expect(await pinResource(admin, ownedId, 'googleads', input, fetchImpl)).toMatchObject({ ok: true });
+  expect(await pinResource(admin, clientId, 'googleads', input, fetchImpl)).toMatchObject({ ok: true });
+  expect(await ExternalResource.countDocuments({ provider: 'googleads' })).toBe(2);
+  expect(await IntegrationConnection.countDocuments({ provider: 'googleads', status: 'connected' })).toBe(2);
+});
+
+it('accepts an Ads-only Google grant without requiring Analytics or Search Console', async () => {
+  const { completeGoogleConnection } = await import('./google/connectGoogle');
+  vi.stubEnv('GOOGLE_CLIENT_ID', 'test'); vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test');
+  const fetchImpl = vi.fn(async (url: string) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token', refresh_token: 'refresh', scope: 'email https://www.googleapis.com/auth/adwords' }));
+    if (url.includes('userinfo')) return new Response(JSON.stringify({ email: 'ads@example.com' }));
+    throw new Error('Ads-only authorization must not fetch analytics properties');
+  });
+  expect(await completeGoogleConnection(admin, { code: 'test', redirectUri: 'https://nucleas.app/api/os/integrations/google/callback' }, fetchImpl)).toMatchObject({ ok: true, summary: { googleAds: { granted: true } } });
+  expect(await IntegrationSecret.countDocuments({ provider: 'google' })).toBe(1);
+  expect(await ExternalResource.countDocuments({ provider: 'googleads' })).toBe(0);
+});

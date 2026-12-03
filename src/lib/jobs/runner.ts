@@ -1,3 +1,4 @@
+import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withWorkBudget, WorkBudgetUnavailable } from '@/lib/work/budgets';
 import { agreementRequirements, workAgreementSchema } from '@/lib/work/agreements';
 import { CONTENT_STANDARD, coverageBrief, defaultCoverage, evaluateQuality, inDepthWork, qualityReviewPrompt, sourcePassages, type ContentQuality, type CoverageItem } from '@/lib/ai/research/contentQuality';
@@ -105,6 +106,7 @@ export function runnerPrompt(design: JobDesign, today: string): string {
     `# Produce ${design.recordsPerRun} record(s) with these fields`,
     ...design.fields.map((f) => `- ${f.key} (${f.type}${f.required ? ', required' : ''}): ${f.label}${f.description ? ` — ${f.description}` : ''}`),
     '',
+    SEARCH_RESEARCH_GUIDANCE,
     '# Sources',
     design.sourcePolicy,
     'Every record lists at most 20 distinct source URLs, ordered by relevance. Never invent values: leave a field empty and say why in gaps instead.',

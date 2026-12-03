@@ -1,3 +1,4 @@
+import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
 import { CONTENT_STANDARD, coverageSchema, coverageBrief, evaluateQuality, qualityReviewPrompt, sourcePassages, type ContentQuality } from '@/lib/ai/research/contentQuality';
 import { numericClaimWarnings, numericTokens } from '@/lib/ai/research/numericClaims';
@@ -253,6 +254,13 @@ function seoFacts(company: string, tool: string, result: Record<string, unknown>
       ...rows(output.decliningPages, (r) => `${String(r.page)} · ${String(r.previousClicks)} → ${String(r.clicks)} clicks (${String(r.changePct)}%)`),
     ];
   }
+  if (tool === 'search_keywords_ideas' && output && Array.isArray(output.ideas)) {
+    return [
+      `${company}: Google Ads keyword estimates, fetched ${String(output.fetchedAt)}, geo ${String(output.geoTargetId)}, language ${String(output.languageId)}, currency ${String(output.currency)}. ${String(output.caveat)}`,
+      ...output.ideas.map((r: Record<string, unknown>) => `${String(r.keyword)}: average monthly searches ${r.averageMonthlySearches ?? 'unknown'}; advertiser competition ${r.advertiserCompetition ?? 'unknown'}; top-of-page bids ${r.lowTopOfPageBid ?? 'unknown'}–${r.highTopOfPageBid ?? 'unknown'}; monthly history ${JSON.stringify(r.monthlySearches)}`),
+      ...(output.hasMore ? ['This is a limited sample; additional ideas exist.'] : []),
+    ];
+  }
   if (tool === 'search_results_read' && output && Array.isArray(output.organic)) {
     return [
       `Google results for "${String(output.query)}" (${String(output.country)}${output.location ? `, ${String(output.location)}` : ''}): ${output.companyPosition ? `${company} ranks #${String(output.companyPosition)} (${String(output.companyUrl)})` : `${company} is not in the top 10`}.`,
@@ -343,6 +351,7 @@ function plannerPrompt(context: PortfolioContext, toolCatalog: string, today: st
     `- qualifies: for any list or search, ${WHAT_COUNTS_GUIDANCE}`,
     '- compareSiteSize: true when the user wants websites sorted or compared by how big or popular they are. Nucleas looks that up itself.',
     `- fetch: at most ${MAX_FETCH_JOBS} jobs, only for company data. Prefer company_metrics. Only request tools listed for that company. Put a tool's own arguments (listed after "Args:") in args, e.g. {"company":"<name>","tool":"search_results_read","args":{"query":"best slot apps","outlineTop":3}}.`,
+    SEARCH_RESEARCH_GUIDANCE,
     '- SEO data, cheapest first: keyword_ideas (free) for discovery and long-tail ideas from a seed; search_opportunities_read (free, the company\'s own Search Console) for what to improve, striking-distance queries, competing pages and declining pages; page_outline (free) for one page\'s structure; search_results_read (paid: one credit per phrase) only for a few shortlisted phrases, at most 3 per answer, with outlineTop 3 when the user wants a content brief or to know what ranks. keyword_ideas and page_outline need no company: set company to the company the question is about, or "general". Autocomplete has no search volumes; never invent volumes.',
     `- actions: only when the user explicitly asks for a change; at most ${MAX_ACTIONS}.`,
     '- A job is a draft of the shared Give work agreement, not permission to start. Include mode once/repeating/ongoing, the owner role, and a concrete standard when supported by the request. Ongoing means improving a bounded collection until a measurable quality standard is met. Include a structured schedule only when the user specifies timing; do not invent a timezone or time. The user confirms missing details in Give work.',

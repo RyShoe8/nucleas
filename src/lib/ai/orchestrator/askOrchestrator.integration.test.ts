@@ -830,3 +830,12 @@ describe('jobs from Ask', () => {
     expect(chat).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps Ads estimates, unknowns and market context in the writer fact sheet', () => {
+  const sheet = factSheet([{ company: 'Tailnote', tool: 'search_keywords_ideas', result: { ok: true, output: {
+    fetchedAt: '2026-12-02', geoTargetId: '2840', languageId: '1000', currency: 'USD', caveat: 'Advertiser competition, not organic difficulty.',
+    ideas: [{ keyword: 'email signature', averageMonthlySearches: null, advertiserCompetition: 'HIGH', lowTopOfPageBid: 0, highTopOfPageBid: 3.5, monthlySearches: [] }],
+  } } }]);
+  expect(sheet).toContain('geo 2840'); expect(sheet).toContain('average monthly searches unknown');
+  expect(sheet).toContain('top-of-page bids 0–3.5'); expect(sheet).toContain('not organic difficulty');
+});

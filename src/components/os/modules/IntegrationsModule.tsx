@@ -12,7 +12,7 @@ import CodeRepositories from './CodeRepositories';
 import AdminAccount from './AdminAccount';
 import ServiceDataPanel from './ServiceDataPanel';
 
-const PINNABLE_PROVIDERS: Record<string, string> = { ga4: 'Choose property', gsc: 'Choose site', ahrefs: 'Choose project', adsense: 'Choose site', admanager: 'Choose network' };
+const PINNABLE_PROVIDERS: Record<string, string> = { googleads: 'Choose Ads account', ga4: 'Choose property', gsc: 'Choose site', ahrefs: 'Choose project', adsense: 'Choose site', admanager: 'Choose network' };
 
 const STATUS_STYLE: Record<string, string> = {
     connected: 'text-emerald-400 border-emerald-400/40',
@@ -472,7 +472,7 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
                 />
             ) : null}
             {c.provider === 'admanager' && c.status === 'connected' ? <AdManagerWebsites companyId={companyId} websites={websites} connection={c} canManage={auth.isManagerOrAdmin} onSaved={onChanged} /> : null}
-            {(editing || c.provider === 'admanager') && c.keyGuidance ? <p className="mt-1 ml-[5.5rem] text-[11px] text-text-secondary">{c.keyGuidance}</p> : null}
+            {(editing || c.provider === 'admanager' || c.provider === 'googleads') && c.keyGuidance ? <p className="mt-1 ml-[5.5rem] text-[11px] text-text-secondary">{c.keyGuidance}</p> : null}
             {message ? <p className="mt-1 ml-[5.5rem] text-[11px] text-red-400">{message}</p> : null}
         </li>
     );
