@@ -1,4 +1,5 @@
 'use client';
+import { hasReviewableVoice } from '@/lib/brandVoice/readiness';
 
 import { useEffect, useState } from 'react';
 import type { JobView } from './JobPrimitives';
@@ -44,7 +45,7 @@ export default function BrandVoicePanel({ companyId, onCreated }: { companyId: s
         if (!created.ok || !result.job) throw new Error(result.error || 'Could not create Voice job.');
         onCreated(result.job);
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
-      } else setMessage('Voice approved. Your team will use it for content and social drafts.');
+      } else setMessage(status === 'approved' ? 'Voice approved. Your team will use it for content and social drafts.' : 'Voice draft saved.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Voice request failed.'); }
     finally { setBusy(false); }
   }
@@ -61,7 +62,8 @@ export default function BrandVoicePanel({ companyId, onCreated }: { companyId: s
     {message ? <p role="status" className="text-xs text-emerald-400">{message}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} className="ui-button-primary" onClick={() => void save(voice.status, true)}>{busy ? 'Saving…' : 'Generate Voice'}</button>
-      <button type="button" disabled={busy || voice.persona.trim().length < 40} className="ui-button" onClick={() => void save('approved')}>Approve Voice</button>
+      <button type="button" disabled={busy} className="ui-button" onClick={() => void save(voice.status)}>Save changes</button>
+      <button type="button" disabled={busy || !hasReviewableVoice(voice.persona)} className="ui-button" onClick={() => void save('approved')}>Approve Voice</button>
     </div>
   </div>;
 }

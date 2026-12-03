@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { DIGEST_LABELS, DIGEST_MINUTES, type AttentionItem, type DigestMinutes } from '@/lib/attention/types';
+import { ATTENTION_CHANGE_EVENTS, DIGEST_LABELS, DIGEST_MINUTES, type AttentionItem, type DigestMinutes } from '@/lib/attention/types';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 /** changedAt: when work was last changed here, keyed job:<id> or responsibility:<id>. Its items hide at once until a list
  *  fetched after that change says whether they still need you; the server list can take a few seconds to rebuild. */
@@ -12,13 +12,13 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
     try { const response = await fetch('/api/os/attention', { signal }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setFetchedAt(started); setLoaded(true); setInterval(data.intervalMinutes); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
   }, []);
   useEffect(() => {
-    const c = new AbortController();
-    const refresh = () => { void load(c.signal); };
+    let c: AbortController;
+    const refresh = () => { c?.abort(); c = new AbortController(); void load(c.signal); };
     refresh();
     const stop = visibleInterval(refresh, 60_000);
-    window.addEventListener('nucleas:jobs-changed', refresh);
+    ATTENTION_CHANGE_EVENTS.forEach(event => window.addEventListener(event, refresh));
     window.addEventListener('focus', refresh);
-    return () => { stop(); c.abort(); window.removeEventListener('nucleas:jobs-changed', refresh); window.removeEventListener('focus', refresh); };
+    return () => { stop(); c.abort(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); };
   }, [load]);
   const pending=(i:AttentionItem)=>[i.payload.jobId&&`job:${i.payload.jobId}`,i.payload.responsibilityId&&`responsibility:${i.payload.responsibilityId}`].some(k=>k&&(changedAt[k]??0)>fetchedAt);
   const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&(!role||i.payload.role===role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));

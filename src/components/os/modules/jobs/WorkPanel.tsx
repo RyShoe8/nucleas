@@ -80,10 +80,11 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
         <div className="space-y-4">
             {job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
-            {job.status === 'proposed' && d ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
+            {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && ['running', 'failed'].includes(reviewRun.status) ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
             {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
+            {job.status === 'proposed' && reviewRun && !['running', 'needs_review'].includes(reviewRun.status) && job.canManage ? <Approve job={job} onChange={onChange} recovery /> : null}
             {d?.skill === 'signature_outreach' ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={() => refresh()} /> : null}
             {d?.skill === 'casino_discovery' ? <CasinoDiscoveryPanel job={job} onChange={refresh} /> : null}
             {d?.skill === 'seo_brief' ? <SeoBriefEditor job={job} /> : null}
@@ -144,6 +145,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
     };
     return (
         <div className="space-y-3">
+            {d && <details><summary className="cursor-pointer text-sm font-medium">Full work brief</summary><DesignSummary job={job} /></details>}
             {view?.source.type !== 'video' && <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />}
             {d?.skill === 'link_building' ? <SubmissionContactEditor job={job} onChange={onChange} /> : null}
             <div className="rounded-lg border border-border px-3">

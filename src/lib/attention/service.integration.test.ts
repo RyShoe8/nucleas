@@ -1,3 +1,4 @@
+import { BrandVoice } from '@/lib/models/BrandVoice';
 import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server-core';
@@ -230,4 +231,23 @@ it('can dismiss a proposal before its first run and resurfaces it on the first r
  await setJobAttention(owner,String(job._id),'not-run');expect(await attentionFor(owner)).toEqual([]);
  await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
  expect((await attentionFor(owner)).length).toBeGreaterThan(0);
+});
+
+it('does not ask for Voice approval when only writing samples were saved before a failed generation', async () => {
+  const job = await createJob({ status: 'proposed', design: { title: 'Voice', skill: 'brand_voice' } });
+  await BrandVoice.create({ organizationId: org, companyId: company, persona: '   ', examples: 'Our writing sample', status: 'draft', revision: 1, updatedByUserId: org });
+  await JobRun.create({ organizationId: org, companyId: company, jobId: job._id, status: 'failed', dryRun: true, startedAt: new Date() });
+  const items = await attentionFor(owner);
+  expect(items).toHaveLength(1); expect(items[0].payload.jobId).toBe(String(job._id));
+  expect(items[0].detail).toContain('Generation failed');
+  await BrandVoice.updateOne({ companyId: company }, { $set: { persona: 'Write clear, practical advice for homeowners with an approachable and knowledgeable tone.' } });
+  const distinct = await attentionFor(owner);
+  expect(distinct).toHaveLength(2); // A real saved draft and an independent failed attempt both remain actionable.
+});
+it('a concrete run review replaces the generic proposed-work notice, while separate reviews remain', async () => {
+  const job = await createJob({ status: 'proposed' });
+  await JobRun.create({ organizationId: org, companyId: company, jobId: job._id, status: 'needs_review', dryRun: true, startedAt: new Date() });
+  const items = await attentionFor(owner); expect(items).toHaveLength(1); expect(items[0].id).toMatch(/^run:/);
+  await JobRun.updateMany({ jobId: job._id }, { $set: { status: 'running' } });
+  expect(await attentionFor(owner)).toEqual([]);
 });

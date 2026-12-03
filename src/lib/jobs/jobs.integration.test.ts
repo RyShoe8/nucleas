@@ -318,6 +318,7 @@ describe('designing', () => {
       output: { records: [{ values: { brand_profile: { positioning: { primary: 'Game discovery with practical advice.' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Open with the game and a concrete reason to play.'] } }, sources: ['https://playbound.club/'] }], summary: 'Brand persona', gaps: [] },
     });
     expect(await decideRun(admin, created.job.id, String(run._id), 'accept')).toMatchObject({ ok: true });
+    expect(await Job.findById(created.job.id).lean()).toMatchObject({ status: 'done' });
     const voice = await getBrandVoice(admin, companyId);
     expect(voice).toMatchObject({ status: 'draft', revision: 1 });
     expect(voice?.persona).toContain('Fellow players');

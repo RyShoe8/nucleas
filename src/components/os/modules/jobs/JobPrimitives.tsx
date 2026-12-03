@@ -398,9 +398,9 @@ export function DesignSummary({ job }: { job: JobView }) {
     );
 }
 
-export function Approve({ job, onChange }: { job: JobView; onChange: (j: JobView) => void }) {
+export function Approve({ job, onChange, recovery = false }: { job: JobView; onChange: (j: JobView) => void; recovery?: boolean }) {
     const manual = manualArtifact(job.design?.skill);
-    const [completion, setCompletion] = useState<'review' | 'automatic'>(job.design?.recommendedCompletion ?? 'review');
+    const [completion, setCompletion] = useState<'review' | 'automatic'>((recovery ? job.completion : job.design?.recommendedCompletion) ?? 'review');
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const retrying = job.runs.some((run) => run.dryRun && run.status === 'failed');
@@ -417,8 +417,8 @@ export function Approve({ job, onChange }: { job: JobView; onChange: (j: JobView
     };
     return (
         <div className="space-y-2 rounded border border-border p-2">
-            <p className="text-xs font-medium">{manual ? 'One-time generation' : 'When a run finishes'}</p>
-            {manual ? <p className="text-xs text-text-secondary">Runs only when you request it. Review the draft before accepting it. Generate an update later to compare versions; it will never repeat automatically.</p> : (['review', 'automatic'] as const).map((c) => (
+            {!recovery && <p className="text-xs font-medium">{manual ? 'One-time generation' : 'When a run finishes'}</p>}
+            {!recovery && (manual ? <p className="text-xs text-text-secondary">Runs only when you request it. Review the draft before accepting it. Generate an update later to compare versions; it will never repeat automatically.</p> : (['review', 'automatic'] as const).map((c) => (
                 <label key={c} className="flex items-start gap-2 text-xs cursor-pointer">
                     <input type="radio" name={`${job.id}-completion`} checked={completion === c} onChange={() => setCompletion(c)} className="mt-0.5" />
                     <span>
@@ -429,8 +429,8 @@ export function Approve({ job, onChange }: { job: JobView; onChange: (j: JobView
                         </span>
                     </span>
                 </label>
-            ))}
-            <p className="text-xs text-text-secondary">Spending is limited by your organization&rsquo;s monthly budget and the cap on any single piece of work, both set in AI budgets. The cost is shown with each result.</p>
+            )))}
+            {!recovery && <p className="text-xs text-text-secondary">Spending is limited by your organization&rsquo;s monthly budget and the cap on any single piece of work, both set in AI budgets. The cost is shown with each result.</p>}
             {error ? <p className="text-xs text-red-400">{error}</p> : null}
             <div className="flex gap-2">
                 <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void act({ action: 'approve', completion: manual ? 'review' : completion }, 'approve')}>
@@ -445,7 +445,7 @@ export function Approve({ job, onChange }: { job: JobView; onChange: (j: JobView
                     Reject
                 </button>
             </div>
-            <p className="text-[11px] text-text-secondary">{manual ? 'Generate once, review, then save the new version. Nothing is scheduled.' : 'A dry run does the work once without delivering anything, so you can check a sample first.'}</p>
+            {!recovery && <p className="text-[11px] text-text-secondary">{manual ? 'Generate once, review, then save the new version. Nothing is scheduled.' : 'A dry run does the work once without delivering anything, so you can check a sample first.'}</p>}
         </div>
     );
 }

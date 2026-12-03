@@ -629,7 +629,15 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
     const profile = await getCompanyProfile(viewer, String(found.job.companyId));
     if (profile) await saveGeneratedMarketingPlan({ organizationId: found.job.organizationId, companyId: found.job.companyId, userId: viewer.userId, companyName: profile.name, output: run.output });
   }
-  if (run.dryRun) {
+  const acceptedArtifact = decision === 'accept' && design.success && manualArtifact(design.data.skill);
+  const newest = acceptedArtifact ? await JobRun.findOne({ jobId: found.job._id }).sort({ createdAt: -1, _id: -1 }).select('_id').lean() : null;
+  if (acceptedArtifact && String(newest?._id) === String(run._id)) {
+    // Saving a one-off artifact completes generation; approving the saved artifact is the next distinct decision.
+    await Job.updateOne({ _id: found.job._id, status: { $in: ['proposed', 'testing', 'ready', 'active', 'failed'] } }, {
+      $set: { status: 'done', completedAt: new Date() }, $unset: { nextRunAt: '', error: '' },
+      $push: { events: event(viewer, 'run_accepted', note) },
+    });
+  } else if (run.dryRun) {
     // The sample was right: the job is ready. A one-off job whose results stay in Nucleas is done.
     const once = design.success && design.data.schedule.kind === 'once';
     const deliverable = design.success && deliveryRunnable(design.data);
