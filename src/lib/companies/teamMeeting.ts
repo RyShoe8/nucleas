@@ -1,8 +1,11 @@
 import { z } from 'zod';
-import type { TeamRole } from './teamRoles';
+import { TEAM_ROLES, type TeamRole } from './teamRoles';
+
+/** One seat per team role. Each participant is one parallel model call per round, so cost grows with the invite list. */
+export const MAX_MEETING_PARTICIPANTS = TEAM_ROLES.length;
 
 export const meetingRequestSchema = z.object({
-  participants: z.array(z.string().regex(/^[a-f\d]{24}$/i)).min(1).max(3)
+  participants: z.array(z.string().regex(/^[a-f\d]{24}$/i)).min(1).max(MAX_MEETING_PARTICIPANTS)
     .refine(ids => new Set(ids).size === ids.length, 'Choose each employee only once.'),
 });
 export type MeetingRequest = z.infer<typeof meetingRequestSchema>;

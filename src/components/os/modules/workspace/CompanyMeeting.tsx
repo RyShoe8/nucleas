@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
 import { TEAM } from '@/lib/companies/teamRoles';
+import { MAX_MEETING_PARTICIPANTS } from '@/lib/companies/teamMeeting';
 import TeamAnswer, { askTeam, type TeamQuestion } from '../TeamAnswer';
 import type { Specialist } from './SpecialistEditor';
 
@@ -27,7 +28,7 @@ export default function CompanyMeeting({ companyId, companyName, members, canMan
         <button className="ui-button" onClick={onBack}>← Team</button>
         <header><h2 className="text-lg font-semibold">Plan with {companyName}’s team</h2><p className="mt-1 text-sm text-text-secondary">Choose up to three employees, discuss a decision, then prepare work from the recommendation.</p></header>
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); void discuss(); }}>
-            <fieldset disabled={busy} className="min-w-0"><legend className="mb-2 text-sm font-medium">Participants · {invited.length}/3</legend><div className="grid gap-2 sm:grid-cols-2">{members.filter(m => m.id).map(m => <label key={m.id} className="flex items-center gap-3 rounded-xl border border-border p-3 text-sm cursor-pointer"><input type="checkbox" checked={invited.includes(m.id!)} disabled={!invited.includes(m.id!) && invited.length >= 3} onChange={e => setParticipants(e.target.checked ? [...invited, m.id!] : invited.filter(id => id !== m.id))} /><span className="min-w-0"><strong className="block break-words">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span></label>)}</div></fieldset>
+            <fieldset disabled={busy} className="min-w-0"><legend className="mb-2 text-sm font-medium">Participants · {invited.length}/{MAX_MEETING_PARTICIPANTS}</legend><div className="grid gap-2 sm:grid-cols-2">{members.filter(m => m.id).map(m => <label key={m.id} className="flex items-center gap-3 rounded-xl border border-border p-3 text-sm cursor-pointer"><input type="checkbox" checked={invited.includes(m.id!)} disabled={!invited.includes(m.id!) && invited.length >= MAX_MEETING_PARTICIPANTS} onChange={e => setParticipants(e.target.checked ? [...invited, m.id!] : invited.filter(id => id !== m.id))} /><span className="min-w-0"><strong className="block break-words">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span></label>)}</div></fieldset>
             <label className="block text-sm font-medium">What should we decide?<textarea ref={textarea} className="ui-control block w-full mt-2 min-h-24" required maxLength={6000} disabled={busy} value={agenda} onChange={e => setAgenda(e.target.value)} placeholder="How should we grow our audience while keeping costs reasonable?" /></label>
             <button className="ui-button-primary" disabled={busy || !invited.length || !agenda.trim()}>{busy ? 'Meeting in progress…' : questions.length ? 'Continue discussion' : 'Start discussion'}</button>
             <p className="text-xs text-text-secondary">Private to you; saved in your Ask history. Work starts only after you review and confirm it.</p>
