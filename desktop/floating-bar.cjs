@@ -77,13 +77,19 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
         case 'restore': if (!restoreWindow(windows, value)) throw Error('This window has already closed.'); return;
         case 'close': { const target = windows.get(value); if (target && !target.isDestroyed() && target.isMinimized()) target.close(); return; }
         case 'tools': {
-          const point = screen.getCursorScreenPoint();
+          const bounds = win.getContentBounds();
+          const cursor = screen.getCursorScreenPoint();
+          const point = value && Number.isFinite(value.x) && Number.isFinite(value.y)
+            ? value : { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+          // Keep the anchor local even with malformed/stale IPC, scrolling, or a display change.
+          const x = Math.round(Math.max(0, Math.min(point.x, bounds.width)));
+          const y = Math.round(Math.max(0, Math.min(point.y, bounds.height)));
           Menu.buildFromTemplate([
             { label: 'Screenshot', click: () => openTool('screenshot') },
             { label: recording() ? 'Recording · open controls' : 'Record screen', click: () => openTool('recording') },
             { label: 'Recent captures', click: () => openTool('recent') }, { type: 'separator' },
             ...tools.map(tool => ({ label: tool.title, click: () => openCreativeTool(tool.moduleId, tool.payload) })),
-          ]).popup({ window: win, x: point.x, y: point.y }); return;
+          ]).popup({ window: win, x, y }); return;
         }
         default: throw Error('Unknown bar action.');
       }

@@ -23,6 +23,21 @@ app.whenReady().then(async () => {
     assert.equal(actions.at(-1), 'voice');
     mouse('mouseDown'); await new Promise(resolve => setTimeout(resolve, 850)); mouse('mouseUp'); await new Promise(resolve => setTimeout(resolve, 100));
     assert.deepEqual(actions.slice(-2), ['voice', 'wake']);
+    // Office minimized immediately after startup must appear as a restorable bubble.
+    const office = new BrowserWindow({ width: 400, height: 300, show: false, title: 'Office', webPreferences: { sandbox: true } });
+    windows.set('office:{}', office);
+    for (const event of ['minimize', 'restore', 'show', 'hide']) office.on(event, () => bar.broadcast());
+    await office.loadURL('data:text/html,<title>Office</title>');
+    office.show();
+    const minimized = new Promise(resolve => office.once('minimize', resolve)); office.minimize(); await minimized;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(win.isVisible(), true);
+    assert.equal(await win.webContents.executeJavaScript("document.querySelector('#minimized button')?.getAttribute('aria-label')"), 'Office');
+    await win.webContents.executeJavaScript("document.querySelector('#minimized button').click()");
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(office.isMinimized(), false);
+    assert.equal(await win.webContents.executeJavaScript("document.querySelectorAll('#minimized button').length"), 0);
+    windows.delete('office:{}'); office.destroy(); bar.broadcast();
     const out = path.join(__dirname, '../release'); fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'floating-preview.png'), (await win.webContents.capturePage()).toPNG());
     console.log(JSON.stringify({ passed: true, measurement, actions }));

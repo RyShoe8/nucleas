@@ -13,7 +13,12 @@ function wire(button, left, right) {
 }
 wire(document.querySelector('#attention'), () => call('attention'));
 wire(document.querySelector('#office'), () => call('office'));
-wire(document.querySelector('#comms'), () => call('comms'), () => call('tools'));
+const comms = document.querySelector('#comms');
+wire(comms, () => call('comms'), () => {
+  const rect = comms.getBoundingClientRect();
+  // Menu.popup uses window-content coordinates, not desktop/screen coordinates.
+  call('tools', { x: Math.round(rect.left), y: Math.round(rect.bottom + 4) });
+});
 const ask = document.querySelector('#ask');
 wire(ask, () => call('ask'));
 ask.addEventListener('pointerdown', event => {

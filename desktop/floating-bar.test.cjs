@@ -18,7 +18,7 @@ test('layout fits narrow screens, negative-coordinate monitors and arbitrarily m
   assert.notEqual(displayKey(displays), displayKey([{ ...displays[0], scaleFactor: 2 }, displays[1]]));
 });
 function fixture() {
-  const handlers = new Map(), created = [], actions = [], preferences = {};
+  const handlers = new Map(), created = [], actions = [], menus = [], preferences = {};
   let pointer = { x: 100, y: 100 }, attention = { count: 2, userId: 'ryan', ids: ['work:42'] };
   const screen = new EventEmitter();
   const area = { x: 0, y: 0, width: 1200, height: 800 };
@@ -26,21 +26,41 @@ function fixture() {
   class Window extends EventEmitter {
     constructor(options) { super(); this.options = options; this.webContents = new EventEmitter(); this.webContents.mainFrame = {}; this.webContents.setWindowOpenHandler = () => {}; this.webContents.send = (_channel, data) => { this.last = data; }; created.push(this); }
     isDestroyed() { return !!this.dead; } destroy() { this.dead = true; }
-    getBounds() { return this.options; } setBounds(value) { Object.assign(this.options, value); }
+    getBounds() { return this.options; } getContentBounds() { return this.options; } setBounds(value) { Object.assign(this.options, value); }
     isVisible() { return !!this.visible; } showInactive() { this.visible = true; } hide() { this.visible = false; }
     async loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; queueMicrotask(() => this.emit('ready-to-show')); }
   }
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'floating-bar.cjs'), 'utf8'), { module, __dirname, setTimeout, clearTimeout,
-    require: id => id === 'electron' ? { BrowserWindow: Window, screen, ipcMain: { handle: (id, fn) => handlers.set(id, fn), removeHandler: id => handlers.delete(id) }, Menu: { buildFromTemplate: entries => ({ popup: () => actions.push(entries) }) } } : require(id),
+    require: id => id === 'electron' ? { BrowserWindow: Window, screen, ipcMain: { handle: (id, fn) => handlers.set(id, fn), removeHandler: id => handlers.delete(id) }, Menu: { buildFromTemplate: entries => ({ popup: options => { actions.push(entries); menus.push(options); } }) } } : require(id),
   });
   let minimized = true, closed = false;
   const windows = new Map([['test', { isMinimized: () => minimized, isDestroyed: () => closed, getTitle: () => 'PlayBound · Work', close: () => { closed = true; }, restore: () => { minimized = false; }, show() {}, focus() {} }]]);
   const bar = module.exports.createFloatingBar({ windows, preferences, save() {}, attention: () => attention, wakeState: () => ({ enabled: false }), recording: () => false,
     openOffice: () => actions.push('office'), openAsk: () => actions.push('ask'), openComms: () => actions.push('comms'), openAttention: () => actions.push('needs'), openNotification: id => actions.push(id), openVoice: () => actions.push('voice'), toggleWake: () => actions.push('wake'), openTool() {}, openCreativeTool() {}, onStatus() {}, onFailure: assert.fail });
   const event = () => ({ sender: created[0].webContents, senderFrame: created[0].webContents.mainFrame });
-  return { bar, handlers, created, actions, preferences, attention: value => { attention = value; }, pointer: value => { pointer = value; }, event, screen, closed: () => closed };
+  return { bar, handlers, created, actions, menus, preferences, attention: value => { attention = value; }, pointer: value => { pointer = value; }, event, screen, closed: () => closed };
 }
+test('Tools menu anchors beside its bubble without adding the desktop position twice', async () => {
+  const f = fixture(); await new Promise(resolve => setImmediate(resolve));
+  const win = f.created[0];
+  for (const bounds of [
+    { x: 1100, y: 700, width: 188, height: 44 },
+    { x: -1800, y: 200, width: 44, height: 188 },
+  ]) {
+    win.setBounds(bounds);
+    const anchor = bounds.width === 44 ? { x: 6, y: 168 } : { x: 133, y: 42 };
+    f.pointer({ x: bounds.x + anchor.x, y: bounds.y + anchor.y });
+    f.handlers.get('bar:action')(f.event(), 'tools', anchor);
+    assert.equal(f.menus.at(-1).x, anchor.x); assert.equal(f.menus.at(-1).y, anchor.y);
+    assert.equal(f.menus.at(-1).window, win);
+    f.handlers.get('bar:action')(f.event(), 'tools');
+    assert.equal(f.menus.at(-1).x, anchor.x); assert.equal(f.menus.at(-1).y, anchor.y);
+    f.handlers.get('bar:action')(f.event(), 'tools', { x: 9999, y: -200 });
+    assert.equal(f.menus.at(-1).x, bounds.width); assert.equal(f.menus.at(-1).y, 0);
+  }
+  f.bar.stop();
+});
 test('floating bar authenticates IPC, routes gestures, closes only minimized windows and cleans up', async () => {
   const f = fixture(); await new Promise(resolve => setImmediate(resolve));
   const action = (...args) => f.handlers.get('bar:action')(f.event(), ...args);
