@@ -19,6 +19,8 @@ export interface PrebidView {
   exchanges: ExchangeTotal[];
   /** AdX over the same days, so it can be compared with the exchanges. Null when AdX is not reporting. */
   adx: { impressions: number; revenue: number } | null;
+  /** With every website shown: Prebid and AdX per website, when more than one website reports. */
+  sites?: { site: string; impressions: number; revenue: number; adx: { impressions: number; revenue: number } | null }[];
   /** For one exchange: its price points, highest revenue first. */
   buckets?: PriceBucket[];
 }
@@ -73,8 +75,29 @@ export async function getPrebidView(
     buckets = b.map((x) => ({ cpm: hundredths(x._id), impressions: x.impressions, revenue: hundredths(x.micros) })).sort((a, c) => c.revenue - a.revenue || c.impressions - a.impressions);
   }
 
+  let sites: PrebidView['sites'];
+  if (!site) {
+    const prebidBySite = await PrebidDaily.aggregate<{ _id: string; impressions: number; micros: number }>([
+      { $match: match },
+      { $group: { _id: '$site', impressions: { $sum: '$impressions' }, micros: { $sum: '$revenueMicros' } } },
+    ]);
+    const adxBySite = await MetricSiteSnapshot.find({ companyId: cid, metricKey: { $in: ['adx_revenue', 'adx_impressions'] }, date: { $gte: start, $lte: end } })
+      .select('site metricKey value').lean<{ site: string; metricKey: string; value: number }[]>();
+    const names = [...new Set([...prebidBySite.map((r) => r._id), ...adxBySite.map((r) => r.site)])];
+    if (names.length > 1) {
+      sites = names.map((name) => {
+        const p = prebidBySite.find((r) => r._id === name);
+        const a = adxBySite.filter((r) => r.site === name);
+        return {
+          site: name, impressions: p?.impressions ?? 0, revenue: p ? hundredths(p.micros) : 0,
+          adx: a.length ? { revenue: a.filter((r) => r.metricKey === 'adx_revenue').reduce((n, r) => n + r.value, 0), impressions: a.filter((r) => r.metricKey === 'adx_impressions').reduce((n, r) => n + r.value, 0) } : null,
+        };
+      }).sort((x, y) => (y.revenue + (y.adx?.revenue ?? 0)) - (x.revenue + (x.adx?.revenue ?? 0)));
+    }
+  }
+
   return {
-    start, end, site, currency: currencies.length === 1 ? currencies[0].toUpperCase() : null,
+    start, end, site, ...(sites ? { sites } : {}), currency: currencies.length === 1 ? currencies[0].toUpperCase() : null,
     exchanges: [...byExchange.values()].sort((a, b) => b.revenue - a.revenue || b.impressions - a.impressions),
     adx, ...(buckets ? { buckets } : {}),
   };

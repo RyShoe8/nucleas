@@ -50,6 +50,26 @@ export default function PrebidExchanges({ companyId, period, range, site }: { co
                     ))}</tbody>
                 </table>
             </div>
+            {view.sites ? (
+                <div className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-left text-sm">
+                        <thead className="text-xs text-text-secondary"><tr>
+                            <th className="px-3 py-2 font-normal">Website</th><th className="px-3 py-2 text-right font-normal">Prebid impressions</th>
+                            <th className="px-3 py-2 text-right font-normal">Prebid revenue</th><th className="px-3 py-2 text-right font-normal">AdX impressions</th>
+                            <th className="px-3 py-2 text-right font-normal">AdX revenue</th>
+                        </tr></thead>
+                        <tbody>{view.sites.map((s) => (
+                            <tr key={s.site} className="border-t border-border">
+                                <td className="px-3 py-1.5">{s.site}</td>
+                                <td className="px-3 py-1.5 text-right tabular-nums">{count(s.impressions)}</td>
+                                <td className="px-3 py-1.5 text-right tabular-nums">{money(s.revenue)}</td>
+                                <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? count(s.adx.impressions) : '–'}</td>
+                                <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? money(s.adx.revenue) : '–'}</td>
+                            </tr>
+                        ))}</tbody>
+                    </table>
+                </div>
+            ) : null}
             {open && view.buckets ? (
                 <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
                     <table className="w-full text-left text-sm">
