@@ -6,6 +6,8 @@ const SOURCES: Record<string, readonly string[]> = {
     adx_revenue: ['admanager'],
     adx_impressions: ['admanager'],
     adx_clicks: ['admanager'],
+    prebid_revenue: ['admanager'],
+    prebid_impressions: ['admanager'],
     mrr: ['stripe'],
     yrr: ['stripe'],
 };

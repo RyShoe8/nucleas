@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { SOCIAL_PLATFORMS } from '@/lib/metrics/social';
 import { revenueMetricVisible } from '@/lib/metrics/revenueVisibility';
+import PrebidExchanges from './PrebidExchanges';
 import type { OsConnection } from './companyTypes';
 import { periodDates, type PeriodCoverage } from '@/lib/metrics/period';
 import ServiceDataPanel from './ServiceDataPanel';
@@ -139,6 +140,8 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
             { key: 'adx_revenue', label: 'AdX revenue', unit: 'money', kind: 'daily' },
             { key: 'adx_impressions', label: 'AdX impressions', unit: 'count', kind: 'daily' },
             { key: 'adx_clicks', label: 'AdX clicks', unit: 'count', kind: 'daily' },
+            { key: 'prebid_revenue', label: 'Prebid revenue (est.)', unit: 'money', kind: 'daily' },
+            { key: 'prebid_impressions', label: 'Prebid impressions', unit: 'count', kind: 'daily' },
             { key: 'mrr', label: 'MRR', unit: 'money', kind: 'snapshot' },
             { key: 'yrr', label: 'YRR', unit: 'money', kind: 'snapshot' },
         ],
@@ -372,6 +375,7 @@ export default function CompanySnapshot({
                 const slots = group.title === 'Revenue' ? group.metrics.filter(slot => revenueMetricVisible(slot.key, connections) && (!serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key))) : group.metrics;
                 return slots.length ? <MetricGroup key={group.title} title={group.title} slots={slots} metrics={metrics} onExplore={explore} /> : null;
             })}
+            {exploring && !selectedMetric && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} />}
             {exploring && !selectedMetric && ['All', 'Social'].includes(category) && <MetricGroup title="Social" slots={[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }) => ({ key: `social_sessions_${id}`, label: `${label} visits`, unit: 'count', kind: 'daily' }))} metrics={metrics} onExplore={explore} />}
             {exploring && !selectedMetric && category === 'All' && <MetricGroup title="Additional observed metrics" slots={[...metrics.values()].filter(m => !METRIC_GROUPS.some(g => g.metrics.some(s => s.key === m.key)) && !m.key.startsWith('social_sessions_'))} metrics={metrics} onExplore={explore} />}
             {exploring && !range && !site && <AnalyticsBreakdown key={`${companyId}:${period}`} companyId={companyId} days={period} traffic={has('ga4')} search={has('gsc')} />}

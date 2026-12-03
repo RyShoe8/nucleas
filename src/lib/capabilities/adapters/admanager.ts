@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import { ExternalResource } from '@/lib/models/Integration';
+import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { CapabilityError, type CapabilityRunContext } from '../types';
 import { providerJson } from './http';
 import { googleAccessToken } from './google';
@@ -188,9 +189,12 @@ export function parseAdxRows(rows: AdxRow[], domain: string | string[], range: {
 
 type Operation = { name?: string; done?: boolean; error?: { code?: number }; response?: { reportResult?: string } };
 type ReportState = { report?: string; operation?: string; completedAt?: string; leaseUntil?: Date; leaseToken?: string };
+type ReportRequest = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 
-/** Persist the report and operation so a slow Google report resumes on the next sync. */
-export async function admanagerRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<AdxOutput> {
+/** The chosen network, the company websites it reports on, its currency and timezone, and an authorised request. */
+interface NetworkScope { network: string; site: string; domain: string; domains: string[]; currency: string; timeZone: string; request: ReportRequest }
+
+async function networkScope(ctx: CapabilityRunContext): Promise<NetworkScope> {
   const pinned = ctx.access.resource?.externalId ?? '';
   // A chosen network ("networks/123@company"), or a single site chosen before networks could be ("networks/123/sites/4").
   const network = /^(networks\/\d+)(?:@[a-f0-9]{24}|\/sites\/\d+)$/.exec(pinned)?.[1];
@@ -202,10 +206,8 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
     .filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d))
     .slice(0, MAX_REPORT_DOMAINS);
   if (!domains.length) throw new CapabilityError('needs_setup', "Choose which of the company's websites this Ad Manager network serves.");
-  const domain = domains[0];
-  const site = legacySite ?? network;
   const token = await googleAccessToken(ctx);
-  const request = <T>(path: string, method = 'GET', body?: unknown) => providerJson<T>(ctx, `${BASE}/${path}`, {
+  const request: ReportRequest = <T>(path: string, method = 'GET', body?: unknown) => providerJson<T>(ctx, `${BASE}/${path}`, {
     method, headers: { authorization: `Bearer ${token}` }, ...(body ? { body: JSON.stringify(body) } : {}),
   }, 'Ad Manager');
   if (legacySite && !ctx.access.sites?.length) {
@@ -214,14 +216,25 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
   }
   const info = await request<Network>(network);
   if (!info.currencyCode || !info.timeZone) throw new CapabilityError('failed', 'Ad Manager did not return its reporting currency and timezone.');
-  const key = createHash('sha256').update(JSON.stringify([site, domains, range, ctx.access.connectionId])).digest('hex');
-  const filter = { organizationId: ctx.organizationId, companyId: ctx.companyId, provider: 'admanager', resourceType: 'adx_report', externalId: key };
+  return { network, site: legacySite ?? network, domain: domains[0], domains, currency: info.currencyCode, timeZone: info.timeZone, request };
+}
+
+/**
+ * Runs one saved report and returns its rows. The report and its operation are persisted (under a lease) so a slow
+ * Google report resumes on the next sync instead of starting again.
+ */
+async function runReport(ctx: CapabilityRunContext, scope: NetworkScope, job: {
+  resourceType: string; key: unknown; displayName: string; label: string; definition: unknown;
+}): Promise<AdxRow[]> {
+  const { network, request } = scope;
+  const key = createHash('sha256').update(JSON.stringify(job.key)).digest('hex');
+  const filter = { organizationId: ctx.organizationId, companyId: ctx.companyId, provider: 'admanager', resourceType: job.resourceType, externalId: key };
   await ExternalResource.updateOne(filter, { $setOnInsert: { canonicalType: 'Company', canonicalId: ctx.companyId, metadata: {} } }, { upsert: true });
   const leaseToken = randomUUID();
   const claimed = await ExternalResource.findOneAndUpdate({
     ...filter, $or: [{ 'metadata.leaseUntil': { $exists: false } }, { 'metadata.leaseUntil': { $lt: new Date() } }],
   }, { $set: { 'metadata.leaseUntil': new Date(Date.now() + 180_000), 'metadata.leaseToken': leaseToken } }, { new: true }).lean();
-  if (!claimed) throw new CapabilityError('uncertain', 'AdX reporting is already running. Try syncing again shortly.');
+  if (!claimed) throw new CapabilityError('uncertain', `${job.label} reporting is already running. Try syncing again shortly.`);
   const state = (claimed.metadata ?? {}) as ReportState;
   const save = async (changes: Partial<ReportState>) => {
     Object.assign(state, changes);
@@ -229,10 +242,7 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
   };
   try {
     if (!state.report) {
-      const report = await request<{ name: string }>(`${network}/reports`, 'POST', {
-        displayName: `Nucleas AdX · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${range.startDate}–${range.endDate}`, visibility: 'HIDDEN',
-        reportDefinition: adxReportDefinition(domains, range, info.currencyCode),
-      });
+      const report = await request<{ name: string }>(`${network}/reports`, 'POST', { displayName: job.displayName, visibility: 'HIDDEN', reportDefinition: job.definition });
       if (!new RegExp(`^${network}/reports/\\d+$`).test(report.name)) throw new CapabilityError('failed', 'Invalid Ad Manager report name.');
       await save({ report: report.name });
     }
@@ -248,7 +258,7 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
       await new Promise(resolve => setTimeout(resolve, delay));
       op = await request<Operation>(state.operation);
     }
-    if (!op.done) throw new CapabilityError('uncertain', 'Google is still preparing the AdX report. The next sync will resume it.');
+    if (!op.done) throw new CapabilityError('uncertain', `Google is still preparing the ${job.label} report. The next sync will resume it.`);
     if (op.error) {
       await save({ operation: '', completedAt: '' });
       throw new CapabilityError('failed', `Ad Manager report failed (code ${op.error.code ?? 'unknown'}). Check reporting permissions and site/metric compatibility.`);
@@ -266,14 +276,209 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
       if ((pageToken && seen.has(pageToken)) || seen.size >= 100 || rows.length > 100_000) throw new CapabilityError('failed', 'Ad Manager report exceeded the supported pagination limit.');
       seen.add(pageToken);
     } while (pageToken);
-    const first = rows[0]?.metricValueGroups?.[0]?.primaryValues?.[0];
-    if (first) console.info(`[admanager] ${domain}: ${rows.length} report rows, revenue sent as ${Object.keys(first).join(', ') || 'no value'}`);
-    const days = parseAdxRows(rows, domains, range);
-    const siteDays = parseAdxSiteRows(rows, domains, range);
     if (!state.completedAt) await save({ completedAt: new Date().toISOString() });
-    return { site, domain, domains, siteDays, ...range, currency: info.currencyCode.toLowerCase(), timeZone: info.timeZone, days,
-      totalEarnings: days.reduce((n, d) => n + d.earnings, 0), impressions: days.reduce((n, d) => n + d.impressions, 0), clicks: days.reduce((n, d) => n + d.clicks, 0) };
+    return rows;
   } finally {
     await ExternalResource.updateOne({ ...filter, 'metadata.leaseToken': leaseToken }, { $unset: { 'metadata.leaseUntil': '', 'metadata.leaseToken': '' } });
   }
+}
+
+export async function admanagerRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<AdxOutput> {
+  const scope = await networkScope(ctx);
+  const { site, domain, domains } = scope;
+  const rows = await runReport(ctx, scope, {
+    resourceType: 'adx_report', label: 'AdX', key: [site, domains, range, ctx.access.connectionId],
+    displayName: `Nucleas AdX · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${range.startDate}–${range.endDate}`,
+    definition: adxReportDefinition(domains, range, scope.currency),
+  });
+  const first = rows[0]?.metricValueGroups?.[0]?.primaryValues?.[0];
+  if (first) console.info(`[admanager] ${domain}: ${rows.length} report rows, revenue sent as ${Object.keys(first).join(', ') || 'no value'}`);
+  const days = parseAdxRows(rows, domains, range);
+  const siteDays = parseAdxSiteRows(rows, domains, range);
+  return { site, domain, domains, siteDays, ...range, currency: scope.currency.toLowerCase(), timeZone: scope.timeZone, days,
+    totalEarnings: days.reduce((n, d) => n + d.earnings, 0), impressions: days.reduce((n, d) => n + d.impressions, 0), clicks: days.reduce((n, d) => n + d.clicks, 0) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Header bidding (Prebid and Amazon) revenue, per exchange and price point.
+//
+// Prebid line items are global: one per price point, in orders such as "TAS Prebid - All (High) - 0.01 to 4.50",
+// with the line item rate set to that price. The exchange that won is passed on the request as the key-value
+// `hb_bidder`, reported as a custom dimension. Amazon (UAM/TAM) has its own orders. Revenue is impressions × rate,
+// an estimate: the price point is the bid rounded down to its bucket.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The key-value that names the winning Prebid exchange. */
+export const PREBID_BIDDER_KEY = 'hb_bidder';
+/** Order names that hold header bidding line items; the rest of each row is classified in headerBiddingSource. */
+const HEADER_BIDDING_ORDER_HINTS = ['Prebid', 'prebid', 'PREBID', 'A9', 'UAM', 'TAM'];
+/** Days per report: a full day of Prebid rows can be ~1,700, so 30 days stays well inside the row limit. */
+export const PREBID_CHUNK_DAYS = 30;
+
+export interface PrebidRow {
+  date: string; site: string; exchange: string; format: 'display' | 'native';
+  /** Line item rate (the price point) in micros per 1,000 impressions. */
+  cpmMicros: number;
+  impressions: number;
+  /** Estimated revenue in micros. */
+  revenueMicros: number;
+}
+export interface PrebidOutput {
+  site: string; domain: string; domains: string[]; startDate: string; endDate: string; currency: string; timeZone: string;
+  /** Whether the exchange key-value could be reported; without it every Prebid row is exchange "unknown". */
+  exchangeKey: boolean;
+  totalEarnings: number; impressions: number;
+  days: { date: string; earnings: number; impressions: number }[];
+  siteDays: { date: string; site: string; earnings: number; impressions: number }[];
+  /** Totals per exchange and display/native over the whole range. The per-day, per-price detail is stored in PrebidDaily. */
+  exchanges: { exchange: string; format: 'display' | 'native'; earnings: number; impressions: number }[];
+}
+
+/** Which header bidding source an order belongs to, or null for everything else (house, direct, affiliate). */
+export function headerBiddingSource(advertiser: string, order: string): 'prebid' | 'amazon' | null {
+  if (/prebid/i.test(order) || /prebid/i.test(advertiser)) return 'prebid';
+  if (/^amazon$/i.test(advertiser.trim()) || /\bA9_|\bUAM\b|_UAM_|\bTAM\b/i.test(order)) return 'amazon';
+  return null;
+}
+
+/** A reported key-value as an exchange name; a request without the key has no exchange. */
+export function exchangeName(value: string | undefined): string {
+  const v = (value ?? '').trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(v) ? v : 'unknown';
+}
+
+export function prebidReportDefinition(domains: string[], range: { startDate: string; endDate: string }, currency: string, bidderKeyId: string | null) {
+  const sites = domains.slice(0, MAX_REPORT_DOMAINS);
+  return {
+    reportType: 'HISTORICAL',
+    dimensions: ['DATE', 'SITE', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', ...(bidderKeyId ? ['CUSTOM_DIMENSION_0_VALUE'] : [])],
+    ...(bidderKeyId ? { customDimensionKeyIds: [bidderKeyId] } : {}),
+    metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_CPM_AND_CPC_REVENUE'],
+    dateRange: { fixed: { startDate: dateParts(range.startDate), endDate: dateParts(range.endDate) } },
+    currencyCode: currency.toUpperCase(), timeZoneSource: 'PUBLISHER',
+    filters: [
+      { fieldFilter: { field: { dimension: 'SITE' }, operation: 'IN', values: sites.flatMap((d) => [{ stringValue: d }, { stringValue: `www.${d}` }]) } },
+      { fieldFilter: { field: { dimension: 'ORDER_NAME' }, operation: 'CONTAINS', values: HEADER_BIDDING_ORDER_HINTS.map((stringValue) => ({ stringValue })) } },
+    ],
+  };
+}
+
+/**
+ * Report rows as one entry per day, website, exchange, display/native and price point. Rows for orders that are not
+ * header bidding are dropped; rows outside the company's websites or the dates asked for are refused.
+ */
+export function parsePrebidRows(rows: AdxRow[], domains: string[], range: { startDate: string; endDate: string }, withExchange: boolean): PrebidRow[] {
+  const allowed = new Set(domains);
+  const out = new Map<string, PrebidRow>();
+  for (const row of rows) {
+    const dims = row.dimensionValues ?? [];
+    const text = (i: number) => dims[i]?.stringValue ?? dims[i]?.intValue ?? '';
+    const raw = text(0);
+    const date = /^\d{8}$/.test(raw) ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` : raw;
+    const site = normalizeDomain(text(1));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < range.startDate || date > range.endDate || !allowed.has(site)) {
+      throw new CapabilityError('failed', "Ad Manager returned data outside the company's websites or the requested date range.");
+    }
+    const source = headerBiddingSource(text(2), text(3));
+    if (!source) continue;
+    if (row.metricValueGroups?.length !== 1) throw new CapabilityError('failed', 'Unexpected Ad Manager comparison columns.');
+    const values = row.metricValueGroups[0].primaryValues;
+    if (values?.length !== 2) throw new CapabilityError('failed', 'Ad Manager returned incomplete header bidding metrics.');
+    const exchange = source === 'amazon' ? 'amazon' : withExchange ? exchangeName(dims[5]?.stringValue) : 'unknown';
+    const format = /native/i.test(text(3)) ? 'native' : 'display';
+    const cpmMicros = dims[4] ? moneyMicros(dims[4], 'LINE_ITEM_COST_PER_UNIT') : 0;
+    const key = [date, site, exchange, format, cpmMicros].join('|');
+    const entry = out.get(key) ?? { date, site, exchange, format, cpmMicros, impressions: 0, revenueMicros: 0 };
+    entry.impressions += parseInteger(values[0], 'AD_SERVER_IMPRESSIONS');
+    entry.revenueMicros += moneyMicros(values[1], 'AD_SERVER_CPM_AND_CPC_REVENUE');
+    out.set(key, entry);
+  }
+  return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site) || a.exchange.localeCompare(b.exchange) || a.cpmMicros - b.cpmMicros);
+}
+
+/** Daily totals (and per website) from the rows, money in hundredths. */
+export function summarizePrebid(rows: PrebidRow[]) {
+  const sum = (key: (r: PrebidRow) => string) => {
+    const m = new Map<string, { micros: number; impressions: number; row: PrebidRow }>();
+    for (const r of rows) {
+      const k = key(r);
+      const e = m.get(k) ?? { micros: 0, impressions: 0, row: r };
+      e.micros += r.revenueMicros; e.impressions += r.impressions;
+      m.set(k, e);
+    }
+    return [...m.values()];
+  };
+  const days = sum((r) => r.date).map((e) => ({ date: e.row.date, earnings: Math.round(e.micros / 10_000), impressions: e.impressions }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  for (const d of sum((r) => r.date)) {
+    if (implausibleCpm(d.micros, d.impressions)) throw new CapabilityError('failed', `Header bidding revenue for ${d.row.date} does not fit its impressions, so it was not recorded. Its money format may have changed.`);
+  }
+  const siteDays = sum((r) => `${r.date}|${r.site}`).map((e) => ({ date: e.row.date, site: e.row.site, earnings: Math.round(e.micros / 10_000), impressions: e.impressions }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site));
+  return { days, siteDays };
+}
+
+/** The numeric ID of the hb_bidder key, when it exists and is reportable as a custom dimension. */
+async function bidderKeyId(scope: NetworkScope): Promise<string | null> {
+  type Key = { name?: string; adTagName?: string; reportableType?: string; status?: string };
+  let pageToken = '';
+  for (let page = 0; page < 20; page++) {
+    const query = new URLSearchParams({ pageSize: '1000', ...(pageToken ? { pageToken } : {}) });
+    const res = await scope.request<{ customTargetingKeys?: Key[]; nextPageToken?: string }>(`${scope.network}/customTargetingKeys?${query}`);
+    const key = (res.customTargetingKeys ?? []).find((k) => k.adTagName === PREBID_BIDDER_KEY);
+    if (key) {
+      const id = new RegExp(`^${scope.network}/customTargetingKeys/(\\d+)$`).exec(key.name ?? '')?.[1];
+      return id && key.reportableType === 'CUSTOM_DIMENSION' && key.status !== 'INACTIVE' ? id : null;
+    }
+    pageToken = res.nextPageToken ?? '';
+    if (!pageToken) return null;
+  }
+  return null;
+}
+
+/** Consecutive date windows of at most `days` days covering the range. */
+export function chunkRange(range: { startDate: string; endDate: string }, days = PREBID_CHUNK_DAYS) {
+  const out: { startDate: string; endDate: string }[] = [];
+  const day = 86_400_000;
+  for (let start = Date.parse(`${range.startDate}T00:00:00Z`), end = Date.parse(`${range.endDate}T00:00:00Z`); start <= end; start += days * day) {
+    out.push({ startDate: new Date(start).toISOString().slice(0, 10), endDate: new Date(Math.min(start + (days - 1) * day, end)).toISOString().slice(0, 10) });
+  }
+  return out;
+}
+
+/** Replaces the stored detail for these days (and websites) with the rows just reported. */
+async function storePrebidRows(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }, rows: PrebidRow[], currency: string) {
+  const scope = { companyId: ctx.companyId, date: { $gte: range.startDate, $lte: range.endDate } };
+  await PrebidDaily.deleteMany(scope);
+  if (rows.length) {
+    await PrebidDaily.insertMany(rows.map((r) => ({ organizationId: ctx.organizationId, companyId: ctx.companyId, currency: currency.toLowerCase(), ...r })), { ordered: false });
+  }
+}
+
+export async function admanagerPrebidRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<PrebidOutput> {
+  const scope = await networkScope(ctx);
+  const { site, domain, domains } = scope;
+  const keyId = await bidderKeyId(scope);
+  const rows: PrebidRow[] = [];
+  for (const chunk of chunkRange(range)) {
+    const reportRows = await runReport(ctx, scope, {
+      resourceType: 'prebid_report', label: 'Prebid', key: ['prebid', site, domains, chunk, keyId, ctx.access.connectionId],
+      displayName: `Nucleas Prebid · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${chunk.startDate}–${chunk.endDate}`,
+      definition: prebidReportDefinition(domains, chunk, scope.currency, keyId),
+    });
+    const chunkRows = parsePrebidRows(reportRows, domains, chunk, Boolean(keyId));
+    summarizePrebid(chunkRows); // refuses an implausible money format before anything is stored
+    await storePrebidRows(ctx, chunk, chunkRows, scope.currency);
+    rows.push(...chunkRows);
+  }
+  const { days, siteDays } = summarizePrebid(rows);
+  const exchanges = new Map<string, { exchange: string; format: 'display' | 'native'; micros: number; impressions: number }>();
+  for (const r of rows) {
+    const e = exchanges.get(`${r.exchange}|${r.format}`) ?? { exchange: r.exchange, format: r.format, micros: 0, impressions: 0 };
+    e.micros += r.revenueMicros; e.impressions += r.impressions;
+    exchanges.set(`${r.exchange}|${r.format}`, e);
+  }
+  return { site, domain, domains, ...range, currency: scope.currency.toLowerCase(), timeZone: scope.timeZone, exchangeKey: Boolean(keyId), days, siteDays,
+    exchanges: [...exchanges.values()].map((e) => ({ exchange: e.exchange, format: e.format, earnings: Math.round(e.micros / 10_000), impressions: e.impressions })).sort((a, b) => b.earnings - a.earnings),
+    totalEarnings: days.reduce((n, d) => n + d.earnings, 0), impressions: days.reduce((n, d) => n + d.impressions, 0) };
 }
