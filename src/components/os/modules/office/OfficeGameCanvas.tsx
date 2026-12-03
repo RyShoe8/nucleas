@@ -43,20 +43,23 @@ const OfficeGameCanvas=forwardRef<GameControls,Props>(function OfficeGameCanvas(
    const delta=Math.min(100,time-last);last=time;
    if(keys.size){const d=delta*.7;camera.x+=(keys.has('ArrowLeft')||keys.has('a')?d:0)-(keys.has('ArrowRight')||keys.has('d')?d:0);camera.y+=(keys.has('ArrowUp')||keys.has('w')?d:0)-(keys.has('ArrowDown')||keys.has('s')?d:0);dirty=true;}
    const p=latest.current,age=p.frame?performance.now()-p.frame.receivedAt:0;
+   const now=p.frame?p.frame.snapshot.serverTime+Math.min(45000,Math.max(0,age)):0;
+   const actors=p.frame?.snapshot.scene.actors.map(a=>projectActor(a,Math.max(0,(now-p.frame!.snapshot.scene.at)/1000)))??[];
+   // Locomotion is meaningful state, not an idle flourish. Stopping these frames while
+   // accepting poll updates turns walking into ten-second teleports under reduced motion.
+   const walking=age<45000&&actors.some(a=>!a.arrived);
    const activeIds=new Set(p.world.people.filter(p=>p.desk.state==='working').map(p=>p.id));
    const rec=p.frame?.snapshot.scene.recreation,serverNow=(p.frame?.snapshot.serverTime??0)+age;
-   const animate=p.motion&&age<45000&&Boolean((rec&&(poolBusy(rec,serverNow)||rec.tv.revealUntil>serverNow||Object.values(rec.objects).some(at=>serverNow-(at??0)<12000)))||p.frame?.snapshot.scene.actors.some(a=>!a.arrived||activeIds.has(a.id)||a.destination.collaboration||a.destination.review||a.destination.objectId||a.destination.amenity==='pool'||a.destination.amenity==='gaming'||a.destination.amenity==='coffee'||a.destination.amenity==='water'||a.destination.amenity==='plant'||a.destination.amenity==='projector'));
+   const ambient=p.motion&&age<45000&&Boolean((rec&&(poolBusy(rec,serverNow)||rec.tv.revealUntil>serverNow||Object.values(rec.objects).some(at=>serverNow-(at??0)<12000)))||actors.some(a=>activeIds.has(a.id)||a.destination.collaboration||a.destination.review||a.destination.objectId||a.destination.amenity==='pool'||a.destination.amenity==='gaming'||a.destination.amenity==='coffee'||a.destination.amenity==='water'||a.destination.amenity==='plant'||a.destination.amenity==='projector'));
+   const animate=walking||ambient;
    if(wasAnimating!==animate)dirty=true;wasAnimating=animate;
    if(p.frame!==lastFrame||p.selection!==lastSelection){dirty=true;lastFrame=p.frame;lastSelection=p.selection;}
    if(!dirty&&!animate&&!keys.size)return;
    if(!width||!height)return;
-   const now=p.frame?p.frame.snapshot.serverTime+Math.min(45000,Math.max(0,age)):0;
-   const actors=p.frame?.snapshot.scene.actors.map(a=>projectActor(a,Math.max(0,(now-p.frame!.snapshot.scene.at)/1000)))??[];
    clamp();ctx.setTransform(dpr,0,0,dpr,0,0);
-   hits=renderer.paint(ctx,p.world,actors,now/1000,camera,width,height,p.selection,animate,rec);
+   hits=renderer.paint(ctx,p.world,actors,now/1000,camera,width,height,p.selection,ambient,rec);
    dirty=false;
    if(time-published>250&&keys.size){report();published=time;}
-   const walking=animate&&actors.some(a=>!a.arrived);
    if(animate||keys.size)timer=setTimeout(()=>{timer=undefined;raf=requestAnimationFrame(tick);},1000/(keys.size?30:walking?20:12));
   };
   const wake=()=>{dirty=true;clearTimeout(timer);timer=undefined;if(!document.hidden&&visible&&!raf)raf=requestAnimationFrame(tick);};wakeRef.current=wake;
