@@ -78,11 +78,11 @@ export async function askAssistant(
     const assigned = await companyAssignments(viewer.organizationId, [company.id]);
     const participants = parsed.data.participants.map(id => assigned.find(p => p.id === id && p.active));
     if (participants.some(p => !p)) return { ok: false, status: 400, error: 'An invited employee is no longer assigned to this company. Update the participants.' };
-    meeting = { companyId: company.id, participants: participants.map(p => ({ id: p!.id!, role: p!.role, name: p!.displayName, specialty: p!.specialty, remit: p!.remit, lessons: p!.lessons })) };
+    meeting = { companyId: company.id, sessionId: parsed.data.sessionId, participants: participants.map(p => ({ id: p!.id!, role: p!.role, name: p!.displayName, specialty: p!.specialty, remit: p!.remit, lessons: p!.lessons })) };
   }
   const focusedCompanies = context.focused.map((id) => context.companies.find((c) => c.id === id)!).filter(Boolean);
   const uid = new Types.ObjectId(viewer.userId);
-  const meetingScope = meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : { meetingCompanyId: { $exists: false } };
+  const meetingScope = meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId), ...(meeting.sessionId ? { meetingSessionId: meeting.sessionId } : {}) } : { meetingCompanyId: { $exists: false } };
   const priorRows = await CompanyAssistantTurn.find({ organizationId: viewer.organizationId, userId: uid, ...meetingScope })
     .sort({ createdAt: -1 })
     .limit(HISTORY_TURNS)
@@ -113,7 +113,7 @@ export async function askAssistant(
     organizationId: viewer.organizationId,
     userId: uid,
     role: 'user',
-    ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : {}),
+    ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId), ...(meeting.sessionId ? { meetingSessionId: meeting.sessionId } : {}) } : {}),
     text,
     companyIds,
     ...(files ? { attachments: files.items.map((a) => ({ ...a, text: a.text?.slice(0, 20_000) })) } : {}),
@@ -137,7 +137,7 @@ export async function askAssistant(
       organizationId: viewer.organizationId,
       userId: uid,
       role: result.role,
-      ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId) } : {}),
+      ...(meeting ? { meetingCompanyId: new Types.ObjectId(meeting.companyId), ...(meeting.sessionId ? { meetingSessionId: meeting.sessionId } : {}) } : {}),
       text: (result.text || '(no answer)').slice(0, 40_000),
       companyIds,
       invocationIds: result.invocationIds.map((id) => new Types.ObjectId(id)),

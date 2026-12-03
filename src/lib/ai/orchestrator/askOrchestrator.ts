@@ -520,7 +520,7 @@ async function runAskOrchestratorUncapped(
       routing: { need: 'plan', level: input.level },
       viewer,
       projectId: input.projectId,
-      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question. End with one recommendation, tradeoffs, open decisions and proposed next steps. Do not claim work was assigned or approved.` : ''].filter(Boolean).join('\n\n'),
+      system: [plannerPrompt(input.context, toolCatalog, today, codeCatalog), input.meeting ? `This is a planning meeting, not an execution request. Read data and research as needed, but return no actions, codeChange, job or capabilityGap. Consult these invited employees only: ${input.meeting.participants.map(p => `${p.name} (${p.role}: ${p.specialty || p.remit})`).join('; ')}. Give each field a focused question. End with one recommendation, tradeoffs, open decisions and proposed next steps. Do not claim work was assigned or approved. When the user asks for a plan, put the complete current plan under a "## Plan" heading.` : ''].filter(Boolean).join('\n\n'),
       user: [
         input.text,
         input.attachments ? `\n# Attached files (the writer receives them in full)\n${input.attachments.slice(0, 6000)}${input.attachments.length > 6000 ? '\n[…]' : ''}` : '',
@@ -942,7 +942,7 @@ async function runAskOrchestratorUncapped(
   const coverage = [{ id: 'request', question: input.text.slice(0, 500), required: true, evidence: 'Answer the full user request using original sources or connected company data; distinguish facts, advertised claims and analysis.' }, ...requestedCoverage.filter(c => c.id !== 'request')].slice(0, 16);
   const workUser = [
     `Question: ${input.text}`,
-    ...(input.meeting ? [`Planning meeting. Produce a recommendation, tradeoffs, open decisions and proposed next steps. Nothing has been assigned, approved or executed. Invited: ${input.meeting.participants.map(p => p.name).join(', ')}. Actually answered: ${teamInput.map(p => p.name ?? TEAM[p.member].name).join(', ') || 'nobody; state that the meeting could not gather advice'}. Do not invent contributions or consensus.`] : []),
+    ...(input.meeting ? [`Planning meeting. Produce a recommendation, tradeoffs, open decisions and proposed next steps. If the question asks for a plan, end with the complete current plan under a "## Plan" heading. Nothing has been assigned, approved or executed. Invited: ${input.meeting.participants.map(p => p.name).join(', ')}. Actually answered: ${teamInput.map(p => p.name ?? TEAM[p.member].name).join(', ') || 'nobody; state that the meeting could not gather advice'}. Do not invent contributions or consensus.`] : []),
     ...(plan.deepResearch || plan.content ? [coverageBrief(coverage), CONTENT_STANDARD] : []),
     ...(plan.qualifies ? ['', `# What counts\n${plan.qualifies}`] : []),
     '',

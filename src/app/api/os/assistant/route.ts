@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   if (viewer instanceof NextResponse) return viewer;
   const body = (await request.json().catch(() => ({}))) as { text?: unknown; focusCompanyId?: unknown; mode?: unknown; level?: unknown; modelProfileId?: unknown; model?: unknown; attachments?: unknown; meeting?: unknown };
   const meeting = body.meeting === undefined ? undefined : meetingRequestSchema.safeParse(body.meeting);
-  if (meeting && !meeting.success) return NextResponse.json({ error: 'Choose one to three different employees for this meeting.' }, { status: 400 });
+  if (meeting && !meeting.success) return NextResponse.json({ error: 'Choose different employees for this meeting, one per team role at most.' }, { status: 400 });
   const attachments = parseAttachmentRefs(body.attachments, viewer.userId);
   if (!Array.isArray(attachments)) return NextResponse.json({ error: attachments.error }, { status: 400 });
   const input = {
