@@ -1,14 +1,17 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TEAM } from '@/lib/companies/teamRoles';
 import { MAX_MEETING_PARTICIPANTS } from '@/lib/companies/teamMeeting';
 import TeamAnswer, { askTeam, type TeamQuestion } from '../TeamAnswer';
 import type { Specialist } from './SpecialistEditor';
+import { officeMeeting } from '../office/useOfficeVisit';
 
 export default function CompanyMeeting({ companyId, companyName, members, canManage, onBack, onPrepare }: { companyId: string; companyName: string; members: Specialist[]; canManage: boolean; onBack: () => void; onPrepare: (request: string) => void }) {
     const [participants, setParticipants] = useState<string[]>([]), [agenda, setAgenda] = useState(''), [questions, setQuestions] = useState<TeamQuestion[]>([]);
     const textarea = useRef<HTMLTextAreaElement>(null);
     const pending = useRef(false);
+    const seats = useRef<Parameters<typeof officeMeeting>[1] | null>(null);
+    useEffect(() => () => { if (seats.current) void officeMeeting('end', seats.current); }, []);
     const busy = questions.some(q => q.status === 'working');
     const invited = participants.filter(id => members.some(m => m.id === id));
     const update = (id: string, patch: Partial<TeamQuestion>) => setQuestions(old => old.map(q => q.id === id ? { ...q, ...patch } : q));
@@ -17,6 +20,9 @@ export default function CompanyMeeting({ companyId, companyName, members, canMan
         pending.current = true;
         const id = crypto.randomUUID(), question = agenda.trim();
         setQuestions(old => [...old, { id, question, startedAt: Date.now(), status: 'working', progress: [] }]); setAgenda('');
+        // One office meeting for this screen: everyone stays in the conference room until you leave it.
+        seats.current = { id: seats.current?.id ?? id, companyId, title: question, participants: members.filter(m => m.id && invited.includes(m.id)).map(m => ({ id: m.id!, role: m.role })) };
+        void officeMeeting('start', seats.current);
         try {
             const result = await askTeam(companyId, question, text => setQuestions(old => old.map(q => q.id === id ? { ...q, progress: [...q.progress.filter(p => p !== text), text].slice(-30) } : q)), { participants: invited });
             if (result.error || !result.reply?.text || result.reply.role === 'status') update(id, { status: 'failed', error: result.error || result.reply?.text || 'The meeting did not return an answer.' });
