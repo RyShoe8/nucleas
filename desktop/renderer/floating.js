@@ -76,7 +76,10 @@ function render(state) {
   document.querySelector('#attention').setAttribute('aria-label', `Needs you · ${state.attention.count} requests`);
   document.querySelector('#recording').hidden = !state.recording;
   document.querySelector('#wake').hidden = !state.wake.enabled;
-  ask.setAttribute('aria-label', `Ask Nucleas · wake word ${state.wake.enabled ? state.wake.armed ? 'listening' : 'paused' : 'off'}`);
+  const voice = state.voice || 'idle';
+  ask.dataset.voice = voice;
+  const voiceLabel = { starting: ' · starting to listen', listening: ' · listening', processing: ' · working on it', confirming: ' · waiting for your confirmation' }[voice] || '';
+  ask.setAttribute('aria-label', `Ask Nucleas${voiceLabel} · wake word ${state.wake.enabled ? state.wake.armed ? 'listening' : 'paused' : 'off'}`);
   const signature = JSON.stringify(state.windows);
   if (windowSignature === signature) return;
   windowSignature = signature;

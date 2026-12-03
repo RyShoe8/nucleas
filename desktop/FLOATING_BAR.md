@@ -5,7 +5,7 @@ The native shell starts `floating-bar.cjs` instead of the Explorer/taskbar attac
 ## Gestures
 
 - Needs You: click for the review queue and email-summary interval settings. A new notification appears beside the bar for nine seconds without focus; clicking opens its exact work item. Bursts are grouped. Account changes/resolved items clear stale previews.
-- Ask: click for chat; short right-click for voice; hold right-click for 700 ms to toggle local wake-word listening. Holding never also starts a one-off voice request.
+- Ask: click for chat; short right-click starts listening without opening the Ask panel (a hidden Ask page listens, the Ask bubble shows a brass ring while it listens or works, results appear beside the bar, and the page only appears when a command needs a confirmation; an Ask window already on screen listens in place); hold right-click for 700 ms to toggle local wake-word listening. Holding never also starts a one-off voice request.
 - Office: click to open/focus the shared office.
 - Comms: click for communication; right-click for screenshot, recorder, recent captures and the shared creative-tools catalog.
 - Minimized windows: click restores the original window/context; right-click closes it. No server responsibility is cancelled. Ask text drafts are user-scoped and retained; saved content remains in the existing application storage. Unsaved edits in other tools follow those tools' existing save behavior.

@@ -38,7 +38,15 @@ button:active{transform:scale(.94);background:radial-gradient(circle at 50% 70%,
 #ask.holding{box-shadow:inset 0 0 0 2px var(--brass),0 0 0 2px var(--glow);animation:hold 700ms linear forwards}
 @keyframes hold{from{filter:brightness(1)}to{filter:brightness(1.45)}}
 
-/* Grip handles: a 2×3 grid of raised dots in a recessed pad, so it reads as "grab here". */
+/* Voice from a right-click: a brass ring breathes while listening and spins while working. */
+#ask[data-voice=starting],#ask[data-voice=listening],#ask[data-voice=processing],#ask[data-voice=confirming]{border-color:var(--brass-hi);color:#fff}
+#ask[data-voice=listening]{animation:listen 1.1s ease-in-out infinite}
+@keyframes listen{0%,100%{box-shadow:inset 0 1px 0 #ffffff33,0 0 0 2px #d9bf8666}50%{box-shadow:inset 0 1px 0 #ffffff33,0 0 0 4px #d9bf8633,0 0 10px #d9bf8688}}
+#ask[data-voice=starting]:after,#ask[data-voice=processing]:after{content:'';position:absolute;inset:-4px;border-radius:50%;border:2px solid transparent;border-top-color:var(--brass-hi);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+#ask[data-voice=confirming]{box-shadow:0 0 0 2px var(--brass-hi)}
+
+: a 2×3 grid of raised dots in a recessed pad, so it reads as "grab here". */
 .handle{position:relative;flex:0 0 20px;align-self:stretch;cursor:grab;touch-action:none;display:grid;place-items:center}
 .handle:before{content:'';width:14px;height:26px;border-radius:7px;background:#0d110f99;box-shadow:inset 0 1px 2px #000000a0,0 1px 0 #ffffff12;transition:background 140ms,box-shadow 140ms}
 .handle:after{content:'';position:absolute;width:8px;height:14px;
@@ -61,4 +69,4 @@ button:active{transform:scale(.94);background:radial-gradient(circle at 50% 70%,
 .vertical #minimized:not(:empty){padding:10px 0 0;margin:2px 0 0;border-left:0;border-top:1px solid #ffffff1a}
 
 [hidden]{display:none!important}
-@media(prefers-reduced-motion:reduce){#ask.holding{animation:none}button,.handle:before,.handle:after{transition:none}}
+@media(prefers-reduced-motion:reduce){#ask.holding,#ask[data-voice]{animation:none}#ask[data-voice]:after{animation:none}button,.handle:before,.handle:after{transition:none}}

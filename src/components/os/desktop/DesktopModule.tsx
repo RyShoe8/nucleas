@@ -57,7 +57,9 @@ export default function DesktopModule() {
     // the main desktop window can also start listening there through the existing voice bridge.
     // Ask owns inline microphone/wake controls. Never float them over its composer.
     const talksHere = !hasLauncher && moduleId !== 'assistant';
-    return <Activity mode={visible || capturing ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
+    // The bar's hidden voice page is never on screen, but it must keep listening and running commands.
+    const backgroundVoice = moduleId === 'assistant' && payload?.voice === 'background';
+    return <Activity mode={visible || capturing || backgroundVoice ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
         {hasLauncher && auth.userId && !auth.loading && moduleId === 'assistant' ? <VoiceFromMainWindow /> : null}
         <div className={styles.window}>
             <header className={styles.header}>

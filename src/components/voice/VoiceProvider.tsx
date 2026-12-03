@@ -101,13 +101,18 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const enabled = isFeatureEnabled('voiceEnabled') && isPlatformAdmin;
     const [state, setState] = useState<VoiceState>('idle');
     useEffect(() => {
-        void window.nucleasDesktop?.voiceActivity?.(state !== 'idle').catch(() => {});
+        void window.nucleasDesktop?.voiceActivity?.(state !== 'idle', state).catch(() => {});
         return () => { void window.nucleasDesktop?.voiceActivity?.(false).catch(() => {}); };
     }, [state]);
     const [transcript, setTranscript] = useState('');
     const [lastIntent, setLastIntent] = useState<ParsedIntent | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [resultMessage, setResultMessage] = useState<string | null>(null);
+    // In the desktop app, voice started from the bar runs in a hidden Ask page; the bar shows the outcome instead.
+    useEffect(() => {
+        const message = error || resultMessage;
+        if (message && document.hidden) void window.nucleasDesktop?.voiceMessage?.(message).catch(() => {});
+    }, [error, resultMessage]);
     const [pendingActionDescription, setPendingActionDescription] = useState<string | null>(null);
     const [progressMessage, setProgressMessage] = useState<string | null>(null);
     /** Answers the confirmation a running command is waiting on. */
