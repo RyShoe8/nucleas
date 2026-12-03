@@ -8,18 +8,21 @@ const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
 const { startupUpdate } = require('./startup-update.cjs');
-const { supportsTaskbar, supportsNativeTaskbar, createQuestionQueue } = require('./taskbar-state.cjs');
+const { createQuestionQueue } = require('./taskbar-state.cjs');
 const {repairShortcutIcons}=require('./shortcut-icons.cjs');
 const appIcon=path.join(__dirname,'renderer/icon.png');
 const shortcutIcon=app.isPackaged?path.join(process.resourcesPath,'assets/nucleas-v2.ico'):path.join(__dirname,'renderer/icon.ico');
-const { createTaskbar } = require('./taskbar.cjs');
+const { createFloatingBar } = require('./floating-bar.cjs');
+const { createWakeWord } = require('./wake-word.cjs');
+const { watchFullscreen } = require('./screen-state.cjs');
+let wakeWord, fullscreenObserver, fullscreen = false;
 const { startAttention } = require('./attention.cjs');
 const { installWindowLifecycle } = require('./window-lifecycle.cjs');
-const taskbarSupported = supportsTaskbar(process.platform, require('node:os').release(), process.arch);
+const taskbarSupported = true;
 const questions = createQuestionQueue();
 const captureWindows = new Set();
 let taskbar, attention, taskbarError = false;
-let taskbarStatus={mode:'connecting',detail:'Starting the taskbar…'};
+let taskbarStatus={mode:'connecting',detail:'Starting the floating bar…'};
 const targets = new Map();
 const launcherFile = path.join(__dirname, 'renderer/index.html');
 const launcherUrl = pathToFileURL(launcherFile).href;
@@ -34,7 +37,7 @@ const bounds = value => visibleBounds(value, screen.getAllDisplays().map(d => d.
 let persistTimer;
 function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(flushBounds, 350); }
 function flushBounds() { clearTimeout(persistTimer); persistTimer = undefined; try { fs.writeFileSync(settingsPath(), JSON.stringify(saved)); } catch { /* Read-only profiles still run. */ } }
-function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:saved.taskbarEnabled!==false,supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].map(([key, w]) => ({ key, title: w.getTitle() })) }; }
+function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:saved.floatingBarEnabled!==false,supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].map(([key, w]) => ({ key, title: w.getTitle() })) }; }
 function broadcast() {
   if (launcher && !launcher.isDestroyed()) launcher.webContents.send('launcher:state', state());
   const main = office();
@@ -64,36 +67,52 @@ function submitTaskbarQuestion(text) {
   const ask = windows.get('assistant:{}');
   if (ask && !ask.isDestroyed()) ask.webContents.send('ask:available');
 }
+function startVoice() {
+  wakeWord?.pauseForRequest();
+  openModule({ moduleId: 'assistant' });
+  const ask = windows.get('assistant:{}');
+  if (!ask) return;
+  // Main-process pending delivery survives sign-in and React mounting.
+  pendingVoice = true;
+  ask.webContents.send('voice:start');
+}
+let pendingVoice = false;
 function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Nucleas', click: showLauncher }, { label: 'Ask Nucleas', click: () => openModule({ moduleId: 'assistant' }) },
     { label: 'Needs you & email summaries', click: () => attention?.show() },
     { type: 'separator' },
-    { label: taskbarSupported ? 'Show Nucleas in the taskbar' : 'Taskbar bar requires Windows', type: 'checkbox', enabled: taskbarSupported, checked: taskbarSupported && saved.taskbarEnabled !== false, click: item => {
-      saved.taskbarEnabled = item.checked; persist(); configureTaskbar(); trayMenu();
+    { label: 'Show floating bar', type: 'checkbox', enabled: taskbarSupported, checked: taskbarSupported && saved.floatingBarEnabled !== false, click: item => {
+      saved.floatingBarEnabled = item.checked; persist(); configureTaskbar(); trayMenu();
     } },
+    { label: 'Keep bar above windows', type: 'checkbox', checked: saved.floatingBar?.alwaysOnTop !== false, click: item => { (saved.floatingBar ??= {}).alwaysOnTop = item.checked; persist(); configureTaskbar(); trayMenu(); } },
+    { label: 'Quiet notification previews', type: 'checkbox', checked: !!saved.floatingBar?.quietNotifications, click: item => { (saved.floatingBar ??= {}).quietNotifications = item.checked; taskbar?.clearNotice(); persist(); trayMenu(); } },
     {label:taskbarStatus.detail,enabled:false},
-    ...(taskbarError ? [{ label: 'Taskbar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
+    ...(taskbarError ? [{ label: 'Floating bar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
     { label: 'Check for updates', click: checkUpdates },
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
   ]));
 }
 function configureTaskbar() {
   taskbar?.stop(); taskbar = undefined; taskbarError = false;
-  taskbarStatus={mode:saved.taskbarEnabled===false?'disabled':'connecting',detail:saved.taskbarEnabled===false?'Taskbar is turned off.':'Starting the taskbar…'};
-  if (starting || quitting || testRun || !taskbarSupported || saved.taskbarEnabled === false) return;
-  taskbar = createTaskbar({
-    native:supportsNativeTaskbar(process.platform,require('node:os').release(),process.arch),
+  taskbarStatus={mode:saved.floatingBarEnabled===false?'disabled':'connecting',detail:saved.floatingBarEnabled===false?'Floating bar is turned off.':'Starting the floating bar…'};
+  if (starting || quitting || testRun || !taskbarSupported || saved.floatingBarEnabled === false) return;
+  taskbar = createFloatingBar({
+    preferences: saved.floatingBar ??= {}, save: persist,
+    openComms: () => openModule({ moduleId: 'comms' }),
+    openNotification: id => attention?.open(id),
+    toggleWake: () => wakeWord?.toggle(), wakeState: () => wakeWord?.snapshot() ?? { enabled: false, armed: false },
     windows, openOffice: showLauncher, openAsk: () => openModule({ moduleId: 'assistant' }), submit: submitTaskbarQuestion,
-    attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: () => attention?.show(),
+    attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: anchor => attention?.show(false, anchor),
     recording: () => captureWindows.size > 0,
     openTool: tool => { const capture = [...captureWindows].find(w => !w.isDestroyed()); if (tool === 'recording' && capture) { capture.restore(); capture.show(); capture.focus(); return; } return openModule({ moduleId: 'tools', payload: { tool } }); },
     openCreativeTool: (moduleId, payload) => openModule({ moduleId, payload }),
-    openVoice: () => openModule({ moduleId: 'voice' }),
+    openVoice: startVoice,
     onFailure: reason => { taskbarError = true;taskbarStatus={mode:'error',detail:reason};trayMenu();broadcast(); },
     onStatus: value=>{taskbarStatus=value;trayMenu();broadcast();},
   });
+  taskbar.suppress(fullscreen);
 }
 function secureWindow(win, local = false) {
   win.setIcon(appIcon);
@@ -209,7 +228,8 @@ function openModule(raw) {
     // Closing frees the renderer. The tray, taskbar and any app can open Office again.
     if (isOffice) officeHiddenAt = Date.now();
   });
-  win.on('closed', () => { captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
+  const voiceWindowId = win.webContents.id;
+  win.on('closed', () => { wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
   // A crashed/reloaded renderer has lost its MediaRecorder. Never leave a phantom recording indicator.
   const clearCapture = () => { if (captureWindows.delete(win)) taskbar?.broadcast(); };
   win.webContents.on('render-process-gone', clearCapture);
@@ -287,6 +307,12 @@ else {
     trayMenu();
     tray.on('click', showLauncher);
     if (!globalShortcut.register('Alt+Space', () => testRun ? (launcher?.isVisible() ? launcher.hide() : showLauncher()) : toggleMain())) status('notice', 'Alt+Space is in use · open Nucleas from the tray');
+    wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: startVoice, message: text => taskbar?.message(text) });
+    const revealBar = () => { if (!taskbar?.active) { saved.floatingBarEnabled = true; configureTaskbar(); } taskbar?.show(); };
+    if (!globalShortcut.register('Super+N', revealBar)) globalShortcut.register('Control+Alt+N', revealBar);
+    ipcMain.handle('voice:pending', event => { if (!askSender(event)) throw Error('Not allowed'); const value = pendingVoice; pendingVoice = false; return value; });
+    ipcMain.handle('voice:speech', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed'); wakeWord?.state(`speech:${event.sender.id}`, active); });
+    ipcMain.handle('voice:activity', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed'); wakeWord?.state(event.sender.id, active); });
     ipcMain.handle('capture:state', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw new Error('Not allowed'); const win = BrowserWindow.fromWebContents(event.sender); if (!win) return; if (active) captureWindows.add(win); else captureWindows.delete(win); taskbar?.broadcast(); });
     ipcMain.handle('launcher:show', event => { if (!moduleSender(event)) throw new Error('Not allowed'); showLauncher(); });
     ipcMain.handle('module:open', (event, value) => { if (!moduleSender(event)) throw new Error('Not allowed'); return openModule(value); });
@@ -310,15 +336,9 @@ else {
       'launcher:state': state, 'launcher:hide': () => launcher.hide(),
       'launcher:compact': value => { compact = Boolean(value); launcher.setSize(440, compact ? 92 : 600); launcher.setBounds(bounds(launcher.getBounds())); broadcast(); },
       'update:check': checkUpdates, 'update:install': installUpdate,
-      'taskbar:enable': () => {saved.taskbarEnabled=true;persist();configureTaskbar();trayMenu();broadcast();},
+      'taskbar:enable': () => {saved.floatingBarEnabled=true;persist();configureTaskbar();trayMenu();broadcast();},
       // Voice starts from the main window and runs in Ask: open or focus it, then tell it to listen once its page is ready.
-      'voice:start': () => {
-        openModule({ moduleId: 'assistant' });
-        const ask = windows.get('assistant:{}');
-        if (!ask) return;
-        const tell = () => { if (!ask.isDestroyed()) ask.webContents.send('voice:start'); };
-        if (ask.webContents.isLoading()) ask.webContents.once('did-finish-load', () => setTimeout(tell, 2500)); else tell();
-      },
+      'voice:start': startVoice,
     })) ipcMain.handle(channel, (event, value) => {
       // The Office may read the app state, check or install updates, and start voice; only the old launcher may hide or resize itself.
       const officeAllowed = ['launcher:state', 'update:check', 'update:install', 'voice:start','taskbar:enable'].includes(channel) && officeSender(event);
@@ -346,9 +366,10 @@ else {
       if (result === 'ready') installUpdate(); else showLauncher();
     } else void checkUpdates();
     configureTaskbar();
-    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, changed: () => taskbar?.broadcast() });
+    if (!quitting && !testRun) fullscreenObserver = watchFullscreen(app, value => { fullscreen = value; taskbar?.suppress(value); });
+    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, changed: () => taskbar?.broadcast(), notify: items => taskbar?.notify(items) });
   });
-  app.on('before-quit', () => { quitting = true; clearInterval(authRefreshTimer); desktopAuth?.stop(); taskbar?.stop(); attention?.stop(); });
+  app.on('before-quit', () => { quitting = true; clearInterval(authRefreshTimer); desktopAuth?.stop(); wakeWord?.stop(); fullscreenObserver?.stop(); taskbar?.stop(); attention?.stop(); });
   app.on('will-quit', () => { if (persistTimer) flushBounds(); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => {});
 }

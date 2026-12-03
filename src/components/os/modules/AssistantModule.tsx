@@ -153,10 +153,10 @@ const ACTION_TONE: Record<string, string> = {
  * (set from a company window) is a starting point, not a limit.
  */
 export default function AssistantModule({ payload }: { payload?: Record<string, string> }) {
-    return <PrivateConversation>{userId => <PrivateAssistant key={userId} payload={payload} />}</PrivateConversation>;
+    return <PrivateConversation>{userId => <PrivateAssistant key={userId} userId={userId} payload={payload} />}</PrivateConversation>;
 }
 
-function PrivateAssistant({ payload }: { payload?: Record<string, string> }) {
+function PrivateAssistant({ payload, userId }: { payload?: Record<string, string>; userId: string }) {
     const focus = useSyncExternalStore(subscribeAssistantFocus, getAssistantFocus, () => null);
     useVoiceWorkspace({ moduleId: 'assistant', companyId: focus?.companyId ?? '', companyName: focus?.companyName });
     const wm = useWindowManager();
@@ -452,6 +452,7 @@ function PrivateAssistant({ payload }: { payload?: Record<string, string> }) {
 
             {error ? <p className="px-3 pb-1 text-xs text-red-400">{error}</p> : null}
             <AskComposer
+                draftKey={`nucleas.ask.draft.${userId}`}
                 disabled={!(mode === 'orchestrated' || selection)}
                 busy={busy}
                 placeholder={(mode === 'orchestrated' || selection) ? (focus ? `Ask about ${focus.companyName} or anything else…` : 'Ask about any business… (drop files here to attach)') : 'Configure an AI credential in Admin → AI Settings first'}

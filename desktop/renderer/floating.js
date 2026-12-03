@@ -1,0 +1,58 @@
+const api = window.nucleasBar;
+const bar = document.querySelector('#bar');
+let hintTimer, holdTimer, held = false, drag = false, movePending = false, askPointer;
+const call = (name, value) => api.action(name, value).catch(error => api.hint({ text: error.message.replace(/^Error invoking remote method[^:]*: /, ''), error: true }));
+function hideHint() { clearTimeout(hintTimer); void api.hint(null); }
+function wire(button, left, right) {
+  button.addEventListener('click', () => { hideHint(); left(); });
+  button.addEventListener('contextmenu', event => { event.preventDefault(); hideHint(); if (right) right(); });
+  button.addEventListener('pointerenter', () => { clearTimeout(hintTimer); hintTimer = setTimeout(() => api.hint({ text: button.dataset.hint }), 3000); });
+  button.addEventListener('pointerleave', hideHint);
+  button.addEventListener('focus', () => { clearTimeout(hintTimer); hintTimer = setTimeout(() => api.hint({ text: button.dataset.hint }), 3000); });
+  button.addEventListener('blur', hideHint);
+}
+wire(document.querySelector('#attention'), () => call('attention'));
+wire(document.querySelector('#office'), () => call('office'));
+wire(document.querySelector('#comms'), () => call('comms'), () => call('tools'));
+const ask = document.querySelector('#ask');
+wire(ask, () => call('ask'));
+ask.addEventListener('pointerdown', event => {
+  if (event.button !== 2) return;
+  event.preventDefault(); hideHint(); held = false; askPointer = event.pointerId; ask.setPointerCapture(event.pointerId); ask.classList.add('holding');
+  holdTimer = setTimeout(() => { held = true; ask.classList.remove('holding'); call('wake'); }, 700);
+});
+ask.addEventListener('pointerup', event => {
+  if (event.pointerId !== askPointer) return;
+  clearTimeout(holdTimer); ask.classList.remove('holding'); askPointer = undefined;
+  if (!held) call('voice');
+});
+function cancel() { clearTimeout(holdTimer); ask.classList.remove('holding'); askPointer = undefined; if (drag) { drag = false; void api.drag('end'); } hideHint(); }
+ask.addEventListener('pointercancel', cancel);
+window.addEventListener('blur', cancel);
+bar.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || event.target.closest('button')) return;
+  event.preventDefault(); hideHint(); drag = true; bar.setPointerCapture(event.pointerId);
+  void api.drag(event.target.closest('[data-handle]') ? 'rotate' : 'start');
+});
+bar.addEventListener('pointermove', () => { if (drag && !movePending) { movePending = true; requestAnimationFrame(() => { movePending = false; if (drag) void api.drag('move'); }); } });
+bar.addEventListener('pointerup', () => { if (drag) { drag = false; void api.drag('end'); } });
+bar.addEventListener('pointercancel', cancel);
+window.addEventListener('contextmenu', event => event.preventDefault());
+let windowSignature = '';
+function render(state) {
+  bar.classList.toggle('vertical', state.vertical);
+  const count = document.querySelector('#count'); count.hidden = !state.attention.count; count.textContent = state.attention.count > 99 ? '99+' : state.attention.count;
+  document.querySelector('#attention').setAttribute('aria-label', `Needs you · ${state.attention.count} requests`);
+  document.querySelector('#recording').hidden = !state.recording;
+  document.querySelector('#wake').hidden = !state.wake.enabled;
+  ask.setAttribute('aria-label', `Ask Nucleas · wake word ${state.wake.enabled ? state.wake.armed ? 'listening' : 'paused' : 'off'}`);
+  const signature = JSON.stringify(state.windows);
+  if (windowSignature === signature) return;
+  windowSignature = signature;
+  document.querySelector('#minimized').replaceChildren(...state.windows.map(entry => {
+    const button = document.createElement('button'); button.textContent = entry.title.split(/\s+/).map(word => word[0]).slice(0, 2).join('').toUpperCase();
+    button.setAttribute('aria-label', entry.title); button.dataset.hint = `${entry.title} · Click to restore · Right-click to close`;
+    wire(button, () => call('restore', entry.key), () => call('close', entry.key)); return button;
+  }));
+}
+api.onState(render); api.state().then(render);

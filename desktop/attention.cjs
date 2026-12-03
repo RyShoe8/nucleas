@@ -6,18 +6,21 @@ const file = path.join(__dirname, 'renderer/attention.html'), url = pathToFileUR
 const INTERVALS = [0, 30, 60, 120, 180, 360, 720, 1440];
 
 /** One small authenticated poll per minute for the desktop, independent of all app windows. */
-function startAttention({ profile, catalog, openModule, changed }) {
+function startAttention({ profile, catalog, openModule, changed, notify }) {
   let current = { items: [], intervalMinutes: 0, error: '', userId: null }, popup, timer, toastTimer, stopped = false, polling = false, generation = 0, controller;
   const safe = event => popup && !popup.isDestroyed() && event.sender === popup.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === url;
   const publish = () => { changed(); if (popup && !popup.isDestroyed()) popup.webContents.send('attention:state', current); };
   const close = () => { clearTimeout(toastTimer); if (popup && !popup.isDestroyed()) popup.destroy(); popup = undefined; };
-  function show(passive = false) {
+  function show(passive = false, anchor) {
     if (stopped) return;
     clearTimeout(toastTimer);
-    if (popup && !popup.isDestroyed()) { if (!passive) { const area=screen.getPrimaryDisplay().workArea;const [width]=popup.getSize(),height=Math.min(520,area.height);popup.setBounds({x:area.x+area.width-width-8,y:area.y+area.height-height-8,width,height});popup.show(); popup.focus(); } publish(); return; }
-    const area = screen.getPrimaryDisplay().workArea;
+    const area = anchor ? screen.getDisplayMatching(anchor).workArea : screen.getPrimaryDisplay().workArea;
     const width = Math.min(420, area.width), height = Math.min(passive ? 250 : 520, area.height);
-    popup = new BrowserWindow({ x: area.x + area.width - width - 8, y: area.y + area.height - height - 8, width, height, show: false, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#14242a',
+    const x = Math.max(area.x, Math.min(anchor?.x ?? area.x + area.width - width - 8, area.x + area.width - width));
+    const desiredY = anchor ? (anchor.y - height - 8 >= area.y ? anchor.y - height - 8 : anchor.y + anchor.height + 8) : area.y + area.height - height - 8;
+    const y = Math.max(area.y, Math.min(desiredY, area.y + area.height - height));
+    if (popup && !popup.isDestroyed()) { if (!passive) { popup.setBounds({x,y,width,height});popup.show();popup.focus(); } publish(); return; }
+    popup = new BrowserWindow({ x, y, width, height, show: false, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#14242a',
       webPreferences: { preload: path.join(__dirname, 'attention-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const win = popup;
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -46,7 +49,8 @@ function startAttention({ profile, catalog, openModule, changed }) {
       const items = data.items.filter(i => typeof i.id === 'string' && typeof i.title === 'string' && typeof i.companyName === 'string' && moduleRequest({ moduleId: i.moduleId, payload: i.payload }, catalog));
       current = { items, intervalMinutes: INTERVALS.includes(data.intervalMinutes) ? data.intervalMinutes : 0, error: '', userId: data.userId };
       publish();
-      if (items.some(i => !before.has(i.id))) show(true);
+      const fresh = items.filter(i => !before.has(i.id));
+      if (fresh.length) { if (notify) notify(fresh); else show(true); }
     } catch { if (!stopped && version === generation) { current = { ...current, error: 'Offline · showing the last review requests. Reconnect to refresh.' }; publish(); } }
     finally { clearTimeout(timeout); polling = false; if (!stopped) { clearTimeout(timer); timer = setTimeout(refresh, version === generation ? 60_000 : 1500); } }
   }
@@ -70,6 +74,6 @@ function startAttention({ profile, catalog, openModule, changed }) {
   };
   profile.cookies.on('changed', cookieChanged);
   void refresh();
-  return { show, snapshot: () => ({ count: current.items.length, error: current.error }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
+  return { show, open: id => handlers['attention:open'](id), snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
 }
 module.exports = { startAttention, INTERVALS };
