@@ -49,7 +49,7 @@ import { loadCompanyViewer, getCompanyProfile, listCompanyProfiles } from '@/lib
 import { resolveCompanyRepository } from '@/lib/building/companyCode';
 import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
 import { claimJobRunExecution, heartbeatJobRun, startJobRunHeartbeat, queueIfBusy, wakeJobQueue } from './runLifecycle';
-import { checkRecords, jobDesignSchema, jobRunOutputSchema, type JobDesign, type JobRunOutput } from './schema';
+import { checkRecords, jobDesignSchema, type JobDesign, type JobRunOutput } from './schema';
 import { linkOpportunityMemory, syncLinkOpportunities, missingLinkOpportunityUrls, rememberMissingLinkOpportunity, normalizeUrl } from './linkOpportunities';
 import { judgePrompt, verifyOpportunity, type Judge } from './opportunityPages';
 import { approvedSeoBrief, seoBriefContext } from './seoBriefs';
@@ -269,6 +269,22 @@ function priorityPageSet(value: unknown): Set<string> {
     const normalized = normalizedUrl(String((page as Record<string, unknown>)?.url ?? ''));
     return normalized ? [normalized] : [];
   }));
+}
+
+/** A priority page that the Company Overview verified is first-party evidence already, so it counts as a source. */
+export function withVerifiedPageSources(output: JobRunOutput, verifiedPropertyUrls: ReadonlySet<string>): JobRunOutput {
+  const verified = new Set([...verifiedPropertyUrls].flatMap((url) => {
+    const normalized = normalizedUrl(url);
+    return normalized ? [normalized] : [];
+  }));
+  return {
+    ...output,
+    records: output.records.map((record) => {
+      const cited = new Set(record.sources.flatMap((source) => normalizedUrl(source) ?? []));
+      const added = [...priorityPageSet(record.values.priority_pages)].filter((url) => verified.has(url) && !cited.has(url));
+      return added.length ? { ...record, sources: [...record.sources, ...added] } : record;
+    }),
+  };
 }
 
 /** Marketing plans must cover known owned channels and named first-party offerings. */
@@ -582,7 +598,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     if (connections?.length) facts.push(`# Company integrations\n${connections.map((connection) => `- ${connection.providerName}: ${connection.status}${connection.accountLabel ? ` (${connection.accountLabel})` : ''}`).join('\n')}`);
     if (profile.socialLinks.length) facts.push(`# Verified company-owned social accounts and communities\n${profile.socialLinks.map((link) => `- ${link.network}: ${link.url}`).join('\n')}`);
   }
-  if (repo && (activeDesign.skill === 'seo_brief' || activeDesign.skill === 'marketing_plan')) {
+  // A marketing plan comes from the Company Overview and the live site. Website code lists API routes, not pages to market.
+  if (repo && activeDesign.skill === 'seo_brief') {
     const snapshot = await getRepoSnapshot(org, repo.projectId).catch(() => null);
     if (snapshot?.ok) facts.push(`# Selected repository evidence\n${projectGuide(snapshot.snapshot, 1_500)}`);
     else facts.push(`Selected repository: ${repo.repository.fullName} (snapshot unavailable)`);
@@ -978,14 +995,19 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     if (activeDesign.skill === 'marketing_plan') found.push(...marketingPlanCoverageIssues(output, profile.socialLinks, verifiedPropertyUrls, `${profile.description || ''} ${overviewGrounding.offeringEvidence}`));
       return found;
     };
+    if (activeDesign.skill === 'marketing_plan') output = withVerifiedPageSources(output, verifiedPropertyUrls);
     let issues = jobProblems();
     if ((activeDesign.skill === 'seo_brief' || activeDesign.skill === 'marketing_plan') && issues.length) {
-      const retry = await doWork(activeWorker, `The draft failed grounding checks:\n${issues.map((issue) => `- ${issue.problem}`).join('\n')}\nResearch the selected project again with tools. Do not reuse unsupported claims. Return only the required JSON.`, true);
-      const corrected = jobRunOutputSchema.safeParse(extractJson(retry.text));
-      if (corrected.success) {
-        output = corrected.data;
-        issues = [...checkRecords(activeDesign.fields, output), ...seoBriefIssues(output, propertyHost, groundingFacts, verifiedPropertyUrls)];
-        if (activeDesign.skill === 'marketing_plan') issues.push(...marketingPlanCoverageIssues(output, profile.socialLinks, verifiedPropertyUrls, `${profile.description || ''} ${overviewGrounding.offeringEvidence}`));
+      const keys = activeDesign.fields.map((field) => `${field.key} (${field.label}${field.required ? ', required' : ''})`).join(', ');
+      const retry = await doWork(activeWorker, `The draft failed grounding checks:\n${issues.map((issue) => `- ${issue.problem}${issue.field ? ` (key: ${issue.field})` : ''}`).join('\n')}\nFix every problem and return the complete record again, keeping the parts that passed. Use the Company Overview and live-site pages supplied below for the business, services, service area and pages; never take pages or facts from website code or API routes. Put verified first-party page URLs in sources. Return only the required JSON with these exact keys in values: ${keys}.`, true);
+      const reparsed = retry.role === 'assistant' ? parseJobOutput(retry.text, activeDesign.skill, activeDesign.fields) : null;
+      if (reparsed?.success) {
+        const previous = output;
+        output = activeDesign.skill === 'marketing_plan' ? withVerifiedPageSources(reparsed.data, verifiedPropertyUrls) : reparsed.data;
+        const retryIssues = jobProblems();
+        // A retry that comes back worse never replaces the better draft.
+        if (retryIssues.length <= issues.length) issues = retryIssues;
+        else output = previous;
       }
     }
     if (activeDesign.skill === 'link_building') {

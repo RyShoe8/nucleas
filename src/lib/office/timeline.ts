@@ -1,10 +1,10 @@
-import {chooseDestinations,makeWorld,routeBetween,type Actor,type World,type DeskCollaboration} from '@/components/os/modules/office/officeSimulation';
+import {chooseDestinations,makeWorld,routeBetween,type Actor,type World,type DeskCollaboration,type CompanyVisit} from '@/components/os/modules/office/officeSimulation';
 import type {Room} from '@/components/os/modules/office/officeState';
 import type {Amenity} from '@/components/os/modules/office/officeActivities';
 import type {ObjectVisit} from '@/components/os/modules/office/officeSceneObjects';
 import {newRecreation,changeRecreation,poolBusy,type Recreation} from './recreation';
 
-export type VisitTarget=Amenity|'desk'|ObjectVisit;
+export type VisitTarget=Amenity|'desk'|ObjectVisit|CompanyVisit;
 export interface OfficeScene {
   at:number;
   contextAt:number;

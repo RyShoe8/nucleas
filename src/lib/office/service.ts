@@ -64,7 +64,8 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
       if(person.desk.state==='working')throw new OfficeConflict('This employee is working. They can take a break when the run finishes.');
       const destinations=chooseDestinations(scene.world,now/1000,{...scene.overrides,[command.personId]:command.target});
       const chosen=destinations.get(command.personId);
-      if(command.target!=='desk'&&(command.target.startsWith('object:')?chosen?.key!==command.target:chosen?.amenity!==command.target))throw new OfficeConflict('That place is full or unavailable. Choose another place or return someone to their desk.');
+      const reached=command.target==='desk'||(command.target.startsWith('object:')?chosen?.key===command.target:command.target.startsWith('company:')?chosen?.key.startsWith(`${command.target}:`):chosen?.amenity===command.target);
+      if(!reached)throw new OfficeConflict('That place is full or unavailable. Choose another place or return someone to their desk.');
       scene=advanceScene(scene,undefined,now,command);
     }
     const revision=(current?.revision??0)+1;
@@ -83,7 +84,7 @@ export async function organizationOffice(viewer:CompanyViewer,command?:Command):
 export async function visitOwnOfficeAvatar(viewer:CompanyViewer,target:VisitTarget):Promise<OfficeSnapshot> {
   const human=await Employee.findOne({...officeRosterFilter(String(viewer.organizationId)),userId:viewer.userId}).select('_id').lean();
   if(!human)throw new OfficeConflict('Your login is not linked to a visible employee in Management. Link your employee profile to walk around the office.');
-  if(target.startsWith('object:')){
+  if(target.startsWith('object:')||target.startsWith('company:')){
     const companyId=target.split(':')[1];
     if(companyId!=='management'&&!await getCompanyProfile(viewer,companyId))throw new OfficeConflict('You do not have access to that company area.');
   }
