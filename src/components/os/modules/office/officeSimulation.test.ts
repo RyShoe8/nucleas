@@ -104,4 +104,15 @@ describe('connected office simulation',()=>{
     expect(new Set(people.map(p=>places.get(p.id)?.key)).size).toBe(6);
     expect(new Set(people.map(p=>JSON.stringify(places.get(p.id)?.point))).size).toBe(6);
   });
+  it('walks a human who opened a company from the pool table into that company studio',()=>{
+    const input=rooms();input.unshift({...input[0],kind:'management',companyId:'management',desks:[{...input[0].desks[0],human:true,employeeId:'ryan',name:'Ryan'}]});
+    const world=makeWorld(input),human=world.people.find(p=>p.desk.human)!,suite=world.suites.find(s=>s.room.companyId==='owned')!;
+    expect(chooseDestinations(world,300,{[human.id]:'pool'}).get(human.id)?.amenity).toBe('pool');
+    const there=chooseDestinations(world,300,{[human.id]:'company:owned'}).get(human.id)!;
+    expect(there).toMatchObject({key:'company:owned:0',companyId:'owned'});
+    expect(there.point.x).toBeGreaterThan(suite.x);expect(there.point.x).toBeLessThan(suite.x+suite.w);
+    expect(there.point.y).toBeGreaterThan(suite.y);expect(there.point.y).toBeLessThan(suite.y+suite.h);
+    expect(routeBetween(amenityDestination('pool',0),there)).toContainEqual(suite.door);
+    expect(chooseDestinations(world,300,{[world.people.find(p=>!p.desk.human)!.id]:'company:owned'}).get(world.people.find(p=>!p.desk.human)!.id)?.key).not.toMatch(/^company:/);
+  });
 });

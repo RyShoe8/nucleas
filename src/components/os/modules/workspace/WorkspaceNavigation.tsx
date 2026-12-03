@@ -6,6 +6,7 @@ import { WindowManagerContext } from '@/components/os/state/windowManagerContext
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import { workspaceTarget } from '@/lib/os/workspaceRoutes';
 import { useVoiceWorkspace } from '@/components/os/voice/VoiceWorkspace';
+import { useOfficeVisit } from '../office/useOfficeVisit';
 
 /** Reuse canonical editors in-place. Ask, capture and Office retain independent windows. */
 const InsideWorkspace = createContext(false);
@@ -18,6 +19,7 @@ function WorkspaceHost({ children, companyId, companyName }: { children: ReactNo
     const auth = useOsAuth();
     const [stack, setStack] = useState<{ moduleId: string; payload?: Record<string, string> }[]>([]);
     const current = stack.at(-1);
+    useOfficeVisit(companyId);
     useVoiceWorkspace({ moduleId: current?.moduleId, companyId: current?.payload?.companyId ?? companyId, companyName: current?.payload?.companyName ?? companyName, section: current?.payload?.section }, 5, Boolean(current));
     const context = useMemo(() => ({ ...parent, open: (moduleId: string, options?: Parameters<typeof parent.open>[1]) => {
         if (['office', 'assistant', 'voice', 'tools'].includes(moduleId)) return parent.open(moduleId, options);

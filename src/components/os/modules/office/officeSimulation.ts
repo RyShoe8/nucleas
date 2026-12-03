@@ -110,8 +110,22 @@ export function routeBetween(from: Destination,to: Destination): Point[] {
 const hash=(value:string)=>[...value].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0);
 
 /** Real work wins. Only live consultations occupy collaboration spaces; idle life is explicitly ambient. */
-export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit>={}, reviews:DeskCollaboration[]=[]):Map<string,Destination> {
+export type CompanyVisit=`company:${string}`;
+/** A standing spot in a company's walkway, where a person who opened that company goes to work with its team. */
+export function companyDestination(world:Pick<World,'suites'>,companyId:string,slot=0):Destination|null {
+    const suite=world.suites.find(s=>s.room.companyId===companyId);
+    if(!suite)return null;
+    const client=suite.room.relationship==='client',y=suite.y+suite.h-45;
+    const point={x:client?suite.x+70+(slot%3)*45:suite.lane-60-(slot%3)*45,y};
+    const hallX=client?suite.x-30:suite.x+suite.w+30;
+    return {key:`company:${companyId}:${slot}`,point,pose:'idle',facing:'north',label:`Working with the ${suite.room.name} team`,
+        companyId:suite.room.kind==='management'?undefined:companyId,
+        exit:[{x:suite.lane,y},{x:suite.lane,y:suite.door.y},suite.door,{x:hallX,y:suite.door.y},{x:hallX,y:suite.y+suite.h+30},{x:SPINE,y:suite.y+suite.h+30}]};
+}
+
+export function chooseDestinations(world:World, elapsedSeconds:number, overrides:Record<string,Amenity|'desk'|ObjectVisit|CompanyVisit>={}, reviews:DeskCollaboration[]=[]):Map<string,Destination> {
     const result=new Map<string,Destination>();
+    const companyVisitors=new Map<string,number>();
     const occupied=new Map<Amenity,number>();
     const objects=sceneObjects(world),occupiedObjects=new Set<string>();
     let sofaSeats=0;
@@ -158,6 +172,12 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
         if(p.desk.human&&!overrides[p.id]){result.set(p.id,p.home);continue;}
         if(p.desk.state==='working') {result.set(p.id,p.home);continue;}
         const preference=overrides[p.id];
+        if(preference?.startsWith('company:')) {
+            const companyId=preference.slice(8),slot=companyVisitors.get(companyId)??0;
+            const destination=p.desk.human?companyDestination(world,companyId,slot):null;
+            result.set(p.id,destination??p.home);if(destination)companyVisitors.set(companyId,slot+1);
+            continue;
+        }
         const seed=hash(p.id);
         // Stagger arrivals and rotate long breaks without a permanent crowd of every employee.
         const epoch=Math.floor((elapsedSeconds+seed%45)/90);
