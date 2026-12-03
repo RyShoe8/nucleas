@@ -91,6 +91,7 @@ function retryableProviderFailure(turn: TeamChatTurn): boolean {
   if (turn.role !== 'status') return false;
   return turn.failureCategory === 'rate_limit'
     || turn.failureCategory === 'unavailable'
+    || (turn.failureCategory === 'invalid_response' && !/finishReason=(content_filter|refusal)\b/.test(turn.debugHint ?? ''))
     || /httpStatus=(401|402|403|429|50[234])\b|kind=(timeout|transport)\b/i.test(turn.debugHint ?? '')
     || /HTTP (401|402|403|429|50[234])\b|upstream (?:model )?gateway timed out/i.test(turn.text);
 }

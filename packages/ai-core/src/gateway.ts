@@ -56,6 +56,8 @@ export type GatewayErrorDetails = {
   hasReasoning?: boolean;
   /** The provider's own short error message (secrets stripped), e.g. "Insufficient credits". */
   providerMessage?: string;
+  /** Schema locations/codes only; never includes response values or source text. */
+  validationIssues?: string;
 };
 
 export class GatewayError extends Error {
@@ -441,8 +443,11 @@ function parseToolCalls(raw: unknown[] | undefined): ToolCall[] {
 function parseOrInvalidResponse<T>(parse: () => T): T {
   try {
     return parse();
-  } catch {
-    throw new GatewayError('invalid_response', { kind: 'schema' });
+  } catch (error) {
+    const validationIssues = error instanceof z.ZodError
+      ? error.issues.slice(0, 4).map(issue => `${issue.path.join('.') || 'response'} (${issue.code})`).join('; ').slice(0, 300)
+      : undefined;
+    throw new GatewayError('invalid_response', { kind: 'schema', validationIssues });
   }
 }
 

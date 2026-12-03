@@ -507,7 +507,7 @@ describe('the research standard in a run', () => {
 });
 
 describe('approving and the dry run', () => {
-  it('reroutes a timed-out free dry run to another eligible free model', async () => {
+  it.each(['unavailable', 'invalid_response'] as const)('reroutes a free dry run after %s to another eligible free model', async (failureCategory) => {
     const qwen = { profileId: 'w'.repeat(24), model: 'Qwen/Qwen2.5-Coder-14B-Instruct-AWQ', free: true, label: 'Rogly' };
     const gemma = { profileId: 'w'.repeat(24), model: 'google/gemma-4-12B-it-qat-w4a16-ct', free: true, label: 'Rogly' };
     mocks.models.mockResolvedValue([qwen, gemma]);
@@ -519,7 +519,7 @@ describe('approving and the dry run', () => {
     }));
     mocks.chat.mockImplementation(async (input: { systemPrompt: string; model: string }) => {
       if (input.systemPrompt.startsWith('You check one run')) return { requestId: 'review', role: 'assistant', text: '{"verdict":"pass","notes":"Sourced."}', costMicros: 0 };
-      if (input.model === qwen.model) return { requestId: 'timeout', role: 'status', text: 'HTTP 504 (upstream timeout): The upstream model gateway timed out.', failureCategory: 'unavailable', debugHint: 'httpStatus=504', costMicros: 0 };
+      if (input.model === qwen.model) return { requestId: 'failure', role: 'status', text: failureCategory === 'unavailable' ? 'The upstream model gateway timed out.' : 'The model provider returned an unexpected response format.', failureCategory, debugHint: failureCategory === 'unavailable' ? 'httpStatus=504' : 'kind=schema', costMicros: 0 };
       return { requestId: 'work', role: 'assistant', text: GOOD, costMicros: 0 };
     });
 
@@ -530,7 +530,7 @@ describe('approving and the dry run', () => {
 
     const run = await JobRun.findById(approved.dryRunId).lean();
     expect(run).toMatchObject({ status: 'needs_review', models: [qwen.model, gemma.model, qwen.model, 'gpt-6-sol'] });
-    expect(mocks.models).toHaveBeenLastCalledWith({ force: true });
+    expect(mocks.models).toHaveBeenLastCalledWith({ force: failureCategory === 'unavailable' });
   });
 
   it('reroutes HTTP 402 to another credential, preferring direct OpenAI', async () => {
