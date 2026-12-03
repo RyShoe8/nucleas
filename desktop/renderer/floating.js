@@ -1,14 +1,17 @@
 const api = window.nucleasBar;
 const bar = document.querySelector('#bar');
+const HINT_DELAY = 600;
 let hintTimer, holdTimer, held = false, drag = false, movePending = false, askPointer;
 const call = (name, value) => api.action(name, value).catch(error => api.hint({ text: error.message.replace(/^Error invoking remote method[^:]*: /, ''), error: true }));
 function hideHint() { clearTimeout(hintTimer); void api.hint(null); }
 function wire(button, left, right) {
   button.addEventListener('click', () => { hideHint(); left(); });
   button.addEventListener('contextmenu', event => { event.preventDefault(); hideHint(); if (right) right(); });
-  button.addEventListener('pointerenter', () => { clearTimeout(hintTimer); hintTimer = setTimeout(() => api.hint({ text: button.dataset.hint }), 3000); });
+  // Show the hint about as fast as a normal tooltip; a longer wait read as "no tooltip at all".
+  const showHint = () => { clearTimeout(hintTimer); hintTimer = setTimeout(() => api.hint({ text: button.dataset.hint }), HINT_DELAY); };
+  button.addEventListener('pointerenter', showHint);
   button.addEventListener('pointerleave', hideHint);
-  button.addEventListener('focus', () => { clearTimeout(hintTimer); hintTimer = setTimeout(() => api.hint({ text: button.dataset.hint }), 3000); });
+  button.addEventListener('focus', showHint);
   button.addEventListener('blur', hideHint);
 }
 wire(document.querySelector('#attention'), () => call('attention'));
