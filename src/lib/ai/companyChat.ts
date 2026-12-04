@@ -1,3 +1,4 @@
+import { completeReceiptUsage } from '@/lib/ai/control/receiptUsage';
 import { itemCapRefusal, recordItemSpend } from '@/lib/ai/control/itemCap';
 import 'server-only';
 import { randomUUID } from 'crypto';
@@ -98,6 +99,9 @@ async function settleChatCostMicros(input: {
 }): Promise<number | null> {
   if (input.noProviderFee) return 0;
   if (input.cache?.anthropicCalls?.length) return estimateAnthropicCallsMicros(input.cache.anthropicCalls);
+  const recovered = input.inputTokens == null || input.outputTokens == null
+    ? completeReceiptUsage(input.cache?.calls, input.model) : null;
+  if (recovered) input = { ...input, ...recovered };
   const { inputTokens, outputTokens } = input;
   const full = await fullPriceMicros(input);
   if (full === null || !input.cache || !(input.cache.readTokens || input.cache.writeTokens)) return full;
@@ -507,13 +511,13 @@ async function chatUncapped(input: {
 
   if (input.signal?.aborted) {
     await finish({
-      actualMicros: noProviderFee ? 0 : null,
+      actualMicros: 0,
       status: 'blocked',
-      summary: 'Chat cancelled after admission.',
+      summary: 'Chat cancelled before dispatch; unused reservation released.',
       failureCode: 'cancelled',
     }).catch(() => undefined);
     return statusTurn('The chat request was cancelled before completion.', 'cancelled', String(runId), {
-      costMicros: noProviderFee ? 0 : null,
+      costMicros: 0,
       reservedMicros: reservationMicros,
       noProviderFee,
     });
@@ -1196,7 +1200,8 @@ async function chatUncapped(input: {
       evidence: loop.evidence,
     };
   } catch (error) {
-    const errorUsage = failedToolUsage ?? (error as { usage?: { inputTokens?: number; outputTokens?: number } })?.usage;
+    const errorUsage = completeReceiptUsage(tally.calls, gateway.model)
+      ?? failedToolUsage ?? (error as { usage?: { inputTokens?: number; outputTokens?: number } })?.usage;
     const failureCode = error instanceof GatewayError ? error.code : classifyProbeFailure(error);
     const hint = formatDebugHint({
       phase: 'failed',
