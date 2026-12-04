@@ -53,7 +53,7 @@ export interface ThreadMessage {
     bodyHtml: string;
     unread: boolean;
     sent: boolean;
-    attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean }[];
+    attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean; contentId?: string }[];
     aiSummary: string | null;
     triage: Triage | null;
 }

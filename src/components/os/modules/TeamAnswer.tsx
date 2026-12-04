@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import type { AnswerEvidence } from '@/lib/ai/evidence';
 import AnswerDetails from './assistant/AnswerDetails';
@@ -85,7 +86,7 @@ export default function TeamAnswer({ item, companyName, canManage, onHandOff, on
       {item.progress.length > 1 && <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">Progress details</summary><ol className="mt-2 space-y-1 border-l border-border pl-3">{item.progress.slice(0, -1).map((line, index) => <li key={index}>{line}</li>)}</ol></details>}
     </div>}
 
-    {item.status === 'failed' && <p role="alert" className="px-4 py-3 text-sm text-amber-300">{item.error}</p>}
+    {item.status === 'failed' && <ErrorMessage className="px-4 py-3 text-sm text-amber-300">{item.error}</ErrorMessage>}
 
     {item.status === 'done' && item.text && <div className="px-4 py-3">
       <AnswerPresentation text={item.text} />

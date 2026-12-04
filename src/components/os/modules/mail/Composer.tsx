@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
 import { accountColor, api, post, type Account } from './types';
@@ -89,7 +90,7 @@ export default function Composer({
                 </div>
             ) : null}
             <textarea value={state.text} onChange={(e) => patch({ text: e.target.value })} aria-label="Message" rows={reply ? 6 : 10} placeholder="Write your message…" className="w-full px-2 py-1.5 rounded border border-border bg-background-elevated text-[13px]" />
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex items-center gap-2">
                 <button type="button" disabled={busy || !state.to.trim() || !state.text.trim()} onClick={() => void send()} className="h-7 px-3 rounded bg-primary text-white text-[13px] disabled:opacity-50">
                     {busy ? 'Sending…' : 'Send'}

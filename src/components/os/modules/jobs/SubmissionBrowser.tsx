@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 type Frame = { image: string; width: number; height: number; title: string; expiresAt: string };
 export default function SubmissionBrowser({ opportunityId, onChange }: { opportunityId: string; onChange: () => void }) {
@@ -21,7 +22,7 @@ export default function SubmissionBrowser({ opportunityId, onChange }: { opportu
     return <section className="ui-card space-y-3 p-3" aria-label="Retained submission browser">
         <div className="flex flex-wrap gap-2"><button className="ui-button-primary" disabled={busy} onClick={() => void send('frame')}>{open ? 'Refresh browser' : 'Open retained browser'}</button><button className="ui-button-primary" disabled={busy} onClick={() => void send('resume')}>Continue automation</button><button className="ui-button" disabled={busy} onClick={() => void send('close')}>Close session</button>{open && <button className="ui-button" onClick={() => setOpen(false)}>Hide browser</button>}</div>
         <p className="text-sm text-text-secondary">This is the same browser and filled form. Complete the required human step, then Continue automation. Actions here affect the real site. The session expires after 15 minutes; hiding it does not extend that time.</p>
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
         {open && frame && <><p className="text-sm font-medium">{frame.title}</p><div className="overflow-hidden rounded-lg border border-border bg-white">
             {/* A live frame, never stored as an asset or passed to a model. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}

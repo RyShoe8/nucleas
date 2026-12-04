@@ -1,5 +1,6 @@
 'use client';
-import { fixErrorPrompt } from '@/lib/os/fixError';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
+import { fixErrorPrompt, genericErrorPrompt } from '@/lib/os/fixError';
 import { controlWindows } from '@/lib/os/controlWindows';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 import type { AssistantFocus } from '@/lib/os/assistantFocus';
@@ -321,9 +322,10 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         void sendLatest.current(handedQuestion, [], undefined, nextFocus);
     }, [taskbarReady, handedQuestion, handedId, handedCompanyId, handedCompanyName]);
 
+    const fixMessage = payload?.fixMessage, fixScreen = payload?.fixScreen;
     const fixJobId = payload?.fixJobId, fixRunId = payload?.fixRunId, fixDeliveryId = payload?.fixDeliveryId, fixOpportunityId = payload?.fixOpportunityId, fixError = payload?.fixError;
     useEffect(() => {
-        if (!taskbarReady || busy || !fixJobId || askedId.current === `fix:${handedId}`) return;
+        if (!taskbarReady || busy || (!fixJobId && !fixMessage) || askedId.current === `fix:${handedId}`) return;
         let cancelled = false;
         const controller = new AbortController();
         const query = new URLSearchParams();
@@ -332,7 +334,14 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         if (fixOpportunityId) query.set('opportunityId',fixOpportunityId);
         void (async()=>{
             try {
-                const response = await fetch(`/api/os/jobs/${encodeURIComponent(fixJobId)}?${query}`,{cache:'no-store',signal:controller.signal});
+                if (!fixJobId && fixMessage) {
+                    let screen: Record<string,unknown> = {};
+                    try { const parsed=JSON.parse(fixScreen ?? '{}'); if(parsed && typeof parsed === 'object' && !Array.isArray(parsed)) screen=parsed; } catch {}
+                    const nextFocus=typeof screen.companyId==='string' && typeof screen.companyName==='string' ? {companyId:screen.companyId,companyName:screen.companyName}:null;
+                    askedId.current=`fix:${handedId}`; setAssistantFocus(nextFocus); setMode('orchestrated');
+                    await sendLatest.current(genericErrorPrompt(fixMessage,screen),[],undefined,nextFocus,true); return;
+                }
+                const response = await fetch(`/api/os/jobs/${encodeURIComponent(fixJobId!)}?${query}`,{cache:'no-store',signal:controller.signal});
                 const data = await response.json();
                 if (!response.ok || !data.job) throw Error('Could not load the saved error context. Reopen Fix Error from the work to retry.');
                 if (cancelled || sending.current) return;
@@ -344,7 +353,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
             } catch(e) { if (!cancelled) { askedId.current = `fix:${handedId}`; setError(e instanceof Error?e.message:'Could not load error context.'); } }
         })();
         return ()=>{cancelled=true;controller.abort();};
-    },[taskbarReady,busy,fixJobId,fixRunId,fixDeliveryId,fixOpportunityId,fixError,handedId]);
+    },[taskbarReady,busy,fixJobId,fixRunId,fixDeliveryId,fixOpportunityId,fixError,handedId,fixMessage,fixScreen]);
 
     const suggestions = focus
         ? [`How is ${focus.companyName} doing this week?`, 'What changed recently, and what might explain it?', 'What should we focus on next to grow?']
@@ -483,7 +492,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 <div ref={endRef} />
             </div>
 
-            {error ? <p className="px-3 pb-1 text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="px-3 pb-1 text-xs text-red-400">{error}</ErrorMessage> : null}
             <AskComposer
                 draftKey={`nucleas.ask.draft.${userId}`}
                 disabled={!(mode === 'orchestrated' || selection)}

@@ -7,7 +7,7 @@ import { MAIN_BUCKETS, type Bucket } from './triage';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { apiForAccount, canUseMail, MAIL_FORBIDDEN } from './accounts';
 import { buildRawMessage, replySubject } from './gmailMime';
-import { parseAddressList, parseGmailMessage, type MailAddress } from './gmailParse';
+import { parseAddressList, parseGmailMessage, embeddedAttachment, type MailAddress } from './gmailParse';
 import { mailStoreFor } from './accounts';
 
 export type MailView = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious';
@@ -136,7 +136,7 @@ export interface ThreadMessage {
   bodyHtml: string;
   unread: boolean;
   sent: boolean;
-  attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean }[];
+  attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean; contentId?: string }[];
   aiSummary: string | null;
   triage: { bucket: Bucket; reasons: string[]; risk: number } | null;
 }
@@ -147,7 +147,7 @@ export async function getThread(viewer: CompanyViewer, accountId: string, thread
   if (!account) return null;
   const rows = await MailMessage.find({ organizationId: viewer.organizationId, accountId: new Types.ObjectId(accountId), threadId, trashed: false }).sort({ internalDate: 1 }).limit(60).lean();
   // Recover formatting stripped by older imports, lazily and in a bounded batch.
-  const stale=rows.filter(m=>m.bodyFormatVersion!==2).slice(-10);
+  const stale=rows.filter(m=>m.bodyFormatVersion!==3).slice(-10);
   if(stale.length && account.refreshTokenSealed) {
     try {
       const gmail=await apiForAccount(account);
@@ -155,8 +155,8 @@ export async function getThread(viewer: CompanyViewer, accountId: string, thread
         try {
           const parsed=parseGmailMessage(await gmail.getMessage(m.gmailId));
           if(parsed.gmailId!==m.gmailId||parsed.threadId!==threadId)return;
-          await MailMessage.updateOne({_id:m._id,accountId:account._id,organizationId:viewer.organizationId},{$set:{bodyHtml:parsed.bodyHtml,bodyFormatVersion:2}});
-          m.bodyHtml=parsed.bodyHtml;m.bodyFormatVersion=2;
+          await MailMessage.updateOne({_id:m._id,accountId:account._id,organizationId:viewer.organizationId},{$set:{bodyHtml:parsed.bodyHtml,bodyFormatVersion:3,attachments:parsed.attachments}});
+          m.bodyHtml=parsed.bodyHtml;m.bodyFormatVersion=3;Object.assign(m,{attachments:parsed.attachments});
         } catch { /* Keep cached readable mail when Gmail is unavailable. */ }
       }));
     } catch { /* Offline access still works. */ }
@@ -172,7 +172,7 @@ export async function getThread(viewer: CompanyViewer, accountId: string, thread
     bodyHtml: m.bodyHtml ?? '',
     unread: Boolean(m.unread),
     sent: Boolean(m.sent),
-    attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename ?? 'file', mimeType: a.mimeType ?? '', size: a.size ?? 0, attachmentId: a.attachmentId ?? '', inline: Boolean(a.inline) })),
+    attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename ?? 'file', mimeType: a.mimeType ?? '', size: a.size ?? 0, attachmentId: a.attachmentId ?? '', inline: Boolean(a.inline), contentId:a.contentId ?? undefined })),
     aiSummary: m.aiSummary ?? null,
     triage: m.triage ? { bucket: m.triage.bucket as Bucket, reasons: m.triage.reasons ?? [], risk: m.triage.risk ?? 0 } : null,
   }));
@@ -373,5 +373,7 @@ export async function fetchAttachment(viewer: CompanyViewer, messageId: string, 
   const account = await MailAccount.findOne({ _id: message.accountId, ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return null;
   const api = await apiForAccount(account, fetchImpl);
-  return { data: await api.attachment(message.gmailId, attachmentId), filename: meta.filename ?? 'attachment', mimeType: meta.mimeType || 'application/octet-stream' };
+  const data = attachmentId.startsWith('part:') ? embeddedAttachment(await api.getMessage(message.gmailId),attachmentId) : await api.attachment(message.gmailId, attachmentId);
+  if(!data)return null;
+  return { data, filename: meta.filename ?? 'attachment', mimeType: meta.mimeType || 'application/octet-stream' };
 }

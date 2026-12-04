@@ -1,4 +1,5 @@
 'use client';
+import RuntimeErrorNotice from './errors/RuntimeErrorNotice';
 import { controlWindows } from '@/lib/os/controlWindows';
 import './shell/MobileWorkspace.css';
 
@@ -238,7 +239,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
                     openCommandPalette={openPalette}
                     toggleCommandPalette={togglePalette}
                 >
-                    <VoiceWorkspaceContext.Provider value={registerScope}>{children}</VoiceWorkspaceContext.Provider>
+                    <VoiceWorkspaceContext.Provider value={registerScope}>{children}{!backgroundVoice && <RuntimeErrorNotice scope={{moduleId:moduleContext?.moduleId ?? wm.activeWindow?.moduleId}}/>}</VoiceWorkspaceContext.Provider>
                 </OsCommandPaletteProvider>
                 {auth.isAdmin ? (
                 <CommandPalette

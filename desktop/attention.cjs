@@ -59,6 +59,7 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
   }
   const handlers = {
     'attention:state': () => current,
+    'attention:fix': message => { const error = typeof message === 'string' ? message.slice(0,1800) : current.error; if(error) openModule({moduleId:'assistant',payload:{fixMessage:error.slice(0,1800),fixScreen:JSON.stringify({moduleId:'attention',title:'Needs You',path:'desktop'}),askId:String(Date.now())}}); },
     'attention:close': close,
     'attention:minimize': () => { interactive = true; clearTimeout(toastTimer); popup.minimize(); },
     'attention:maximize': () => { interactive = true; clearTimeout(toastTimer); if (popup.isMaximized()) popup.unmaximize(); else popup.maximize(); },

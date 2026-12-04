@@ -1,4 +1,6 @@
 'use client';
+import AppErrorBoundary from '../errors/AppErrorBoundary';
+import {ErrorScopeProvider} from '../errors/ErrorMessage';
 import { Activity, useEffect, useSyncExternalStore } from 'react';
 import { useActiveCapture } from '@/lib/os/activeCapture';
 import { usePageVisible } from '@/hooks/os/usePageVisible';
@@ -72,7 +74,7 @@ export default function DesktopModule() {
                 {hasLauncher && !['office', 'assistant'].includes(moduleId) && <span className={styles.voice}><VoiceButton inline /></span>}
             </header>
             <main className={`${styles.body} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
-                {content ? <div className={styles.message}>{content}</div> : definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}
+                {content ? <div className={styles.message}>{content}</div> : <ErrorScopeProvider value={{moduleId,title}}><AppErrorBoundary key={moduleId}>{definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}</AppErrorBoundary></ErrorScopeProvider>}
             </main>
         </div>
     </OsIntentLayer></WindowManagerProvider></Activity>;

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
@@ -178,8 +179,8 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                     </p>
                 ) : null}
                 {conflict ? (
-                    <div className="text-xs text-amber-400 space-y-1" role="alert">
-                        <p>{conflict.message}</p>
+                    <div className="text-xs text-amber-400 space-y-1">
+                        <ErrorMessage>{conflict.message}</ErrorMessage>
                         {conflict.kind !== 'sending' && conflict.kind !== 'other' ? (
                             <button type="button" disabled={sending} onClick={() => void send(true)} className="h-7 px-2 rounded border border-amber-400/60 hover:bg-amber-400/10">Send anyway</button>
                         ) : null}

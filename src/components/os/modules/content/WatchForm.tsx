@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
 import type { MailboxView, WatchView } from '@/lib/watches/types-client';
@@ -241,7 +242,7 @@ export default function WatchForm({ watch, mailboxes, onSaved, onCancel, initial
                 </>
             ) : null}
 
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex gap-2">
                 {shown ? <button type="button" className="ui-button-primary" disabled={busy || !name.trim() || !mailboxId} onClick={() => void save()}>{busy ? 'Saving…' : watch ? 'Save changes' : 'Create watch'}</button> : null}
                 <button type="button" className="ui-button" onClick={onCancel}>Cancel</button>

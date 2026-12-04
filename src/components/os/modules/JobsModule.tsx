@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -153,7 +154,7 @@ function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKin
                 <textarea value={request} onChange={(e) => setRequest(e.target.value)} placeholder={placeholder} className="ui-control w-full h-24 resize-y" aria-label="Responsibility request" />
             )}
             {companyId && kind === 'link_building' ? <SubmissionContactFields key={companyId} companyId={companyId} value={submissionContact} onChange={setSubmissionContact} onReady={setContactReady} disabled={busy} /> : null}
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <button
                 type="button"
                 disabled={busy || !companyId || !projectId || (kind === 'link_building' && !contactReady)}

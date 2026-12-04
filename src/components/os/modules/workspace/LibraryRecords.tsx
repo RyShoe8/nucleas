@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import CompanyEvidence from './CompanyEvidence';
@@ -36,7 +37,7 @@ export default function LibraryRecords({ companyId }: { companyId: string }) {
         finally { setBusy(false); }
     };
     return <div className="space-y-6">
-        {error && <div role="alert" className="space-y-2 text-sm text-red-400"><p>{error}</p><button className="ui-button" onClick={() => refresh(n => n + 1)}>Reload files & research</button></div>}
+        {error && <div  className="space-y-2 text-sm text-red-400"><ErrorMessage>{error}</ErrorMessage><button className="ui-button" onClick={() => refresh(n => n + 1)}>Reload files & research</button></div>}
         {!data ? !error && <p>Loading files & research…</p> : <>
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-semibold">Files · {data.assets.length}</h3>{data.canManage && <>

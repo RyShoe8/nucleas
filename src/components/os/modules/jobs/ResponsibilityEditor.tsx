@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import type { JobView } from './JobPrimitives';
 
@@ -26,7 +27,7 @@ export default function ResponsibilityEditor({ job, onSaved }: { job: JobView; o
       <label className="block text-xs">Title<input required minLength={3} maxLength={120} value={title} onChange={e => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm" /></label>
       <label className="block text-xs">Instructions<textarea required minLength={20} maxLength={6000} rows={8} value={instructions} onChange={e => setInstructions(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm" /></label>
       <p className="text-xs text-text-secondary">Saving stops future scheduled runs until you approve and test the revised brief. Finish any pending run or review first. Previous results remain available.</p>
-      {error && <p role="alert" className="text-sm text-amber-300">{error}</p>}
+      {error && <ErrorMessage className="text-sm text-amber-300">{error}</ErrorMessage>}
       <button className="ui-button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save for approval'}</button>
     </form>}
   </div>;

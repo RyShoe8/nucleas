@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import type { BoardEvidence, TeamBoardView } from '@/lib/companies/teamBoard';
 
@@ -30,7 +31,7 @@ export default function CompanyEvidence({ companyId, board, canManage, onChange 
         <label className="block text-sm">Source URL<input required type="url" maxLength={2000} className="mt-1 w-full rounded border border-border bg-background p-2" value={url} onChange={e => setUrl(e.target.value)} /></label>
         <label className="block text-sm">Reason<textarea required minLength={5} maxLength={700} className="mt-1 w-full rounded border border-border bg-background p-2" value={reason} onChange={e => setReason(e.target.value)} /></label>
         <div className="flex flex-wrap gap-2"><button className="ui-button" disabled={busy}>Save correction for verification</button><button type="button" className="ui-button" disabled={busy || reason.trim().length < 5} onClick={() => void save(true)}>Withdraw from active memory</button><button type="button" className="ui-button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button></div>
-        {error && <p role="alert" className="text-sm text-amber-400">{error}</p>}
+        {error && <ErrorMessage className="text-sm text-amber-400">{error}</ErrorMessage>}
       </form>}
     </article>)}
     {!board.evidence.length && <p>No active research saved yet.</p>}

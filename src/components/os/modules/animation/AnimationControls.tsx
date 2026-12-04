@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import { catalog, SCENE_DEFAULTS, SCENE_LIMITS } from '../../../../../vendor/scene-kit/contract.mjs';
 
@@ -58,7 +59,7 @@ export function SceneControls({ busy, send }: { busy: boolean; send: Send }) {
         }} /></label>
         {fileName && <p className="mt-2 break-all">{fileName} <button type="button" className="underline" onClick={() => { setContacts(null); setFileName(''); }}>Remove</button></p>}
       </details>
-      {error && <p role="alert" className="text-red-400">{error}</p>}
+      {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
       <button className="ui-button-primary w-full" type="submit">Build scene</button>
     </fieldset>
     <p className="text-xs text-text-secondary">Contact checks verify placement, not artistic quality. Changing acting or event timing requires rebuilding prop tracks. Original Hyperdisc files remain intact.</p>

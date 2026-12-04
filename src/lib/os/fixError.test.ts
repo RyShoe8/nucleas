@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {fixErrorPrompt,needsErrorHelp} from './fixError';
+import {fixErrorPrompt,needsErrorHelp,genericErrorPrompt} from './fixError';
 import type {JobView,JobRunView} from '@/components/os/modules/jobs/JobPrimitives';
 const run = {id:'run-1',status:'failed',error:'Provider timeout',progress:['Researching'],issues:[],modelPath:[{stage:'work',model:'worker',error:'Timeout'}],output:null} as unknown as JobRunView;
 const job = {id:'job-1',companyId:'company-1',companyName:'Example',request:'Find opportunities',runs:[run],opportunities:[],publishing:null} as unknown as JobView;
@@ -26,4 +26,9 @@ describe('Fix Error diagnostic handoff',()=>{
   expect(needsErrorHelp({...run,status:'completed',error:null,output:{records:[],summary:'No qualified result',gaps:[]}})).toBe(true);
   expect(needsErrorHelp({...run,status:'rejected'})).toBe(false);
  });
+});
+
+it('generic application errors carry screen scope without including private form values',()=>{
+ const prompt=genericErrorPrompt('Connection failed Bearer hidden',{moduleId:'comms',title:'Email',path:'/os',password:'private',body:'private-message'});
+ expect(prompt).toContain('comms');expect(prompt).not.toContain('hidden');expect(prompt).not.toContain('private');expect(prompt).toContain('Normal approval rules');
 });

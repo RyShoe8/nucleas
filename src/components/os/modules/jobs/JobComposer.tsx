@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
 import type { PublishPlan } from '@/lib/publishing/setup';
@@ -183,7 +184,7 @@ export default function JobComposer({ companyId, companyName, onCreated, renderL
                         ))}
                     </div>
                 ) : null}
-                {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+                {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
                 <div className="flex flex-wrap items-center gap-2">
                     {u.questions.length ? (
                         <button type="button" className="ui-button-primary" disabled={Boolean(busy) || open.length > 0} onClick={() => void understand(answers)} title={open.length ? 'Answer each question first' : undefined}>{busy ?? 'Use these answers'}</button>
@@ -213,7 +214,7 @@ export default function JobComposer({ companyId, companyName, onCreated, renderL
                 aria-label="Describe a responsibility"
             />
             {allowImage ? <PublishingImagePicker companyId={companyId} image={image} onChange={setImage} onBusy={setUploading} /> : null}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="ui-button-primary" disabled={Boolean(busy) || uploading || request.trim().length < 10} onClick={() => void understand()}>
                     {busy ?? 'Continue'}

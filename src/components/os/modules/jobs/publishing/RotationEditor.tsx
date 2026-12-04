@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -105,7 +106,7 @@ export default function RotationEditor({ jobId, canManage }: { jobId: string; ca
         if (Number.isFinite(days) && days >= 1 && days <= 365 && days !== data?.everyDays) void save({ everyDays: days });
     };
 
-    if (!data) return error ? <p role="alert" className="text-xs text-red-400">{error}</p> : <p className="text-xs text-text-secondary">Loading the rotation…</p>;
+    if (!data) return error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : <p className="text-xs text-text-secondary">Loading the rotation…</p>;
     return (
         <section className="space-y-3 rounded border border-border p-3" aria-label="Evergreen rotation">
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -122,7 +123,7 @@ export default function RotationEditor({ jobId, canManage }: { jobId: string; ca
                 {data.nextDue ? `The next one goes out on ${dateLabel(data.nextDue)}.` : 'The first one goes out at the next hourly check.'}
                 {data.cycle > 1 ? ` Round ${data.cycle}: the list has started over.` : ''}
             </p>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             {data.problem ? <p className="text-xs text-amber-300">{data.problem}</p> : null}
 
             {data.pool.length === 0 ? <p className="text-sm text-text-secondary">The list is empty. Add an article below.</p> : (

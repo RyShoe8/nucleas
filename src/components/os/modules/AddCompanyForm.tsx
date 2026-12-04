@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
 
@@ -39,7 +40,7 @@ export default function AddCompanyForm({ relationship, onCreated, onCancel }: { 
                 <span className="ui-kicker">Website (optional)</span>
                 <input className="ui-control w-full" value={domain} onChange={(e) => setDomain(e.target.value)} maxLength={500} placeholder="example.com" inputMode="url" autoCapitalize="none" />
             </label>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex gap-2">
                 <button type="submit" className="ui-button-primary" disabled={busy || name.trim().length < 2}>{busy ? 'Adding…' : `Add ${noun}`}</button>
                 <button type="button" className="ui-button" onClick={onCancel}>Cancel</button>

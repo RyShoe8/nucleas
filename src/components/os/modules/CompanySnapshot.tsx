@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import AnalyticsBreakdown from './workspace/AnalyticsBreakdown';
 import AnalyticsDateSelector from './workspace/AnalyticsDateSelector';
@@ -370,7 +371,7 @@ export default function CompanySnapshot({
                 {data?.companyWideOnly?.length ? <span className="text-text-secondary">Kept for the whole company, not per site: {data.companyWideOnly.slice(0, 6).join(', ')}{data.companyWideOnly.length > 6 ? '…' : ''}.</span> : null}
                 <button type="button" className="ml-auto rounded border border-border px-2 py-0.5 hover:bg-background-card" onClick={onAllSites}>All websites</button>
             </p> : null}
-            {loadError && <p role="alert" className="text-sm text-amber-300">{loadError} <button onClick={() => setReloadKey(k => k + 1)} className="underline">Retry</button></p>}
+            {loadError && <ErrorMessage className="text-sm text-amber-300">{loadError} <button onClick={() => setReloadKey(k => k + 1)} className="underline">Retry</button></ErrorMessage>}
             {hasPerformanceConnection ? <div className="flex items-center justify-end gap-2">
                     <span className="text-[11px] text-text-secondary">Last successful sync {timeAgo(data?.lastSyncedAt ?? null)}</span>
                     {auth.isManagerOrAdmin ? (

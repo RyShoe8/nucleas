@@ -1,6 +1,8 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
+import AttachmentList from './AttachmentList';
 import Composer, { type ComposerInit } from './Composer';
 import MessageBody from './MessageBody';
 import { accountColor, api, displayName, post, type Account, type Bucket, type ThreadMessage, type ThreadSummary } from './types';
@@ -22,7 +24,6 @@ const MOVE_TARGETS: { bucket: Bucket; label: string }[] = [
     { bucket: 'suspicious', label: 'Suspicious' },
 ];
 
-const fmtSize = (n: number) => (n > 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
 
 export default function Reader({
     thread,
@@ -139,7 +140,7 @@ export default function Reader({
                         <button type="button" onClick={() => setNote(null)} aria-label="Dismiss" className="text-text-secondary">×</button>
                     </div>
                 ) : null}
-                {error ? <p className="text-xs text-red-400">{error}</p> : null}
+                {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             </header>
 
             <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
@@ -159,20 +160,10 @@ export default function Reader({
                                         To: {m.to.map(displayName).join(', ') || '—'}
                                         {m.cc.length ? ` · Cc: ${m.cc.map(displayName).join(', ')}` : ''}
                                     </p>
-                                    <MessageBody html={m.bodyHtml} text={m.bodyText} />
-                                    {m.attachments.filter((a) => !a.inline).length ? (
-                                        <ul className="flex flex-wrap gap-1.5 pt-1">
-                                            {m.attachments.filter((a) => !a.inline).map((a) => (
-                                                <li key={a.attachmentId}>
-                                                    <a href={`/api/os/mail/attachments/${m.id}/${encodeURIComponent(a.attachmentId)}`} className="inline-flex items-center gap-1 text-[12px] px-2 py-1 rounded border border-border hover:bg-background-card">
-                                                        📎 {a.filename} <span className="text-text-secondary">{fmtSize(a.size)}</span>
-                                                    </a>
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    ) : null}
+                                    <MessageBody html={m.bodyHtml} text={m.bodyText} messageId={m.id} attachments={m.attachments} />
                                 </div>
                             ) : null}
+                            <AttachmentList message={m}/>
                         </article>
                     );
                 })}

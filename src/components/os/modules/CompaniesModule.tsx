@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -162,7 +163,7 @@ function ArchivedCompanies() {
             </button>
             {open ? (
                 <div className="mt-2 space-y-2 text-sm">
-                    {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+                    {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
                     {rows === null ? <p className="text-xs text-text-secondary">Loading…</p> : rows.length === 0 ? <p className="text-xs text-text-secondary">No archived companies.</p> : (
                         <ul className="divide-y divide-border">
                             {rows.map((c) => (

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useState } from 'react';
@@ -54,7 +55,7 @@ export default function BrandVoiceModule({ payload, embedded = false }: ModuleRe
                     setJobs((list) => [job, ...list.filter((existing) => existing.id !== job.id)]);
                 }}
             />
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             {jobs.length ? (
                 <section className="space-y-2">
                     <h3 className="ui-kicker">Voice generation</h3>

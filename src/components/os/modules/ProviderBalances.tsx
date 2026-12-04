@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 type Account = { _id: string; name: string; provider: string; currency: 'USD' | 'CNY'; source: 'api' | 'manual' | 'unavailable'; profileIds: string[]; balanceMicros: number | null; thresholdMicros: number | null; checkedAt?: string; error?: string };
 type Profile = { _id: string; label: string; provider: string };
@@ -24,7 +25,7 @@ export default function ProviderBalances() {
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Provider balances</h3><div className="flex gap-2"><button className="ui-button" disabled={busy} onClick={() => void send({ action: 'refresh' })}>Refresh balances</button><button className="ui-button-primary" onClick={() => { setEditing('new'); setForm(empty); }}>Add provider</button></div></div>
     <p className="text-xs text-text-secondary">Your remaining provider credit, separate from your Nucleas budget. Unknown balances are unavailable, not zero. Configure each provider once using its existing connection.</p>
     <p className="text-xs text-text-secondary">Low-balance alerts notify organization admins in Nucleas and appear in their enabled email summaries. Thresholds are off until you set them. Manual balances expire after 24 hours; live checks run in the background.</p>
-    {error && <p role="alert" className="text-red-400">{error}</p>}
+    {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
     {!loaded && !error && <p>Loading balances…</p>}
     {accounts.map(a => { const stale = !a.checkedAt || Date.now() - Date.parse(a.checkedAt) > 86400000; const available = !stale && !a.error && a.balanceMicros != null; const fmt = (v: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: a.currency }).format(v / 1e6); return <div key={a._id} className="ui-card flex flex-wrap items-start justify-between gap-3 p-3">
       <div><h4 className="font-semibold">{a.name} <span className="text-xs text-text-secondary">{a.provider}</span></h4><p className="text-xl font-semibold tabular-nums">{available ? fmt(a.balanceMicros!) : 'Unavailable'}</p><p className="text-xs text-text-secondary">{a.source === 'api' ? 'Provider reported' : a.source === 'manual' ? 'Manually entered · not a live balance' : 'No balance source'}{a.checkedAt ? ` · checked ${new Date(a.checkedAt).toLocaleString()}` : ''}</p>{!available && a.balanceMicros != null && <p className="text-xs">Last known: {fmt(a.balanceMicros)}; not used for alerts.</p>}<p className="text-xs">{a.profileIds.length} linked keys · {a.thresholdMicros == null ? 'Low-balance alerts off' : `Notify admins at ${fmt(a.thresholdMicros)} or below`}</p>{a.error && <p className="text-xs text-amber-300">{a.error}</p>}</div>

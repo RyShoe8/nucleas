@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { hasReviewableVoice } from '@/lib/brandVoice/readiness';
 
 import { useEffect, useState } from 'react';
@@ -58,7 +59,7 @@ export default function BrandVoicePanel({ companyId, onCreated }: { companyId: s
     <label className="block space-y-1"><span className="ui-kicker">Brand writing samples</span><textarea aria-label="Brand writing samples" value={voice.examples} maxLength={16000} onChange={(e) => setVoice({ ...voice, examples: e.target.value })} placeholder="Paste your own articles or posts, including source URLs. Third-party emails are content sources, not your brand voice." className="ui-control w-full h-32 resize-y" /></label>
     <label className="block space-y-1"><span className="ui-kicker">Persona · {voice.status} · revision {voice.revision}</span><textarea aria-label="Brand persona" value={voice.persona} maxLength={20000} onChange={(e) => setVoice({ ...voice, persona: e.target.value, status: 'draft' })} placeholder="Generate a persona or write your brand’s voice guidelines here." className="ui-control w-full h-64 resize-y" /></label>
     {voice.sources.length ? <p className="text-xs text-text-secondary whitespace-pre-wrap">Sources: {voice.sources.join('\n')}</p> : null}
-    {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+    {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
     {message ? <p role="status" className="text-xs text-emerald-400">{message}</p> : null}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} className="ui-button-primary" onClick={() => void save(voice.status, true)}>{busy ? 'Saving…' : 'Generate Voice'}</button>

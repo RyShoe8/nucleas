@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
@@ -116,7 +117,7 @@ export default function CompanyTimeline({ companyId, refreshKey, onOpenJob }: { 
                 <input aria-label="Search activity" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} className="w-36 rounded-lg border border-border bg-background px-3 py-1.5 text-xs" />
             </div>
 
-            {error && <p role="alert" className="text-sm text-amber-300">{error} <button type="button" className="underline" onClick={() => void load()}>Retry</button></p>}
+            {error && <ErrorMessage className="text-sm text-amber-300">{error} <button type="button" className="underline" onClick={() => void load()}>Retry</button></ErrorMessage>}
             {items === null && !error ? <p className="text-sm text-text-secondary">Loading activity…</p> : null}
             {items && grouped.length === 0 ? <p className="text-sm text-text-secondary">{items.length ? 'Nothing matches these filters.' : `Nothing happened in the last ${days} days.`}</p> : null}
 

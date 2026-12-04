@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthoringControls, RenderControls, SceneControls, type ProjectInfo } from './animation/AnimationControls';
 
@@ -143,7 +144,7 @@ export default function AnimationModule({ payload }: { payload?: Record<string, 
       <button className="ui-button" disabled={!ready || busy} onClick={() => request('download-project')}>Prepare project download</button>
       {sceneFile && <a className="ui-button" href={sceneFile.url} download={sceneFile.name}>Download {sceneFile.name}</a>}
     </div></details>
-    {(notice || error || !ready) && <div className="shrink-0 border-b border-border px-3 py-2 text-xs"><p role="status">{ready ? notice : 'Loading animation tools…'}</p>{error && <p role="alert" className="text-red-400">{error}</p>}{progress !== null && <progress aria-label="Render progress" className="w-full" max={1} value={progress} />}{busy && ['render', 'scene-build', 'scene-contacts'].includes(operation) && <button className="ui-button mt-2" onClick={() => send({ type: 'cancel' })}>Cancel</button>}</div>}
+    {(notice || error || !ready) && <div className="shrink-0 border-b border-border px-3 py-2 text-xs"><p role="status">{ready ? notice : 'Loading animation tools…'}</p>{error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}{progress !== null && <progress aria-label="Render progress" className="w-full" max={1} value={progress} />}{busy && ['render', 'scene-build', 'scene-contacts'].includes(operation) && <button className="ui-button mt-2" onClick={() => send({ type: 'cancel' })}>Cancel</button>}</div>}
     <div className={`grid flex-none lg:min-h-0 lg:flex-1 ${view === 'editor' ? '' : 'lg:grid-cols-[320px_minmax(0,1fr)]'}`}>
       {view !== 'editor' && <aside className="border-b border-border p-4 lg:overflow-y-auto lg:border-b-0 lg:border-r">{view === 'create' ? <AuthoringControls busy={busy || !ready} send={request} /> : view === 'scene' ? <SceneControls busy={busy || !ready} send={request} /> : <RenderControls project={project} busy={busy || !ready} send={request} />}
         {report && <section className="mt-5 rounded-xl border border-border p-3 text-xs"><h3 className="font-semibold">Contact checks · {report.actor}</h3>{typeof report.duration === 'number' && <p>{report.duration.toFixed(2)} s</p>}{([['maximumFootError', 'Foot error'], ['maximumHandError', 'Hand error'], ['maximumAttachmentError', 'Socket drift']] as const).map(([key, label]) => typeof report[key] === 'number' && <p key={key}>{label}: {report[key]!.toFixed(3)} px</p>)}{report.phases?.map((p, i) => <p key={i}>Release {p.release.toFixed(2)} s → catch {p.catch.toFixed(2)} s</p>)}</section>}

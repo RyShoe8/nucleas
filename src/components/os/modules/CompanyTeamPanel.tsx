@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import type { TeamRole } from '@/lib/companies/teamRoles';
@@ -32,7 +33,7 @@ function FocusedWork({ companyId, companyName, id, focusRunId, focusDeliveryId, 
     }, [companyId, id, running, revision]);
     return <section className="space-y-4">
         <button className="ui-button" onClick={() => wm.open('company', { payload: { companyId, companyName, section: 'people' } })}>← Team</button>
-        {error && <p role="alert">{error} <button className="underline" onClick={() => setRevision(n => n + 1)}>Retry</button></p>}
+        {error && <ErrorMessage>{error} <button className="underline" onClick={() => setRevision(n => n + 1)}>Retry</button></ErrorMessage>}
         {build === undefined ? !error && <p>Loading work…</p> : build ? <BuildCard build={build} onChange={() => setRevision(n => n + 1)} /> : <WorkDetail jobId={id} runId={focusRunId} deliveryId={focusDeliveryId} opportunityId={focusOpportunityId} />}
     </section>;
 }

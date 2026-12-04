@@ -34,11 +34,11 @@ accountSchema.index({ organizationId: 1, emailAddress: 1 }, { unique: true });
 
 const addressSchema = new Schema({ name: { type: String, maxlength: 200, default: '' }, email: { type: String, maxlength: 320, default: '' } }, { _id: false });
 const attachmentSchema = new Schema(
-  { filename: { type: String, maxlength: 300 }, mimeType: { type: String, maxlength: 120 }, size: { type: Number, default: 0 }, attachmentId: { type: String, maxlength: 500 }, inline: { type: Boolean, default: false } },
+  { filename: { type: String, maxlength: 300 }, mimeType: { type: String, maxlength: 120 }, size: { type: Number, default: 0 }, attachmentId: { type: String, maxlength: 500 }, inline: { type: Boolean, default: false }, contentId: {type:String,maxlength:500} },
   { _id: false }
 );
 
-/** A synced message. Body text is capped; HTML is sanitized and has remote images removed before it is stored. */
+/** A synced message. Body text is capped; HTML is sanitized before storage; the sandboxed reader permits images. */
 const messageSchema = new Schema(
   {
     organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true },

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
 
@@ -96,7 +97,7 @@ export default function CodeRepositories({ companyId, compact = false }: { compa
         load();
     };
 
-    if (!code) return error ? <p className="text-xs text-red-400">{error}</p> : null;
+    if (!code) return error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null;
 
     const shown = (repos ?? []).filter((r) => !filter || r.fullName.toLowerCase().includes(filter.toLowerCase()));
 
@@ -210,7 +211,7 @@ export default function CodeRepositories({ companyId, compact = false }: { compa
                     ))}
                 </ul>
             )}
-            {error ? <p className="mt-1 text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="mt-1 text-xs text-red-400">{error}</ErrorMessage> : null}
         </section>
     );
 }

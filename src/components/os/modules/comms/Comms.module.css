@@ -51,7 +51,7 @@
 }
 
 /* Keep the message column stable when switching between Needs You and Email. */
-.messageList { width: 360px; flex: 0 0 360px; min-width: 0; }
+.messageList { width: min(var(--comms-list-width,360px),calc(100% - 320px)); flex: 0 0 min(var(--comms-list-width,360px),calc(100% - 320px)); min-width: 0; }
 @container (max-width: 1000px) {
     .messageList { width: 100%; flex: 1 1 0%; }
     .messageList.selectedList { display: none; }
@@ -66,3 +66,7 @@
 .root .emailUnread[aria-current] { background: #243d54; }
 .root .emailRead[aria-current] { background: #18221f; }
 .root .emailAnswered[aria-current] { background: #203e31; }
+
+.columnDivider{flex:0 0 7px;cursor:col-resize;touch-action:none;user-select:none;background:var(--border);position:relative}
+.columnDivider:hover,.columnDivider:focus-visible{background:var(--primary)}
+@container (max-width:1000px){.columnDivider{display:none}}

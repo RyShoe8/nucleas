@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { tokenDetail, tokenLabel } from '@/lib/ai/tokenLabel';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -138,7 +139,7 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                 </select>
             </div>
 
-            {error ? <p className="text-sm text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage> : null}
             {!data && !error ? <p className="text-sm text-text-secondary">Loading…</p> : null}
 
             {data ? (

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { TEAM } from '@/lib/companies/teamRoles';
 import { discussRequest, draftRequest, extractPlan } from '@/lib/companies/meetingPlan';
@@ -117,7 +118,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                         <div className="flex justify-end"><p className="max-w-[92%] whitespace-pre-wrap rounded-xl border border-primary/35 bg-primary/15 px-3 py-2 text-sm">{t.question}</p></div>
                         <div className="ui-card rounded-xl px-3 py-2 text-sm">
                             {t.status === 'working' && <Working turn={t} />}
-                            {t.status === 'failed' && <><p role="alert" className="text-amber-300">{t.error}</p>{plan.trim() && <button type="button" className="ui-button" disabled={busy} onClick={() => void send(t.question, discussRequest(plan, t.question))}>Retry discussion</button>}<AnswerDetails stages={t.stages} evidence={t.evidence} contextSources={t.contextSources} costMicros={t.costMicros} /></>}
+                            {t.status === 'failed' && <><ErrorMessage className="text-amber-300">{t.error}</ErrorMessage>{plan.trim() && <button type="button" className="ui-button" disabled={busy} onClick={() => void send(t.question, discussRequest(plan, t.question))}>Retry discussion</button>}<AnswerDetails stages={t.stages} evidence={t.evidence} contextSources={t.contextSources} costMicros={t.costMicros} /></>}
                             {t.status === 'done' && t.text && <>
                                 <AnswerPresentation text={t.text} />
                                 {t.plan && t.plan !== plan && <button type="button" className="ui-button mt-2" onClick={() => { setPlan(t.plan!); setEdited(false); }}>{edited ? 'Replace my edits with this plan' : 'Use this version of the plan'}</button>}
@@ -133,6 +134,6 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                 </form>
             </section>
         </div>
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
     </div>;
 }

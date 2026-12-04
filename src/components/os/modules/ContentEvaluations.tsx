@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
 import { CONTENT_GRADING, type ContentGrade } from '@/lib/ai/eval/contentCases';
@@ -50,7 +51,7 @@ export default function ContentEvaluations({ models, onReviewed }: { models: Mod
       <label className="text-sm">Task<select className="mt-1 w-full rounded border border-border bg-background p-2" value={need} onChange={e => setNeed(e.target.value)}><option value="write">Write useful content</option><option value="review">Find unsupported claims</option></select></label>
     </div>
     <div className="flex flex-wrap items-center gap-3"><button type="button" className="ui-button" disabled={busy || !model || data?.runs.some(r => r.status === 'running')} onClick={() => void post({ action: 'run', profileId: profile, model, need })}>Run three cases</button><button type="button" className="ui-button" disabled={busy} onClick={() => void reload()}>Refresh results</button><span className="text-xs text-text-secondary">Paid models use the organization’s normal budget and per-work cap.</span></div>
-    {error && <p role="alert" className="text-sm text-amber-400">{error}</p>}
+    {error && <ErrorMessage className="text-sm text-amber-400">{error}</ErrorMessage>}
     {data?.runs.map(run => <details key={run.id} className="border-t border-border pt-3">
       <summary className="cursor-pointer break-words text-sm">{run.model} · {run.need} · {run.status.replaceAll('_', ' ')}{run.score !== undefined ? ` · ${Math.round(run.score * 100)}%` : ''} · ${(run.costMicros / 1e6).toFixed(3)}{run.costUnknown ? ' + unpriced usage' : ''}</summary>
       {run.error && <p className="mt-2 text-amber-400">{run.error}</p>}

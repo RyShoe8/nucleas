@@ -47,11 +47,11 @@ describe('parseGmailMessage', () => {
     expect(m.internalDate.getTime()).toBe(1700000000000);
   });
 
-  it('sanitizes the HTML: no scripts, no remote images (tracking pixels), links safe', () => {
+  it('sanitizes the HTML: no scripts, images preserved, links safe', () => {
     const html = parseGmailMessage(message).bodyHtml;
     expect(html).toContain('<b>you</b>');
     expect(html).not.toContain('script');
-    expect(html).not.toContain('pixel.gif');
+    expect(html).toContain('pixel.gif');
     expect(html).toContain('rel="noopener noreferrer nofollow"');
     expect(sanitizeMailHtml('<a href="javascript:alert(1)">x</a>')).not.toContain('javascript');
   });
@@ -125,4 +125,19 @@ it('forwards the complete original message as an attachment without changing nor
  const raw=Buffer.from(buildRawMessage({from:{email:'me@example.com'},to:[{email:'team@example.com'}],subject:'Fwd: Original',text:'Please review.',originalMessage:original}),'base64url').toString();
  expect(raw).toContain('multipart/mixed');expect(raw).toContain('filename="original-message.eml"');expect(raw).toContain('Content-Disposition: attachment');
  expect(raw.replace(/\r\n/g,'')).toContain(original.toString('base64'));
+});
+
+it('keeps inline logo IDs and attachments embedded directly in MIME parts',async()=>{
+ const {embeddedAttachment}=await import('./gmailParse');
+ const message:GmailMessage={id:'inline',threadId:'t',payload:{mimeType:'multipart/mixed',parts:[{mimeType:'image/png',headers:[{name:'Content-ID',value:'<logo@brand>'}],body:{data:Buffer.from('image-bytes').toString('base64url'),size:11}},{mimeType:'text/plain',filename:'notes.txt',body:{data:Buffer.from('attached notes').toString('base64url')}}]}};
+ const parsed=parseGmailMessage(message);
+ expect(parsed.attachments[0]).toMatchObject({contentId:'logo@brand',inline:true,attachmentId:'part:0'});
+ expect(parsed.attachments[1]).toMatchObject({filename:'notes.txt',attachmentId:'part:1'});
+ expect(parsed.bodyText).toBe('');
+ expect(embeddedAttachment(message,'part:1')?.toString()).toBe('attached notes');
+ expect(embeddedAttachment(message,'part:99')).toBeNull();
+});
+it('preserves background shorthand and body bgcolor without active content',()=>{
+ const html=sanitizeMailHtml('<body bgcolor="#203040"><p style="background:#abcdef">Hello</p><img src="https://images.example/logo.png" onerror="alert(1)"></body>');
+ expect(html).toContain('background-color:#203040');expect(html).toContain('background:#abcdef');expect(html).toContain('logo.png');expect(html).not.toContain('onerror');
 });

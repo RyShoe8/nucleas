@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
@@ -128,7 +129,7 @@ export default function Sidebar({
             <div className="border-t border-border p-2 space-y-1">
                 <Row active={false} onClick={onSync} icon="↻" label={syncing ? 'Syncing…' : 'Sync now'} />
                 <Row active={at({ kind: 'setup' })} onClick={go({ kind: 'setup' })} icon="⚙" label="Setup" />
-                {error ? <p className="px-2 pt-1 text-[11px] leading-snug text-amber-400" role="alert">{error}</p> : null}
+                {error ? <ErrorMessage className="px-2 pt-1 text-[11px] leading-snug text-amber-400">{error}</ErrorMessage> : null}
             </div>
         </nav>
     );

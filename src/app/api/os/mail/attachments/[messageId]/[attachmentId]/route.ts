@@ -10,7 +10,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   const { messageId, attachmentId } = await params;
-  const file = await fetchAttachment(viewer, messageId, decodeURIComponent(attachmentId)).catch(() => null);
+  const file = await fetchAttachment(viewer, messageId, attachmentId).catch(() => null);
   if (!file) return NextResponse.json({ error: 'Attachment not found.' }, { status: 404 });
   const safeName = file.filename.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'attachment';
   return new NextResponse(new Uint8Array(file.data), {

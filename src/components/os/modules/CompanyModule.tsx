@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage, {ErrorScopeProvider} from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -103,7 +104,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}{sectionMenu}</div>, titleSlot) : null;
 
     return (
-        <WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
+        <ErrorScopeProvider value={{moduleId:'company',companyId:company.id,companyName:company.name,section}}><WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
             {titleBar}
             {!titleSlot && <div className="flex flex-wrap items-center gap-2">{switcher(false)}{sectionMenu}</div>}
             {/* The company's own details belong to Overview; every other tab gets the full height. */}
@@ -198,7 +199,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             </div>
             </section></RetainedSection>
             <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={openWork} /></RetainedSection>
-        </div></WorkspaceNavigation>
+        </div></WorkspaceNavigation></ErrorScopeProvider>
     );
 }
 
@@ -230,7 +231,7 @@ function ArchiveCompanyButton({ companyId, companyName, onArchived }: { companyI
                 {busy ? 'Archiving…' : 'Archive company'}
             </button>
             <span className="text-text-secondary">Hides it and stops its work; restorable.</span>
-            {error ? <span role="alert" className="text-red-400">{error}</span> : null}
+            {error ? <ErrorMessage className="text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -249,7 +250,7 @@ function ArchivedNotice({ company, onRestored }: { company: { id: string; name: 
                 if (failed) setError(failed);
                 else onRestored();
             }}>{busy ? 'Restoring…' : 'Undo: restore it'}</button>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -277,7 +278,7 @@ function RelationshipEditor({ companyId, relationship, canManage, onSaved }: { c
                 </select>
             ) : <span>{RELATIONSHIP_LABEL[relationship]}</span>}
             {saving ? <span className="text-text-secondary">Saving…</span> : null}
-            {error ? <span role="alert" className="text-red-400">{error}</span> : null}
+            {error ? <ErrorMessage className="text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -337,7 +338,7 @@ function WebsitesEditor({ companyId, websites, canManage, onSaved }: { companyId
                 <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); }}>Cancel</button>
             </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </form>
     );
 }
@@ -406,7 +407,7 @@ function SubredditEditor({ companyId, subreddit, canManage, onSaved }: { company
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); setValue(subreddit ? `r/${subreddit}` : ''); }}>Cancel</button>
             </div>
             <p className="text-[11px] text-text-secondary">Reddit posts are made by hand, so there is no connection to set up. Nucleas uses this community when it plans posts and builds the company voice. Paste r/name or the subreddit link.</p>
-            {error ? <p className="text-[11px] text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-[11px] text-red-400">{error}</ErrorMessage> : null}
         </form>
     );
 }
@@ -542,7 +543,7 @@ function AccountWebsites({ companyId, websites, connections, canManage, onSaved 
                     {account.domain !== 'email' && (account.sites ?? []).length ? <button type="button" className="text-text-secondary underline" disabled={!canManage || busy !== null} onClick={() => void save(account, [])}>Whole company</button> : null}
                 </div>
             ))}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </section>
     );
 }

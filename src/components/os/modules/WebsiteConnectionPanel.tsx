@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
 import type { WebsiteConnectionView } from '@/lib/connectors/connections';
@@ -70,7 +71,7 @@ function ConnectionForm({ companyId, domain }: { companyId: string; domain?: str
                 {data.rolloutAvailable && data.connection?.testOk && !changed ? <button type="button" className="ui-button" onClick={() => void action('save', !config.enabled)}>{config.enabled ? 'Pause connector' : 'Use for future update posts'}</button> : null}
             </div>
         </fieldset>
-        {error ? <p role="alert" className="text-red-400">{error}</p> : null}
+        {error ? <ErrorMessage className="text-red-400">{error}</ErrorMessage> : null}
         {message ? <p role="status" className="text-text-secondary">{message}</p> : null}
         {sample ? <p>Sample: <a href={sample.url} className="text-primary underline" target="_blank" rel="noreferrer">{sample.title}</a></p> : null}
         {data.connection?.testError ? <p className="text-text-secondary">{data.connection.testError}</p> : null}

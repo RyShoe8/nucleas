@@ -1,4 +1,6 @@
 'use client';
+import ColumnDivider from './comms/ColumnDivider';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
@@ -258,7 +260,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         return next;
     });
 
-    if (!data) return <div className="p-6 text-sm text-text-secondary">{error ?? 'Loading…'}</div>;
+    if (!data) return <div className="p-6 text-sm text-text-secondary">{error ? <ErrorMessage>{error}</ErrorMessage> : 'Loading…'}</div>;
 
     const mobilePlaces: { label: string; place: Place }[] = [
         { label: `Needs You${data.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
@@ -281,7 +283,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     };
 
     return (
-        <div className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
+        <div data-comms-layout className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
             <Sidebar key={data.me} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
@@ -294,7 +296,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                 {place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (
-                    <PostsView inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
+                    <PostsView userId={data.me} inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
                 ) : (
                     <div className="flex-1 flex min-h-0">
                         {plan ? (
@@ -325,6 +327,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                                 </div>
                             </div>
                         ) : null}
+                        {plan && <ColumnDivider userId={data.me}/>}
                         {selected?.type === 'social' ? (
                             <ConversationView key={selected.key} id={selected.item.id} me={data.me} onChanged={refresh} onClose={() => setSelected(null)} onOpen={(o) => setSelected(socialEntry(o))} />
                         ) : selected?.type === 'email' && mail ? (

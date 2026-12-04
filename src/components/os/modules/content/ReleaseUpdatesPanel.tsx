@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useState } from 'react';
@@ -66,7 +67,7 @@ export default function ReleaseUpdatesPanel({ initialCompanyId }: { initialCompa
                 </select>
             </label>
         </header>
-        {error || companyError ? <p role="alert" className="text-sm text-red-400">{error ?? companyError}<button type="button" className="ml-2 underline" onClick={refresh}>Reload</button></p> : null}
+        {error || companyError ? <ErrorMessage className="text-sm text-red-400">{error ?? companyError}<button type="button" className="ml-2 underline" onClick={refresh}>Reload</button></ErrorMessage> : null}
         {!companyId ? <p className="text-sm text-text-secondary">Choose the company whose updates you want to publish.</p> : !data ? <p role="status" className="text-sm text-text-secondary">Loading update posts…</p> : <>
             {data.setupRequirements.length && !active ? <div className="ui-card space-y-2 p-4">
                 <h3 className="text-sm font-medium">Finish setup once</h3>
@@ -115,7 +116,7 @@ export function RoundupReview({ draft, companyName, busy, canPublish, canEdit, c
     };
     return <article className="ui-card space-y-4 p-4">
         <div><p className="text-xs text-text-secondary">{draft.status === 'draft' ? 'Ready for your review' : draft.status === 'publish_uncertain' ? 'Publication needs confirmation' : draft.progress}</p>{draft.coverageEnd ? <p className="mt-1 text-xs text-text-secondary">Covers {date(draft.coverageStart)} – {date(draft.coverageEnd)}</p> : null}</div>
-        {draft.error ? <p role="alert" className="text-sm text-red-400">{draft.error}</p> : null}
+        {draft.error ? <ErrorMessage className="text-sm text-red-400">{draft.error}</ErrorMessage> : null}
         {running(draft) ? <p role="status" className="text-sm text-text-secondary">{draft.progress}. You can close this window and return later.</p> : null}
         {draft.status === 'draft' && editing ? <div className="space-y-3">
             <label className="block text-xs text-text-secondary">Title<input className="ui-control mt-1 w-full" aria-label="Update post title" value={title} onChange={event => setTitle(event.target.value)} maxLength={160} disabled={busy} /></label>

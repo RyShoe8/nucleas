@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
 import { api, post, type InboxesResponse, type MailAccount } from './types';
@@ -38,7 +39,7 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
                 <h2 className="text-base font-semibold leading-tight">Setup</h2>
                 <p className="text-sm text-text-secondary mt-1">Choose which email and social accounts show in your Comms.</p>
             </header>
-            {error ? <p className="text-amber-300" role="alert">{error}</p> : null}
+            {error ? <ErrorMessage className="text-amber-300">{error}</ErrorMessage> : null}
             {notice ? <p className={notice.error ? 'text-amber-300' : 'text-text-primary'} role={notice.error ? 'alert' : 'status'}>{notice.message}</p> : null}
 
             {mail !== null ? (

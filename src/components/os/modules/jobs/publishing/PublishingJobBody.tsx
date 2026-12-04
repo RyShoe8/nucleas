@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker';
 import { charCount } from '@/lib/publishing/compose';
@@ -82,7 +83,7 @@ export function SampleReview({ job, run, onChange }: { job: JobView; run: JobRun
                     </article>
                 ))}
             </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             {job.canManage ? (
                 <div className="flex flex-wrap gap-2">
                     <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void decide('accept_run')}>{busy === 'accept_run' ? 'Switching on…' : 'Looks right — switch it on'}</button>
@@ -147,7 +148,7 @@ function Settings({ job, onChange }: { job: JobView; onChange: (j: JobView) => v
                     <button type="button" className="ui-button" onClick={() => { setChannels(initial); setNotify(view.notifyUserIds); setImage(view.image ?? null); }}>Undo</button>
                 </div>
             ) : null}
-            {error ? <p role="alert" className="text-xs text-red-400 sm:col-span-2">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400 sm:col-span-2">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -204,7 +205,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
             {job.status === 'proposed' && !running && !sample ? (
                 <section className="space-y-2">
                     <p className="text-xs text-text-secondary">{view.channels.map((c) => `${PLATFORM_LABEL[c.platform]}: ${c.mode === 'manual' ? 'manual review card' : 'automatic'}`).join(' · ')}</p>
-                    {failedSample ? <p role="alert" className="text-xs text-red-400">{failedSample.error}</p> : null}
+                    {failedSample ? <ErrorMessage className="text-xs text-red-400">{failedSample.error}</ErrorMessage> : null}
                     {job.canManage ? <div className="flex flex-wrap gap-2">
                         <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void act('approve')}>{busy === 'approve' ? 'Starting dry run…' : failedSample ? 'Retry dry run' : 'Approve and run a dry run'}</button>
                         <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void act('reject')}>Reject</button>
@@ -245,7 +246,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
                 </section>
             ) : null}
 
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex flex-wrap items-center gap-2">
                 {view.source.type !== 'video' && job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null || Boolean(running)} onClick={() => void act('run_now')}>{busy === 'run_now' ? 'Checking…' : 'Check now'}</button> : null}
                 {view.source.type !== 'video' && job.canManage && (job.status === 'ready' || job.status === 'active') ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void act('pause')}>Pause</button> : null}
