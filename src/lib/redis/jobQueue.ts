@@ -8,8 +8,15 @@ let queueConnection: Awaited<ReturnType<typeof redisClient>>;
 export const JOB_QUEUE = 'research-runs';
 export const MAX_PENDING_RESEARCH = 1000;
 export const workerReadyKey = () => `${redisPrefix()}:worker:research-ready`;
+export const researchEnabledKey = () => `${redisPrefix()}:worker:research-enabled`;
+export async function researchDispatchEnabled(): Promise<boolean> {
+  if (process.env.NUCLEAS_REDIS_QUEUE_ENABLED === 'false') return false;
+  if (process.env.NUCLEAS_REDIS_QUEUE_ENABLED === 'true') return true;
+  const redis = await redisClient();
+  return redis ? (await redis.get(researchEnabledKey()).catch(() => null)) === '1' : false;
+}
 export async function enqueueResearchRun(runId: string): Promise<boolean> {
-  if (process.env.NUCLEAS_REDIS_QUEUE_ENABLED !== 'true') return false;
+  if (!await researchDispatchEnabled()) return false;
   const redis = await redisClient();
   if (!redis) return false;
   try {
@@ -43,7 +50,7 @@ export async function enqueueResearchRun(runId: string): Promise<boolean> {
 
 /** Mongo is the durable dispatch record. Redis losses are recovered by the existing cron. */
 export async function reconcileResearchQueue(): Promise<void> {
-  if (process.env.NUCLEAS_REDIS_QUEUE_ENABLED !== 'true') return;
+  if (!await researchDispatchEnabled()) return;
   const pending = await JobRun.find({ status: 'running', executionStartedAt: { $exists: false } }).sort({ createdAt: 1 }).limit(20).select('_id').lean();
   for (const run of pending) await enqueueResearchRun(String(run._id));
 }

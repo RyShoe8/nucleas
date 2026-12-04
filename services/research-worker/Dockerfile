@@ -7,4 +7,4 @@ COPY src ./src
 COPY services ./services
 USER node
 ENV NODE_ENV=production
-CMD ["node", "--conditions=react-server", "--import", "tsx", "services/research-worker/server.ts"]
+CMD ["node", "--conditions=react-server", "--import", "tsx", "services/research-worker/entrypoint.cjs"]

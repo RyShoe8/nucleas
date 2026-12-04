@@ -7,10 +7,11 @@ services:
     container_name: nucleas-research-worker
     restart: unless-stopped
     init: true
-    env_file:
-      - /etc/nucleas/research-worker.env
+    volumes:
+      - /etc/nucleas/research-worker.json:/run/nucleas-research.json:ro
     environment:
       NODE_ENV: production
+      RESEARCH_CONFIG_FILE: /run/nucleas-research.json
     read_only: true
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=256m,mode=1777

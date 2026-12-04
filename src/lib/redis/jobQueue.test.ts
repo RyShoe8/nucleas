@@ -3,7 +3,7 @@ const m = vi.hoisted(() => ({ redis: vi.fn(), get: vi.fn(), run: vi.fn(), job: v
 vi.mock('./client', () => ({ redisClient: m.redis, redisPrefix: () => 'nucleas:test' }));
 vi.mock('@/lib/models/Job', () => ({ JobRun: { findById: m.run }, Job: { findById: m.job } }));
 vi.mock('bullmq', () => ({ Queue: class { on() {} add = m.add; getJob = m.previous; getJobCounts = m.counts; close = async () => {}; } }));
-import { enqueueResearchRun } from './jobQueue';
+import { enqueueResearchRun, researchDispatchEnabled } from './jobQueue';
 const client = { get: m.get };
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv('NUCLEAS_REDIS_QUEUE_ENABLED', 'true');
@@ -18,6 +18,12 @@ it('requires explicit opt-in and an available worker before dispatch', async () 
   expect(m.redis).not.toHaveBeenCalled();
   vi.stubEnv('NUCLEAS_REDIS_QUEUE_ENABLED', 'true'); m.get.mockResolvedValue(null);
   expect(await enqueueResearchRun('run')).toBe(false); expect(m.add).not.toHaveBeenCalled();
+});
+it('allows explicit server-side activation while an environment kill switch always wins', async () => {
+  vi.stubEnv('NUCLEAS_REDIS_QUEUE_ENABLED', ''); m.get.mockResolvedValue(null);
+  expect(await researchDispatchEnabled()).toBe(false);
+  m.get.mockResolvedValue('1'); expect(await researchDispatchEnabled()).toBe(true);
+  vi.stubEnv('NUCLEAS_REDIS_QUEUE_ENABLED', 'false'); expect(await researchDispatchEnabled()).toBe(false);
 });
 it('queues only an ID with a stable deduplication ID', async () => {
   expect(await enqueueResearchRun('run')).toBe(true);
