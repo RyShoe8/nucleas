@@ -2,9 +2,12 @@
 const NO_PAGE = /^opportunity is missing\.$|no opportunity page address/i;
 const NO_SOURCE = /no source link for this record/i;
 const REVIEW_INTERRUPTED = /eligibility review did not complete|eligibility is unverified/i;
+// A completed review that found no usable placement path is not a JSON/quotation repair.
+const NO_PLACEMENT_PATH = /(?:shows?|offers?|provides?|has) no (?:free |public |self-service )*(?:submission (?:form|path)|form or instructions)|no (?:free |public |self-service )*submission (?:path|form).*(?:found|verified|established)|outreach.only|requires? (?:manual |email )?outreach/i;
 
 /** Missing record fields and evidence formatting failures do not establish that a placement is unsuitable. */
 export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean {
+  if (issues.some(({ problem }) => /eligibility is unverified|independent page check/i.test(problem) && NO_PLACEMENT_PATH.test(problem))) return false;
   if (issues.some(({ problem }) => NO_PAGE.test(problem)) && issues.some(({ problem }) => NO_SOURCE.test(problem))) return false;
   const missingScore = issues.some(({ problem }) => /relevance score is (?:missing|not a valid number)/i.test(problem));
   return issues.length > 0 && issues.every(({ problem }) => REVIEW_INTERRUPTED.test(problem) || /relevance evidence quotes nothing|none of the passages quoted as evidence appear|exact quotation.*copied from that page| is missing\.$| is not a valid (?:number|url|list|date)\.$|no source link for this record|no opportunity page address|relevance evidence must specifically prove|chosen strategy needs specific sourced evidence/i.test(problem)

@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest';
 import { evidenceOnlyLinkFailure, linkRetryBrief } from './linkRetry';
 
+it.each([
+  'The curated portal shows no free submission path for external listings.',
+  'The reviewed pages show no submission form or instructions for adding a listing.',
+  'No public submission path was verified after following the listing documentation.',
+])('pivots after a completed eligibility review: %s', reason => {
+  const issues = [{ problem: `Eligibility is unverified for https://example.com/: ${reason}` }];
+  expect(evidenceOnlyLinkFailure(issues)).toBe(false);
+  expect(linkRetryBrief(issues)).toContain('different eligible opportunity');
+});
+
 it('repairs missing evidence without discarding a potentially valid placement', () => {
   const issues = [{ problem: 'The relevance evidence quotes nothing from the opportunity page. Include at least one exact quotation (25+ characters, in double quotes) copied from that page.' }];
   expect(evidenceOnlyLinkFailure(issues)).toBe(true);
