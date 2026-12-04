@@ -60,7 +60,7 @@ export async function describeImage(input: {
       });
       if (!response.ok) {
         const message = sanitizeProviderMessage(await response.text().catch(() => ''), [gateway.bearerToken]);
-        await recordModelFailure({ profileId: choice.profileId, model: choice.model, httpStatus: response.status, message }).catch(() => undefined);
+        await recordModelFailure({ organizationId: input.organizationId, profileId: choice.profileId, model: choice.model, httpStatus: response.status, message }).catch(() => undefined);
         lastError = `${choice.model} returned HTTP ${response.status}${message ? `: ${message}` : ''}.`;
         continue;
       }

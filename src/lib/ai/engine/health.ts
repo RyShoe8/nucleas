@@ -8,6 +8,21 @@ import mongoose, { Schema, Types, type InferSchemaType, type Model } from 'mongo
 
 const MAX_CIRCUIT_MS = 30 * 60 * 1000;
 const TRACKING_WINDOW_MS = 10 * 60 * 1000;
+export const CREDIT_COOLDOWN_MS = 60 * 60 * 1000;
+const creditSchema = new Schema({
+  organizationId: { type: String, required: true },
+  profileId: { type: Schema.Types.ObjectId, required: true },
+  since: { type: Date, required: true },
+  retryAt: { type: Date, required: true },
+});
+creditSchema.index({ organizationId: 1, profileId: 1 }, { unique: true });
+type CreditDoc = InferSchemaType<typeof creditSchema>;
+export const AiCreditAlert: Model<CreditDoc> = (mongoose.models.AiCreditAlert as Model<CreditDoc> | undefined) ?? mongoose.model<CreditDoc>('AiCreditAlert', creditSchema);
+
+export function isCreditExhausted(input: { httpStatus?: number; message?: string }): boolean {
+  return input.httpStatus === 402 || ((input.httpStatus === 400 || input.httpStatus === 403 || input.httpStatus === 429) &&
+    /insufficient_quota|insufficient.{0,25}(credit|balance|fund)|credit.{0,30}(depleted|exhausted)|balance.{0,20}(low|zero)|billing_hard_limit/i.test(input.message ?? ''));
+}
 
 const healthSchema = new Schema(
   {
@@ -45,8 +60,9 @@ export interface HealthIssue {
 export type FailurePolicy = { scope: 'credential' | 'model'; threshold: number; baseCooldownMs: number; category: 'credentials' | 'rate_limit' | 'upstream' | 'invalid_response' };
 
 /** Authentication opens immediately; transient endpoint failures open only after repetition. */
-export function failurePolicy(input: { httpStatus?: number; code?: string; kind?: string }): FailurePolicy | null {
+export function failurePolicy(input: { httpStatus?: number; code?: string; kind?: string; message?: string }): FailurePolicy | null {
   const { httpStatus } = input;
+  if (isCreditExhausted(input)) return { scope: 'credential', threshold: 1, baseCooldownMs: CREDIT_COOLDOWN_MS, category: 'credentials' };
   if (httpStatus === 401 || httpStatus === 402) return { scope: 'credential', threshold: 1, baseCooldownMs: MAX_CIRCUIT_MS, category: 'credentials' };
   if (httpStatus === 403) return { scope: 'model', threshold: 1, baseCooldownMs: MAX_CIRCUIT_MS, category: 'credentials' };
   if (httpStatus === 429) return { scope: 'credential', threshold: 1, baseCooldownMs: 2 * 60_000, category: 'rate_limit' };
@@ -71,11 +87,22 @@ function connected(): boolean {
   return mongoose.connection.readyState === 1;
 }
 
-export async function recordModelFailure(input: { profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string }): Promise<void> {
+export async function recordModelFailure(input: { organizationId?: string; profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string }): Promise<void> {
   const policy = failurePolicy(input);
   if (!policy || !Types.ObjectId.isValid(input.profileId) || !connected()) return;
   const now = new Date();
   const key = { profileId: new Types.ObjectId(input.profileId), model: policy.scope === 'credential' ? '' : input.model };
+  if (isCreditExhausted(input)) {
+    const until = new Date(now.getTime() + CREDIT_COOLDOWN_MS);
+    await AiModelHealth.updateOne(key, { $inc: { failureCount: 1 }, $set: {
+      httpStatus: input.httpStatus ?? 402, message: input.message?.slice(0, 300), failedAt: now,
+      circuitOpen: true, category: policy.category, until,
+    } }, { upsert: true });
+    if (input.organizationId) await AiCreditAlert.updateOne({ organizationId: input.organizationId, profileId: key.profileId }, {
+      $setOnInsert: { since: now }, $set: { retryAt: until },
+    }, { upsert: true });
+    return;
+  }
   const cutoff = new Date(now.getTime() - TRACKING_WINDOW_MS);
   // Reset stale streaks, then increment atomically so concurrent failures cannot undercount.
   await AiModelHealth.updateOne({ ...key, failedAt: { $lt: cutoff } }, { $set: { failureCount: 0, circuitOpen: false } });
@@ -99,6 +126,7 @@ export async function recordModelFailure(input: { profileId: string; model: stri
 export async function recordModelSuccess(profileId: string, model: string): Promise<void> {
   if (!Types.ObjectId.isValid(profileId) || !connected()) return;
   await AiModelHealth.deleteMany({ profileId: new Types.ObjectId(profileId), model: { $in: ['', model] } });
+  await AiCreditAlert.deleteMany({ profileId: new Types.ObjectId(profileId) });
 }
 
 export async function activeHealthIssues(now = new Date()): Promise<HealthIssue[]> {

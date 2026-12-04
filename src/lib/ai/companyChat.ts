@@ -211,7 +211,7 @@ import { companyChatAdmissionMessage } from '@/lib/ai/companyChatAdmission';
 import { recordModelFailure, recordModelSuccess } from '@/lib/ai/engine/health';
 import type { RepositoryEvidenceReceipt } from '@/lib/ai/evidenceReceipts';
 import { describeToolCall, type ProgressFn } from '@/lib/ai/progress';
-import { backupsFrom, withContentScores, MAX_BACKUPS, readEngineSettings, type CostLevel, type Need } from '@/lib/ai/engine/select';
+import { backupsFrom, withContentScores, readEngineSettings, type CostLevel, type Need } from '@/lib/ai/engine/select';
 import { contextBudgetChars, contextWindowFor, contextWindowFromProviderMessage, listAvailableModels, outputBudgetTokens, priceTokens, recordObservedContextWindow, type AvailableModel } from '@/lib/ai/engine/catalog';
 
 /**
@@ -246,7 +246,7 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   let last = first;
   let totalCost = first.costMicros;
   // One replacement after a slow deployment; account refusals are immediate and can try more.
-  const limit = providerRefusedAccount(first) ? MAX_BACKUPS : 1;
+  const limit = providerRefusedAccount(first) ? new Set(models.map(model => model.profileId)).size : 1;
   for (let attempt = 0; attempt < limit && !input.signal?.aborted; attempt += 1) {
     // Re-rank after each account refusal so sibling models on one empty account do not consume
     // all backup slots. Another credential at the same provider can still have its own credits.
@@ -1228,6 +1228,7 @@ async function chatUncapped(input: {
     if (error instanceof GatewayError) {
       // Rejected keys, unpaid accounts and refused models are benched so selection picks elsewhere.
       await recordModelFailure({
+        organizationId: input.organizationId,
         profileId: input.modelProfileId,
         model: gateway.model,
         httpStatus: error.details?.httpStatus,

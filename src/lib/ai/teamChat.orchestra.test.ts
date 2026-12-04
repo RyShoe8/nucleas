@@ -268,7 +268,7 @@ describe('attemptOrchestratedIdeReply full orchestra', () => {
     });
     const request = 'On playbound.club/admin/connect/game-servers, remove the OpenHV listing under OpenRA.';
     const turn = await attemptOrchestratedIdeReply({ projectName: 'PlayBound', organizationId: 'org', projectId: new Types.ObjectId(), userId: 'a'.repeat(24), userText: request, priorTurns: [], interactionMode: 'plan' });
-    expect(stages).toEqual(['planner', 'planner', 'planner']);
+    expect(stages).toEqual(['planner', 'planner']);
     expect(planners[1]).toContain('```nucleas-plan');
     expect(planners[1]).toContain('<what the user sees>');
     expect(turn.role).toBe('status');
@@ -598,7 +598,7 @@ describe('plans are checked against the repository', () => {
     accepting(calls, invented);
     const turn = await run();
     // Two correction rounds, then it is not spent on a Worker and Critic.
-    expect(calls.map((c) => c.stage)).toEqual(['planner', 'planner', 'planner']);
+    expect(calls.map((c) => c.stage)).toEqual(['planner', 'planner']);
     expect(calls[1].userText).toContain('was not found in lib/data/variants.ts');
     expect(turn.plan).toBeUndefined();
     expect(turn.text).toContain('could not verify it, so it is not ready for review');
@@ -635,7 +635,7 @@ describe('plans are checked against the repository', () => {
     const calls: { stage: string; userText: string }[] = [];
     accepting(calls, plan({ sideEffects: ['Nothing else is affected.'] }));
     const turn = await run();
-    expect(calls.map((c) => c.stage)).toEqual(['planner', 'planner', 'planner', 'worker', 'reviewer']);
+    expect(calls.map((c) => c.stage)).toEqual(['planner', 'planner', 'worker', 'reviewer']);
     expect(turn.plan?.markdown).toContain('The plan does not say how the change affects');
     // "Nothing else is affected" cannot stand next to readers nobody assessed.
     expect(turn.plan?.markdown).not.toContain('Nothing else is affected');
@@ -734,6 +734,12 @@ describe('plans are checked against the repository', () => {
   });
 
   it('does not publish a plan that still contradicts itself after the correction rounds, and hands the second round to another model', async () => {
+    const alternative = {profileId: 'd'.repeat(24), model:'alternate-planner',free:true,label:'R'};
+    mocks.listModels.mockResolvedValue([alternative]);
+    const defaultPicker = mocks.selectModel.getMockImplementation()!;
+    let planCalls = 0;
+    mocks.selectModel.mockImplementation(async (...args) => args[1] === 'plan' && ++planCalls > 1 ? {primary:alternative,fallback:null} : defaultPicker(...args));
+
     const calls: { stage: string; userText: string; model?: string }[] = [];
     const contradictory = plan({ steps: ["Remove the entry with slug 'gadgetPro' in lib/data/variants.ts.", "Verify the 'gadgetPro' entry at line 2 of lib/data/variants.ts remains unchanged."] });
     mocks.companyChat.mockImplementation(async (args: { systemPrompt: string; userText: string; model?: string }) => {
@@ -743,7 +749,7 @@ describe('plans are checked against the repository', () => {
     });
     const turn = await run();
     expect(calls.map((c) => c.stage)).toEqual(['planner', 'planner', 'planner']);
-    expect(calls.map((c) => c.model)).toEqual(['gemma', 'gemma', 'qwen']);
+    expect(calls.map((c) => c.model)).toEqual(['gemma', 'gemma', 'alternate-planner']);
     expect(calls[1].userText).toContain('Contradiction:');
     expect(calls[1].userText).toContain('The code around each line you quoted');
     expect(turn.plan).toBeUndefined();

@@ -1,4 +1,5 @@
 import 'server-only';
+import { voiceUsage } from '@/lib/voice/usage';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/middleware';
 import connectDB from '@/lib/db/mongodb';
@@ -40,7 +41,7 @@ export async function budgetSettingsView(organizationId: string, projectId?: str
     .select('spentMicros reservedMicros -_id').maxTimeMS(3000).lean();
   const spentMicros = ledger?.spentMicros ?? 0;
   const reservedMicros = ledger?.reservedMicros ?? 0;
-  return { settings, ceilingMicros, effectiveLimitMicros,
+  return { settings, ceilingMicros, effectiveLimitMicros, voice: await voiceUsage(organizationId, period, projectId),
     usage: { period, asOf: asOf.toISOString(), ledgerExists: !!ledger, spentMicros, reservedMicros,
       remainingMicros: Math.max(0, effectiveLimitMicros - spentMicros - reservedMicros) },
     parentPaused: !platform.value.planningEnabled || !platform.value.remoteEnabled || !platform.value.dispatchEnabled || (projectId ? organization.value.paused : false),

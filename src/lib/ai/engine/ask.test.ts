@@ -139,6 +139,15 @@ describe('askEngine time limits and waiting people', () => {
       expect(await askEngine(input)).toMatchObject({ model: 'second-best' });
     });
 
+    it('does not spend the inference retry allowance on empty accounts', async () => {
+      engine.selection = { primary: paid, fallback: null, backups: [sameKey, second, third] };
+      chat.mockResolvedValueOnce({ role: 'status', text: 'HTTP 402: credits depleted.' })
+        .mockResolvedValueOnce({ role: 'status', text: 'Insufficient credits on this account.' })
+        .mockResolvedValueOnce(ok('funded provider answered'));
+      expect(await askEngine({ ...input, need: 'plan', maxAttempts: 1 })).toEqual({ text: 'funded provider answered', model: 'third-best', usedFallback: true });
+      expect(chat.mock.calls.map(([call]) => call.model)).toEqual(['paid-model', 'second-best', 'third-best']);
+    });
+
     it('stops when the shared AI budget refuses, instead of trying other paid models', async () => {
       engine.selection = { primary: paid, fallback: null, backups: [second, third] };
       chat.mockResolvedValueOnce({ role: 'status', text: 'AI budget cannot reserve this run.' });

@@ -115,7 +115,19 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   const onAttempt = input.onAttempt;
   input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
   let remaining = input.maxAttempts === undefined ? Infinity : Math.max(1, Math.floor(input.maxAttempts));
-  const attempt = (choice: ModelChoice, request: AskInput) => remaining-- > 0 ? run(choice, request) : Promise.resolve(null);
+  const attempt = async (choice: ModelChoice, request: AskInput) => {
+    if (remaining <= 0) return null;
+    remaining--;
+    let rejectedAccount = false;
+    const result = await run(choice, {...request, onFailure: failure => {
+      if (!budgetRefusal(failure.reason) && credentialWideFailure(failure.reason)) rejectedAccount = true;
+      request.onFailure?.(failure);
+    }});
+    // An account that rejects the request did no useful model work. Do not let empty
+    // accounts exhaust the inference retry allowance before reaching a funded one.
+    if (rejectedAccount) remaining++;
+    return result;
+  };
   // A person is waiting and the free model is busy with background work: the level's paid fallback answers
   // now instead of queueing. Background work keeps queueing for the free model, which does the bulk of it.
   if (input.interactive && pick.primary.free && pick.fallback && (await freeModelBusy().catch(() => false))) {

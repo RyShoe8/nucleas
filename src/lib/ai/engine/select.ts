@@ -228,7 +228,12 @@ export function backupsFrom(models: AvailableModel[], need: Need, level: CostLev
   const rest = paidFor(models, need).filter((m) => !used.has(`${m.profileId}:${m.model}`));
   const ceiling = ceilings[level];
   const affordable = rankByPower(rest.filter((m) => ceiling === null || (m.blendedPricePer1M ?? Infinity) <= ceiling), need);
-  return affordable.slice(0, MAX_BACKUPS).map((m) => choice(m)!);
+  // Reserve a route to every eligible billing credential, rather than letting several
+  // models on one empty account occupy all fallback slots.
+  const represented = new Set<string>();
+  const accounts = affordable.filter(m => { if (represented.has(m.profileId)) return false; represented.add(m.profileId); return true; });
+  const extraModels = affordable.filter(m => !accounts.includes(m)).slice(0, MAX_BACKUPS);
+  return [...accounts, ...extraModels].map(m => choice(m)!);
 }
 
 export function selectFrom(models: AvailableModel[], need: Need, level: CostLevel, ceilings: PriceCeilings = DEFAULT_PRICE_CEILINGS): Omit<Selection, 'source'> {
@@ -357,7 +362,7 @@ export async function selectModel(
   const settings = options.settings ?? (await readEngineSettings(organizationId));
   const pin = settings.overrides?.[level]?.[need];
   if (pin) {
-    const pinned = models.find((m) => m.profileId === pin.profileId && m.model === pin.model);
+    const pinned = models.find((m) => m.profileId === pin.profileId && m.model === pin.model && !m.benched);
     // At the free level a paid pin does not apply.
     if (pinned && (level !== 'free' || pinned.free)) return { need, level, primary: choice(pinned), fallback: null, backups: backupsFrom(models, need, level, settings.priceCeilings, [choice(pinned)]), source: 'pinned' };
   }

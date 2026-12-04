@@ -48,15 +48,12 @@ button:active{transform:scale(.94);background:radial-gradient(circle at 50% 70%,
 @keyframes spin{to{transform:rotate(1turn)}}
 #ask[data-voice=confirming]{box-shadow:0 0 0 2px var(--brass-hi)}
 
-/* A 2×3 grid of raised dots in a recessed pad, so it reads as "grab here". */
-.handle{position:relative;flex:0 0 20px;align-self:stretch;cursor:grab;touch-action:none;display:grid;place-items:center}
-.handle:before{content:'';width:14px;height:26px;border-radius:7px;background:#0d110f99;box-shadow:inset 0 1px 2px #000000a0,0 1px 0 #ffffff12;transition:background 140ms,box-shadow 140ms}
-.handle:after{content:'';position:absolute;width:8px;height:14px;
-  background:radial-gradient(circle,#c3cec7 1.2px,transparent 1.6px) 0 0/4px 5px;opacity:.75;transition:opacity 140ms,filter 140ms}
-.handle:hover:before,#bar.dragging .handle:before{background:#2c2517;box-shadow:inset 0 1px 2px #000000a0,0 0 0 1px #d9bf8666}
-.handle:hover:after,#bar.dragging .handle:after{opacity:1;filter:sepia(1) saturate(2.4) brightness(1.15)}
-.handle:active{cursor:grabbing}
-.handle:focus-visible{outline:2px solid var(--brass-hi);outline-offset:-2px;border-radius:9px}
+/* One quiet rotation control. The gaps remain the drag surface. */
+.handle{flex:0 0 20px;width:20px;height:30px;margin:0 2px;border:0;border-radius:10px;background:transparent;box-shadow:none;color:var(--muted);cursor:pointer}
+.handle svg{width:15px;height:15px;pointer-events:none}
+.handle:hover{background:#d9bf861a;color:var(--brass-hi);box-shadow:inset 0 0 0 1px #d9bf8644;transform:none}
+.handle:disabled{cursor:default}
+.handle:focus-visible{outline:2px solid var(--brass-hi);outline-offset:-2px}
 
 #minimized{display:flex;gap:6px;align-items:center}
 #minimized:empty{display:none}
@@ -67,9 +64,7 @@ button:active{transform:scale(.94);background:radial-gradient(circle at 50% 70%,
 .vertical .track{background:linear-gradient(90deg,#2b3530 0%,#171d1a 55%,#121714 100%)}
 .vertical .track:after{background:linear-gradient(90deg,#ffffff14,#ffffff00 45%)}
 .vertical #bubbles,.vertical #minimized{flex-direction:column}.vertical #bubbles{padding:5px}
-.vertical .handle{flex:0 0 20px;align-self:stretch}
-.vertical .handle:before{width:26px;height:14px}
-.vertical .handle:after{width:14px;height:8px;background-size:5px 4px}
+.vertical .handle{flex:0 0 20px;width:30px;height:20px;margin:2px 0;align-self:center}
 .vertical #minimized:not(:empty){padding:10px 0 0;margin:2px 0 0;border-left:0;border-top:1px solid #ffffff1a}
 
 [hidden]{display:none!important}

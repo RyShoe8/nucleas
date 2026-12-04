@@ -393,6 +393,8 @@ export async function attemptOrchestratedIdeReply(input: {
   const interactionMode = input.interactionMode ?? 'chat';
   const [models, settings] = await Promise.all([listAvailableModels(), readEngineSettings(input.organizationId)]);
   const level = input.level ?? settings.defaultCostLevel;
+  const recoveryAllowed = (model: (typeof models)[number]) => model.free ||
+    (level !== 'free' && (settings.priceCeilings[level] === null || (model.blendedPricePer1M ?? Infinity) <= settings.priceCeilings[level]!));
   const [plannerPick, workerPick, reviewerPick] = await Promise.all(
     (['plan', workNeedFor(interactionMode, input.userText), 'review'] as Need[]).map((need) =>
       selectModel(input.organizationId, need, level, { models, settings })
@@ -536,17 +538,19 @@ export async function attemptOrchestratedIdeReply(input: {
     userText: string;
     priorTurns: { role: TeamMessageRole; text: string }[];
     maxOutputTokens?: number;
+    repair?: boolean;
   }): Promise<TeamChatTurn> {
     if (input.signal?.aborted) {
       return statusTurn('The chat request was cancelled before completion.', 'cancelled');
     }
     if (outOfTime()) return statusTurn(TIMEOUT_TEXT, 'timeout');
-    const toolProfile = toolProfileForOrchestraStage(args.stage, interactionMode);
+    const toolProfile = args.repair ? 'none' : toolProfileForOrchestraStage(args.stage, interactionMode);
     const allowTools = toolProfile !== 'none';
     const systemPrompt = [
       sharedContext,
       `Pipeline stage: ${args.stage}.`,
       orchestraStagePrompt(args.stage, interactionMode),
+      args.repair ? 'Repair the requested plan using the supplied request, conversation and verified repository evidence. Do not restart an introductory conversation or ask the user to repeat information already supplied. Preserve unresolved facts as explicitly unverified; never invent evidence to fill the schema.' : '',
       allowTools
         ? 'You may call provided tools. Never claim browse, repo, or image results without tool output. If a tool fails, say so from the error—do not invent results.'
         : 'Do not call tools in this turn.',
@@ -589,6 +593,7 @@ export async function attemptOrchestratedIdeReply(input: {
         forcePlain: compact || toolProfile === 'none' || shouldForcePlainChat(interactionMode),
         forceToolLoop: !compact && toolProfile !== 'none',
         stopOnUpstreamFailure: true,
+        standIn: false, // This stage owns retries so it preserves the task, cost level and attempt accounting.
         // Give the deterministic server-side excerpts to both investigation stages. Previously the
         // Planner saw them but the Worker only received the Planner's prose, which could collapse
         // real code evidence back into speculative path lists.
@@ -629,29 +634,31 @@ export async function attemptOrchestratedIdeReply(input: {
     };
 
     announce(args.binding);
-    const withModel = (candidate: TeamChatTurn, served: StageBinding): TeamChatTurn => (candidate.role === 'assistant' ? Object.assign(candidate, { model: served.model }) : candidate);
-    const turn = withModel(await attemptBinding(args.binding), args.binding);
+    const withModel = (candidate: TeamChatTurn, served: StageBinding): TeamChatTurn => (candidate.role === 'assistant' ? Object.assign(candidate, { model: candidate.model ?? served.model }) : candidate);
+    let served = args.binding;
+    let turn = withModel(await attemptBinding(served), served);
+    const attempts = [turn];
+    const tried = new Set([`${served.profileId}:${served.model}`]);
+    const refusedProfiles = new Set<string>();
+    const need: Need = args.stage === 'planner' ? 'plan' : args.stage === 'reviewer' ? 'review' : workNeedFor(interactionMode, input.userText);
+    while (retryableProviderFailure(turn) && !outOfTime() && !input.signal?.aborted) {
+      if (turn.failureCategory === 'budget_exhausted' || /AI budget cannot reserve|AI admission failed/i.test(turn.text)) break;
+      if (providerRefused(turn)) refusedProfiles.add(served.profileId);
+      const fresh = await listAvailableModels({force: /httpStatus=5\d\d\b/.test(turn.debugHint ?? '')}).catch(() => null);
+      const candidates = fresh?.filter(model => recoveryAllowed(model) && !refusedProfiles.has(model.profileId) && !tried.has(`${model.profileId}:${model.model}`));
+      const next = candidates ? binding((await selectModel(input.organizationId, need, level, {models:candidates, settings})).primary) : null;
+      if (!next || refusedProfiles.has(next.profileId) || tried.has(`${next.profileId}:${next.model}`)) break;
+      tried.add(`${next.profileId}:${next.model}`);
+      input.onProgress?.(`${shortModel(served.model)} did not complete; switching to ${shortModel(next.model)}`);
+      served = next;
+      announce(next);
+      turn = withModel(await attemptBinding(next), next);
+      attempts.push(turn);
+    }
     if (turn.role === 'assistant' && args.stage !== 'reviewer' && repoEvidenceReceipts.length) {
       turn.evidenceReceipts = dedupeEvidenceReceipts([...(turn.evidenceReceipts ?? []), ...repoEvidenceReceipts]);
     }
-    // Retry once on another eligible model. Transient failures do not open the shared circuit on
-    // their first occurrence, so explicitly remove this request's failed binding before re-picking.
-    if (retryableProviderFailure(turn) && !outOfTime()) {
-      const need: Need = args.stage === 'planner' ? 'plan' : args.stage === 'reviewer' ? 'review' : workNeedFor(interactionMode, input.userText);
-      // A LiteLLM/vLLM deployment update can replace model ids while our catalog is still inside
-      // its normal cache window. A 5xx is the one time it is worth paying for a live /v1/models
-      // refresh before rerouting; otherwise we can retry yesterday's stale id for six hours.
-      const refreshCatalog = /httpStatus=5\d\d\b/.test(turn.debugHint ?? '');
-      const fresh = await listAvailableModels({ force: refreshCatalog }).catch(() => null);
-      const candidates = fresh?.filter((model) => model.profileId !== args.binding.profileId || model.model !== args.binding.model);
-      const next = candidates ? binding((await selectModel(input.organizationId, need, level, { models: candidates, settings })).primary) : null;
-      if (next && (next.profileId !== args.binding.profileId || next.model !== args.binding.model)) {
-        input.onProgress?.(`${shortModel(args.binding.model)} did not complete; switching to ${shortModel(next.model)}`);
-        announce(next);
-        return withModel(await attemptBinding(next), next);
-      }
-    }
-    return turn;
+    return attempts.length > 1 ? {...turn, ...mergeTurnCosts(attempts)} : turn;
   }
 
   if (input.signal?.aborted) {
@@ -707,6 +714,7 @@ export async function attemptOrchestratedIdeReply(input: {
     return { parsed, structure, unaddressed, extra, hard, contexts, issues: [...structure, ...(claim?.issues ?? []), ...extra, ...readerCoverageIssues(unaddressed)], claim };
   };
   const plannerAttempts: TeamChatTurn[] = [];
+  const triedPlanners = new Set([plannerBinding.model, plannerTurn.model ?? plannerBinding.model]);
   let correctionRounds = 0;
   let correctionSkipped = false;
   let driftNote = '';
@@ -717,8 +725,17 @@ export async function attemptOrchestratedIdeReply(input: {
     for (let round = 0; round < 2 && planAssessment.issues.length && !input.signal?.aborted; round += 1) {
       // Fixing the plan is worth more than reviewing it, so it gets the time before the Worker and Critic do.
       if (remaining() <= 60_000) { correctionSkipped = true; break; }
-      // The second round goes to a different model: one that is stuck on its own first belief will not shake it.
-      const fixer = round >= 1 && workerBinding && (workerBinding.profileId !== plannerBinding.profileId || workerBinding.model !== plannerBinding.model) ? workerBinding : plannerBinding;
+      // Repair once, then ask another planning-capable model within the same cost policy.
+      // The code worker is not necessarily qualified to produce the planning contract.
+      let fixer = plannerBinding;
+      if (round >= 1) {
+        const candidates = models.filter(model => recoveryAllowed(model) && !triedPlanners.has(model.model));
+        const alternative = candidates.length ? await selectModel(input.organizationId, 'plan', level, {models: candidates, settings}).catch(() => null) : null;
+        const next = binding(alternative?.primary ?? null);
+        if (!next || triedPlanners.has(next.model)) break;
+        fixer = next;
+      }
+      triedPlanners.add(fixer.model);
       input.onProgress?.(`Checked the plan against the repository: sending ${planAssessment.issues.length} problem${planAssessment.issues.length === 1 ? '' : 's'} back to ${shortModel(fixer.model)}${round ? ' (second round)' : ''}`);
       correctionRounds += 1;
       // A reply with no plan at all gets a fill-in-the-blanks form with the traced facts pre-filled;
@@ -734,10 +751,13 @@ export async function attemptOrchestratedIdeReply(input: {
           ...(planAssessment.contexts.length ? ['', 'The code around each line you quoted. Say which entry, function or list each quote belongs to, and correct any claim these lines contradict:', renderQuoteContexts(planAssessment.contexts.slice(0, 3))] : []),
           '', 'Previous plan:', plannerTurn.text.slice(0, 5000),
         ].join('\n'),
-        priorTurns: [],
+        // Follow-ups such as "fix that" depend on this history; never erase it on repair.
+        priorTurns: input.priorTurns.slice(-8).map(turn => ({...turn, text: turn.text.slice(0, 2000)})),
         maxOutputTokens: 4096,
+        repair: true,
       });
-      if (retry.role !== 'assistant') break;
+      triedPlanners.add(retry.model ?? fixer.model);
+      if (retry.role !== 'assistant') { plannerAttempts.push(retry); break; }
       const revised = assessPlan(retry.text);
       // A revision that drops a verified diagnosis for unrelated files is escaping the complaint: keep the earlier plan.
       if (planAssessment.parsed && revised.parsed && driftedFromVerified({ plan: planAssessment.parsed.plan, claim: planAssessment.claim }, { plan: revised.parsed.plan })) {
@@ -762,8 +782,8 @@ export async function attemptOrchestratedIdeReply(input: {
       role: 'status',
       failureCategory: 'plan_format',
       text: [
-        `The planner (${shortModel(plannerBinding.model)}) did not return a usable plan, even after being given a fill-in form with what Nucleas had already traced, so no plan was published and nothing was reviewed.`,
-        'A larger model at a higher cost level handles this format reliably.',
+        `The planner (${shortModel(plannerTurn.model ?? plannerBinding.model)}) did not return a usable plan after ${correctionRounds} repair attempt${correctionRounds === 1 ? '' : 's'}. No plan was published or sent for review.`,
+        'The request and repository evidence were retained. Recovery stayed within the selected cost level and available planning models.',
         '', '---', 'What the planner returned (unverified):', plannerTurn.text.slice(0, 4000),
         ...(tools.markdown ? ['', '---', tools.markdown] : []),
       ].join('\n').slice(0, 24_000),

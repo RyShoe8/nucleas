@@ -4,6 +4,31 @@ import { AiModelProfile } from '@/lib/models/AiModelProfile';
 import { decryptModelSecret } from '@/lib/ai/modelSecrets';
 import { fetchAccountBalance, isLowBalance } from './balanceApi';
 import { attentionLink, type AttentionItem } from '@/lib/attention/types';
+import { AiCreditAlert } from '@/lib/ai/engine/health';
+
+/** Provider refusals need attention even when balance reporting/thresholds are unavailable. */
+export async function exhaustedCreditAttention(organizationId: string): Promise<AttentionItem[]> {
+  const alerts = await AiCreditAlert.find({ organizationId }).sort({ since: 1 }).lean();
+  if (!alerts.length) return [];
+  const ids = alerts.map(a => a.profileId);
+  const [profiles, accounts] = await Promise.all([
+    AiModelProfile.find({ _id: { $in: ids }, enabled: true }).select('label provider').lean(),
+    ProviderBillingAccount.find({ organizationId, profileIds: { $in: ids } }).select('name profileIds').lean(),
+  ]);
+  const seen = new Set<string>();
+  return alerts.flatMap(alert => {
+    const profile = profiles.find(p => String(p._id) === String(alert.profileId));
+    if (!profile) return [];
+    const account = accounts.find(a => a.profileIds.some(id => String(id) === String(alert.profileId)));
+    const key = String(account?._id ?? profile._id);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ id: `provider-refill:${key}:${alert.since.getTime()}`, companyId: '', companyName: 'Organization', employeeName: 'Billing',
+      title: `${account?.name ?? profile.label}: refill API credits`,
+      detail: 'The provider rejected a request for insufficient credits. This account is skipped for one hour; other eligible accounts handle work. Refill it in the provider billing portal. This notice clears after a successful model call.',
+      since: alert.since.toISOString(), moduleId: 'ai-budgets', payload: {}, href: attentionLink('ai-budgets', {}) } satisfies AttentionItem];
+  });
+}
 
 export async function refreshBillingAccounts(organizationId?: string, accountId?: string) {
   const now = new Date();
