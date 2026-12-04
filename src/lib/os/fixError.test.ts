@@ -20,6 +20,15 @@ describe('Fix Error diagnostic handoff',()=>{
   const prompt=fixErrorPrompt({...job,request:'x'.repeat(30000)},{error:'Authorization: Bearer private-token api_key=secret-value'});
   expect(prompt.length).toBeLessThanOrEqual(8000);expect(prompt).not.toContain('private-token');expect(prompt).not.toContain('secret-value');
  });
+ it('keeps long diagnostic envelopes parseable without losing the target identifiers',()=>{
+  const longRun = {...run, progress: Array(10).fill('progress'.repeat(400)), issues: Array(8).fill({problem:'issue'.repeat(2000)}), modelPath: Array(6).fill({stage:'work',model:'worker',assignment:'instructions'.repeat(2000),outcome:'output'.repeat(2000)})};
+  const prompt = fixErrorPrompt({...job,runs:[longRun]}, {runId:run.id});
+  const context = JSON.parse(prompt.split('Diagnostic context (long fields may be shortened):\n')[1]);
+  expect(context.work.id).toBe(job.id);
+  expect(context.target.runId).toBe(run.id);
+  expect(context.run.id).toBe(run.id);
+  expect(prompt.length).toBeLessThanOrEqual(8000);
+ });
  it('offers help for failed or invalid results, not normal running work',()=>{
   expect(needsErrorHelp(run)).toBe(true);
   expect(needsErrorHelp({...run,status:'running'})).toBe(false);

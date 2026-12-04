@@ -8,7 +8,8 @@ import type { CapabilityDefinition } from '@/lib/capabilities/types';
 import type { CompanyProfile, CompanyViewer } from '@/lib/companies/companyProfile';
 import { getCompanyMetrics } from '@/lib/metrics/query';
 import type { ExtraToolSet } from '@/lib/ai/tools/runToolLoop';
-import { listJobs, type JobView } from '@/lib/jobs/jobs';
+import { getJob, listJobs, type JobView } from '@/lib/jobs/jobs';
+import { diagnosticJson, workErrorContext } from '@/lib/os/fixError';
 import { listResponsibilities } from '@/lib/work/responsibilities';
 import { workRegisterOutput } from '@/lib/work/registerOutput';
 import { TEAM, teamRoleFor } from '@/lib/companies/teamRoles';
@@ -176,6 +177,14 @@ export async function buildAssistantTools(
     {
       type: 'function',
       function: {
+        name: 'nucleas_work_detail',
+        description: 'Read the exact saved work and selected run: failure, validation issues, reviewer findings, model attempts and delivery/submission state. Use for diagnosing a work error, not the summary register. This tool never retries or changes work.',
+        parameters: { type: 'object', properties: { company: companyParam, jobId: { type: 'string' }, runId: { type: 'string' }, deliveryId: { type: 'string' }, opportunityId: { type: 'string' } }, required: ['company', 'jobId'] },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'nucleas_jobs',
         description:
           "Nucleas's own jobs (responsibilities): every automated or one-off job it runs for the companies, with its team member, status (active, paused, waiting for approval…), schedule, last and next run, what is waiting for a person, how results go out, and this month's spend. Leave company out, or pass \"all\", for every company. Use it for any question about what Nucleas is running, has set up, or needs reviewed.",
@@ -268,6 +277,17 @@ export async function buildAssistantTools(
           connected: [...connectedFor(c.id)].sort(),
         })),
       }).slice(0, MAX_TOOL_OUTPUT);
+    }
+
+    if (name === 'nucleas_work_detail') {
+      const company = matchCompany(companies, args.company);
+      const id = (value: unknown) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value) ? value : undefined;
+      const jobId = id(args.jobId);
+      if (!company || !jobId) return JSON.stringify({ ok: false, error: 'An accessible company and valid work ID are required.' });
+      const target = { runId: id(args.runId), deliveryId: id(args.deliveryId), opportunityId: id(args.opportunityId) };
+      const job = await getJob(viewer, jobId, target.runId, target);
+      if (!job || job.companyId !== company.id) return JSON.stringify({ ok: false, error: 'Work not found for this company.' });
+      return JSON.stringify({ ok: true, checkedAt: new Date().toISOString(), source: 'Saved Nucleas work and run records; candidate claims are not independently verified website facts.', diagnostic: JSON.parse(diagnosticJson(workErrorContext(job, target))), requestedRunFound: !target.runId || job.runs.some(run => run.id === target.runId) });
     }
 
     if (name === 'nucleas_jobs') {
