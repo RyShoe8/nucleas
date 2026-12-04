@@ -59,7 +59,7 @@ export default function DesktopModule() {
     const talksHere = !hasLauncher && moduleId !== 'assistant';
     // The bar's hidden voice page is never on screen, but it must keep listening and running commands.
     const backgroundVoice = moduleId === 'assistant' && payload?.voice === 'background';
-    return <Activity mode={visible || capturing || backgroundVoice ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
+    return <Activity mode={visible || capturing || backgroundVoice ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} backgroundVoice={backgroundVoice} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
         {hasLauncher && auth.userId && !auth.loading && moduleId === 'assistant' ? <VoiceFromMainWindow /> : null}
         <div className={styles.window}>
             <header className={styles.header}>

@@ -40,8 +40,16 @@ export interface VoiceStepRecord {
     result: string;
 }
 
+/**
+ * Where the person is talking from. window: an app is on screen, so act there or move to where the answer is.
+ * ask: the Ask Nucleas window is focused, so choose between answering there and showing it in an app.
+ * background: nothing is on screen (wake word or the desktop bar), so every result is shown by opening an app.
+ */
+export type VoiceMode = 'window' | 'ask' | 'background';
+
 export interface VoiceCommandRequest {
     transcript: string;
+    mode?: VoiceMode;
     screen: VoiceScreen;
     apps: VoiceApp[];
     /** Steps already run for this command, so a multi-step request continues where it left off. */
@@ -49,7 +57,7 @@ export interface VoiceCommandRequest {
 }
 
 export type VoiceStep =
-    | { action: 'open_app'; app: string; company?: string; section?: string; view?: string }
+    | { action: 'open_app'; app: string; company?: string; section?: string; view?: string; period?: string }
     | { action: 'click'; target: string }
     | { action: 'type'; target: string; text: string; submit?: boolean }
     | { action: 'choose'; target: string; option: string }
@@ -104,7 +112,8 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
             const wanted = str(o.app)?.toLowerCase();
             const app = request.apps.find(a => a.id.toLowerCase() === wanted || a.title.toLowerCase() === wanted);
             if (!app) return `Unknown app "${wanted ?? ''}".`;
-            step = { action, app: app.id, company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase() };
+            const period = String(o.period ?? '').replace(/\D/g, '');
+            step = { action, app: app.id, company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase(), ...(['7', '14', '28', '90'].includes(period) ? { period } : {}) };
             break;
         }
         case 'click': { const bad = needTarget(); if (bad) return bad; step = { action, target: target! }; break; }

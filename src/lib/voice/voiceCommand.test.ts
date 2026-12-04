@@ -22,6 +22,11 @@ describe('parseVoiceReply', () => {
         expect(parseVoiceReply('not json', request)).toMatch(/not JSON/);
         expect(parseVoiceReply('{"action":"reply"}', request)).toMatch(/say/);
     });
+    it('keeps a valid overview period only', () => {
+        expect(parseVoiceReply('{"action":"open_app","app":"work","period":"28 days"}', request)).toMatchObject({ step: { period: '28' } });
+        expect(parseVoiceReply('{"action":"open_app","app":"work","period":30}', request)).toMatchObject({ step: { action: 'open_app', app: 'work' } });
+        expect(parseVoiceReply('{"action":"open_app","app":"work","period":30}', request)).not.toHaveProperty('step.period');
+    });
     it('treats answers and Ask hand-offs as the last step', () => {
         expect(parseVoiceReply('{"action":"ask_nucleas","request":"How did SEO do?","done":false}', request)).toMatchObject({ done: true });
     });
@@ -46,5 +51,7 @@ describe('buildVoiceUserPrompt', () => {
         expect(text).toContain('c2 select: Work view {options: Current & recent / Needs me}');
         expect(text).toContain('Companies: Frugal Gambler, Playbound.club');
         expect(text).toContain('1. open_app Open work -> Opened.');
+        expect(text).toContain('Mode: window');
+        expect(buildVoiceUserPrompt({ ...request, mode: 'background', transcript: 'x', history: [] }, [], '2026-12-03')).toContain('Mode: background');
     });
 });

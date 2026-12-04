@@ -332,7 +332,8 @@ else {
     trayMenu();
     tray.on('click', showLauncher);
     if (!globalShortcut.register('Alt+Space', () => testRun ? (launcher?.isVisible() ? launcher.hide() : showLauncher()) : toggleMain())) status('notice', 'Alt+Space is in use · open Nucleas from the tray');
-    wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: startVoice, message: text => taskbar?.message(text) });
+    // The wake word just listens, like right-clicking Ask on the bar: nothing opens unless the command needs it.
+    wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: () => listenInBackground(), message: text => taskbar?.message(text) });
     const revealBar = () => { if (!taskbar?.active) { saved.floatingBarEnabled = true; configureTaskbar(); } taskbar?.show(); };
     if (!globalShortcut.register('Super+N', revealBar)) globalShortcut.register('Control+Alt+N', revealBar);
     ipcMain.handle('voice:pending', event => {
