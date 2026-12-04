@@ -35,6 +35,13 @@ describe('Fix Error diagnostic handoff',()=>{
   expect(needsErrorHelp({...run,status:'completed',error:null,output:{records:[],summary:'No qualified result',gaps:[]}})).toBe(true);
   expect(needsErrorHelp({...run,status:'rejected'})).toBe(false);
  });
+ it('treats a quiet publishing check as successful without hiding real failures',()=>{
+  const quiet = {...run,status:'completed',error:null,output:{records:[],summary:'No new deals.',gaps:[]}} as JobRunView;
+  expect(needsErrorHelp(quiet,'social_publish')).toBe(false);
+  expect(needsErrorHelp(quiet,'link_building')).toBe(true);
+  expect(needsErrorHelp({...quiet,error:'Inbox unavailable'},'social_publish')).toBe(true);
+  expect(needsErrorHelp({...quiet,output:{...quiet.output!,gaps:['Could not read source']}},'social_publish')).toBe(true);
+ });
 });
 
 it('generic application errors carry screen scope without including private form values',()=>{

@@ -295,7 +295,7 @@ describe('publishing jobs', () => {
 
     const quiet = await newRun(job._id, false);
     await runPublishing(quiet, 'owner', (await Job.findById(job._id).lean())!, deps());
-    expect((await JobRun.findById(quiet._id).lean())?.output).toMatchObject({ summary: 'No new games.' });
+    expect((await JobRun.findById(quiet._id).lean())?.output).toMatchObject({ summary: 'No new games. Checked 2 eligible source items; 2 already handled.' });
     expect(sendEmail).not.toHaveBeenCalled();
 
     pages.push('factorio');
@@ -346,7 +346,7 @@ describe('publishing jobs', () => {
     const third = await newRun(job._id, false);
     await runPublishing(third, 'owner', (await Job.findById(job._id).lean())!, deps());
     expect(await PublishDelivery.countDocuments()).toBe(3);
-    expect((await JobRun.findById(third._id).lean())?.output).toMatchObject({ summary: 'No new games.' });
+    expect((await JobRun.findById(third._id).lean())?.output).toMatchObject({ summary: expect.stringMatching(/^No new games\. Checked \d+ eligible source items; \d+ already handled\.$/) });
   });
 
   describe('passing Reddit edits on to Facebook and Bluesky', () => {

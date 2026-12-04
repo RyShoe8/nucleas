@@ -849,10 +849,11 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   const newWord = rotation ? 'evergreen ' : 'new ';
   const summary = handled
     ? `${handled} ${newWord}${noun}${handled === 1 ? '' : 's'}. ${posted} ${posted === 1 ? 'was' : 'were'} published or added${ready.length ? `, ${ready.length} ready to do by hand` : ''}.${repeats ? ` ${repeats} repeat${repeats === 1 ? '' : 's'} of earlier ${noun}s skipped.` : ''}`
-    : repeats ? `No new ${noun}s (${repeats} repeat${repeats === 1 ? '' : 's'} of earlier ones skipped).` : `No new ${noun}s.`;
+    : repeats ? `No new ${noun}s (${repeats} repeat${repeats === 1 ? '' : 's'} of earlier ones skipped).` : `No new ${noun}s. Checked ${entries.length} eligible source item${entries.length === 1 ? '' : 's'}; ${entries.length - fresh.length} already handled.`;
+  const sourceNote = config.source.type === 'site' ? '' : ' This checks saved deals from the inbox scanner, not new email. The inbox scanner runs separately.';
   // Deliveries already produce their own notifications. Problems without a pending delivery
   // (unreadable source pages or warnings after a successful save) need a reviewable run as well.
-  await finishRun(run._id, owner, needsRunReview ? 'needs_review' : 'completed', { output: { records, summary, gaps: problems.slice(0, 20) } });
+  await finishRun(run._id, owner, needsRunReview ? 'needs_review' : 'completed', { output: { records, summary: summary + sourceNote, gaps: problems.slice(0, 20) } });
 }
 
 // ---------- People acting on deliveries ----------

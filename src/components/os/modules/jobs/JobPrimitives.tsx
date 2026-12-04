@@ -560,7 +560,7 @@ export function Results({ job, run, view = 'all', onChange }: { job: JobView; ru
         <div className="space-y-5 text-sm">
             {view !== 'content' && <ContentQualityDetails quality={run.quality} />}
             {run.error && <p className="text-sm text-amber-300">{run.error}</p>}
-            {needsErrorHelp(run) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
+            {view !== 'content' && needsErrorHelp(run, job.design?.skill) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
             {run.output?.summary ? <section className="rounded-lg border border-border bg-background-elevated/40 p-4"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Summary</h3><p className="whitespace-pre-wrap leading-6">{run.output.summary}</p></section> : null}
             {view !== 'evidence' && records.map((r, i) => (
                 <article key={i} className="overflow-hidden rounded-lg border border-border">
@@ -656,7 +656,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                 </div>
             ) : null}
             {run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
-            {(error || needsErrorHelp(run)) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} error={error ?? undefined} /><DismissAttention job={job} onChange={onChange} /></div>}
+            {(error || needsErrorHelp(run, job.design?.skill)) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} error={error ?? undefined} /><DismissAttention job={job} onChange={onChange} /></div>}
             {run.status === 'failed' && !run.output ? (
                 <button type="button" className={BUTTON} onClick={() => onView(run)}>View run results</button>
             ) : null}

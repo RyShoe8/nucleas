@@ -11,3 +11,9 @@ it('follows the requested run through queued work and immediate failure, rather 
     run.status='needs_review';
     expect(requestedRunNotice(run)).toContain('ready for review');
 });
+it('identifies a fast completed check by its own completion time and outcome',()=>{
+    const run={status:'completed',finishedAt:'2026-12-04T16:20:51Z',output:{summary:'No new deals.'}} as JobRunView;
+    const notice=requestedRunNotice(run);
+    expect(notice).toContain(new Date(run.finishedAt!).toLocaleString());
+    expect(notice).toContain('No new deals.');
+});
