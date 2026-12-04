@@ -7,7 +7,7 @@ Nucleas owns provider connections and metric syncing. Publisher sites consume re
 1. Connect GA4 and Search Console to the company in Nucleas, pin the appropriate property/site, and sync history. The production website must be listed on the company profile.
 2. As a company Manager or Administrator, open the company's analytics and choose **Website reporting API**. The direct path is `/os/reporting/<companyId>`.
 3. Enter the website hostname and create a credential. Copy it immediately; Nucleas stores only its SHA-256 hash. Each credential expires in one year and can be revoked on this page.
-4. In the publisher's server environment configure `NUCLEAS_API_URL` (HTTPS origin only), `NUCLEAS_COMPANY_ID`, `NUCLEAS_SITE` (canonical hostname without www), and `NUCLEAS_REPORTING_TOKEN`. For Dwight, the site is `dwightsgutters.com`. Never put the credential in a public environment variable or client-side request.
+4. In the publisher's server environment configure only `NUCLEAS_API_URL` (HTTPS origin shown on the reporting screen, without an API path) and `NUCLEAS_REPORTING_TOKEN`. The credential binds the company and website in Nucleas; the publisher must independently validate the returned website against its existing canonical hostname. Dwight uses its canonical `dwightsgutters.com` domain. Separate `NUCLEAS_COMPANY_ID` and `NUCLEAS_SITE` variables are no longer needed and can be removed. Never put the credential in a public environment variable or client-side request.
 5. Deploy the publisher and verify its Owner analytics dashboard. Missing observations indicate a sync or property mapping issue, not zero activity. Rotate by issuing a replacement, updating the publisher, then revoking the old credential.
 
 ## Contract v1

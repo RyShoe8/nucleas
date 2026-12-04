@@ -38,7 +38,13 @@ export default function ReportingAccessPage({ params }: { params: Promise<{ id: 
     </form>
     {message && <p role="alert">{message}</p>}
     {token && <section className="ui-card space-y-3 p-5"><h2 className="font-semibold">Copy this credential now</h2><p>It is shown once. Save it as NUCLEAS_REPORTING_TOKEN in the website’s server environment.</p><textarea className="w-full rounded border border-border bg-background-card p-3" readOnly aria-label="New reporting credential" value={token} /><button className="ui-button" onClick={() => navigator.clipboard.writeText(token).catch(() => setMessage('Select and copy the credential manually.'))}>Copy credential</button>{' '}<button className="ui-button" onClick={() => setToken('')}>Hide</button></section>}
-    <p>NUCLEAS_API_URL: {origin}<br />NUCLEAS_COMPANY_ID: {id}</p>
+    <section className="ui-card space-y-3 p-5">
+      <h2 className="font-semibold">Website configuration</h2>
+      <p>Only two server environment variables are needed: NUCLEAS_API_URL and NUCLEAS_REPORTING_TOKEN. The credential identifies the company and website.</p>
+      <label className="block">NUCLEAS_API_URL<input className="mt-2 block w-full rounded border border-border bg-background-card p-3" readOnly value={origin} /></label>
+      <button className="ui-button" disabled={!origin} onClick={() => navigator.clipboard.writeText(origin).catch(() => setMessage('Select and copy the API URL manually.'))}>Copy API URL</button>
+      <p>Use this HTTPS origin as shown, without adding an API path.</p>
+    </section>
     <h2 className="text-lg font-semibold">Issued credentials</h2>
     <ul className="space-y-3">{grants.map(grant => <li className="ui-card flex flex-wrap items-center justify-between gap-3 p-4" key={grant._id}>{grant.site} · {grant.prefix}… · Expires {new Date(grant.expiresAt).toLocaleDateString()} {grant.revokedAt ? '· Revoked' : <button className="ui-button" disabled={busy} onClick={() => void change('DELETE', { id: grant._id })}>Revoke</button>}</li>)}</ul>
     <p>Credentials expire after one year. Create a replacement, update the website, then revoke the old credential.</p>
