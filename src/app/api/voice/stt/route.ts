@@ -4,6 +4,8 @@ import { isPlatformAdmin } from '@/lib/auth/platformAdmin';
 import connectDB from '@/lib/db/mongodb';
 import User from '@/lib/models/User';
 import { transcribeSpeech } from '@/lib/ai/transcribeAudio';
+import { trackVoiceTranscription } from '@/lib/voice/usage';
+import { BudgetAdmissionError } from '@/lib/ai/control/budgets';
 import { enforceRateLimit } from '@/lib/security/rateLimit';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +19,9 @@ export async function POST(request: NextRequest) {
     const session = await requireAuth(request);
     if (session instanceof NextResponse) return session;
     await connectDB();
-    const user = await User.findById(session.userId).select('isAdmin email').lean<{ isAdmin?: boolean; email?: string }>();
+    const user = await User.findById(session.userId).select('isAdmin email organizationId').lean<{ isAdmin?: boolean; email?: string; organizationId?: string }>();
     if (!user || !isPlatformAdmin(user)) return NextResponse.json({ error: 'Voice commands are limited to administrators.' }, { status: 403 });
+    if (!user.organizationId) return NextResponse.json({ error: 'Organization required to track voice usage.' }, { status: 403 });
     const limited = enforceRateLimit({ key: `voice-stt:${session.userId}`, limit: 20, windowMs: 60_000 });
     if (limited) return limited;
 
@@ -31,8 +34,11 @@ export async function POST(request: NextRequest) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return NextResponse.json({ error: 'Speech recognition is not configured on the server (OPENAI_API_KEY).' }, { status: 503 });
     try {
-        return NextResponse.json({ text: await transcribeSpeech(Buffer.from(await file.arrayBuffer()), file.type, apiKey) });
+        const buffer = Buffer.from(await file.arrayBuffer());
+        const text = await trackVoiceTranscription(String(user.organizationId), session.userId, () => transcribeSpeech(buffer, file.type, apiKey));
+        return NextResponse.json({ text });
     } catch (error) {
+        if (error instanceof BudgetAdmissionError) return NextResponse.json({error: error.message}, {status: 429});
         console.error('[voice/stt] transcription failed', error instanceof Error ? error.message : 'unknown');
         return NextResponse.json({ error: 'Transcription failed. Try again.' }, { status: 502 });
     }

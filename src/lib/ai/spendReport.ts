@@ -91,7 +91,7 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
           runs: { $sum: 1 },
           inputTokens: { $sum: { $ifNull: ['$inputTokens', 0] } },
           outputTokens: { $sum: { $ifNull: ['$outputTokens', 0] } },
-          unknownTokenRuns: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'completed'] }, { $eq: [{ $type: '$inputTokens' }, 'missing'] }, { $eq: [{ $type: '$outputTokens' }, 'missing'] }] }, 1, 0] } },
+          unknownTokenRuns: { $sum: { $cond: [{ $and: [{ $ne: ['$usageCategory', 'voice_transcription'] }, { $eq: ['$status', 'completed'] }, { $eq: [{ $type: '$inputTokens' }, 'missing'] }, { $eq: [{ $type: '$outputTokens' }, 'missing'] }] }, 1, 0] } },
           cacheReadTokens: { $sum: { $ifNull: ['$cacheReadTokens', 0] } },
         },
       },

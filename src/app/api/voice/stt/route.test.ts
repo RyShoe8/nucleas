@@ -3,14 +3,15 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   session: { userId: 'u1' } as unknown,
-  user: { isAdmin: true, email: 'a@example.com' } as unknown,
-  transcribe: vi.fn(async () => 'open marketing'),
+  user: { isAdmin: true, email: 'a@example.com', organizationId: 'org1' } as unknown,
+  transcribe: vi.fn(async () => ({text: 'open marketing', durationSeconds: 5})),
 }));
 vi.mock('@/lib/auth/middleware', () => ({ requireAuth: async () => mocks.session }));
 vi.mock('@/lib/db/mongodb', () => ({ default: async () => undefined }));
 vi.mock('@/lib/models/User', () => ({ default: { findById: () => ({ select: () => ({ lean: async () => mocks.user }) }) } }));
 vi.mock('@/lib/auth/platformAdmin', () => ({ isPlatformAdmin: (u: { isAdmin?: boolean }) => Boolean(u.isAdmin) }));
 vi.mock('@/lib/ai/transcribeAudio', () => ({ transcribeSpeech: mocks.transcribe }));
+vi.mock('@/lib/voice/usage', () => ({ trackVoiceTranscription: async (_org: string, _user: string, work: () => Promise<{text:string}>) => (await work()).text }));
 vi.mock('@/lib/security/rateLimit', () => ({ enforceRateLimit: () => null }));
 
 import { POST } from './route';
@@ -25,9 +26,9 @@ const audio = (size = 100, type = 'audio/webm') => new File([new Uint8Array(size
 beforeEach(() => {
   process.env.OPENAI_API_KEY = 'key';
   mocks.session = { userId: 'u1' };
-  mocks.user = { isAdmin: true, email: 'a@example.com' };
+  mocks.user = { isAdmin: true, email: 'a@example.com', organizationId: 'org1' };
   mocks.transcribe.mockClear();
-  mocks.transcribe.mockImplementation(async () => 'open marketing');
+  mocks.transcribe.mockImplementation(async () => ({text: 'open marketing', durationSeconds: 5}));
 });
 
 describe('transcribing a voice command', () => {

@@ -59,6 +59,7 @@ const runSchema = new Schema({
   /** Input tokens read from and written to the provider's prompt cache (already counted in inputTokens). */
   cacheReadTokens: Number, cacheWriteTokens: Number,
   costMicros: Number,
+  usageCategory: String, audioSeconds: Number, billedAudioSeconds: Number, rateMicrosPerMinute: Number,
 }, { timestamps: true });
 runSchema.index({ organizationId: 1, projectId: 1, createdAt: -1 });
 runSchema.index({ organizationId: 1, projectId: 1, createdAt: -1, _id: -1 });

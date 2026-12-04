@@ -1,3 +1,4 @@
+import { anthropicHeaders, isAnthropicDirect } from '@nucleas/ai-core/anthropicNative';
 /**
  * OpenAI-compatible model list discovery for custom / self-hosted credentials.
  * Fail closed: never throw provider bodies or secrets.
@@ -41,6 +42,8 @@ export function modelsUrlFromChatEndpoint(endpoint: string): URL {
   let path = url.pathname.replace(/\/+$/, '') || '';
   if (path.endsWith('/chat/completions')) {
     path = `${path.slice(0, -'/chat/completions'.length)}/models`;
+  } else if (path.endsWith('/messages')) {
+    path = `${path.slice(0, -'/messages'.length)}/models`;
   } else if (path.endsWith('/completions')) {
     path = `${path.slice(0, -'/completions'.length)}/models`;
   } else if (path.endsWith('/models')) {
@@ -58,6 +61,7 @@ export function modelsUrlFromChatEndpoint(endpoint: string): URL {
 
 function readContextTokens(item: object): number | null {
   const candidates = [
+    (item as { max_input_tokens?: unknown }).max_input_tokens,
     (item as { max_model_len?: unknown }).max_model_len,
     (item as { context_length?: unknown }).context_length,
     (item as { max_context_length?: unknown }).max_context_length,
@@ -87,12 +91,13 @@ export function readProviderInfo(item: object): ProviderModelInfo | null {
   const params = (item as { supported_parameters?: unknown }).supported_parameters;
   const list = Array.isArray(params) ? params.filter((p): p is string => typeof p === 'string') : null;
   const modalities = (item as { architecture?: { input_modalities?: unknown } }).architecture?.input_modalities;
+  const caps = (item as {capabilities?: Record<string,{supported?:boolean}>}).capabilities;
   const info: ProviderModelInfo = {
     inputPer1M,
     outputPer1M,
     tools: list ? list.includes('tools') : null,
-    reasoning: list ? list.includes('reasoning') || list.includes('include_reasoning') : null,
-    vision: Array.isArray(modalities) ? modalities.includes('image') : null,
+    reasoning: caps?.thinking?.supported ?? (list ? list.includes('reasoning') || list.includes('include_reasoning') : null),
+    vision: caps?.image_input?.supported ?? (Array.isArray(modalities) ? modalities.includes('image') : null),
   };
   return Object.values(info).every((v) => v === null) ? null : info;
 }
@@ -106,6 +111,7 @@ export function mapOpenAiModelsResponse(body: unknown): DiscoveredModel[] {
   for (const item of data) {
     if (!item || typeof item !== 'object') continue;
     const id = typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id.trim() : '';
+    if ((item as {lifecycle?:string}).lifecycle === 'retired') continue;
     if (!id || id.length > 200 || seen.has(id)) continue;
     seen.add(id);
     const overlay = localModelMetaOverlay(id);
@@ -138,6 +144,8 @@ export async function discoverOpenAiCompatibleModels(input: {
     return { models: [], error: 'Unable to derive a models URL from this credential endpoint.' };
   }
 
+  const anthropic = isAnthropicDirect(modelsUrl);
+  if (anthropic) modelsUrl.searchParams.set('limit', '1000');
   const controller = new AbortController();
   const timeout = setTimeout(controller.abort.bind(controller), input.timeoutMs ?? 10000);
   try {
@@ -146,7 +154,7 @@ export async function discoverOpenAiCompatibleModels(input: {
       redirect: 'error',
       cache: 'no-store',
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      headers: anthropic ? {...anthropicHeaders(token), Accept: 'application/json'} : { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     });
     if (!response.ok) {
       await response.body?.cancel();

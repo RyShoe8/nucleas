@@ -1,4 +1,4 @@
-const GAP = 6, BUBBLE = 34, EDGE = 25, CROSS = 52;
+const GAP = 6, BUBBLE = 34, EDGE = 17, CROSS = 52;
 function displayKey(displays) {
   return displays.map(d => `${d.id}:${d.bounds.x},${d.bounds.y},${d.bounds.width},${d.bounds.height}@${d.scaleFactor}`).sort().join('|');
 }

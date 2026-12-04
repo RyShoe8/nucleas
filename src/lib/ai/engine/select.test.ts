@@ -293,6 +293,12 @@ describe('free level', () => {
 });
 
 describe('per-level model choices', () => {
+  it('temporarily skips a pinned credential during its cooldown', async () => {
+    const blocked = { ...PAID[0], autoEligible: false, benched: { profileId: 'paid', model: null, httpStatus: 402, message: 'Out of credits', until: new Date(Date.now() + 3600000).toISOString(), failureCount: 1, category: 'credentials' } };
+    const result = await selectModel('org', 'plan', 'medium', { models: [blocked, ...ROGLY], settings: { priceCeilings: DEFAULT_PRICE_CEILINGS, overrides: { medium: { plan: { profileId: blocked.profileId, model: blocked.model } } } } });
+    expect(result.source).not.toBe('pinned');
+    expect(result.primary?.model).not.toBe(blocked.model);
+  });
   const gemma = { profileId: 'rogly', model: 'google/gemma-4-12B-it-qat-w4a16-ct' };
   const settings = (doc: Parameters<typeof mergeOverrides>[0]) => ({ priceCeilings: DEFAULT_PRICE_CEILINGS, overrides: mergeOverrides(doc) });
 
@@ -361,6 +367,12 @@ describe('the best writer is picked at free, low and medium', () => {
 });
 
 describe('paid stand-ins for when a paid model fails', () => {
+  it('includes every eligible account before additional models on the same account', () => {
+    const accounts = [1, 2, 3, 4, 5].map(n => ({ ...scored(`model-${n}`, 1, 100 - n, 100 - n), profileId: `account-${n}`, strengths: ['reasoning', 'writing'] as AvailableModel['strengths'] }));
+    const siblings = [1, 2, 3].map(n => ({ ...accounts[0], model: `sibling-${n}` }));
+    const backups = backupsFrom([...accounts, ...siblings], 'plan', 'medium');
+    expect(new Set(backups.slice(0, 5).map(b => b.profileId)).size).toBe(5);
+  });
   it('lists the next best affordable paid models, strongest first, without the one already picked', () => {
     // High has no price ceiling by default, so every other capable paid model can stand in.
     const s = selectFrom(ALL, 'plan', 'high');

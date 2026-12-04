@@ -9,6 +9,7 @@ const DEFAULT_ITEM_CAP_MICROS = 2_000_000;
 type View = {
     settings: { revision: number; value: { limitMicros: number | null; paused: boolean; itemCapMicros?: number | null } };
     /** The most the platform allows this organization in a month. */
+    voice?: {attempts:number; completed:number; audioSeconds:number; costMicros:number; unknownCosts:number};
     ceilingMicros: number;
     effectiveLimitMicros: number;
     usage: { period: string; spentMicros: number; reservedMicros: number; remainingMicros: number };
@@ -80,6 +81,17 @@ export default function AiBudgetsModule() {
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${usd(view.usage.spentMicros)} of ${usd(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
                 <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} held for work in progress` : ''}</p>
             </div>
+            {view.voice ? <section aria-label="Voice usage" className="rounded-xl border border-border bg-background-elevated p-4 space-y-2">
+                <h3 className="font-semibold">Voice · this month</h3>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 tabular-nums">
+                    <strong className="text-xl">${(view.voice.costMicros / 1_000_000).toFixed(4)}</strong>
+                    <span>{view.voice.completed} transcribed commands</span>
+                    <span>{(view.voice.audioSeconds / 60).toFixed(2)} audio minutes</span>
+                </div>
+                {view.voice.unknownCosts > 0 ? <p className="text-amber-400">{view.voice.unknownCosts} attempt(s) with cost unavailable or still pending; excluded from this estimate.</p> : null}
+                <p className="text-xs text-text-secondary">Whisper transcription estimate from provider-reported duration at $0.006/minute, rounded per request to seconds. Included in the monthly total above. Tracking starts with this update; earlier usage is unavailable.</p>
+                <p className="text-xs text-text-secondary">Local wake-word listening and system speech have no API charge. Browser recognition is not billed here. AI answers and follow-up work are recorded separately in AI Spend.</p>
+            </section> : null}
             <form onSubmit={save} className="space-y-4">
                 <fieldset disabled={busy} className="space-y-4">
                     <label className="block space-y-1"><span>Monthly budget (USD)</span><span className="block text-xs text-text-secondary">All paid AI work for your organization stops when this is reached, until next month or until you raise it.</span>

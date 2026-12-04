@@ -79,6 +79,7 @@ function nameStep(stage: AnswerStage): Pick<AnswerStep, 'name' | 'detail' | 'war
     case 'job':
       return { name: 'Prepared a responsibility', detail: plainNote };
     case 'code':
+      if (/^planning /i.test(note)) return {name: 'Started code planning', detail: `${plainNote}. The background run records its result and cost separately.`};
       return { name: 'Planned a code change', detail: plainNote };
     default:
       return { name: sentence(stage.stage), detail: plainNote };
@@ -103,7 +104,7 @@ export function describeStages(stages: AnswerStage[]): AnswerStep[] {
       const passed = Boolean(stage.note?.startsWith('all'));
       return [{ name: passed ? 'Checked the numbers' : 'Numbers need a look', detail: stage.note ? sentence(stage.note) : undefined, cost: 'No model', warning: !passed }];
     }
-    const cost = stage.free ? 'Free' : stage.costMicros != null ? formatCost(stage.costMicros) : stage.model ? 'Unknown' : '';
+    const cost = stage.stage === 'code' && /^planning /i.test(stage.note ?? '') ? 'Background run' : stage.free ? 'Free' : stage.costMicros != null ? formatCost(stage.costMicros) : stage.model ? 'Unknown' : '';
     return [{ warning: false, ...nameStep(stage), model: modelName(stage.model) || undefined, cost }];
   });
 }

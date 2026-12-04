@@ -21,8 +21,18 @@ async function transcribeAudioBuffer(
 }
 
 /** A short voice command from the microphone (see api/voice/stt). */
-export function transcribeSpeech(buffer: Buffer, contentType: string, apiKey: string): Promise<string> {
-  return transcribeAudioBuffer(buffer, contentType.includes('mp4') ? 'speech.mp4' : 'speech.webm', apiKey);
+export async function transcribeSpeech(buffer: Buffer, contentType: string, apiKey: string): Promise<{text: string; durationSeconds: number | null}> {
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(buffer)], {type: contentType}), contentType.includes('mp4') ? 'speech.mp4' : 'speech.webm');
+  form.append('model', 'whisper-1');
+  form.append('response_format', 'verbose_json');
+  const response = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST', headers: {Authorization: `Bearer ${apiKey}`}, body: form, signal: AbortSignal.timeout(45_000),
+  });
+  if (!response.ok) throw new Error(`Transcription failed (HTTP ${response.status}).`);
+  const body = await response.json() as {text?: unknown; duration?: unknown};
+  if (typeof body.text !== 'string') throw new Error('Invalid transcription response.');
+  return {text: body.text.trim(), durationSeconds: typeof body.duration === 'number' && Number.isFinite(body.duration) && body.duration > 0 ? body.duration : null};
 }
 
 export async function transcribeAudioFromUrl(

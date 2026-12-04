@@ -189,13 +189,21 @@ describe('paid account stand-ins', () => {
     expect(mocks.invokeModel).toHaveBeenCalledTimes(1);
   });
 
-  it('stops after three replacement credentials and reports only attempted models', async () => {
+  it('reaches a funded account after more than three rejected credentials', async () => {
+    vi.mocked(catalog.listAvailableModels).mockResolvedValue([90, 89, 88, 87].map((score, index) => candidate(`provider-${score}`, String(index + 1).repeat(24), score)));
+    mocks.invokeModel.mockReset().mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal())
+      .mockResolvedValue({ content: 'Funded account answered', inputTokens: 3, outputTokens: 4, latencyMs: 1 });
+    const turn = await attemptCompanyCredentialChat(input);
+    expect(turn).toMatchObject({ role: 'assistant', model: 'provider-87', text: 'Funded account answered' });
+    expect(mocks.invokeModel).toHaveBeenCalledTimes(5);
+  });
+
+  it('checks every eligible replacement account and reports attempted models', async () => {
     vi.mocked(catalog.listAvailableModels).mockResolvedValue([90, 89, 88, 87].map((score, index) => candidate(`empty-${score}`, String(index + 1).repeat(24), score)));
     mocks.invokeModel.mockReset().mockRejectedValue(refusal());
     const turn = await attemptCompanyCredentialChat(input);
-    expect(mocks.invokeModel).toHaveBeenCalledTimes(4);
-    expect(turn.text).toContain('empty-90, empty-89, empty-88');
-    expect(turn.text).not.toContain('empty-87');
+    expect(mocks.invokeModel).toHaveBeenCalledTimes(5);
+    expect(turn.text).toContain('empty-90, empty-89, empty-88, empty-87');
   });
 });
 

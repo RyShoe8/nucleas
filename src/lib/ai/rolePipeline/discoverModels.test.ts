@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   mapOpenAiModelsResponse,
+  discoverOpenAiCompatibleModels,
   modelsUrlFromChatEndpoint,
 } from '@/lib/ai/rolePipeline/discoverModels';
 import {
@@ -9,6 +10,20 @@ import {
 } from '@/lib/ai/rolePipeline/providerCatalog';
 
 describe('modelsUrlFromChatEndpoint', () => {
+  it('discovers direct Claude using native headers and metadata', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ data: [
+      { id: 'claude-opus-5-5', max_input_tokens: 200000, capabilities: { thinking: { supported: true }, image_input: { supported: true } } },
+      { id: 'retired-model', lifecycle: 'retired' },
+    ] })));
+    const result = await discoverOpenAiCompatibleModels({ endpoint: 'https://api.anthropic.com/v1/messages', bearerToken: 'test-only', fetcher });
+    const [url, options] = fetcher.mock.calls[0];
+    expect(String(url)).toBe('https://api.anthropic.com/v1/models?limit=1000');
+    expect(options?.headers).toMatchObject({ 'x-api-key': 'test-only', 'anthropic-version': expect.any(String) });
+    expect(result.error).toBeNull();
+    expect(result.models).toHaveLength(1);
+    expect(result.models[0]).toMatchObject({ id: 'claude-opus-5-5', contextTokens: 200000, info: { reasoning: true, vision: true } });
+  });
+
   it('maps chat completions to models', () => {
     expect(
       modelsUrlFromChatEndpoint('https://api.example.com/v1/chat/completions').href
