@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsCompanies } from '../CompaniesModule';
@@ -100,8 +101,8 @@ export default function GiveWork({ companyId: initial, initialRole, initialAssig
             <p className="rounded-lg border border-border p-4 text-sm">{mode === 'ongoing' ? 'Creates the responsibility for review. Confirm its budget and activate it in the next screen.' : 'Starts planning this assignment. Review the detailed plan and spending limit, then its sample result before a recurring schedule is enabled.'} Nothing publishes automatically.</p>
             <details><summary className="cursor-pointer text-sm">Quality checks and references</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{lines(gates).map(g => <li key={g}>{g}</li>)}</ul><p className="mt-2 whitespace-pre-wrap break-all text-sm">{targets || sources}</p></details>
         </div>}
-        {draft?.attachmentWarnings?.map((warning, i) => <p key={i} role="alert" className="text-sm text-amber-300">{warning}</p>)}
-        {error && <p role="alert" className="text-red-400">{error}</p>}
+        {draft?.attachmentWarnings?.map((warning, i) => <ErrorMessage key={i} className="text-sm text-amber-300">{warning}</ErrorMessage>)}
+        {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background py-3">
             {step > 0 ? <button type="button" className="ui-button" disabled={busy || uploading} onClick={() => { setError(''); setStep(n => n - 1); }}>Back</button> : <button type="button" className="ui-button" disabled={busy || uploading || !companyId || outcome.trim().length < 10} onClick={manual}>Set up myself</button>}
             <button disabled={busy || uploading || !companyId} className="ui-button-primary">{busy ? 'Preparing…' : step === 0 ? 'Suggest approach' : step === 1 ? 'Review agreement' : 'Prepare work'}</button>

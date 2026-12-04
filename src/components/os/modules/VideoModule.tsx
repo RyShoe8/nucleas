@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import type {VideoEditor as EditorKind} from '@/lib/video/contracts';
@@ -75,7 +76,7 @@ export default function VideoModule({payload,windowId}:{payload?:Record<string,s
       {project&&<button className="ui-button" disabled={busy} onClick={()=>{setProject(null);setRestore(null);setPreview(null);void list().catch(e=>setError(e.message));}}>Projects</button>}
       <button className="ui-button" onClick={()=>wm.open('tools',{payload:{tool:'recording',companyId}})}>Record</button>
     </header>
-    {error&&<p role="alert" className="shrink-0 border-b border-error/30 bg-error/5 p-3 text-sm">{error}</p>}
+    {error&&<ErrorMessage className="shrink-0 border-b border-error/30 bg-error/5 p-3 text-sm">{error}</ErrorMessage>}
     {notice&&<p role="status" className="shrink-0 px-3 py-2 text-xs text-text-secondary">{notice}</p>}
     {!project?<div className="flex-1 space-y-5 overflow-auto p-4">
       <section className="ui-card space-y-3 p-4"><h3 className="font-semibold">Create an editable project</h3><label className="block text-sm">Title<input className="ui-control mt-1 w-full" value={title} onChange={e=>setTitle(e.target.value)} maxLength={160}/></label><label className="block text-sm">What should this video do?<textarea className="ui-control mt-1 w-full" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={6000} placeholder="Audience, footage, format, story and call to action"/></label>

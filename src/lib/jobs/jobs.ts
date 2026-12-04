@@ -26,6 +26,8 @@ import { designJob } from './designer';
 import { executeJobRun, monthSpendMicros } from './runner';
 import { DELIVERY_LABEL, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
 import { nextScheduledAt } from './schedule';
+import { jobScheduleSchema } from './schema';
+import { readGoalProgress } from './goalProgress';
 import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
 import { DEFAULT_LINK_SETTINGS, type LinkBuildingSettings } from './linkSettings';
 import type { SubmissionContact } from '@/lib/submissions/contact';
@@ -115,6 +117,7 @@ export interface JobView {
   updatedAt: string;
   lastRunAt: string | null;
   nextRunAt: string | null;
+  goalProgress?: Awaited<ReturnType<typeof readGoalProgress>>;
   error: string | null;
   runs: JobRunView[];
   canManage: boolean;
@@ -252,6 +255,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     updatedAt: job.updatedAt.toISOString(),
     lastRunAt: job.lastRunAt?.toISOString() ?? null,
     nextRunAt: job.nextRunAt?.toISOString() ?? null,
+    ...(design?.schedule.kind === 'goal' ? { goalProgress: await readGoalProgress(job._id, design) } : {}),
     error: job.error ?? null,
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
@@ -677,6 +681,17 @@ export async function renameJob(viewer: CompanyViewer, id: string, title: unknow
   return done(viewer, id);
 }
 
+export async function setJobSchedule(viewer: CompanyViewer, id: string, input: unknown): Promise<ActionResult> {
+  const found = await managed(viewer,id); if (!found.ok) return found;
+  const parsed = jobScheduleSchema.safeParse(input), design = jobDesignSchema.safeParse(found.job.design);
+  if (!parsed.success || !design.success) return { ok:false,status:400,error:parsed.success?'This work has no valid design.':parsed.error.issues.map(i=>i.message).join(' ') };
+  if (manualArtifact(design.data.skill) || design.data.skill === 'social_publish') return { ok:false,status:409,error:'This work uses its own one-time or publishing schedule.' };
+  if (['archived','rejected','designing','testing'].includes(found.job.status)) return {ok:false,status:409,error:'Finish setup before changing the schedule.'};
+  const nextRunAt = nextScheduledAt(parsed.data,new Date());
+  const saved = await Job.updateOne({_id:found.job._id,organizationId:viewer.organizationId,updatedAt:found.job.updatedAt},{$set:{'design.schedule':parsed.data,...(found.job.status==='done'&&parsed.data.kind!=='once'?{status:'active'}:{}),...(parsed.data.kind==='goal'?{'design.recordsPerRun':1}:{}),nextRunAt},$push:{events:event(viewer,'schedule_updated',parsed.data.kind==='goal'?`Goal: ${parsed.data.goal!.quantity} per ${parsed.data.goal!.period}.`:'Fixed schedule updated.')}});
+  return saved.modifiedCount ? done(viewer,id) : {ok:false,status:409,error:'Work changed. Refresh and try again.'};
+}
+
 /** Research cost scope and submission authorization are separate from result approval. */
 export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string, input: unknown): Promise<ActionResult> {
   const found = await managed(viewer, id);
@@ -868,6 +883,13 @@ export async function claimDueJobRuns(now = new Date(), limit = 2): Promise<stri
     const design = jobDesignSchema.safeParse(job.design);
     if (!design.success || design.data.schedule.kind === 'once' || !deliveryRunnable(design.data)) continue;
     const nextRunAt = nextScheduledAt(design.data.schedule, now);
+    if (design.data.schedule.kind === 'goal') {
+      const progress = await readGoalProgress(job._id,design.data,now);
+      if (!progress.canStart) {
+        await Job.updateOne({_id:job._id,nextRunAt:job.nextRunAt},{$set:{nextRunAt}});
+        continue;
+      }
+    }
     const runId = new Types.ObjectId();
     const startedAt = new Date();
     const claimed = await aiTransaction(async session => {

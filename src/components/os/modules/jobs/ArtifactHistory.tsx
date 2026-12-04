@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 
 type Version = { revision: number; savedAt: string; text: string };
@@ -18,7 +19,7 @@ export default function ArtifactHistory({ companyId, kind }: { companyId: string
   }
   return <div className="space-y-2">
     <button type="button" className="ui-button" disabled={busy || !companyId} onClick={() => void load()}>{busy ? 'Loading versions…' : 'Compare with previous version'}</button>
-    {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+    {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
     {history ? <>
       {history.versions.length ? <>
         <div className="grid gap-3 lg:grid-cols-2">{[{ label: 'Previous', version: history.versions[0] }, { label: 'Current saved', version: history.current }].map(({ label, version }) => <div key={label}><p className="ui-kicker">{label} · revision {version?.revision}</p><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded border border-border p-3 text-xs">{version?.text ?? 'No saved version'}</pre></div>)}</div>

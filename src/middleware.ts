@@ -152,6 +152,8 @@ export function middleware(request: NextRequest) {
   }
 
   // Check for session cookie
+  // Publisher reporting verifies its own narrowly scoped bearer credential.
+  if (pathname === '/api/external/v1/analytics') return NextResponse.next();
   // These entry points handle browser login themselves and still enforce manager access.
   if (pathname === '/api/os/integrations/google/start' || pathname === '/api/os/integrations/facebook/start' || pathname === '/api/os/content/gmail/start' || pathname === '/api/os/mail/google/start') return NextResponse.next();
   const session = request.cookies.get('session');

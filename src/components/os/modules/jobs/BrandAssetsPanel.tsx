@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -82,7 +83,7 @@ export default function BrandAssetsPanel({ companyId, companyName }: { companyId
                 <h3 className="text-sm font-semibold">Brand identity</h3>
                 <p className="text-xs text-text-secondary">Add {companyName}&apos;s logo for its company header and office signage. Nucleas also uses these files when creating images, videos and creative briefs.</p>
             </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="grid gap-3 sm:grid-cols-2">
                 {SLOTS.map((slot) => {
                     const asset = assets.find((a) => a.kind === slot.kind);

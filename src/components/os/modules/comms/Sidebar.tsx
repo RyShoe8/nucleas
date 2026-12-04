@@ -1,22 +1,25 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
 
 export const samePlace = (a: Place, b: Place) =>
     a.kind === b.kind && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId;
 
-function Row({ active, onClick, icon, label, hint, count, strong, indent }: { active: boolean; onClick: () => void; icon?: ReactNode; label: string; hint?: string; count?: number; strong?: boolean; indent?: boolean }) {
+function Row({ active, onClick, icon, label, hint, count, strong, indent, reorder }: { active: boolean; onClick: () => void; icon?: ReactNode; label: string; hint?: string; count?: number; strong?: boolean; indent?: boolean; reorder?: ButtonHTMLAttributes<HTMLButtonElement> }) {
     return (
         <button
             type="button"
+            {...reorder}
             onClick={onClick}
             aria-current={active ? 'page' : undefined}
             title={hint ? `${label} · ${hint}` : label}
             className={`w-full flex items-center gap-2 rounded-md text-left text-sm h-9 ${indent ? 'pl-7 pr-2' : 'px-2'} ${active ? 'bg-primary/15 text-text-primary font-medium' : 'text-text-secondary hover:bg-background-card hover:text-text-primary'}`}
         >
+            {reorder && <span className="text-text-secondary cursor-grab" aria-hidden>⠿</span>}
             {icon ? <span className="w-4 shrink-0 flex justify-center" aria-hidden>{icon}</span> : null}
             <span className="truncate flex-1">{label}</span>
             {count ? (
@@ -55,7 +58,32 @@ export default function Sidebar({
     onSync: () => void;
     error: string | null;
 }) {
-    const sources = data.inboxes.flatMap((i) => i.sources.map((s) => ({ source: s, inbox: i.name })));
+    const storageKey = `nucleas.comms.order:${data.me}`;
+    const [order,setOrder] = useState<Record<string,string[]>>(() => {
+        try { const v=JSON.parse(localStorage.getItem(storageKey)||'{}'); return Object.fromEntries(['email','social'].map(k=>[k,Array.isArray(v?.[k])?v[k].filter((x:unknown)=>typeof x==='string'):[]])); } catch { return {}; }
+    });
+    const [drag,setDrag] = useState<{kind:string;id:string}|null>(null);
+    const sort = <T,>(items:T[],kind:string,id:(item:T)=>string) => [...items].sort((a,b)=>{
+        const rank=(item:T)=>{const n=(order[kind]??[]).indexOf(id(item));return n<0?Number.MAX_SAFE_INTEGER:n;};
+        return rank(a)-rank(b);
+    });
+    const move = (kind:string,from:string,to:string,ids:string[]) => {
+        if(from===to||!ids.includes(from)||!ids.includes(to))return;
+        const next=[...ids]; next.splice(next.indexOf(from),1);next.splice(ids.indexOf(to),0,from);
+        const updated={...order,[kind]:next};setOrder(updated);
+        try {localStorage.setItem(storageKey,JSON.stringify(updated));} catch { /* Ordering still works for this session. */ }
+    };
+    const reorder = (kind:string,id:string,ids:string[]):ButtonHTMLAttributes<HTMLButtonElement> => ({
+        draggable:true,
+        onDragStart:e=>{setDrag({kind,id});e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',id);},
+        onDragOver:e=>{if(drag?.kind===kind){e.preventDefault();e.dataTransfer.dropEffect='move';}},
+        onDrop:e=>{e.preventDefault();if(drag?.kind===kind)move(kind,drag.id,id,ids);setDrag(null);},
+        onDragEnd:()=>setDrag(null),
+        onKeyDown:e=>{if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const to=ids[ids.indexOf(id)+(e.key==='ArrowUp'?-1:1)];if(to)move(kind,id,to,ids);}},
+        'aria-description':'Drag to reorder. Or hold Alt and press Up or Down.'
+    });
+    const orderedMail = sort(mail??[],'email',a=>a.id);
+    const sources = sort(data.inboxes.flatMap((i) => i.sources.map((s) => ({ source: s, inbox: i.name }))), 'social',s=>s.source.id);
     const manyInboxes = data.inboxes.length > 1;
     const go = (p: Place) => () => onPlace(p);
     const at = (p: Place) => samePlace(place, p);
@@ -72,8 +100,8 @@ export default function Sidebar({
                     <>
                         <Heading>Email</Heading>
                         <Row active={at({ kind: 'email' })} onClick={go({ kind: 'email' })} icon="✉" label="All email" count={mailUnread} />
-                        {mail.map((a) => (
-                            <Row key={a.id} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
+                        {orderedMail.map((a) => (
+                            <Row key={a.id} reorder={reorder('email',a.id,orderedMail.map(a=>a.id))} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
                         ))}
                         {!mail.length ? <button type="button" onClick={go({ kind: 'setup' })} className={styles.action}>Connect Gmail</button> : null}
                     </>
@@ -84,6 +112,7 @@ export default function Sidebar({
                 {sources.map(({ source, inbox }) => (
                     <Row
                         key={source.id}
+                        reorder={reorder('social',source.id,sources.map(s=>s.source.id))}
                         indent
                         active={at({ kind: 'social', sourceId: source.id })}
                         onClick={go({ kind: 'social', sourceId: source.id })}
@@ -100,7 +129,7 @@ export default function Sidebar({
             <div className="border-t border-border p-2 space-y-1">
                 <Row active={false} onClick={onSync} icon="↻" label={syncing ? 'Syncing…' : 'Sync now'} />
                 <Row active={at({ kind: 'setup' })} onClick={go({ kind: 'setup' })} icon="⚙" label="Setup" />
-                {error ? <p className="px-2 pt-1 text-[11px] leading-snug text-amber-400" role="alert">{error}</p> : null}
+                {error ? <ErrorMessage className="px-2 pt-1 text-[11px] leading-snug text-amber-400">{error}</ErrorMessage> : null}
             </div>
         </nav>
     );

@@ -19,8 +19,11 @@ test('only minimized Nucleas app windows appear, retaining each company context'
     ['office:{}', window('Office', true)], ['assistant:{}', window('Ask', false)],
     ['company:{"id":"one"}', window('Frugal Gambler', true)], ['company:{"id":"two"}', window('PlayBound', true)],
     ['closed:{}', window('Old', true, true)],
+    ['comms:{}', window('Comms', true)],
   ]);
   assert.deepEqual(minimizedWindows(windows).map(w => w.title), ['Office', 'Frugal Gambler', 'PlayBound']);
+  assert.equal(restoreWindow(windows, 'comms:{}'), true);
+  assert.equal(windows.get('comms:{}').focused, true);
   assert.equal(restoreWindow(windows, 'company:{"id":"two"}'), true);
   assert.equal(windows.get('company:{"id":"two"}').focused, true);
   assert.equal(windows.get('company:{"id":"one"}').focused, undefined);

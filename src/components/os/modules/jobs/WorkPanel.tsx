@@ -1,8 +1,10 @@
 'use client';
+import FixErrorButton from './FixErrorButton';
 import DismissAttention from './DismissAttention';
 
 import { useEffect, useState } from 'react';
 import SubmissionContactEditor from './SubmissionContactEditor';
+import GoalScheduleEditor from './GoalScheduleEditor';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, type PublishPlatform } from '@/lib/publishing/config';
@@ -148,6 +150,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
             {d && <details><summary className="cursor-pointer text-sm font-medium">Full work brief</summary><DesignSummary job={job} /></details>}
             {view?.source.type !== 'video' && <ResponsibilityEditor job={job} onSaved={() => { void fetchJob(job.id).then(fresh => { if (fresh) onChange(fresh); }); }} />}
             {d?.skill === 'link_building' ? <SubmissionContactEditor job={job} onChange={onChange} /> : null}
+            {d && !manualArtifact(d.skill) && d.skill !== 'social_publish' && <GoalScheduleEditor key={`${job.id}:${JSON.stringify(d.schedule)}`} job={job} onChange={onChange} />}
             <div className="rounded-lg border border-border px-3">
                 {switchable ? (
                     <SettingRow label="Schedule & execution" hint={job.status === 'paused' ? 'Paused: nothing runs until you switch it on.' : d && d.schedule.kind !== 'once' ? `Runs ${scheduleLabel(d.schedule).toLowerCase()}.` : undefined}>
@@ -312,6 +315,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
+            {(error || job.error || job.status === 'failed') && <FixErrorButton jobId={job.id} error={error || job.error || undefined} />}
             {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
         </div>}
         evidence={<div className="space-y-5">{job.design?.skill === 'marketing_plan' && <details><summary className="cursor-pointer font-medium">Saved company marketing plan</summary><p className="my-3 text-sm text-text-secondary">This is the company’s saved strategy, not the output of the run shown above. A new run only replaces it after its result is accepted.</p><MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} hideEmpty /></details>}{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}

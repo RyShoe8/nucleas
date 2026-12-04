@@ -37,6 +37,7 @@ export interface ThreadSummary {
     starred: boolean;
     count: number;
     hasAttachments: boolean;
+    responseStatus?: 'replied'|'forwarded'|'both'|null;
     aiSummary: string | null;
     triage: Triage | null;
 }
@@ -52,7 +53,7 @@ export interface ThreadMessage {
     bodyHtml: string;
     unread: boolean;
     sent: boolean;
-    attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean }[];
+    attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean; contentId?: string }[];
     aiSummary: string | null;
     triage: Triage | null;
 }

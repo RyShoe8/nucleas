@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker';
 import { useState } from 'react';
@@ -118,7 +119,7 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
                 </details>
             ) : null}
 
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="ui-button-primary" disabled={busy || uploading || !selected.length || Boolean(plan.blocker)} onClick={() => void create()}>
                     {busy ? 'Starting…' : 'Run a dry run'}

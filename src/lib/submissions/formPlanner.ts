@@ -7,7 +7,7 @@ import { formDecisionSchema, formSources, validateFormDecision, type FormDecisio
 import type { PublicSubmissionInput, PublicSubmissionResult } from './publicForm';
 import { FORM_TIMING } from './timing';
 import { formKnowledgeKey, learnFormAction, readFormKnowledge } from './formKnowledge';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { directoryAccountExists, directoryCredentials, recordDirectoryAccount } from './directoryAccounts';
 import { findAccountVerification } from './accountVerification';
@@ -62,7 +62,7 @@ function modelContext(input: PublicSubmissionInput, observation: FormObservation
 }
 
 /** Reusable inspect → reason → bounded action loop. Model routing, credentials and accounting stay in the existing engine. */
-export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
+export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
     const modelPath: ModelStep[] = [];
     const learning={reused:0,learned:0,unavailable:false};
     const knowledgeCache=new Map<string,unknown[]>();
@@ -79,13 +79,16 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
     input = { ...input };
     if (accountScope) input.accountAccess = true;
     else delete input.accountAccess;
+    const inputDigest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const call = (body: Record<string,unknown>) => browserWorkerCall<GuidedSubmissionReply>('/submissions/listing', body, { timeoutMs: 40_000, signal });
     const finish = async (result: PublicSubmissionResult) => {
         if (accountScope) await recordDirectoryAccount(accountScope, result.account).catch(() => undefined);
-        return { ...result, modelPath, learning, costMicros: modelPath.reduce((sum,step)=>sum+(step.costMicros??0),0) };
+        const progress: PublicSubmissionResult['progress'] = result.confirmation ? /pending|review|approval/i.test(result.confirmation) ? 'awaiting_moderation' : 'receipt_confirmed' : result.account && ['verified','signed_in'].includes(result.account.status) ? 'account_created' : result.fields?.length ? 'details_entered' : undefined;
+        return { ...result, ...(result.handoff ? { handoff: { ...result.handoff, inputDigest } } : {}), ...(progress ? { progress } : {}), modelPath, learning, costMicros: modelPath.reduce((sum,step)=>sum+(step.costMicros??0),0) };
     };
     try {
-        let reply = await call({ ...input, mode: 'guided' });
+        if (owner.resume && owner.resume.inputDigest !== inputDigest) throw Error('The approved entry changed during the handoff. No new submission was started.');
+        let reply = owner.resume ? await call({ mode: 'guided_step', sessionId: owner.resume.sessionId, revision: owner.resume.revision, resume: true }) : await call({ ...input, mode: 'guided' });
         for (let turn = 0; turn < 30; turn++) {
             if(pending&&reply.state!=='running'){
                 if (pending.action.action === 'advance' && reply.state === 'waiting' && reply.observation.continuation) pendingTransition = pending;

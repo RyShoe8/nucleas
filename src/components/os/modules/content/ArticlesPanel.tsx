@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useState } from 'react';
@@ -48,7 +49,7 @@ export default function ArticlesPanel({initialArticleId, initialCompanyId}:{init
         return stopPolling;
     }, [working, refresh]);
 
-    if (error && !articles) return <p className="p-4 text-sm text-red-400">{error}</p>;
+    if (error && !articles) return <ErrorMessage className="p-4 text-sm text-red-400">{error}</ErrorMessage>;
     if (!articles) return <p className="p-4 text-sm text-text-secondary">Loading…</p>;
     if (openId) return <ArticleEditor id={openId} onBack={() => { setOpenId(null); refresh(); }} />;
 
@@ -135,7 +136,7 @@ function NewArticle({ onCreated, onCancel, initialCompanyId }: { onCreated: (id:
                     <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={faq} onChange={(e) => setFaq(e.target.checked)} />Finish with an FAQ</label>
                 </div>
             </details>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex gap-2">
                 <button type="button" className="ui-button-primary" disabled={busy || !chosen || topic.trim().length < 3} onClick={() => void start()}>{busy ? 'Starting…' : 'Write it'}</button>
                 <button type="button" className="ui-button" onClick={onCancel}>Cancel</button>

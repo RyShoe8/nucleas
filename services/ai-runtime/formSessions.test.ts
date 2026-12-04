@@ -58,3 +58,32 @@ it('delivers a credential once for the matching revision without exposing it in 
     expect(done.state).toBe('finished');expect(JSON.stringify(done)).not.toContain(password);
     expect(await advanceFormSession(command)).toEqual(done);expect(consumed).toBe(1);
 });
+
+
+it('retains the same browser for a human and resumes exactly once', async () => {
+    let resumed=0;
+    submit.mockImplementationOnce(async (_input, options) => {
+        const resume = await options.humanHandoff({}, {status:'manual',url:input.url,message:'Complete the human step.'});
+        if(resume) resumed++;
+        return {status:'manual',url:input.url,message:resume?'Resumed original browser':'Closed'};
+    });
+    const first=await startFormSession(input);
+    if(first.state!=='finished'||!first.result.handoff) throw Error('Expected retained browser');
+    const h=first.result.handoff;
+    await expect(advanceFormSession({sessionId:h.sessionId,revision:h.revision-1,resume:true})).rejects.toThrow();
+    expect(resumed).toBe(0);
+    expect(await advanceFormSession({sessionId:h.sessionId,revision:h.revision,resume:true})).toMatchObject({state:'finished',result:{message:'Resumed original browser'}});
+    await expect(advanceFormSession({sessionId:h.sessionId,revision:h.revision,resume:true})).rejects.toThrow();
+    expect(resumed).toBe(1);
+});
+it('expires abandoned human browsers without resuming automation', async () => {
+    let resumed: boolean|undefined;
+    submit.mockImplementationOnce(async (_input, options) => {
+        resumed=await options.humanHandoff({}, {status:'manual',url:input.url,message:'Human step'});
+        return {status:'manual',url:input.url,message:'Closed'};
+    });
+    const first=await startFormSession(input);
+    expect(first.state).toBe('finished');
+    await vi.advanceTimersByTimeAsync(15*60_000+1);
+    expect(resumed).toBe(false);
+});

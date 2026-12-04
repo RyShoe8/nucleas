@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import type { WorkAgreement } from '@/lib/work/agreements';
 import { visibleInterval } from '@/lib/os/visibleInterval';
@@ -30,7 +31,7 @@ export default function ResponsibilityDetail({ id, onJob }: { id: string; onJob:
         const c = new AbortController(); const load = async () => { try { const res = await fetch('/api/os/work/' + id, { signal: c.signal, cache: 'no-store' }); const b = await res.json(); if (!res.ok) throw Error(b.error); if (!c.signal.aborted) { setData(b); setError(''); } } catch (e) { if (!c.signal.aborted) setError((e as Error).message); } };
         void load(); const stop = visibleInterval(() => void load(), 30_000); return () => { c.abort(); stop(); };
     }, [id, tick]);
-    return <div className="space-y-3">{error && <p role="alert" className="text-amber-300">{error}</p>}{data ? <ResponsibilityEditor key={id} row={data.responsibility} assessments={data.assessments} versions={data.versions} onJob={onJob} refresh={() => setTick(n => n + 1)} /> : !error && <p>Loading responsibility…</p>}</div>;
+    return <div className="space-y-3">{error && <ErrorMessage className="text-amber-300">{error}</ErrorMessage>}{data ? <ResponsibilityEditor key={id} row={data.responsibility} assessments={data.assessments} versions={data.versions} onJob={onJob} refresh={() => setTick(n => n + 1)} /> : !error && <p>Loading responsibility…</p>}</div>;
 }
 function ResponsibilityEditor({ row: r, assessments, versions, onJob, refresh }: { row: Responsibility; assessments: Assessment[]; versions: Version[]; onJob: (id: string) => void; refresh: () => void }) {
     const [section, setSection] = useState<WorkSection>('result');
@@ -53,7 +54,7 @@ function ResponsibilityEditor({ row: r, assessments, versions, onJob, refresh }:
     const ordered = [...r.targets].sort((a, b) => Number(['review', 'blocked'].includes(b.status)) - Number(['review', 'blocked'].includes(a.status)));
     return <WorkSurface title={r.agreement.outcome} owner={`${r.companyName} · ${TEAM[r.agreement.role].name}`} cadence="Ongoing responsibility" status={r.error ? 'Blocked · needs attention' : r.status === 'proposed' ? 'Review the approach' : pending ? `${pending} pages need review` : r.status === 'active' ? 'Work enabled' : r.status === 'monitoring' ? 'Monitoring · completed pages resting' : r.status === 'paused' ? 'Paused' : 'Archived'} section={section} onSection={setSection}
         actions={r.canManage && r.status !== 'archived' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => window.confirm('Delete this responsibility from active work? Future work stops. Results and evidence are kept; a run already in progress may finish.') && void act('archive')}>Delete responsibility</button>}
-        notice={<>{(error || r.error) && <p role="alert" className="text-amber-300">{error || r.error}</p>}{notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}</>}
+        notice={<>{(error || r.error) && <ErrorMessage className="text-amber-300">{error || r.error}</ErrorMessage>}{notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}</>}
         result={<div className="space-y-5">
             <p>{complete} of {r.targets.length} pages meet the standard · {pending} awaiting review</p>
             <p className="text-sm text-text-secondary">{r.agreement.standard}</p>

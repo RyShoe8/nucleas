@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useEffect, useRef, useState } from 'react';
@@ -89,7 +90,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
                 <button type="button" className="ui-button" onClick={onBack}>Back</button>
                 <h3 className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold">{article.title || article.topic}</h3>
             </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
 
             {active ? (
                 <div className="ui-card space-y-1 p-4" role="status">
@@ -101,7 +102,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
 
             {article.status === 'failed' ? (
                 <div className="ui-card space-y-2 p-4">
-                    <p role="alert" className="text-sm text-red-300">{article.error ?? 'The run stopped.'}</p>
+                    <ErrorMessage className="text-sm text-red-300">{article.error ?? 'The run stopped.'}</ErrorMessage>
                     <div className="flex gap-2">
                         <button type="button" className="ui-button-primary" onClick={() => void post('continue')}>Try again from where it stopped</button>
                         <button type="button" className="ui-button" onClick={() => void post('restart')}>Start over</button>

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import type { JobView } from './JobPrimitives';
 import { queueFor } from './workQueue';
@@ -28,6 +29,6 @@ export default function DismissAttention({ job, onChange }: { job: JobView; onCh
             title={job.attentionDismissed ? 'Dismissed for you. Work stays available here.' : 'Only clears your attention list. Results, approvals and the schedule stay unchanged.'}>
             {busy ? 'Saving…' : job.attentionDismissed ? 'Show in Needs me' : 'Dismiss until next run'}
         </button>
-        {error && <p role="alert" className="basis-full text-sm text-red-300">{error}</p>}
+        {error && <ErrorMessage className="basis-full text-sm text-red-300">{error}</ErrorMessage>}
     </>;
 }

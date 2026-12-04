@@ -1,4 +1,4 @@
-import type { AdxOutput } from '@/lib/capabilities/adapters/admanager';
+import type { AdxOutput, PrebidOutput } from '@/lib/capabilities/adapters/admanager';
 import type { TrafficOutput, SearchOutput } from '@/lib/capabilities/adapters/google';
 import { SOCIAL_PLATFORMS } from './social';
 import type { AdRevenueOutput } from '@/lib/capabilities/adapters/adsense';
@@ -52,6 +52,7 @@ const adx = (o: unknown) => o as AdxOutput;
 /** Per-website AdX days; older receipts without the split belong to the pinned site's domain. */
 const adxSiteDays = (o: unknown) => adx(o).siteDays ?? adx(o).days.map((d) => ({ ...d, site: adx(o).domain }));
 const ads = (o: unknown) => o as AdRevenueOutput;
+const prebid = (o: unknown) => o as PrebidOutput;
 
 export const METRICS: MetricDefinition[] = [
   ...[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }): MetricDefinition => ({
@@ -78,6 +79,9 @@ export const METRICS: MetricDefinition[] = [
   { key: 'adx_revenue', label: 'AdX revenue', unit: 'money', kind: 'daily', capabilityId: 'ads.adx.revenue.read', provider: 'admanager', higherIsBetter: true, extract: (o) => adx(o).days.map((d) => moneyPoint(d.date, { [adx(o).currency]: d.earnings })), extractSites: (o) => adxSiteDays(o).map((d) => ({ site: d.site, ...moneyPoint(d.date, { [adx(o).currency]: d.earnings }) })) },
   { key: 'adx_impressions', label: 'AdX impressions', unit: 'count', kind: 'daily', capabilityId: 'ads.adx.revenue.read', provider: 'admanager', higherIsBetter: true, extract: (o) => adx(o).days.map((d) => ({ date: d.date, value: d.impressions })), extractSites: (o) => adxSiteDays(o).map((d) => ({ site: d.site, date: d.date, value: d.impressions })) },
   { key: 'adx_clicks', label: 'AdX clicks', unit: 'count', kind: 'daily', capabilityId: 'ads.adx.revenue.read', provider: 'admanager', higherIsBetter: true, extract: (o) => adx(o).days.map((d) => ({ date: d.date, value: d.clicks })), extractSites: (o) => adxSiteDays(o).map((d) => ({ site: d.site, date: d.date, value: d.clicks })) },
+  // Header bidding (Prebid exchanges and Amazon) won in Ad Manager, estimated as impressions × line item rate. Per-exchange detail: PrebidDaily.
+  { key: 'prebid_revenue', label: 'Prebid revenue (est.)', unit: 'money', kind: 'daily', capabilityId: 'ads.prebid.revenue.read', provider: 'admanager', higherIsBetter: true, extract: (o) => prebid(o).days.map((d) => moneyPoint(d.date, { [prebid(o).currency]: d.earnings })), extractSites: (o) => prebid(o).siteDays.map((d) => ({ site: d.site, ...moneyPoint(d.date, { [prebid(o).currency]: d.earnings }) })) },
+  { key: 'prebid_impressions', label: 'Prebid impressions', unit: 'count', kind: 'daily', capabilityId: 'ads.prebid.revenue.read', provider: 'admanager', higherIsBetter: true, extract: (o) => prebid(o).days.map((d) => ({ date: d.date, value: d.impressions })), extractSites: (o) => prebid(o).siteDays.map((d) => ({ site: d.site, date: d.date, value: d.impressions })) },
   { key: 'ad_revenue', label: 'AdSense revenue', unit: 'money', kind: 'daily', capabilityId: 'ads.revenue.read', provider: 'adsense', higherIsBetter: true, extract: (o) => ads(o).days.map((d) => moneyPoint(d.date, { [ads(o).currency]: d.earnings })), extractSites: (o) => (ads(o).siteDays ?? []).map((d) => ({ site: d.site, ...moneyPoint(d.date, { [ads(o).currency]: d.earnings }) })) },
   { key: 'payments', label: 'Payments', unit: 'count', kind: 'daily', stage: 'customer', capabilityId: 'payments.revenue.read', provider: 'stripe', higherIsBetter: true, extract: (o) => revenue(o).days.map((d) => ({ date: d.date, value: d.payments })) },
   { key: 'customers_new', label: 'New customers', unit: 'count', kind: 'daily', stage: 'customer', capabilityId: 'payments.revenue.read', provider: 'stripe', higherIsBetter: true, extract: (o) => revenue(o).days.map((d) => ({ date: d.date, value: d.newCustomers })) },
@@ -98,6 +102,7 @@ export const SYNC_CAPABILITIES: { capabilityId: string; provider: string; window
   { capabilityId: 'email.audience.read', provider: 'brevo', windowed: true },
   { capabilityId: 'payments.revenue.read', provider: 'stripe', windowed: true },
   { capabilityId: 'ads.adx.revenue.read', provider: 'admanager', windowed: true },
+  { capabilityId: 'ads.prebid.revenue.read', provider: 'admanager', windowed: true },
   { capabilityId: 'ads.revenue.read', provider: 'adsense', windowed: true },
   { capabilityId: 'finance.cash.read', provider: 'mercury', windowed: false },
 ];

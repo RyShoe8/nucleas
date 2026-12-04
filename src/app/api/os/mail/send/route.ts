@@ -18,6 +18,7 @@ export async function POST(request: NextRequest) {
     bcc: str(b.bcc),
     subject: str(b.subject).slice(0, 500),
     text: str(b.text).slice(0, 100_000),
+    ...(str(b.forwardOfMessageId) ? {forwardOfMessageId:str(b.forwardOfMessageId)} : {}),
     ...(str(b.replyToMessageId) ? { replyToMessageId: str(b.replyToMessageId) } : {}),
   });
   return result.ok ? NextResponse.json({ ok: true, threadId: result.threadId }) : NextResponse.json({ error: result.error }, { status: result.status });

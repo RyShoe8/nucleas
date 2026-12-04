@@ -9,7 +9,7 @@ function fixture(){
  let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'}}]};
  class Window extends EventEmitter{
   constructor(options){super();this.options=options;windows.push(this);this.webContents=new EventEmitter();this.webContents.mainFrame={url:pathToFileURL(path.join(__dirname,'renderer/attention.html')).href};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
-  isDestroyed(){return !!this.destroyed;}destroy(){this.destroyed=true;this.emit('closed');}getSize(){return[this.options.width,this.options.height];}setBounds(bounds){Object.assign(this.options,bounds);}show(){}showInactive(){this.passive=true;}focus(){this.emit('focus');}async loadFile(){queueMicrotask(()=>this.emit('ready-to-show'));}
+  isDestroyed(){return !!this.destroyed;}destroy(){this.destroyed=true;this.emit('closed');}getSize(){return[this.options.width,this.options.height];}setBounds(bounds){Object.assign(this.options,bounds);}isMinimized(){return !!this.minimized;}minimize(){this.minimized=true;this.emit('minimize');}restore(){this.minimized=false;this.emit('restore');}isMaximized(){return !!this.maximized;}maximize(){this.maximized=true;}unmaximize(){this.maximized=false;}show(){}showInactive(){this.passive=true;}focus(){this.emit('focus');}async loadFile(){queueMicrotask(()=>this.emit('ready-to-show'));}
  }
  const profile={cookies:new EventEmitter(),fetch:async(url,options)=>{requests.push({url,options});return{ok:true,status:200,json:async()=>data};}};
  const module={exports:{}};
@@ -47,4 +47,17 @@ test('a saved dismissal updates the badge immediately without waiting for a poll
  assert.equal(f.app.snapshot().count,0);
  await flush();assert.equal(f.requests.length,2);assert.equal(f.app.snapshot().count,0);
  f.app.stop();
+});
+
+test('interactive Needs You resizes, stays open on blur, minimizes and restores without resetting bounds',async()=>{
+ const f=fixture();await flush();f.app.show();const win=f.windows[0];
+ assert.equal(win.options.resizable,true);assert.equal(win.options.alwaysOnTop,false);
+ win.setBounds({x:140,y:90,width:700,height:650});win.emit('blur');f.fire(9000);assert.equal(win.isDestroyed(),false);
+ f.handlers.get('attention:minimize')(f.event());assert.equal(win.isMinimized(),true);
+ f.app.show();assert.equal(win.isMinimized(),false);assert.equal(win.options.width,700);assert.equal(win.options.x,140);
+ f.handlers.get('attention:maximize')(f.event());assert.equal(win.isMaximized(),true);
+ f.handlers.get('attention:maximize')(f.event());assert.equal(win.isMaximized(),false);
+ assert.throws(()=>f.handlers.get('attention:minimize')({sender:{},senderFrame:{}}),/Not allowed/);
+ f.handlers.get('attention:close')(f.event());assert.equal(win.isDestroyed(),true);
+ f.app.show();assert.equal(f.windows.length,2);f.app.stop();
 });

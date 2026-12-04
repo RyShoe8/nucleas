@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -52,7 +53,7 @@ export default function AdminAccount({ companyId, defaultDomain }: { companyId: 
         };
     }, [companyId, reloadKey]);
 
-    if (!view) return error ? <p className="text-xs text-red-400">{error}</p> : null;
+    if (!view) return error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null;
 
     const start = () => {
         setBaseUrl(view.baseUrl ?? (defaultDomain ? `https://${defaultDomain}` : ''));
@@ -196,7 +197,7 @@ export default function AdminAccount({ companyId, defaultDomain }: { companyId: 
                     </div>
                 ) : null}
             </div>
-            {error ? <p className="text-xs text-red-400 mt-1">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400 mt-1">{error}</ErrorMessage> : null}
         </section>
     );
 }

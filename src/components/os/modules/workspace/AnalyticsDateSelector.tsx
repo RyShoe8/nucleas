@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { periodDates } from '@/lib/metrics/period';
@@ -77,7 +78,7 @@ export default function AnalyticsDateSelector({ period, range, onChange }: {
                     </div>
                 </fieldset>
                 <p className="text-xs text-text-secondary">Choose 1–90 completed reporting days.</p>
-                {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
+                {error && <ErrorMessage className="text-xs text-amber-300">{error}</ErrorMessage>}
                 <button type="submit" className="ui-button-primary w-full">Apply dates</button>
             </form>
         </div>}

@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { CompanyFactsView, Competitor, FactKey, FactValues } from '@/lib/companies/companyFacts';
 import BrandAssetsPanel from './jobs/BrandAssetsPanel';
@@ -80,7 +81,7 @@ export default function CompanyAbout({ companyId, companyName, basics, overviewA
         <header className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="text-lg font-semibold">About {companyName}</h3><p className="text-sm text-text-secondary">What your team and Ask work from. The Company Overview drafts it from the live site; correct anything and your version stands.</p></div>
         </header>
-        {error ? <p role="alert" className="text-sm text-amber-300">{error}</p> : null}
+        {error ? <ErrorMessage className="text-sm text-amber-300">{error}</ErrorMessage> : null}
         {saved && <p role="status" className="text-sm text-primary">Company details saved. Future work uses your updated information.</p>}
         <BrandAssetsPanel key={companyId} companyId={companyId} companyName={companyName}/>
 

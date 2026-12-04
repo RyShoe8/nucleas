@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useRef, useState } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import type { JobView } from './JobPrimitives';
@@ -41,7 +42,7 @@ export default function MarketingOverview({ companyId, busy, error, onGenerate, 
             <div><h3 className="font-semibold">Marketing overview</h3><p className="mt-1 text-sm text-text-secondary">Generate or update the strategy once, then review it in Work. Your saved plan stays here.</p></div>
             {canManage && <button type="button" className="ui-button-primary" disabled={busy} onClick={onGenerate}>{busy ? 'Opening work…' : 'Generate overview'}</button>}
         </div>
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
         <MarketingPlanEditor companyId={companyId} />
     </section>;
 }

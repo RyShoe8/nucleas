@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useRef, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
@@ -199,7 +200,7 @@ export default function BuildCard({
                     Pull request #{build.pullRequest.number} ↗
                 </a>
             ) : null}
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
 
             <div className="flex flex-wrap items-center gap-2">
                 {build.canManage && build.status === 'proposed' ? (

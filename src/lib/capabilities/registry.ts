@@ -1,5 +1,5 @@
 import { googleAdsKeywordIdeas } from './adapters/googleAds';
-import { admanagerRevenue, type AdxOutput } from './adapters/admanager';
+import { admanagerPrebidRevenue, admanagerRevenue, type AdxOutput, type PrebidOutput } from './adapters/admanager';
 import { z } from 'zod';
 import { CapabilityError, type CapabilityDefinition } from './types';
 import { defaultRange } from './adapters/http';
@@ -187,6 +187,17 @@ const adxRevenue: CapabilityDefinition<DaysInput, AdxOutput> = {
   },
 };
 
+const prebidRevenue: CapabilityDefinition<DaysInput, PrebidOutput> = {
+  id: 'ads.prebid.revenue.read', version: 1, title: 'Prebid revenue by exchange',
+  domain: 'ads', kind: 'read', risk: 'read', approval: 'auto',
+  provider: 'admanager', requiresResource: ['network', 'site'], input: daysInput, cacheSeconds: 600,
+  async run(ctx, input) {
+    const output = await admanagerPrebidRevenue(ctx, defaultRange(input.days, ctx.now));
+    const exchanges = new Set(output.exchanges.map((e) => e.exchange)).size;
+    return { output, summary: `Prebid revenue for ${output.domain} from ${exchanges} exchange(s) over ${input.days} days` };
+  },
+};
+
 const financeCash: CapabilityDefinition<Record<string, never>, CashOutput> = {
   id: 'finance.cash.read',
   version: 1,
@@ -281,6 +292,7 @@ export const CAPABILITIES: CapabilityDefinition[] = [
   paymentsRevenue,
   adRevenue,
   adxRevenue,
+  prebidRevenue,
   financeCash,
   seoOverview,
   seoProjectCreate,

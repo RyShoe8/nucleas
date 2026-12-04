@@ -6,8 +6,8 @@ const file = path.join(__dirname, 'renderer/attention.html'), url = pathToFileUR
 const INTERVALS = [0, 30, 60, 120, 180, 360, 720, 1440];
 
 /** One small authenticated poll per minute for the desktop, independent of all app windows. */
-function startAttention({ profile, catalog, openModule, changed, notify }) {
-  let current = { items: [], intervalMinutes: 0, error: '', userId: null }, popup, timer, toastTimer, stopped = false, polling = false, generation = 0, controller;
+function startAttention({ profile, catalog, openModule, changed, notify, windows }) {
+  let current = { items: [], intervalMinutes: 0, error: '', userId: null }, popup, timer, toastTimer, stopped = false, polling = false, generation = 0, controller, interactive = false;
   const safe = event => popup && !popup.isDestroyed() && event.sender === popup.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === url;
   const publish = () => { changed(); if (popup && !popup.isDestroyed()) popup.webContents.send('attention:state', current); };
   const close = () => { clearTimeout(toastTimer); if (popup && !popup.isDestroyed()) popup.destroy(); popup = undefined; };
@@ -19,16 +19,19 @@ function startAttention({ profile, catalog, openModule, changed, notify }) {
     const x = Math.max(area.x, Math.min(anchor?.x ?? area.x + area.width - width - 8, area.x + area.width - width));
     const desiredY = anchor ? (anchor.y - height - 8 >= area.y ? anchor.y - height - 8 : anchor.y + anchor.height + 8) : area.y + area.height - height - 8;
     const y = Math.max(area.y, Math.min(desiredY, area.y + area.height - height));
-    if (popup && !popup.isDestroyed()) { if (!passive) { popup.setBounds({x,y,width,height});popup.show();popup.focus(); } publish(); return; }
-    popup = new BrowserWindow({ x, y, width, height, show: false, frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#14242a',
+    if (popup && !popup.isDestroyed()) { if (!passive) { if (!interactive) popup.setBounds({x,y,width,height}); interactive = true; if (popup.isMinimized()) popup.restore(); popup.show(); popup.focus(); } publish(); return; }
+    interactive = !passive;
+    popup = new BrowserWindow({ x, y, width, height, show: false, frame: false, resizable: true, minWidth: 320, minHeight: 220, minimizable: true, maximizable: true, closable: true, skipTaskbar: true, alwaysOnTop: false, backgroundColor: '#14242a',
       webPreferences: { preload: path.join(__dirname, 'attention-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     const win = popup;
+    windows?.set('attention:main', win);
+    for (const event of ['minimize', 'restore', 'show']) win.on(event, changed);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());
-    win.once('ready-to-show', () => { if (win.isDestroyed()) return; if (passive) { win.showInactive(); toastTimer = setTimeout(close, 9000); } else { win.show(); win.focus(); } });
+    win.once('ready-to-show', () => { if (win.isDestroyed()) return; if (!interactive) { win.showInactive(); toastTimer = setTimeout(() => { if (!interactive) close(); }, 9000); } else { win.show(); win.focus(); } });
     win.on('focus', () => { clearTimeout(toastTimer); });
-    win.on('blur', close);
-    win.on('closed', () => { if (popup === win) popup = undefined; });
+    win.on('blur', () => { if (!interactive) close(); });
+    win.on('closed', () => { if (popup === win) popup = undefined; if (windows?.get('attention:main') === win) windows.delete('attention:main'); changed(); });
     void win.loadFile(file);
   }
   async function refresh() {
@@ -56,7 +59,10 @@ function startAttention({ profile, catalog, openModule, changed, notify }) {
   }
   const handlers = {
     'attention:state': () => current,
+    'attention:fix': message => { const error = typeof message === 'string' ? message.slice(0,1800) : current.error; if(error) openModule({moduleId:'assistant',payload:{fixMessage:error.slice(0,1800),fixScreen:JSON.stringify({moduleId:'attention',title:'Needs You',path:'desktop'}),askId:String(Date.now())}}); },
     'attention:close': close,
+    'attention:minimize': () => { interactive = true; clearTimeout(toastTimer); popup.minimize(); },
+    'attention:maximize': () => { interactive = true; clearTimeout(toastTimer); if (popup.isMaximized()) popup.unmaximize(); else popup.maximize(); },
     'attention:open': id => { const item = current.items.find(i => i.id === id); if (!item) throw Error('This request is no longer waiting.'); openModule({ moduleId: item.moduleId, payload: item.payload }); close(); },
     'attention:interval': async minutes => {
       if (!INTERVALS.includes(minutes)) throw Error('Choose an available interval.');

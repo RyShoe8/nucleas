@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MailboxView, WatchView } from '@/lib/watches/types-client';
@@ -69,7 +70,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
         refresh();
     };
 
-    if (error && !watches) return <p className="p-4 text-sm text-red-400">{error}</p>;
+    if (error && !watches) return <ErrorMessage className="p-4 text-sm text-red-400">{error}</ErrorMessage>;
     if (!watches) return <p className="p-4 text-sm text-text-secondary">Loading…</p>;
 
     const visibleWatches = watches.filter(watch => !companyId || watch.companyId === companyId);
@@ -100,7 +101,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
                 )}
             </section>
 
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             {connectResult ? <p role={connectResult.error ? 'alert' : 'status'} className={`text-xs ${connectResult.error ? 'text-red-400' : 'text-emerald-400'}`}>{connectResult.message}</p> : null}
 
             <section className="space-y-2">

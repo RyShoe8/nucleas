@@ -7,7 +7,7 @@ import { MAIN_BUCKETS, type Bucket } from './triage';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { apiForAccount, canUseMail, MAIL_FORBIDDEN } from './accounts';
 import { buildRawMessage, replySubject } from './gmailMime';
-import { parseAddressList, parseGmailMessage, type MailAddress } from './gmailParse';
+import { parseAddressList, parseGmailMessage, embeddedAttachment, type MailAddress } from './gmailParse';
 import { mailStoreFor } from './accounts';
 
 export type MailView = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious';
@@ -56,6 +56,8 @@ export function threadPipeline(match: Record<string, unknown>, limit: number): P
         unreadCount: { $sum: { $cond: ['$unread', 1, 0] } },
         attachmentCount: { $sum: { $size: { $ifNull: ['$attachments', []] } } },
         starred: { $max: '$starred' },
+        repliedAt: { $max: '$repliedAt' },
+        forwardedAt: { $max: '$forwardedAt' },
       },
     },
     { $sort: { 'latest.internalDate': -1 } },
@@ -75,6 +77,7 @@ export interface ThreadSummary {
   starred: boolean;
   count: number;
   hasAttachments: boolean;
+  responseStatus?: 'replied'|'forwarded'|'both'|null;
   aiSummary: string | null;
   triage: { bucket: Bucket; reasons: string[]; risk: number } | null;
 }
@@ -99,9 +102,11 @@ export async function listThreads(viewer: CompanyViewer, query: ThreadQuery): Pr
   const allowed = accounts.map(a => String(a._id));
   if (query.accountId && !allowed.includes(query.accountId)) return [];
   query = { ...query, companyAccountIds: allowed };
-  const rows = await MailMessage.aggregate<{ latest: LatestRow; count: number; unreadCount: number; attachmentCount: number; starred: boolean }>(
+  const rows = await MailMessage.aggregate<{ latest: LatestRow; count: number; unreadCount: number; attachmentCount: number; starred: boolean; repliedAt?:Date; forwardedAt?:Date }>(
     threadPipeline(threadFilter(viewer.organizationId, query), query.limit ?? 50)
   );
+  const replies=rows.length ? await MailMessage.find({organizationId:viewer.organizationId,sent:true,trashed:false,$and:[{$or:rows.map(r=>({accountId:r.latest.accountId,threadId:r.latest.threadId}))},{$or:[{inReplyToHeader:{$type:'string',$ne:''}},{referencesHeader:{$type:'string',$ne:''}}]}]}).select('accountId threadId').lean() : [];
+  const replied=new Set(replies.map(r=>`${r.accountId}:${r.threadId}`));
   return rows.map((r) => ({
     id: String(r.latest._id),
     accountId: String(r.latest.accountId),
@@ -114,6 +119,7 @@ export async function listThreads(viewer: CompanyViewer, query: ThreadQuery): Pr
     starred: Boolean(r.starred),
     count: r.count,
     hasAttachments: r.attachmentCount > 0,
+    responseStatus: r.forwardedAt ? (r.repliedAt || replied.has(`${r.latest.accountId}:${r.latest.threadId}`) ? 'both' : 'forwarded') : r.repliedAt || replied.has(`${r.latest.accountId}:${r.latest.threadId}`) ? 'replied' : null,
     aiSummary: r.latest.aiSummary ?? null,
     triage: r.latest.triage ? { bucket: r.latest.triage.bucket, reasons: r.latest.triage.reasons ?? [], risk: r.latest.triage.risk ?? 0 } : null,
   }));
@@ -130,15 +136,31 @@ export interface ThreadMessage {
   bodyHtml: string;
   unread: boolean;
   sent: boolean;
-  attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean }[];
+  attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean; contentId?: string }[];
   aiSummary: string | null;
   triage: { bucket: Bucket; reasons: string[]; risk: number } | null;
 }
 
 export async function getThread(viewer: CompanyViewer, accountId: string, threadId: string): Promise<ThreadMessage[] | null> {
   if (!canUseMail(viewer) || !Types.ObjectId.isValid(accountId)) return null;
-  if (!await MailAccount.exists({ _id: new Types.ObjectId(accountId), ...(await mailFilterFor(viewer)) })) return null;
+  const account = await MailAccount.findOne({ _id: new Types.ObjectId(accountId), ...(await mailFilterFor(viewer)) }).lean();
+  if (!account) return null;
   const rows = await MailMessage.find({ organizationId: viewer.organizationId, accountId: new Types.ObjectId(accountId), threadId, trashed: false }).sort({ internalDate: 1 }).limit(60).lean();
+  // Recover formatting stripped by older imports, lazily and in a bounded batch.
+  const stale=rows.filter(m=>m.bodyFormatVersion!==3).slice(-10);
+  if(stale.length && account.refreshTokenSealed) {
+    try {
+      const gmail=await apiForAccount(account);
+      await Promise.all(stale.map(async m=>{
+        try {
+          const parsed=parseGmailMessage(await gmail.getMessage(m.gmailId));
+          if(parsed.gmailId!==m.gmailId||parsed.threadId!==threadId)return;
+          await MailMessage.updateOne({_id:m._id,accountId:account._id,organizationId:viewer.organizationId},{$set:{bodyHtml:parsed.bodyHtml,bodyFormatVersion:3,attachments:parsed.attachments}});
+          m.bodyHtml=parsed.bodyHtml;m.bodyFormatVersion=3;Object.assign(m,{attachments:parsed.attachments});
+        } catch { /* Keep cached readable mail when Gmail is unavailable. */ }
+      }));
+    } catch { /* Offline access still works. */ }
+  }
   return rows.map((m) => ({
     id: String(m._id),
     from: { name: m.from?.name ?? '', email: m.from?.email ?? '' },
@@ -150,7 +172,7 @@ export async function getThread(viewer: CompanyViewer, accountId: string, thread
     bodyHtml: m.bodyHtml ?? '',
     unread: Boolean(m.unread),
     sent: Boolean(m.sent),
-    attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename ?? 'file', mimeType: a.mimeType ?? '', size: a.size ?? 0, attachmentId: a.attachmentId ?? '', inline: Boolean(a.inline) })),
+    attachments: (m.attachments ?? []).map((a) => ({ filename: a.filename ?? 'file', mimeType: a.mimeType ?? '', size: a.size ?? 0, attachmentId: a.attachmentId ?? '', inline: Boolean(a.inline), contentId:a.contentId ?? undefined })),
     aiSummary: m.aiSummary ?? null,
     triage: m.triage ? { bucket: m.triage.bucket as Bucket, reasons: m.triage.reasons ?? [], risk: m.triage.risk ?? 0 } : null,
   }));
@@ -281,6 +303,7 @@ export interface SendInput {
   text: string;
   /** The message being answered (its id in Nucleas): threads the reply and fills the subject. */
   replyToMessageId?: string;
+  forwardOfMessageId?: string;
 }
 
 export type SendResult = { ok: true; threadId: string } | { ok: false; status: 400 | 403 | 404 | 502; error: string };
@@ -298,6 +321,19 @@ export async function sendMail(viewer: CompanyViewer, input: SendInput, fetchImp
   if (input.replyToMessageId && Types.ObjectId.isValid(input.replyToMessageId)) {
     replyTo = await MailMessage.findOne({ _id: new Types.ObjectId(input.replyToMessageId), organizationId: viewer.organizationId, accountId: account._id }).select('messageIdHeader referencesHeader threadId subject').lean();
   }
+  if(input.replyToMessageId && !replyTo)return {ok:false,status:404,error:'The source email is unavailable.'};
+  if(input.forwardOfMessageId && (input.replyToMessageId || !Types.ObjectId.isValid(input.forwardOfMessageId)))return {ok:false,status:400,error:'Choose one source email to forward.'};
+  const forward=input.forwardOfMessageId?await MailMessage.findOne({_id:input.forwardOfMessageId,organizationId:viewer.organizationId,accountId:account._id}).select('_id gmailId').lean():null;
+  if(input.forwardOfMessageId&&!forward)return {ok:false,status:404,error:'The source email is unavailable.'};
+  let originalMessage:Buffer|undefined;
+  if(forward) {
+    try {
+      const api=await apiForAccount(account,fetchImpl);
+      const original=await api.getRawMessage(forward.gmailId);
+      if(!original.raw || original.raw.length>20_000_000)throw Error('The original email is missing or exceeds the 15 MB forwarding limit.');
+      originalMessage=Buffer.from(original.raw,'base64url');
+    }catch(error){return {ok:false,status:502,error:`Could not retrieve the original email. Nothing was sent. ${error instanceof Error?error.message:''}`};}
+  }
   let raw: string;
   try {
     raw = buildRawMessage({
@@ -307,6 +343,7 @@ export async function sendMail(viewer: CompanyViewer, input: SendInput, fetchImp
       bcc: parseAddressList(input.bcc),
       subject: replyTo ? replySubject(input.subject || replyTo.subject || '') : input.subject || '(no subject)',
       text: input.text,
+      originalMessage,
       ...(replyTo?.messageIdHeader ? { inReplyTo: replyTo.messageIdHeader } : {}),
       ...(replyTo?.referencesHeader ? { references: replyTo.referencesHeader } : {}),
     });
@@ -316,9 +353,12 @@ export async function sendMail(viewer: CompanyViewer, input: SendInput, fetchImp
   try {
     const api = await apiForAccount(account, fetchImpl);
     const sent = await api.send(raw, replyTo?.threadId);
+    try {
+    if(input.replyToMessageId || forward) await MailMessage.updateOne({_id:forward?._id??input.replyToMessageId,organizationId:viewer.organizationId,accountId:account._id},{$set:{[forward?'forwardedAt':'repliedAt']:new Date()}});
     // Show it right away instead of waiting for the next sync.
     const stored = parseGmailMessage(await api.getMessage(sent.id));
     await mailStoreFor(account.organizationId, account._id).upsert(stored);
+    } catch { /* Gmail already confirmed send. Sync will refresh the local copy; never invite a duplicate send. */ }
     return { ok: true, threadId: sent.threadId };
   } catch (error) {
     return { ok: false, status: 502, error: `Gmail did not send it (${error instanceof Error ? error.message.slice(0, 120) : 'error'}). Nothing was sent.` };
@@ -333,5 +373,7 @@ export async function fetchAttachment(viewer: CompanyViewer, messageId: string, 
   const account = await MailAccount.findOne({ _id: message.accountId, ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return null;
   const api = await apiForAccount(account, fetchImpl);
-  return { data: await api.attachment(message.gmailId, attachmentId), filename: meta.filename ?? 'attachment', mimeType: meta.mimeType || 'application/octet-stream' };
+  const data = attachmentId.startsWith('part:') ? embeddedAttachment(await api.getMessage(message.gmailId),attachmentId) : await api.attachment(message.gmailId, attachmentId);
+  if(!data)return null;
+  return { data, filename: meta.filename ?? 'attachment', mimeType: meta.mimeType || 'application/octet-stream' };
 }

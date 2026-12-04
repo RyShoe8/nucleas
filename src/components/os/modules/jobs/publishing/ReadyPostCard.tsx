@@ -1,4 +1,5 @@
 'use client';
+import FixErrorButton from '../FixErrorButton';
 
 import { useState } from 'react';
 import { slugifyTitle } from '@/lib/blog/slugify';
@@ -83,7 +84,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">Admin</span>
                     <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}</span>
                 </header>
-                {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
+                {(delivery.error || error || delivery.status === 'failed') && <FixErrorButton jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
+            {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
                 {delivery.heldFor === 'reddit' ? (
                     <p className="rounded border border-border p-2 text-xs text-text-secondary">
                         Waiting for the Reddit post. When you post it, this takes on your Reddit edits{delivery.status === 'ready' ? ' and goes out' : ''}. If the Reddit card is not handled{delivery.holdUntil ? ` by ${new Date(delivery.holdUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ' within a day'}, it goes out as written.
@@ -165,6 +167,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">{PLATFORM_LABEL[delivery.platform]}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}{isReddit && subreddit ? ` · r/${subreddit}` : ''}</span>
             </header>
+            {(delivery.error || error || delivery.status === 'failed') && <FixErrorButton jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
             {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
 
             {editing ? (

@@ -1,4 +1,6 @@
 'use client';
+import RuntimeErrorNotice from './errors/RuntimeErrorNotice';
+import { controlWindows } from '@/lib/os/controlWindows';
 import './shell/MobileWorkspace.css';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -56,7 +58,8 @@ export default function OsRoot({ children }: OsRootProps) {
  * Inner layer that wires intent confirmation + voice. Must live inside
  * WindowManagerProvider so it can read window state for voice context.
  */
-export function OsIntentLayer({ children, voiceControls = true, moduleContext }: { children: ReactNode; voiceControls?: boolean; moduleContext?: OsVoiceScope }) {
+/** backgroundVoice: this is the desktop bar's hidden voice page. Nothing it shows is seen, so results open other windows. */
+export function OsIntentLayer({ children, voiceControls = true, moduleContext, backgroundVoice = false }: { children: ReactNode; voiceControls?: boolean; moduleContext?: OsVoiceScope; backgroundVoice?: boolean }) {
     const auth = useOsAuth();
     const wm = useWindowManager();
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -103,7 +106,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
                     ask: (text, company) => {
                         const focus = company ? { companyId: company.id, companyName: company.name } : null;
                         setAssistantFocus(focus);
-                        if (window.nucleasDesktop && getOsVoiceContext().os?.moduleId !== 'assistant') {
+                        if (window.nucleasDesktop && (backgroundVoice || getOsVoiceContext().os?.moduleId !== 'assistant')) {
                             current.open('assistant', { payload: { ask: text, askId: crypto.randomUUID(), ...(focus ?? {}) } });
                         } else {
                             askNucleas(text, focus);
@@ -142,7 +145,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
             success: false,
             message: 'Ask Nucleas to help with this request; work and changes use the usual review process.',
         };
-    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext]);
+    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, backgroundVoice]);
 
     // Spoken commands: read the focused window, let the AI engine pick each step, run it (confirming risky ones).
     const runCommand = useCallback((text: string, ui: VoiceCommandUi) => {
@@ -151,14 +154,16 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
             return Boolean(mod) && !(mod!.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') && !(mod!.permissions === 'manager' && !auth.isManagerOrAdmin);
         };
         return runVoiceCommand(text, ui, {
+            controlWindows: text => controlWindows(text, wmRef.current),
             scope: () => getOsVoiceContext().os ?? {},
             apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
             appTitle: (id) => (id && ModuleRegistry.get(id)?.title) || 'Office',
             openApps: () => wmRef.current.windows.filter(w => w.id !== wmRef.current.activeWindowId).map(w => ModuleRegistry.get(w.moduleId)?.title ?? w.moduleId),
             execute: handleOsIntent,
             opensElsewhere: typeof window !== 'undefined' && Boolean(window.nucleasDesktop),
+            mode: () => backgroundVoice ? 'background' : getOsVoiceContext().os?.moduleId === 'assistant' ? 'ask' : 'window',
         });
-    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, handleOsIntent]);
+    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, handleOsIntent, backgroundVoice]);
 
     const onPaletteExecuted = useCallback(
         (r: { success: boolean; message: string }) => {
@@ -234,7 +239,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext }:
                     openCommandPalette={openPalette}
                     toggleCommandPalette={togglePalette}
                 >
-                    <VoiceWorkspaceContext.Provider value={registerScope}>{children}</VoiceWorkspaceContext.Provider>
+                    <VoiceWorkspaceContext.Provider value={registerScope}>{children}{!backgroundVoice && <RuntimeErrorNotice scope={{moduleId:moduleContext?.moduleId ?? wm.activeWindow?.moduleId}}/>}</VoiceWorkspaceContext.Provider>
                 </OsCommandPaletteProvider>
                 {auth.isAdmin ? (
                 <CommandPalette

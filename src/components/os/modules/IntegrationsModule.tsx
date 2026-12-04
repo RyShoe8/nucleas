@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -251,7 +252,7 @@ function AdManagerWebsites({ companyId, websites, connection, canManage, onSaved
                     {saving ? 'Saving…' : 'Save websites'}
                 </button>
             ) : null}
-            {error ? <p role="alert" className="mt-1 text-[11px] text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="mt-1 text-[11px] text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }

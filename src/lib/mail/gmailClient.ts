@@ -78,6 +78,10 @@ export class GmailApi {
     return { ids: (data.messages ?? []).map((m) => m.id), nextPageToken: data.nextPageToken };
   }
 
+  getRawMessage(id: string) {
+    return this.call<{raw:string}>(`/messages/${encodeURIComponent(id)}`, {query:{format:'raw'}});
+  }
+
   getMessage(id: string) {
     return this.call<GmailMessage>(`/messages/${encodeURIComponent(id)}`, { query: { format: 'full' } });
   }

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
-import { admanagerRevenue, adxReportDefinition, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, type AdxRow } from './admanager';
+import { adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
+import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { ExternalResource } from '@/lib/models/Integration';
 import type { CapabilityRunContext } from '../types';
 
 vi.mock('@/lib/models/Integration', () => ({ ExternalResource: { updateOne: vi.fn(async () => ({})), findOneAndUpdate: vi.fn() } }));
+vi.mock('@/lib/models/PrebidDaily', () => ({ PrebidDaily: { deleteMany: vi.fn(async () => ({})), insertMany: vi.fn(async () => []) } }));
 const range = { startDate: '2026-11-01', endDate: '2026-11-02' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const row = (site = 'playbound.club', micros = '1230000'): AdxRow => ({
@@ -139,5 +141,122 @@ describe('Ad Manager reporting', () => {
       access: { connectionId: new Types.ObjectId(), credential: 'refresh', sites: [], resource: { externalId: `networks/1@${'a'.repeat(24)}`, label: 'Media Group LLC' } },
     } as unknown as CapabilityRunContext;
     await expect(admanagerRevenue(ctx, range)).rejects.toMatchObject({ code: 'needs_setup', message: expect.stringContaining('websites this Ad Manager network serves') });
+  });
+});
+
+describe('Header bidding (Prebid and Amazon) reporting', () => {
+  // DATE, AD_UNIT_NAME_TOP_LEVEL, ADVERTISER_NAME, ORDER_NAME, LINE_ITEM_COST_PER_UNIT, hb_bidder × impressions, revenue
+  const hb = (order: string, bidder: string | null, rate: number, impressions: number, revenueMicros: number, advertiser = 'The Ad Shop Prebid', site = 'Boarding School Review', date = '20261101'): AdxRow => ({
+    dimensionValues: [{ stringValue: date }, { stringValue: site }, { stringValue: advertiser }, { stringValue: order }, { intValue: String(rate * 1_000_000) }, ...(bidder === null ? [] : [{ stringValue: bidder }])],
+    metricValueGroups: [{ primaryValues: [{ intValue: String(impressions) }, { intValue: String(revenueMicros) }] }],
+  });
+  const sites = ['boardingschoolreview.com', 'privateschoolreview.com'];
+  it('tells Prebid, Amazon and everything else apart by advertiser and order', () => {
+    expect(headerBiddingSource('The Ad Shop Prebid', 'TAS Prebid - All (High) - 0.01 to 4.50')).toBe('prebid');
+    expect(headerBiddingSource('The Ad Shop Prebid', 'TAS Prebid Native - All (High) - 4.51 to 9.00')).toBe('prebid');
+    expect(headerBiddingSource('Amazon', 'A9_UAM_ORDER_ALL_SIZES')).toBe('amazon');
+    expect(headerBiddingSource('Amazon Advertising', 'Amazon Associates Affiliates')).toBeNull();
+    expect(headerBiddingSource('Impact', 'Impact Affiliate Brands')).toBeNull();
+    expect(headerBiddingSource('House', 'House Ads')).toBeNull();
+  });
+  it('keeps exchange names as reported and never invents one', () => {
+    expect(exchangeName('gourmetads')).toBe('gourmetads');
+    expect(exchangeName(' Rubicon ')).toBe('rubicon');
+    expect(exchangeName('(not applicable)')).toBe('unknown');
+    expect(exchangeName(undefined)).toBe('unknown');
+  });
+  it('reports the exchange key as a custom dimension next to the price point, only for header bidding orders', () => {
+    const def = prebidReportDefinition(range, 'usd', '123');
+    expect(def).toMatchObject({
+      dimensions: ['DATE', 'AD_UNIT_NAME_TOP_LEVEL', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', 'CUSTOM_DIMENSION_0_VALUE'],
+      customDimensionKeyIds: ['123'], metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_REVENUE_WITHOUT_CPD'], currencyCode: 'USD',
+    });
+    expect(def.filters).toHaveLength(1);
+    expect(def.filters[0].fieldFilter).toMatchObject({ field: { dimension: 'ORDER_NAME' }, operation: 'CONTAINS' });
+    const without = prebidReportDefinition(range, 'usd', null);
+    expect(without.dimensions).not.toContain('CUSTOM_DIMENSION_0_VALUE');
+    expect(without).not.toHaveProperty('customDimensionKeyIds');
+  });
+  it('splits rows by exchange, display or native and price point, and drops orders that are not header bidding', () => {
+    const rows = parsePrebidRows([
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 1000, 600_000),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 500, 300_000, undefined, 'boarding school review'),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 700, 420_000, undefined, 'Public School Review'),
+      hb('TAS Prebid Native - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 100, 60_000),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'seedtag', 0.07, 2000, 140_000, undefined, 'Private School Review'),
+      hb('A9_UAM_ORDER_ALL_SIZES', 'seedtag', 1.2, 10, 12_000, 'Amazon'),
+      hb('Impact Affiliate Brands', 'sovrn', 0.01, 9000, 90_000, 'Impact'),
+    ], sites, range, true);
+    expect(rows.map((r) => [r.site, r.exchange, r.format, r.cpmMicros, r.impressions, r.revenueMicros])).toEqual([
+      ['boardingschoolreview.com', 'amazon', 'display', 1_200_000, 10, 12_000],
+      ['boardingschoolreview.com', 'gourmetads', 'display', 600_000, 1500, 900_000],
+      ['boardingschoolreview.com', 'gourmetads', 'native', 600_000, 100, 60_000],
+      ['privateschoolreview.com', 'seedtag', 'display', 70_000, 2000, 140_000],
+    ]);
+    expect(summarizePrebid(rows)).toEqual({
+      days: [{ date: '2026-11-01', earnings: 111, impressions: 3610 }],
+      siteDays: [
+        { date: '2026-11-01', site: 'boardingschoolreview.com', earnings: 97, impressions: 1610 },
+        { date: '2026-11-01', site: 'privateschoolreview.com', earnings: 14, impressions: 2000 },
+      ],
+    });
+  });
+  it('matches top-level ad units to the company websites', () => {
+    expect(adUnitSite('Boarding School Review', sites)).toBe('boardingschoolreview.com');
+    expect(adUnitSite('privateschoolreview.com', sites)).toBe('privateschoolreview.com');
+    expect(adUnitSite('Public School Review', sites)).toBeNull();
+    expect(adUnitSite('(not applicable)', sites)).toBeNull();
+  });
+  it('puts every row on the only website when no ad unit is named after it', () => {
+    const rows = parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, 'Leaderboard')], ['playbound.club'], range, true);
+    expect(rows[0].site).toBe('playbound.club');
+    expect(parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, 'Leaderboard')], sites, range, true)).toEqual([]);
+  });
+  it('refuses rows for other days', () => {
+    expect(() => parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, undefined, '20261105')], sites, range, true)).toThrow('outside');
+  });
+  it('labels every Prebid row "unknown" when the exchange key is not reportable', () => {
+    expect(parsePrebidRows([hb('TAS Prebid', null, 1, 5, 5000)], sites, range, false)[0].exchange).toBe('unknown');
+  });
+  it('splits a long backfill into 30-day reports', () => {
+    expect(chunkRange({ startDate: '2026-09-01', endDate: '2026-11-29' })).toEqual([
+      { startDate: '2026-09-01', endDate: '2026-09-30' }, { startDate: '2026-10-01', endDate: '2026-10-30' }, { startDate: '2026-10-31', endDate: '2026-11-29' },
+    ]);
+    expect(chunkRange(range)).toEqual([range]);
+  });
+  it('finds the hb_bidder key, runs the report, stores the detail and returns totals per exchange', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'test'); vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test');
+    vi.mocked(ExternalResource.findOneAndUpdate).mockReturnValue({ lean: async () => ({ metadata: {} }) } as never);
+    let definition: ReturnType<typeof prebidReportDefinition> | null = null;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('oauth2')) return json({ access_token: 'test' });
+      if (url.endsWith('/networks/1')) return json({ currencyCode: 'USD', timeZone: 'America/New_York' });
+      if (url.includes('/networks/1/customTargetingKeys')) return json({ customTargetingKeys: [
+        { name: 'networks/1/customTargetingKeys/7', adTagName: 'hb_pb', reportableType: 'ON' },
+        { name: 'networks/1/customTargetingKeys/8', adTagName: 'hb_bidder', reportableType: 'CUSTOM_DIMENSION', status: 'ACTIVE' },
+      ] });
+      if (url.endsWith('/networks/1/reports')) { definition = JSON.parse(String(init?.body)).reportDefinition; return json({ name: 'networks/1/reports/9' }); }
+      if (url.endsWith(':run')) return json({ name: 'networks/1/operations/reports/runs/9' });
+      if (url.includes('/operations/')) return json({ done: true, response: { reportResult: 'networks/1/reports/9/results/1' } });
+      if (url.includes('fetchRows')) return json({ rows: [
+        hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 1000, 600_000),
+        hb('TAS Prebid Native - All (High) - 0.01 to 4.50', 'nativo', 0.85, 100, 85_000),
+        hb('House Ads', 'sovrn', 0, 50, 0, 'House'),
+      ] });
+      throw new Error('Unexpected request ' + url);
+    });
+    const companyId = new Types.ObjectId();
+    const ctx = { organizationId: new Types.ObjectId(), companyId, now: new Date(), fetch: fetcher,
+      access: { connectionId: new Types.ObjectId(), credential: 'refresh', sites: ['boardingschoolreview.com'], resource: { externalId: `networks/1@${companyId}`, label: 'BSR', resourceType: 'network' } },
+    } as unknown as CapabilityRunContext;
+    const out = await admanagerPrebidRevenue(ctx, range);
+    expect(definition!.customDimensionKeyIds).toEqual(['8']);
+    expect(out).toMatchObject({ exchangeKey: true, totalEarnings: 69, impressions: 1100, currency: 'usd', days: [{ date: '2026-11-01', earnings: 69, impressions: 1100 }] });
+    expect(out.exchanges).toEqual([
+      { exchange: 'gourmetads', format: 'display', earnings: 60, impressions: 1000 },
+      { exchange: 'nativo', format: 'native', earnings: 9, impressions: 100 },
+    ]);
+    expect(PrebidDaily.deleteMany).toHaveBeenCalledWith({ companyId, date: { $gte: range.startDate, $lte: range.endDate } });
+    expect(vi.mocked(PrebidDaily.insertMany).mock.calls[0][0]).toHaveLength(2);
   });
 });

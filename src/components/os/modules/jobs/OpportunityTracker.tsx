@@ -1,4 +1,5 @@
 'use client';
+import FixErrorButton from './FixErrorButton';
 import { useEffect, useState } from 'react';
 import { post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
@@ -8,6 +9,7 @@ import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import SubmissionContactEditor from './SubmissionContactEditor';
 import RemoveWorkResult from './RemoveWorkResult';
+import SubmissionBrowser from './SubmissionBrowser';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
@@ -23,12 +25,13 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const [editingContact, setEditingContact] = useState(false);
     const inflight = ['queued', 'submitting'].includes(o.submission?.state ?? '');
     const uncertain = o.submission?.state === 'uncertain';
+    const retained = !!o.submission?.receipt?.handoff && new Date(o.submission.receipt.handoff.expiresAt).getTime() > Date.now();
     const pendingStep = uncertain && o.submission?.receipt?.stop?.pendingStep;
     const canAct = job.canManage && ACTIONABLE.includes(o.status) && !inflight;
-    // Sites that block automated browsers (CAPTCHA, HTTP 403) are submitted by a person, so Submit is never offered for them.
+    // Sites that showed a CAPTCHA or refused automated readers need a person for that step; Submit pauses in the retained browser for it.
     const manualOnly = o.values.submission_mode === 'manual' || (o.submission?.state === 'manual' && [o.submission.message, ...(o.submission.receipt?.stop?.reasons ?? [])].some(reason => /captcha|security challenge|HTTP 403/i.test(reason ?? '')));
-    const canSend = canAct && !manualOnly && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
-    const canAllowRetry = canAct && uncertain && o.values.listing_cost !== 'paid';
+    const canSend = canAct && !retained && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
+    const canAllowRetry = canAct && !retained && uncertain && o.values.listing_cost !== 'paid';
     const historical = inflight || uncertain || ['submitted', 'live'].includes(o.status);
     const submissionEmail = historical ? o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email : job.submissionContact?.email;
     const packet = linkSubmissionPacket(job.companyName, o, submissionEmail);
@@ -52,7 +55,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     let host = o.opportunityUrl;
     try { host = new URL(o.opportunityUrl).hostname.replace(/^www\./, ''); } catch { /* Keep saved destination. */ }
     return <article data-opportunity-id={o.id} className="space-y-4 rounded-xl border border-border p-3 sm:p-5">
-        <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className="rounded-full border border-border px-2 py-1 text-xs">{inflight ? 'Submitting' : uncertain && !['submitted', 'live'].includes(o.status) ? pendingStep ? 'Needs completion' : 'Completion unconfirmed' : manualOnly && o.status === 'approved' ? 'Submit manually' : LABEL[o.status]}</span></header>
+        <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className="rounded-full border border-border px-2 py-1 text-xs">{inflight ? 'Submitting' : uncertain && !['submitted', 'live'].includes(o.status) ? pendingStep ? 'Needs completion' : 'Completion unconfirmed' : manualOnly && o.status === 'approved' ? 'Needs a human step' : LABEL[o.status]}</span></header>
         <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-border bg-background py-2" aria-label={`Actions for ${host}`}>
             {canAllowRetry && <button type="button" className="ui-button-primary whitespace-normal text-left" disabled={!!busy} title="After checking the destination, allow a new attempt. This restores Submit without sending anything." onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing another attempt…' : 'I checked—allow another attempt'}</button>}
             {o.status !== 'nonexistent' && <button type="button" className="ui-button-primary" aria-expanded={prepared} onClick={() => setPrepared(p => !p)}>{prepared ? 'Hide prepared entry' : 'Prepare'}</button>}
@@ -67,8 +70,11 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {job.canManage && <button type="button" className="ui-button" aria-expanded={editingContact} onClick={() => setEditingContact(value => !value)}>{editingContact ? 'Close email settings' : job.submissionContact ? 'Change email' : 'Set submission email'}</button>}
         </div>
         {editingContact && <SubmissionContactEditor job={job} onChange={onChange} onSaved={() => setEditingContact(false)} />}
+        {(error || (o.submission?.receipt?.stop && ['manual','uncertain'].includes(o.submission.state))) && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error || undefined} />}
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-        {manualOnly && !historical && <p role="status" className="text-sm text-amber-300">{String(o.values.submission_mode_reason ?? 'This site blocks automated browsers (CAPTCHA or HTTP 403), so Nucleas will not try again.')} Open the site, paste the prepared entry, then choose Mark as submitted.</p>}
+        {manualOnly && !historical && !retained && <p role="status" className="text-sm text-amber-300">{String(o.values.submission_mode_reason ?? 'This site showed a CAPTCHA or blocked automated browsers.')} Expect a human step: complete it in the retained browser after Submit, or open the site, paste the prepared entry and choose Mark as submitted.</p>}
+        {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
+        {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
         {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
             : uncertain ? <p role="status" className="text-sm text-amber-300">{pendingStep ? 'The site opened another form; completion was not confirmed. Earlier steps may have saved details.' : 'Completion was not confirmed. The site may have saved details from this attempt.'} {canAllowRetry ? 'Check the destination for an existing or pending listing before allowing another attempt. This restores Submit and keeps the previous receipt; nothing is sent until you choose Submit.' : 'Check the existing entry before starting again; automatic retries are blocked.'}</p>
             : o.status === 'submitted' || o.status === 'live' ? <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified.' : 'Submission recorded. No further submission is needed.'}</p>

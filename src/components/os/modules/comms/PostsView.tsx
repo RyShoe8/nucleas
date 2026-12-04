@@ -1,4 +1,6 @@
 'use client';
+import ColumnDivider from './ColumnDivider';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
@@ -8,7 +10,7 @@ import PostStats from './PostStats';
 import { api, personName, shortDate, type Post, type QueueItem } from './types';
 
 /** Our published posts with their numbers and unread-comment badges; a post opens in full with its commenters. */
-export default function PostsView({ inboxId, tick, onOpenConversation }: { inboxId: string | null; tick: number; onOpenConversation: (item: QueueItem) => void }) {
+export default function PostsView({ userId, inboxId, tick, onOpenConversation }: { userId:string; inboxId: string | null; tick: number; onOpenConversation: (item: QueueItem) => void }) {
     const [posts, setPosts] = useState<Post[] | null>(null);
     const [open, setOpen] = useState<{ post: Post; conversations: QueueItem[] } | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -30,9 +32,8 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
         setOpen(res.data);
     };
 
-    if (open) {
-        return (
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+    const detail = open ? (
+            <div className="flex-1 min-w-0 overflow-y-auto px-5 py-4 space-y-5">
                 <button type="button" onClick={() => setOpen(null)} className={styles.action}>← All posts</button>
                 <article className="rounded-lg border border-border bg-background-card p-4 space-y-3">
                     <p className="text-xs text-text-secondary">@{open.post.account} · {shortDate(open.post.publishedAt)}{open.post.url ? <> · <a href={open.post.url} target="_blank" rel="noopener noreferrer" className="underline">Open on Bluesky</a></> : null}</p>
@@ -58,14 +59,13 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                     )}
                 </section>
             </div>
-        );
-    }
+        ) : <div className="flex-1 hidden lg:flex items-center justify-center text-text-secondary">Select a post</div>;
 
-    if (error && !posts) return <p className="p-4 text-sm text-amber-400">{error}</p>;
+    if (error && !posts) return <ErrorMessage className="p-4 text-sm text-amber-400">{error}</ErrorMessage>;
     if (!posts) return <p className="p-4 text-sm text-text-secondary">Loading…</p>;
     if (!posts.length) return <p className="p-4 text-sm text-text-secondary">No posts yet. Posts from the connected accounts show here after the next sync.</p>;
     return (
-        <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 flex min-h-0 min-w-0"><div className={`${styles.messageList} ${open ? styles.selectedList : ''} flex flex-col min-h-0`}>
             <div className="px-4 py-3 border-b border-border">
                 <h2 className="text-base font-semibold leading-tight">Our posts</h2>
                 <p className="text-xs text-text-secondary mt-0.5">What the connected accounts published, with their numbers and new comments.</p>
@@ -87,6 +87,6 @@ export default function PostsView({ inboxId, tick, onOpenConversation }: { inbox
                 </li>
             ))}
         </ul>
-        </div>
+        </div><ColumnDivider userId={userId}/>{detail}</div>
     );
 }

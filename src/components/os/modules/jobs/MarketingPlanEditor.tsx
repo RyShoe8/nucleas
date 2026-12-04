@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import Modal from '@/components/ui/Modal';
 import ArtifactHistory from './ArtifactHistory';
@@ -74,7 +75,7 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
     };
     if (!plan) {
         if (loading) return <p className="text-xs text-text-secondary">Loading marketing plan…</p>;
-        if (error) return <p role="alert" className="text-xs text-red-400">{error}</p>;
+        if (error) return <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage>;
         if (hideEmpty) return null;
         return <p className="text-xs text-text-secondary">No saved marketing plan yet. Generate a draft and accept its result to view it here.</p>;
     }
@@ -100,7 +101,7 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
         </div>
         {plan.revision > 1 && <ArtifactHistory key={plan.revision} companyId={companyId} kind="marketing_plan" />}
         <Modal isOpen={editing} onClose={() => { if (!busy) setEditing(false); }} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme" footer={<div className="space-y-2">
-            {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+            {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
             <div className="flex flex-wrap gap-2">
                 <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save(plan.status === 'approved' ? 'approved' : 'draft')}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
                 {plan.status === 'draft' && <button type="button" className={BUTTON} disabled={busy} onClick={() => void save('approved')}>Approve plan</button>}

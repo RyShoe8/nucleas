@@ -49,3 +49,24 @@
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .postList { padding: 10px; gap: 12px; }
 }
+
+/* Keep the message column stable when switching between Needs You and Email. */
+.messageList { width: min(var(--comms-list-width,360px),calc(100% - 320px)); flex: 0 0 min(var(--comms-list-width,360px),calc(100% - 320px)); min-width: 0; }
+@container (max-width: 1000px) {
+    .messageList { width: 100%; flex: 1 1 0%; }
+    .messageList.selectedList { display: none; }
+}
+
+.emailRow { border-left: 4px solid transparent; transition: filter .12s ease; }
+.emailRead { background: #18221f; border-left-color: #53675d; }
+.emailUnread { background: #243d54; border-left-color: #7ec9ff; }
+.emailAnswered { background: #203e31; border-left-color: #76d5a3; }
+.emailRow:hover { filter: brightness(1.15); }
+.root .emailRow[aria-current] { background: inherit; box-shadow: inset 0 0 0 2px #d5eddf; }
+.root .emailUnread[aria-current] { background: #243d54; }
+.root .emailRead[aria-current] { background: #18221f; }
+.root .emailAnswered[aria-current] { background: #203e31; }
+
+.columnDivider{flex:0 0 7px;cursor:col-resize;touch-action:none;user-select:none;background:var(--border);position:relative}
+.columnDivider:hover,.columnDivider:focus-visible{background:var(--primary)}
+@container (max-width:1000px){.columnDivider{display:none}}

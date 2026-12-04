@@ -34,11 +34,11 @@ accountSchema.index({ organizationId: 1, emailAddress: 1 }, { unique: true });
 
 const addressSchema = new Schema({ name: { type: String, maxlength: 200, default: '' }, email: { type: String, maxlength: 320, default: '' } }, { _id: false });
 const attachmentSchema = new Schema(
-  { filename: { type: String, maxlength: 300 }, mimeType: { type: String, maxlength: 120 }, size: { type: Number, default: 0 }, attachmentId: { type: String, maxlength: 500 }, inline: { type: Boolean, default: false } },
+  { filename: { type: String, maxlength: 300 }, mimeType: { type: String, maxlength: 120 }, size: { type: Number, default: 0 }, attachmentId: { type: String, maxlength: 500 }, inline: { type: Boolean, default: false }, contentId: {type:String,maxlength:500} },
   { _id: false }
 );
 
-/** A synced message. Body text is capped; HTML is sanitized and has remote images removed before it is stored. */
+/** A synced message. Body text is capped; HTML is sanitized before storage; the sandboxed reader permits images. */
 const messageSchema = new Schema(
   {
     organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true },
@@ -54,8 +54,12 @@ const messageSchema = new Schema(
     snippet: { type: String, maxlength: 400, default: '' },
     bodyText: { type: String, maxlength: 120_000, default: '' },
     bodyHtml: { type: String, maxlength: 400_000, default: '' },
+    bodyFormatVersion: Number,
     /** The Message-ID header, for threading replies. */
     messageIdHeader: { type: String, maxlength: 500 },
+    repliedAt: Date,
+    forwardedAt: Date,
+    inReplyToHeader: { type: String, maxlength: 500 },
     referencesHeader: { type: String, maxlength: 2000 },
     labels: { type: [String], default: [] },
     unread: { type: Boolean, default: false },

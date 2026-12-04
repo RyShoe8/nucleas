@@ -1,0 +1,44 @@
+import { after, NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
+import { getCompanyProfile, isCompanyManager } from '@/lib/companies/companyProfile';
+import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
+import { Job } from '@/lib/models/Job';
+import { browserWorkerCall } from '@/lib/ai/tools/browserClient';
+import { humanInputSchema } from '@/lib/submissions/humanInput';
+import { executeLinkSubmission } from '@/lib/jobs/linkSubmissionService';
+import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
+
+export const maxDuration = 800;
+const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','resume','close']), input: humanInputSchema.optional() }).strict();
+export async function POST(request: NextRequest) {
+    const limited = enforceRateLimit({ key: rateLimitKey(request, 'submission-handoff'), limit: 120, windowMs: 60_000 });
+    if (limited) return limited;
+    const viewer = await requireCompanyViewer(request);
+    if (viewer instanceof NextResponse) return viewer;
+    if (!isCompanyManager(viewer)) return NextResponse.json({ error: 'Only company managers can control submissions.' }, { status: 403 });
+    const body = schema.safeParse(await request.json().catch(() => null));
+    if (!body.success) return NextResponse.json({ error: 'Invalid handoff request.' }, { status: 400 });
+    const row = await LinkOpportunity.findOne({ _id: body.data.opportunityId, organizationId: viewer.organizationId, dismissedAt: { $exists: false } }).lean();
+    if (!row || !await getCompanyProfile(viewer, String(row.companyId))) return NextResponse.json({ error: 'Submission not found.' }, { status: 404 });
+    const handoff = row.submission?.receipt?.handoff;
+    if (!['recommended','approved','saved'].includes(row.status) && body.data.action !== 'close') return NextResponse.json({ error:'This opportunity is no longer actionable.' }, { status:409 });
+    if (!handoff || !['manual','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
+    if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, status: { $nin: ['archived','rejected'] } })) return NextResponse.json({ error: 'This work is no longer active.' }, { status: 409 });
+    const filter = { _id: row._id, organizationId: viewer.organizationId, 'submission.state': row.submission!.state, 'submission.receipt.handoff.revision': handoff.revision, 'submission.receipt.handoff.sessionId': handoff.sessionId };
+    try {
+        if (body.data.action === 'resume') {
+            const claimed = await LinkOpportunity.updateOne(filter, { $set: { status: 'approved', 'submission.automatic': false, 'submission.state': 'queued', 'submission.requestedAt': new Date(), 'submission.requestedBy': viewer.userId, 'submission.message': 'Resuming the retained page; no new submission is being started.' }, $push: { history: { at: new Date(), status: row.status, userId: viewer.userId, note: 'Requested continuation of the retained browser.', submission: row.submission } } });
+            if (!claimed.modifiedCount) return NextResponse.json({ error: 'Another person already continued this session.' }, { status: 409 });
+            after(() => executeLinkSubmission(String(row._id)));
+            return NextResponse.json({ ok: true });
+        }
+        if (body.data.action === 'close') {
+            await browserWorkerCall('/submissions/listing', { mode: 'guided_step', sessionId: handoff.sessionId, cancel: true }, { timeoutMs: 30000 });
+            await LinkOpportunity.updateOne(filter, { $unset: { 'submission.receipt.handoff': '' }, $set: { 'submission.receipt.stop.browserSession': 'closed', 'submission.message': 'Retained browser closed. Check the destination before another attempt.' } });
+            return NextResponse.json({ ok: true });
+        }
+        const frame = await browserWorkerCall('/submissions/listing', { mode: body.data.action === 'input' ? 'human_input' : 'human_frame', sessionId: handoff.sessionId, revision: handoff.revision, ...(body.data.action === 'input' ? { input: body.data.input } : {}) }, { timeoutMs: 30000 });
+        return NextResponse.json(frame, { headers: { 'Cache-Control': 'no-store' } });
+    } catch { return NextResponse.json({ error: 'The retained browser is unavailable. It may have expired or the worker restarted. No fresh submission was started.' }, { status: 409 }); }
+}

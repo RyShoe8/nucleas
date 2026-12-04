@@ -27,6 +27,9 @@ export interface PublicForm {
     buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit' }[];
 }
 export interface PublicSubmissionResult {
+    /** Opaque worker capability; only authorized submission endpoints may use it. */
+    handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string };
+    progress?: 'details_entered' | 'account_created' | 'awaiting_moderation' | 'receipt_confirmed';
     status: 'submitted' | 'manual' | 'uncertain';
     message: string;
     url: string;
@@ -34,7 +37,7 @@ export interface PublicSubmissionResult {
     confirmation?: string;
     fields?: { label: string; value: string }[];
     steps?: { number: number; kind: 'continue' | 'submit'; url: string; fields: string[]; outcome?: 'advanced' | 'not_advanced' | 'confirmed' | 'unconfirmed' }[];
-    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[]; browserSession?: 'closed'; pendingStep?: boolean };
+    stop?: { step: number; url: string; title: string; reasons: string[]; nextAction: string; headings: string[]; alerts: string[]; buttons: string[]; browserSession?: 'closed' | 'paused'; pendingStep?: boolean };
     modelPath?: import('@/lib/jobs/modelPath').ModelStep[];
     costMicros?: number;
     submissionContact?: import('./contact').SubmissionContact;

@@ -1,4 +1,6 @@
 'use client';
+import AppErrorBoundary from '../errors/AppErrorBoundary';
+import ErrorMessage, {ErrorScopeProvider} from '../errors/ErrorMessage';
 
 import { Activity, useState, type ReactNode } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -58,19 +60,19 @@ export default function OsShell({ children }: { children?: ReactNode }) {
         <main className={styles.stage}>
             {/* Home is the Office: every company and its team at a glance, the same main view as the desktop app. */}
             {atHome && <Activity mode={pageVisible ? 'visible' : 'hidden'}><section aria-label="Office" className={`${styles.appSurface} ${styles.officeSurface}`}>
-                <div className={`${styles.appBody} nucleas-app-content nucleas-module-viewport`}><OfficeModule onNavigate={()=>setHomeFor(null)} /></div>
+                <div className={`${styles.appBody} nucleas-app-content nucleas-module-viewport`}><ErrorScopeProvider value={{moduleId:'office',title:'Office'}}><AppErrorBoundary><OfficeModule onNavigate={()=>setHomeFor(null)} /></AppErrorBoundary></ErrorScopeProvider></div>
             </section></Activity>}
             {allowed.filter(w => !w.poppedOut).map(w => {
                 const mod = ModuleRegistry.get(w.moduleId)!;
                 const visible = !atHome && active?.id === w.id;
                 return <Activity key={w.id} mode={(visible && pageVisible) || captureOwner === w.id ? 'visible' : 'hidden'}>
                     <section hidden={!visible} aria-label={windowLabel(w, mod)} className={styles.appSurface}>
-                        <div className={`${styles.appBody} nucleas-app-content nucleas-module-viewport ${w.moduleId === 'office' ? '' : 'nucleas-workflow'}`}>{mod.render({ windowId: w.id, moduleId: w.moduleId, payload: w.payload })}</div>
+                        <div className={`${styles.appBody} nucleas-app-content nucleas-module-viewport ${w.moduleId === 'office' ? '' : 'nucleas-workflow'}`}><ErrorScopeProvider value={{moduleId:w.moduleId,title:mod.title}}><AppErrorBoundary>{mod.render({ windowId: w.id, moduleId: w.moduleId, payload: w.payload })}</AppErrorBoundary></ErrorScopeProvider></div>
                     </section>
                 </Activity>;
             })}
             <IntegrationNotice />
-            {error && <div role="alert" className={styles.notice}>{error}<button type="button" aria-label="Dismiss" onClick={() => setError(null)}>×</button></div>}
+            {error && <div className={styles.notice}><ErrorMessage>{error}</ErrorMessage><button type="button" aria-label="Dismiss" onClick={() => setError(null)}>×</button></div>}
             {children}
         </main>
         {(!atHome||allowed.length>0)&&<div className={styles.dockArea}>

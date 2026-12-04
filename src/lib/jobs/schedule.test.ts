@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextScheduledAt } from './schedule';
+import { nextScheduledAt, insideWorkWindow, goalPeriod } from './schedule';
 import { signatureOutreachDesign } from './templates/signatureOutreach';
 
 describe('nextScheduledAt', () => {
@@ -32,5 +32,25 @@ describe('nextScheduledAt', () => {
 
   it('returns null for one-time work', () => {
     expect(nextScheduledAt({ kind: 'once' }, new Date())).toBeNull();
+  });
+});
+
+
+describe('goal work windows', () => {
+  const schedule = {kind:'goal' as const, timezone:'America/Chicago', goal:{quantity:5,period:'week' as const},workWindow:{weekdays:[1,2,3,4,5],start:'10:00',end:'16:00'}};
+  it('paces one outcome per working day and excludes weekends and closing time', () => {
+    expect(goalPeriod(schedule,new Date('2026-12-07T16:00:00Z')).due).toBe(1);
+    expect(goalPeriod(schedule,new Date('2026-12-09T16:00:00Z')).due).toBe(3);
+    expect(insideWorkWindow(schedule,new Date('2026-12-07T22:00:00Z'))).toBe(false);
+    expect(insideWorkWindow(schedule,new Date('2026-12-12T16:00:00Z'))).toBe(false);
+    expect(nextScheduledAt(schedule,new Date('2026-12-11T22:00:00Z'))?.toISOString()).toBe('2026-12-14T16:00:00.000Z');
+  });
+  it('uses calendar boundaries in the saved timezone, including daylight saving', () => {
+    const period=goalPeriod(schedule,new Date('2026-11-01T17:00:00Z'));
+    expect(period.start.toISOString()).toBe('2026-10-26T05:00:00.000Z');
+    expect(period.end.toISOString()).toBe('2026-11-02T06:00:00.000Z');
+    const monthly=goalPeriod({...schedule,goal:{quantity:20,period:'month'}},new Date('2027-01-01T05:00:00Z'));
+    expect(monthly.start.toISOString()).toBe('2026-12-01T06:00:00.000Z');
+    expect(monthly.end.toISOString()).toBe('2027-01-01T06:00:00.000Z');
   });
 });

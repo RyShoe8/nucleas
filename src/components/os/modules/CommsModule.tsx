@@ -1,6 +1,8 @@
 'use client';
+import ColumnDivider from './comms/ColumnDivider';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import Reader from './mail/Reader';
 import styles from './comms/Comms.module.css';
@@ -56,6 +58,9 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [syncing, setSyncing] = useState(false);
     const [tick, setTick] = useState(0);
     const refresh = useCallback(() => setTick((t) => t + 1), []);
+    const restoredUser = useRef(''), restoreSelection = useRef<string|null>(null);
+    const listScroll = useRef(0), listNode = useRef<HTMLDivElement|null>(null);
+
 
     useConnectionFinished((result) => { setConnectionNotice(result); refresh(); });
     useEffect(() => {
@@ -67,6 +72,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     }, [place.kind, refresh]);
 
     const setPlace = (p: Place) => {
+        restoreSelection.current=null;listScroll.current=0;
         setPlaceState(p);
         setSelected(null);
     };
@@ -83,6 +89,23 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
             const [inboxes, accounts] = await Promise.all([api<InboxesResponse>('/api/os/comms/inboxes'), api<{ accounts: MailAccount[]; googleConfigured: boolean; googleRedirectUri: string | null }>('/api/os/mail/accounts')]);
             if (cancelled) return;
             if (!inboxes.ok) return setError(inboxes.error);
+            if (restoredUser.current !== inboxes.data.me) {
+                restoredUser.current = inboxes.data.me;
+                try {
+                    const saved = JSON.parse(localStorage.getItem(`nucleas.comms.view:${inboxes.data.me}`)||'null');
+                    const p=saved?.place;
+                    const valid=p&&['needs','feed','email','social','posts','setup'].includes(p.kind)
+                        && (!p.accountId || accounts.ok && accounts.data.accounts.some(a=>a.id===p.accountId))
+                        && (!p.sourceId || inboxes.data.inboxes.some(i=>i.sources.some(source=>source.id===p.sourceId)));
+                    if(valid && !payload?.view) {
+                        setPlaceState(p); setSearch(typeof saved.search==='string'?saved.search:'');
+                        setUnreadOnly(saved.unreadOnly===true);
+                        setHidden(new Set(Array.isArray(saved.hidden)?saved.hidden.filter((v:unknown)=>typeof v==='string'):[]));
+                        restoreSelection.current=typeof saved.selected==='string'?saved.selected:null;
+                        listScroll.current=Number.isFinite(saved.scroll)?Math.max(0,saved.scroll):0;
+                    }
+                } catch { /* Invalid or unavailable preferences use the normal initial view. */ }
+            }
             setData(inboxes.data);
             // Email needs Mail access; people without it simply do not see the Email section.
             setMail(accounts.ok ? accounts.data.accounts : null);
@@ -91,7 +114,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
             if (!inboxes.data.inboxes.length && !(accounts.ok && accounts.data.accounts.length)) setPlaceState({ kind: 'setup' });
         })();
         return () => { cancelled = true; };
-    }, [tick]);
+    }, [tick, payload?.view]);
 
     const sources = useMemo(() => (data?.inboxes ?? []).flatMap((i) => i.sources), [data]);
     const hasEmail = Boolean(mail?.length);
@@ -187,6 +210,26 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         return rows.filter((r) => time(r.date) >= cutoff && (!unreadOnly || r.unread));
     }, [plan, loading, social, email, unreadOnly]);
 
+    useEffect(() => {
+        if (!entries) return;
+        if (restoreSelection.current) {
+            const restored=entries.find(e=>e.key===restoreSelection.current);
+            if(restored) { setSelected(restored);restoreSelection.current=null; }
+        }
+        if(listNode.current)listNode.current.scrollTop=listScroll.current;
+    },[entries]);
+    useEffect(() => {
+        if(!data || restoredUser.current!==data.me)return;
+        try {localStorage.setItem(`nucleas.comms.view:${data.me}`,JSON.stringify({place,search,unreadOnly,hidden:[...hidden],selected:selected?.key??restoreSelection.current,scroll:listScroll.current}));} catch { /* This window still retains its state. */ }
+    },[data,place,search,unreadOnly,hidden,selected]);
+
+    useEffect(() => {
+        if(!data?.me)return;
+        const saveScroll=()=>{try {const key=`nucleas.comms.view:${data.me}`;const saved=JSON.parse(localStorage.getItem(key)||'{}');localStorage.setItem(key,JSON.stringify({...saved,scroll:listScroll.current}));}catch{/* Optional local preference. */}};
+        window.addEventListener('beforeunload',saveScroll);
+        return ()=>{saveScroll();window.removeEventListener('beforeunload',saveScroll);};
+    },[data?.me]);
+
     const loadMore = async () => {
         const lastSocial = social?.more ? social.items.at(-1) : undefined;
         const lastEmail = email?.more ? email.items.at(-1) : undefined;
@@ -217,7 +260,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         return next;
     });
 
-    if (!data) return <div className="p-6 text-sm text-text-secondary">{error ?? 'Loading…'}</div>;
+    if (!data) return <div className="p-6 text-sm text-text-secondary">{error ? <ErrorMessage>{error}</ErrorMessage> : 'Loading…'}</div>;
 
     const mobilePlaces: { label: string; place: Place }[] = [
         { label: `Needs You${data.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
@@ -240,8 +283,8 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     };
 
     return (
-        <div className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
-            <Sidebar data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
+        <div data-comms-layout className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
+            <Sidebar key={data.me} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
                 <div className={`${styles.mobileNav} sm:hidden p-2 border-b border-border`}>
@@ -253,11 +296,11 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                 {place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (
-                    <PostsView inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
+                    <PostsView userId={data.me} inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
                 ) : (
                     <div className="flex-1 flex min-h-0">
                         {plan ? (
-                            <div className={`${selected ? `${styles.selectedList} w-[360px] hidden lg:flex` : 'flex-1 flex'} shrink-0 border-r border-border flex-col min-h-0`}>
+                            <div className={`${styles.messageList} ${selected ? styles.selectedList : ''} flex shrink-0 border-r border-border flex-col min-h-0`}>
                                 <div className="px-4 pt-3 pb-3 border-b border-border space-y-2.5">
                                     <div>
                                         <h2 className="text-base font-semibold leading-tight">{plan.title}</h2>
@@ -279,11 +322,12 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                                         </div>
                                     ) : null}
                                 </div>
-                                <div className="flex-1 overflow-y-auto">
+                                <div ref={listNode} className="flex-1 overflow-y-auto" onScroll={e=>{listScroll.current=e.currentTarget.scrollTop;}}>
                                     <FeedList entries={entries} selected={selected?.key ?? null} onSelect={setSelected} me={data.me} mail={mail} hasMore={Boolean(social?.more || email?.more)} onMore={() => void loadMore()} empty={plan.empty} />
                                 </div>
                             </div>
                         ) : null}
+                        {plan && <ColumnDivider userId={data.me}/>}
                         {selected?.type === 'social' ? (
                             <ConversationView key={selected.key} id={selected.item.id} me={data.me} onChanged={refresh} onClose={() => setSelected(null)} onOpen={(o) => setSelected(socialEntry(o))} />
                         ) : selected?.type === 'email' && mail ? (

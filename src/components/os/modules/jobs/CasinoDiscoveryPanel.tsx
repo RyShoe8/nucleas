@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import type { JobView } from './JobPrimitives';
 import type { CasinoResearch } from '@/lib/casinoDiscovery/schema';
@@ -14,7 +15,7 @@ export default function CasinoDiscoveryPanel({job,onChange}:{job:JobView;onChang
  return <section className="space-y-3">
  <p className="text-xs text-text-secondary">New casinos and sports betting sites · verified affiliate/referral programs first · a person approves every addition.</p>
  <div className="flex flex-wrap gap-2">{[['review','To review'],['added','Added'],['rejected','Don’t add list']].map(([id,label])=><button type="button" key={id} aria-pressed={tab===id} className={tab===id?'ui-button-primary':'ui-button'} onClick={()=>setTab(id)}>{label} · {count(id)}</button>)}<input aria-label="Search discovered sites" className="ui-control min-w-0" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search sites and decisions…"/></div>
- {error?<p role="alert" className="text-xs text-red-400">{error}</p>:null}
+ {error?<ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage>:null}
  {!visible.length?<p className="rounded border border-border p-3 text-xs text-text-secondary">{search.trim()?`Nothing in this list matches “${search.trim()}”.`:tab==='rejected'?'Nothing on the Don’t add list yet. Sites you choose not to add land here and are never recommended again.':tab==='added'?'No sites added to Frugal Gambler from this job yet. Sites you add from To review appear here.':'Nothing to review. New sites appear here after each discovery run.'}</p>:null}
  {visible.map(row=><article key={row.id} className="ui-card space-y-2 p-3 text-xs">
  <div className="flex justify-between gap-2"><strong>{row.name}</strong><span>{row.research.site_type.replaceAll('_',' ')} · {row.status}</span></div>
@@ -23,7 +24,7 @@ export default function CasinoDiscoveryPanel({job,onChange}:{job:JobView;onChang
  {row.research.program_url?<a className="text-primary underline" href={row.research.program_url} target="_blank" rel="noreferrer">Official program details ↗</a>:null}
  <p>Eligibility: {row.research.eligibility_evidence}</p><p>Bonuses: {row.research.bonus_terms}</p><p>Redemption: {row.research.redemption_terms}</p>
  <details><summary className="cursor-pointer">All admin fields and sources</summary><dl className="mt-2 space-y-2">{Object.entries(row.research.payload).map(([key,value])=><div key={key}><dt className="font-medium">{key.replaceAll('_',' ')}</dt><dd className="break-words">{value===null?'Not verified / not applicable':Array.isArray(value)?value.join(', ')||'None reported':String(value)}</dd>{(row.research.field_sources[key]??[]).map(source=><a key={source} href={source} target="_blank" rel="noreferrer" className="mr-2 text-primary underline">Source ↗</a>)}</div>)}</dl><ul>{row.sources.map(url=><li key={url}><a href={url} target="_blank" rel="noreferrer" className="break-all text-primary underline">{url}</a></li>)}</ul></details>
- {row.blockers.length?<ul className="list-disc pl-4 text-amber-300">{row.blockers.map((blocker,index)=><li key={index}>{blocker}</li>)}</ul>:null}{row.error?<p role="alert" className="text-red-400">{row.error}</p>:null}
+ {row.blockers.length?<ul className="list-disc pl-4 text-amber-300">{row.blockers.map((blocker,index)=><li key={index}>{blocker}</li>)}</ul>:null}{row.error?<ErrorMessage className="text-red-400">{row.error}</ErrorMessage>:null}
  {job.canManage&&["review","failed"].includes(row.status)?<input aria-label="Reason not to add (optional)" className="ui-control w-full" placeholder="Reason not to add (optional)" value={notes[row.id]??""} onChange={event=>setNotes({...notes,[row.id]:event.target.value})}/>:null}{row.note?<p>{row.note}</p>:null}{row.siteUrl?<a href={row.siteUrl} target="_blank" rel="noreferrer" className="text-primary underline">View on Frugal Gambler ↗</a>:null}
  {job.canManage&&['review','failed'].includes(row.status)?<div className="flex flex-wrap gap-2"><button type="button" className="ui-button-primary" disabled={busy!==null||row.blockers.length>0} onClick={()=>void act(row,'add')}>{busy===row.id?'Working…':'Add to Frugal Gambler'}</button><button type="button" className="ui-button" disabled={busy!==null} onClick={()=>void act(row,'reject')}>Don’t add</button><button type="button" className="ui-button" disabled={busy!==null} onClick={()=>{setEditing(row.id);setDraft(structuredClone(row.research));}}>Review / edit data</button></div>:null}
  {editing===row.id&&draft?<div className="space-y-3"><p>Check each fact against its source. Clear unresolved information only after verifying it. Saving records your review; adding the site is a separate action.</p>

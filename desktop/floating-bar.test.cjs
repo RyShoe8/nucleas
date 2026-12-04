@@ -8,9 +8,9 @@ const { createWakeWord } = require('./wake-word.cjs');
 test('layout fits narrow screens, negative-coordinate monitors and arbitrarily many minimized windows', () => {
   const area = { x: -1600, y: 0, width: 1600, height: 900 };
   const horizontal = fit({ x: 9000, y: 9000 }, false, 60, area);
-  assert.equal(horizontal.x, -1600); assert.equal(horizontal.width, 1600); assert.equal(horizontal.y, 856);
+  assert.equal(horizontal.x, -1600); assert.equal(horizontal.width, 1600); assert.equal(horizontal.y, 848);
   const vertical = fit({ x: -2000, y: -400 }, true, 30, area);
-  assert.deepEqual(vertical, { x: -1600, y: 0, width: 44, height: 900 });
+  assert.deepEqual(vertical, { x: -1600, y: 0, width: 52, height: 900 });
   assert.equal(orientation(false, 8, 20), false); assert.equal(orientation(false, 8, 80), true);
   assert.equal(orientation(true, 90, 6), false); assert.equal(orientation(true, 70, 65), true);
   const displays = [{ id: 1, bounds: area, scaleFactor: 1 }, { id: 2, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1.5 }];
@@ -41,6 +41,15 @@ function fixture() {
   const event = () => ({ sender: created[0].webContents, senderFrame: created[0].webContents.mainFrame });
   return { bar, handlers, created, actions, menus, preferences, attention: value => { attention = value; }, pointer: value => { pointer = value; }, event, screen, closed: () => closed };
 }
+test('tooltip panels use transparent corners and size to the gesture instructions', async () => {
+  const f = fixture(); await new Promise(resolve => setImmediate(resolve));
+  f.handlers.get('bar:hint')(f.event(), { text: 'Office · Click to open your shared office' });
+  const small = f.created.at(-1).options;
+  assert.equal(small.transparent, true); assert.equal(small.backgroundColor, '#00000000');
+  f.handlers.get('bar:hint')(f.event(), { text: 'Ask Nucleas · Click to chat · Right-click to speak · Hold right-click to toggle local wake-word listening' });
+  assert.ok(f.created.at(-1).options.height > small.height);
+  f.bar.stop();
+});
 test('Tools menu anchors beside its bubble without adding the desktop position twice', async () => {
   const f = fixture(); await new Promise(resolve => setImmediate(resolve));
   const win = f.created[0];
@@ -73,6 +82,11 @@ test('floating bar authenticates IPC, routes gestures, closes only minimized win
   drag('rotate'); f.pointer({ x: 100, y: 220 }); drag('move'); drag('end');
   assert.equal(f.handlers.get('bar:state')(f.event()).vertical, true);
   assert.equal(Object.values(f.preferences.positions)[0].vertical, true);
+  action('rotate');
+  assert.equal(f.handlers.get('bar:state')(f.event()).vertical, false);
+  assert.equal(Object.values(f.preferences.positions)[0].vertical, false);
+  action('rotate');
+  assert.equal(f.handlers.get('bar:state')(f.event()).vertical, true);
   f.bar.stop(); assert.equal(f.handlers.size, 0); assert.equal(f.screen.listenerCount('display-removed'), 0);
 });
 test('notification card never focuses a window and closes the exact minimized target', async () => {

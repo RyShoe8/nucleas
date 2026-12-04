@@ -1,4 +1,6 @@
 'use client';
+import FixErrorButton from './FixErrorButton';
+import { needsErrorHelp } from '@/lib/os/fixError';
 import { resultDecision } from '@/lib/work/presentation';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import ContentQualityDetails from '../ContentQualityDetails';
@@ -42,7 +44,7 @@ interface JobDesign {
     fields: JobField[];
     sourcePolicy: string;
     delivery: { method: string; detail: string; setupSteps: string[] };
-    schedule: { kind: 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly'; time?: string; timezone?: string; weekday?: number; weekdays?: number[]; dayOfMonth?: number; everyDays?: number; anchorDate?: string; randomWindow?: { startHour: number; endHour: number } };
+    schedule: import('@/lib/jobs/schema').JobSchedule;
     recordsPerRun: number;
     safeguards: string[];
     recommendedCompletion: 'review' | 'automatic';
@@ -126,6 +128,7 @@ export interface JobView {
     updatedAt: string;
     lastRunAt: string | null;
     nextRunAt: string | null;
+    goalProgress?: { completed:number; pending:number; target:number; due:number; periodStart:string; periodEnd:string; canStart:boolean };
     error: string | null;
     runs: JobRunView[];
     canManage: boolean;
@@ -208,6 +211,7 @@ export function jobListProgress(job: JobView): JobListProgress {
 }
 
 export function scheduleLabel(s: JobDesign['schedule'] | undefined): string {
+    if (s?.kind === 'goal') return `Goal: ${s.goal?.quantity ?? 0} per ${s.goal?.period ?? 'week'} · ${s.workWindow?.weekdays.map(d=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', ')} ${s.workWindow?.start}–${s.workWindow?.end} (${s.timezone})`;
     if (!s || s.kind === 'once') return 'Once';
     if (s.kind === 'hourly') return 'Every hour';
     if (s.randomWindow) {
@@ -338,7 +342,7 @@ export function Questions({ job, onChange }: { job: JobView; onChange: (j: JobVi
                     />
                 </fieldset>
             ))}
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             <button type="button" className={PRIMARY} disabled={busy} onClick={() => void submit()}>
                 {busy ? 'Sending…' : 'Answer and finish the design'}
             </button>
@@ -432,7 +436,7 @@ export function Approve({ job, onChange, recovery = false }: { job: JobView; onC
                 </label>
             )))}
             {!recovery && <p className="text-xs text-text-secondary">Spending is limited by your organization&rsquo;s monthly budget and the cap on any single piece of work, both set in AI budgets. The cost is shown with each result.</p>}
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             <div className="flex gap-2">
                 <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void act({ action: 'approve', completion: manual ? 'review' : completion }, 'approve')}>
                     {busy === 'approve' ? 'Starting…' : manual ? retrying ? 'Retry generation' : 'Generate draft' : retrying ? 'Retry dry run' : 'Approve and run a dry run'}
@@ -556,6 +560,7 @@ export function Results({ job, run, view = 'all' }: { job: JobView; run: JobRunV
         <div className="space-y-5 text-sm">
             {view !== 'content' && <ContentQualityDetails quality={run.quality} />}
             {run.error && <p className="text-sm text-amber-300">{run.error}</p>}
+            {needsErrorHelp(run) && <FixErrorButton jobId={job.id} runId={run.id} />}
             {run.output?.summary ? <section className="rounded-lg border border-border bg-background-elevated/40 p-4"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Summary</h3><p className="whitespace-pre-wrap leading-6">{run.output.summary}</p></section> : null}
             {view !== 'evidence' && records.map((r, i) => (
                 <article key={i} className="overflow-hidden rounded-lg border border-border">
@@ -651,6 +656,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                 </div>
             ) : null}
             {run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
+            {(error || needsErrorHelp(run)) && <FixErrorButton jobId={job.id} runId={run.id} error={error ?? undefined} />}
             {run.status === 'failed' && !run.output ? (
                 <button type="button" className={BUTTON} onClick={() => onView(run)}>View run results</button>
             ) : null}
@@ -660,7 +666,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                     <button type="button" className={PRIMARY} onClick={() => onView(run)}>View full results</button>
                 </div>
             ) : null}
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             {run.adminDraftLinks?.map((link, i) => <a key={link} className="block text-xs text-primary underline" href={link} target="_blank" rel="noreferrer">Open casino draft {i + 1} in Frugal Gambler admin</a>)}
             {job.design?.skill === 'casino_discovery' && !run.adminDraftLinks?.length && run.status === 'completed' && Boolean(run.output?.records.length) && job.canManage ? (
                 <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void decide('accept_run')}>Add accepted results to Frugal Gambler admin as drafts</button>
@@ -728,7 +734,7 @@ export function SeoBriefEditor({ job }: { job: JobView }) {
                 {textarea('summary', 'Property and offering', 4)}{textarea('audience', 'Target audience', 4)}
                 <div className="grid sm:grid-cols-2 gap-4">{textarea('goals', 'SEO goals (one per line)')}{textarea('primaryTopics', 'Primary topics (one per line)')}{textarea('competitors', 'Search competitors (one per line)')}{textarea('excludedTopics', 'Excluded topics and audiences (one per line)')}{textarea('geographicTargets', 'Geographic targets (one per line)')}{textarea('positioning', 'Search positioning')}</div>
                 {textarea('priorityPages', 'Priority pages (JSON: url, purpose, keywords[])', 8)}{textarea('notes', 'Strategy notes', 3)}
-                {error ? <p className="text-xs text-red-400">{error}</p> : null}
+                {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
                 <div className="flex gap-2"><button type="button" className={BUTTON} disabled={busy} onClick={() => void save('draft')}>Save draft</button><button type="button" className={PRIMARY} disabled={busy} onClick={() => void save('approved')}>{busy ? 'Saving…' : 'Approve brief'}</button></div>
             </div>
         </Modal>

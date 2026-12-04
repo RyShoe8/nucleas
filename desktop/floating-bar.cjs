@@ -8,7 +8,7 @@ const file = path.join(__dirname, 'renderer/floating.html'), url = pathToFileURL
 const panelFile = path.join(__dirname, 'renderer/bar-panel.html'), panelUrl = pathToFileURL(panelFile).href;
 
 function createFloatingBar({ windows, preferences, save, openOffice, openAsk, openComms, openAttention, attention,
-  openNotification, openVoice, toggleWake, wakeState, openTool, openCreativeTool, recording, onStatus, onFailure }) {
+  openNotification, openVoice, toggleWake, wakeState, openTool, openCreativeTool, recording, voice = () => 'idle', onStatus, onFailure }) {
   let stopped = false, panel, panelTimer, drag, panelKind, ready = false, suppressed = false, notificationId, notificationUser;
   let arrangement = displayKey(screen.getAllDisplays());
   let stored = preferences.positions?.[arrangement] || {};
@@ -21,7 +21,7 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     target.webContents.on('will-attach-webview', event => event.preventDefault());
   }
   secure(win);
-  const snapshot = () => ({ vertical, windows: minimizedWindows(windows), attention: attention(), recording: recording(), wake: wakeState() });
+  const snapshot = () => ({ vertical, windows: minimizedWindows(windows), attention: attention(), recording: recording(), wake: wakeState(), voice: voice() });
   function layout(position = win.getBounds()) {
     if (stopped || win.isDestroyed()) return;
     const area = screen.getDisplayNearestPoint({ x: position.x, y: position.y }).workArea;
@@ -43,10 +43,12 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     if (panelKind === 'notification' && kind === 'hint') return;
     closePanel(); panelKind = kind;
     const anchor = win.getBounds(), area = screen.getDisplayMatching(anchor).workArea;
-    const width = Math.min(360, area.width), height = Math.min(110, area.height);
+      const width = Math.min(340, area.width);
+      const rows = !value.title && !value.id ? value.text.split(' · ').slice(1) : [];
+      const height = Math.min(rows.length ? 68 + rows.reduce((n, row) => n + 26 * Math.ceil(row.length / 38), 0) : 130, area.height);
     const x = Math.max(area.x, Math.min(anchor.x, area.x + area.width - width));
     const y = anchor.y - height - 8 >= area.y ? anchor.y - height - 8 : Math.min(area.y + area.height - height, anchor.y + anchor.height + 8);
-    const current = new BrowserWindow({ x, y, width, height, frame: false, resizable: false, skipTaskbar: true, show: false, alwaysOnTop: true, backgroundColor: '#1b2b25', webPreferences });
+      const current = new BrowserWindow({ x, y, width, height, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false, alwaysOnTop: true, backgroundColor: '#00000000', webPreferences });
     panel = current; secure(current);
     current.once('ready-to-show', () => { if (!current.isDestroyed()) { current.webContents.send('bar:state', value); current.showInactive(); } });
     void current.loadFile(panelFile).catch(closePanel);
@@ -67,6 +69,7 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     'bar:action': (name, value) => {
       closePanel();
       switch (name) {
+        case 'rotate': drag = undefined; vertical = !vertical; layout(); remember(); broadcast(); return;
         case 'office': return openOffice();
         case 'ask': return openAsk();
         case 'comms': return openComms();

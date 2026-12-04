@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import WorkPanel from '../jobs/WorkPanel';
 import { jobIsBusy } from '../jobs/JobPrimitives';
@@ -40,7 +41,7 @@ export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [deliveryId, opportunityId, Boolean(job)]);
     return <div ref={root} className="space-y-4 p-4">
-        {error && <p role="alert" className="text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {job ? <WorkPanel key={job.id} job={job} onFocusRun={setHistoryRunId} focus={deliveryId ? { kind: 'delivery', id: deliveryId } : opportunityId ? { kind: 'opportunity', id: opportunityId } : runId ? { kind: 'run', id: runId } : undefined} onChange={next => { mutation.current += 1; setJob(old => old ? { ...next, runs: [...next.runs, ...old.runs.filter(r => !next.runs.some(n => n.id === r.id))] } : next); setRevision(n => n + 1); window.dispatchEvent(new Event('nucleas:jobs-changed')); }} /> : !error && <p className="text-text-secondary">Loading work…</p>}
     </div>;
 }

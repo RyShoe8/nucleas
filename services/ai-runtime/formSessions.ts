@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { humanInputSchema } from '../../src/lib/submissions/humanInput';
 import { formDecisionSchema, type FormDecision, type FormObservation, type GuidedSubmissionReply } from '../../src/lib/submissions/formAgent';
 import { publicSubmissionSchema } from '../../src/lib/submissions/publicForm';
-import { submitPublicListing } from './publicSubmission';
+import { submitPublicListing, type FormPage } from './publicSubmission';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { accountSecretSchema, type AccountSecret } from '../../src/lib/submissions/accountFlow';
 
-type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout> };
+type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout>; human?: { page: FormPage; finish: (resume: boolean) => void }; handoffs?: number; inputBusy?: boolean };
 const sessions = new Map<string, Session>();
 function notify(session: Session) { for (const wake of session.wake) wake(); session.wake.clear(); }
 function pause(session: Session, observation: FormObservation): Promise<FormDecision> {
@@ -30,11 +31,21 @@ async function snapshot(session: Session): Promise<GuidedSubmissionReply> {
 /** The web runtime owns model credentials; this short-lived browser session only accepts bounded decisions. */
 export async function startFormSession(raw: unknown, options: Parameters<typeof submitPublicListing>[1] = {}): Promise<GuidedSubmissionReply> {
     const input = publicSubmissionSchema.parse(raw);
-    if ([...sessions.values()].filter(s => s.reply.state !== 'finished').length >= 3) throw Error('All form browsers are busy. Try again shortly.');
+    if ([...sessions.values()].filter(s => s.reply.state !== 'finished' || s.human).length >= 3) throw Error('All form browsers are busy. Try again shortly.');
     const id = randomUUID();
     const session: Session = { id, revision: 0, expiresAt: Date.now() + FORM_TIMING.sessionMs, reply: { state: 'running', sessionId: id, revision: 0 }, wake: new Set() };
     sessions.set(id, session);
-    void submitPublicListing(input, { ...options, decide: observation => pause(session, observation), takeAccountSecret: () => { const secret = session.accountSecret; session.accountSecret = undefined; return secret; } })
+    void submitPublicListing(input, { ...options, decide: observation => pause(session, observation), takeAccountSecret: () => { const secret = session.accountSecret; session.accountSecret = undefined; return secret; }, humanHandoff: async (page, receipt) => {
+        if (session.cancelled || (session.handoffs ?? 0) >= 3) return false;
+        session.handoffs = (session.handoffs ?? 0) + 1;
+        session.expiresAt = Date.now() + 15 * 60_000;
+        session.reply = { state: 'finished', result: { ...receipt, handoff: { sessionId: id, revision: ++session.revision, expiresAt: new Date(session.expiresAt).toISOString() }, ...(receipt.stop ? { stop: { ...receipt.stop, browserSession: 'paused', nextAction: 'Open the retained browser, complete the required step, then Continue automation.' } } : {}) } };
+        return new Promise<boolean>(resolve => {
+            const timer = setTimeout(() => finish(false), 15 * 60_000); timer.unref();
+            const finish = (resume: boolean) => { clearTimeout(timer); session.human = undefined; resolve(resume); };
+            session.human = { page, finish }; notify(session);
+        });
+    } })
         .catch(() => ({ status: 'uncertain' as const, url: input.url, message: 'The browser session ended unexpectedly. Check the destination before retrying.' }))
         .then(result => {
             session.accountSecret = undefined;
@@ -43,12 +54,20 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
         });
     return snapshot(session);
 }
-export async function advanceFormSession(input: { sessionId: string; revision?: number; decision?: unknown; accountSecret?: unknown; cancel?: boolean }): Promise<GuidedSubmissionReply> {
+export async function advanceFormSession(input: { sessionId: string; revision?: number; decision?: unknown; accountSecret?: unknown; cancel?: boolean; resume?: boolean }): Promise<GuidedSubmissionReply> {
     const session = sessions.get(input.sessionId);
     if (!session) throw Error('The form browser expired. Check the destination before retrying.');
+    if (input.resume) {
+        if (!session.human || session.expiresAt <= Date.now() || input.revision !== session.revision || session.inputBusy) throw Error('The handoff expired, changed, or is processing input. Refresh before continuing.');
+        session.expiresAt = Date.now() + FORM_TIMING.sessionMs;
+        session.reply = { state: 'running', sessionId: session.id, revision: ++session.revision };
+        session.human.finish(true);
+        return snapshot(session);
+    }
     if (input.cancel) {
         session.accountSecret = undefined;
         session.cancelled = true;
+        session.human?.finish(false);
         if (session.reply.state === 'waiting') session.reply = { state: 'running', sessionId: session.id, revision: session.revision };
         session.pending?.({ action: 'handoff', reason: 'Nucleas stopped this browser session before another action.' });
         return snapshot(session);
@@ -63,4 +82,23 @@ export async function advanceFormSession(input: { sessionId: string; revision?: 
         }
     }
     return snapshot(session);
+}
+
+/** Human-only remote view of the retained page. No CDP endpoint or cookies leave the worker. */
+export async function interactFormSession(id: string, revision: number, input?: unknown) {
+    const session = sessions.get(id);
+    if (!session?.human || revision !== session.revision || session.expiresAt <= Date.now() || session.inputBusy) throw Error('The retained browser is unavailable. Refresh this work; do not start another submission automatically.');
+    session.inputBusy = true;
+    try {
+        const page = session.human.page;
+        const viewport = await page.evaluate<{ width: number; height: number }>('({width:innerWidth,height:innerHeight})');
+        if (input) {
+            const parsed = humanInputSchema.parse(input);
+            if (parsed.type === 'click') await page.mouse.click(Math.min(parsed.x, viewport.width - 1), Math.min(parsed.y, viewport.height - 1));
+            else if (parsed.type === 'text') await page.keyboard.type(parsed.text);
+            else if (parsed.type === 'key') await page.keyboard.press(parsed.key);
+            else await page.mouse.wheel(0, parsed.deltaY);
+        }
+        return { image: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64'), ...viewport, title: (await page.title()).slice(0,200), expiresAt: new Date(session.expiresAt).toISOString() };
+    } finally { session.inputBusy = false; }
 }

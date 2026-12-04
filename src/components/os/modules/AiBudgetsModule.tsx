@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
 import { dollarsToMicros, microsToDollars } from '@/lib/ai/settingsSchema';
@@ -69,7 +70,7 @@ export default function AiBudgetsModule() {
     return <div className="h-full overflow-y-auto p-4 space-y-4 text-sm text-text-primary">
         <h2 className="font-semibold">AI budgets</h2>
         <p>Two limits control all of your organization&rsquo;s AI spending. Nothing else sets a budget.</p>
-        {error ? <div role="alert" className="space-y-2 text-red-400"><p>{error}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void load()}>Reload budgets</button></div> : null}
+        {error ? <div  className="space-y-2 text-red-400"><ErrorMessage>{error}</ErrorMessage><button type="button" className="ui-button" disabled={busy} onClick={() => void load()}>Reload budgets</button></div> : null}
         {message ? <p role="status" className="text-emerald-300">{message}</p> : null}
         {!view && !error ? <p>Loading budgets…</p> : null}
         {view ? <>

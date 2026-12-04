@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 type Resource = { id: string; name: string; type: string };
 export default function WorkResources({ companyId, ids, onChange, onBusy }: { companyId: string; ids: string[]; onChange: (ids: string[]) => void; onBusy: (busy: boolean) => void }) {
@@ -29,6 +30,6 @@ export default function WorkResources({ companyId, ids, onChange, onBusy }: { co
         <div className="flex flex-wrap gap-2"><button type="button" className="ui-button" disabled={!companyId || busy || ids.length >= 6} onClick={() => input.current?.click()}>{busy ? 'Uploading…' : 'Upload reference'}</button>
         <select aria-label="Attach a saved company file" className="ui-control min-w-0 flex-1" value="" disabled={!companyId || busy || ids.length >= 6} onChange={e => onChange([...ids, e.target.value])}><option value="">Choose a saved file…</option>{assets.filter(a => !ids.includes(a.id)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
         {ids.map(id => <div key={id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{assets.find(a => a.id === id)?.name ?? 'Attached file'}</span><button type="button" disabled={busy} className="ui-button" onClick={() => onChange(ids.filter(i => i !== id))}>Remove</button></div>)}
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
     </fieldset>;
 }

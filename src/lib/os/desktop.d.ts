@@ -5,10 +5,14 @@ declare global {
             attentionChanged?: (change: { jobId: string; dismissed: boolean }) => Promise<void>;
             showLauncher?: () => Promise<void>;
             captureState?: (active: boolean) => Promise<void>;
+            listWindows?: () => Promise<import('./windowCommand').CommandWindow[]>;
+            controlWindow?: (id:string,action:'close'|'minimize'|'restore') => Promise<{ok:boolean;message?:string}>;
             openModule: (moduleId: string, payload?: Record<string, string>) => Promise<void>;
             /** The main Nucleas window asked this window to start listening. Returns a function that stops listening for it. */
             speechActivity?: (active: boolean) => Promise<void>;
-            voiceActivity?: (active: boolean) => Promise<void>;
+            voiceActivity?: (active: boolean, phase?: string) => Promise<void>;
+            /** Reports a spoken-command result from the hidden voice page so the desktop bar can show it. */
+            voiceMessage?: (text: string) => Promise<void>;
             pendingVoice?: () => Promise<boolean>;
             onVoiceStart?: (callback: () => void) => () => void;
             /** Only the main Ask window may read/accept taskbar questions, after sign-in and history load. */

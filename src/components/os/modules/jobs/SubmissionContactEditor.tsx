@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
 import { beginDesktopConnection, useConnectionFinished } from '@/lib/os/desktopConnectionFlow';
@@ -68,7 +69,7 @@ export function SubmissionContactFields({ companyId, value, onChange, onReady, d
             <button type="button" className="ui-button" onClick={refresh} disabled={loading}>Refresh inboxes</button>
         </div>
         <p className="text-[11px] text-text-secondary">Existing Mail and inbox-scanner connections appear here. After connecting, return here and choose the inbox.</p>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage>}
     </fieldset>;
 }
 
@@ -95,7 +96,7 @@ function Editor({ job, onChange, onSaved }: { job: JobView; onChange: (job: JobV
         <SubmissionContactFields companyId={job.companyId} value={value} onChange={setValue} onReady={setReady} disabled={busy} />
         <p className="text-xs text-text-secondary">Changes apply to new submissions. Queued attempts and previous receipts keep the email they started with.</p>
         <button type="button" className="ui-button-primary" disabled={!ready || !dirty || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save submission email'}</button>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage>}
     </section>;
 }
 

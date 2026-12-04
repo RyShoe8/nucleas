@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
 
@@ -86,7 +87,7 @@ export default function ResourcePicker({
                     Close
                 </button>
             </div>
-            {error ? <p className="text-[11px] text-red-400 mb-1">{error}</p> : null}
+            {error ? <ErrorMessage className="text-[11px] text-red-400 mb-1">{error}</ErrorMessage> : null}
             {options === null && !error ? <p className="text-[11px] text-text-secondary">Loading what the account can see…</p> : null}
             {options?.accounts.length === 0 ? <p className="text-[11px] text-text-secondary">No connected account for this integration yet.</p> : null}
             <div className="max-h-56 overflow-y-auto space-y-2">

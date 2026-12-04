@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import ContentEvaluations from './ContentEvaluations';
@@ -594,7 +595,7 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
                 </p>
             </section>
 
-            {error ? <p className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
 
             {data.health.length ? (
                 <section className="rounded-md border border-amber-400/50 p-3 space-y-1">

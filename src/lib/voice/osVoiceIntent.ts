@@ -1,3 +1,4 @@
+import { NAVIGATION_METRICS } from '@/lib/os/navigationCatalog';
 import type { ParsedIntent } from './IntentParser';
 import type { WorkspaceIntentContextPayload } from './workspaceIntentContext';
 
@@ -10,8 +11,8 @@ const destinations: Record<string, { moduleId: string; section?: string; tool?: 
     tools: { moduleId: 'tools' }, screenshot: { moduleId: 'tools', tool: 'screenshot' },
     'screen recorder': { moduleId: 'tools', tool: 'recording' }, 'recent captures': { moduleId: 'tools', tool: 'recent' },
     ask: { moduleId: 'assistant' }, 'ask nucleas': { moduleId: 'assistant' }, settings: { moduleId: 'settings' },
-    overview: { moduleId: 'company', section: 'overview' }, analytics: { moduleId: 'company', section: 'overview' },
-    revenue: { moduleId: 'company', section: 'overview' }, performance: { moduleId: 'company', section: 'overview' },
+    overview: { moduleId: 'company', section: 'overview' }, analytics: { moduleId: 'company', section: 'analytics', view: 'analytics' },
+    revenue: { moduleId: 'company', section: 'analytics', view: 'analytics' }, performance: { moduleId: 'company', section: 'analytics', view: 'analytics' },
     people: { moduleId: 'company', section: 'people' }, team: { moduleId: 'company', section: 'people' },
     library: { moduleId: 'company', section: 'library' }, 'company settings': { moduleId: 'company', section: 'settings' }, 'company knowledge': { moduleId: 'company', section: 'about' }, connections: { moduleId: 'company', section: 'connections' },
     integrations: { moduleId: 'company', section: 'connections' },
@@ -92,7 +93,8 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
     if (moduleId === 'company' && !company) { deps.open('companies'); return { success: true, message: 'Choose a company to open its workspace.' }; }
     deps.open(moduleId, {
         ...(companyScoped && company ? { companyId: company.id, companyName: company.name } : {}),
-        ...(moduleId === 'company' && ['overview', 'work', 'people', 'library', 'connections', 'settings', 'about'].includes(s.section) ? { section: s.section } : {}),
+        ...(moduleId === 'company' && ['overview', 'analytics', 'work', 'people', 'library', 'connections', 'settings', 'about', 'activity'].includes(s.section) ? { section: s.section } : {}),
+        ...(moduleId === 'company' && (s.view === 'analytics' || s.metric) ? { view: 'analytics', ...(NAVIGATION_METRICS.some(m => m.key === s.metric) ? { metric: s.metric } : {}) } : {}),
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
         ...(moduleId === 'work' && ['review', 'history'].includes(s.view) ? { view: s.view } : {}),
         ...(moduleId === 'comms' && ['email', 'setup'].includes(s.view) ? { view: s.view } : {}),

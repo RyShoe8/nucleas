@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage, {ErrorScopeProvider} from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -13,7 +14,6 @@ import CompanySwitcher from './CompanySwitcher';
 import CompanyAbout from './CompanyAbout';
 import CompanySnapshot from './CompanySnapshot';
 import CompanyReadiness from './CompanyReadiness';
-import { setAssistantFocus } from '@/lib/os/assistantFocus';
 import CompanyTimeline from './CompanyTimeline';
 import CodeRepositories from './CodeRepositories';
 import WebsiteConnectionPanel from './WebsiteConnectionPanel';
@@ -31,7 +31,9 @@ import WorkModule from './WorkModule';
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
     // The screen can move to another company in place, keeping the tab you are on.
     const [companyId, setCompanyId] = useState(payload?.companyId);
-    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : companySection(payload?.section));
+    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : payload?.view === 'analytics' || payload?.metric ? 'analytics' : companySection(payload?.section));
+    const [analyticsMetric, setAnalyticsMetric] = useState(payload?.metric);
+    const openAnalytics = (metric?: string) => { setAnalyticsMetric(metric); setSection('analytics'); };
     const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
     const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
     const openWork = (jobId: string) => { setWorkTarget({ navigationKey: String(Date.now()) }); setFocusJobId(jobId); setSection('work'); };
@@ -100,10 +102,15 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setFocusJobId(undefined); setWorkTarget(undefined); setSite(null); setCompanyId(next.id); }} />;
     const websites = company.websites?.length ? company.websites : company.domain ? [company.domain] : [];
     if (titleSlot && typeof document !== 'undefined') document.title = company.name;
+    const sectionMenu = <CompanySectionMenu section={section} onChange={setSection} compact={!!titleSlot} />;
+    const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}{sectionMenu}</div>, titleSlot) : null;
 
     return (
-        <WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
-            <header className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-3 sm:flex">
+        <ErrorScopeProvider value={{moduleId:'company',companyId:company.id,companyName:company.name,section}}><WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
+            {titleBar}
+            {!titleSlot && <div className="flex flex-wrap items-center gap-2">{switcher(false)}{sectionMenu}</div>}
+            {/* The company's own details belong to Overview; every other tab gets the full height. */}
+            {section === 'overview' && <header className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-3 sm:flex">
                 <button type="button" onClick={() => setSite(null)} title={websites.length > 1 ? 'Show every website together' : company.name} aria-label={websites.length > 1 ? 'Show every website together' : company.name} aria-pressed={websites.length > 1 && !site}
                     className={`mt-0.5 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border ${websites.length > 1 && !site ? 'border-primary' : 'border-border'} bg-background-card hover:border-primary`}>
                     {company.logo
@@ -112,7 +119,6 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                         : <span aria-hidden className="h-5 w-5 rounded-full" style={{ backgroundColor: company.color ?? '#64748b' }} />}
                 </button>
                 <div className="min-w-0 flex-1">
-                    {titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}<AskButton companyId={company.id} companyName={company.name} /></div>, titleSlot) : switcher(false)}
                     {/* The websites, each opening the site: the name is already in the title bar. */}
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         {websites.length ? websites.map((host, i) => (
@@ -132,12 +138,8 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                     </button>
                     <SocialLinks links={company.socialLinks ?? []} />
                 </div>
-                {!titleSlot && <div className="col-span-2 flex sm:shrink-0"><AskButton companyId={company.id} companyName={company.name} /></div>}
-            </header>
+            </header>}
 
-            <nav aria-label="Company workspace" className="nucleas-company-nav sticky top-0 z-10 grid grid-flow-col auto-cols-[minmax(5.5rem,1fr)] gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
-                {[['overview', 'Overview'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']].map(([id, label]) => <button key={id} type="button" aria-label={id === 'settings' ? 'Company settings' : undefined} aria-pressed={section === id} onClick={() => setSection(id)} className="min-h-11 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors">{label}</button>)}
-            </nav>
             <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule embedded key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(workTarget?.navigationKey ? { navigationKey: workTarget.navigationKey } : {}), ...(workTarget?.view === 'history' || workTarget?.view === 'decisions' ? { view: 'history' } : {}), ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
             <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} canManage={detail.canManage} onWork={openWork} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} onWork={openWork} />} />} /></RetainedSection>
             {section === 'settings' && <nav aria-label="Company settings sections" className="flex flex-wrap gap-2">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} className="ui-button" aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
@@ -176,14 +178,23 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <RetainedSection key={company.id + 'overview'} active={section === 'overview'}><div className="space-y-4"><CompanyReadiness detail={detail} onOpen={view => { setLibraryView(view); setSection('library'); }} /><CompanySnapshot
                 key={company.id}
                 companyId={company.id}
+                companyName={company.name}
                 site={site}
                 initialPeriod={Number(payload?.period)}
+                onOpenAnalytics={openAnalytics}
                 onAllSites={() => setSite(null)}
                 connections={connections.filter((c) => c.status === 'connected')}
                 aiCitations={detail.stats?.aiCitations ?? 0}
                 aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
                 onActivity={() => setActivityKey((k) => k + 1)}
             /></div></RetainedSection>
+            <RetainedSection key={company.id + 'analytics'} active={section === 'analytics'}><CompanySnapshot
+                key={`${company.id}:analytics:${analyticsMetric ?? 'overview'}`} companyId={company.id} companyName={company.name}
+                site={site} initialPeriod={Number(payload?.period)} analyticsWorkspace initialMetric={analyticsMetric}
+                onAllSites={() => setSite(null)} onSiteChange={setSite} connections={connections.filter(c => c.status === 'connected')}
+                aiCitations={detail.stats?.aiCitations ?? 0} aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
+                onActivity={() => setActivityKey(k => k + 1)} onConnections={() => { setSettingsView('connections'); setSection('settings'); }}
+            /></RetainedSection>
             <RetainedSection key={company.id + 'connections'} active={section === 'settings' && settingsView === 'connections'}><section className="ui-card p-3">
             <h3 className="text-sm font-medium">Connections and setup</h3>
             <div className="mt-3 space-y-4">
@@ -196,7 +207,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             </div>
             </section></RetainedSection>
             <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={openWork} /></RetainedSection>
-        </div></WorkspaceNavigation>
+        </div></WorkspaceNavigation></ErrorScopeProvider>
     );
 }
 
@@ -228,7 +239,7 @@ function ArchiveCompanyButton({ companyId, companyName, onArchived }: { companyI
                 {busy ? 'Archiving…' : 'Archive company'}
             </button>
             <span className="text-text-secondary">Hides it and stops its work; restorable.</span>
-            {error ? <span role="alert" className="text-red-400">{error}</span> : null}
+            {error ? <ErrorMessage className="text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -247,7 +258,7 @@ function ArchivedNotice({ company, onRestored }: { company: { id: string; name: 
                 if (failed) setError(failed);
                 else onRestored();
             }}>{busy ? 'Restoring…' : 'Undo: restore it'}</button>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -275,7 +286,7 @@ function RelationshipEditor({ companyId, relationship, canManage, onSaved }: { c
                 </select>
             ) : <span>{RELATIONSHIP_LABEL[relationship]}</span>}
             {saving ? <span className="text-text-secondary">Saving…</span> : null}
-            {error ? <span role="alert" className="text-red-400">{error}</span> : null}
+            {error ? <ErrorMessage className="text-red-400">{error}</ErrorMessage> : null}
         </div>
     );
 }
@@ -335,7 +346,7 @@ function WebsitesEditor({ companyId, websites, canManage, onSaved }: { companyId
                 <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); }}>Cancel</button>
             </div>
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </form>
     );
 }
@@ -404,27 +415,12 @@ function SubredditEditor({ companyId, subreddit, canManage, onSaved }: { company
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); setValue(subreddit ? `r/${subreddit}` : ''); }}>Cancel</button>
             </div>
             <p className="text-[11px] text-text-secondary">Reddit posts are made by hand, so there is no connection to set up. Nucleas uses this community when it plans posts and builds the company voice. Paste r/name or the subreddit link.</p>
-            {error ? <p className="text-[11px] text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-[11px] text-red-400">{error}</ErrorMessage> : null}
         </form>
     );
 }
 
-function AskButton({ companyId, companyName }: { companyId: string; companyName: string }) {
-    const wm = useWindowManager();
-    return (
-        <button
-            type="button"
-            onClick={(e) => {
-                e.stopPropagation();
-                setAssistantFocus({ companyId, companyName });
-                wm.open('assistant');
-            }}
-            className="ui-button-primary flex-shrink-0"
-        >
-            ✨ Ask Nucleas
-        </button>
-    );
-}
+
 
 /** One button per linked account; each goes straight to that page in a new tab. */
 function SocialLinks({ links }: { links: { network: string; url: string }[] }) {
@@ -555,7 +551,39 @@ function AccountWebsites({ companyId, websites, connections, canManage, onSaved 
                     {account.domain !== 'email' && (account.sites ?? []).length ? <button type="button" className="text-text-secondary underline" disabled={!canManage || busy !== null} onClick={() => void save(account, [])}>Whole company</button> : null}
                 </div>
             ))}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
         </section>
     );
+}
+
+const COMPANY_SECTIONS: [string, string][] = [['overview', 'Overview'], ['analytics', 'Analytics'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']];
+
+/** The company's tabs as a menu beside the company name, styled like the company switcher. */
+function CompanySectionMenu({ section, onChange, compact }: { section: string; onChange: (section: string) => void; compact: boolean }) {
+    const [open, setOpen] = useState(false);
+    const root = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const away = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+        const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+        document.addEventListener('mousedown', away);
+        document.addEventListener('keydown', escape);
+        return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape); };
+    }, [open]);
+    const label = COMPANY_SECTIONS.find(([id]) => id === section)?.[1] ?? 'Overview';
+    return <div ref={root} className="relative flex min-w-0 items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <span aria-hidden className="mr-1 text-text-secondary">/</span>
+        <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Company section: ${label}`} onClick={() => setOpen(!open)}
+            className={`flex items-center gap-2 rounded-lg px-2 py-1 text-left font-medium hover:bg-background-card ${compact ? 'text-sm' : 'text-lg'}`} title="Change section">
+            <span>{label}</span><span aria-hidden className="text-text-secondary">▾</span>
+        </button>
+        {open ? <ul role="menu" aria-label="Company workspace" className="absolute left-0 top-full z-50 mt-1 w-48 rounded-xl border border-border bg-background p-2 text-sm shadow-2xl">
+            {COMPANY_SECTIONS.map(([id, name]) => <li key={id} role="none">
+                <button type="button" role="menuitemradio" aria-checked={section === id} aria-label={id === 'settings' ? 'Company settings' : undefined} onClick={() => { setOpen(false); onChange(id); }}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-background-card ${section === id ? 'text-primary' : ''}`}>
+                    <span>{name}</span>{section === id ? <span aria-hidden className="text-xs">✓</span> : null}
+                </button>
+            </li>)}
+        </ul> : null}
+    </div>;
 }

@@ -47,11 +47,11 @@ describe('parseGmailMessage', () => {
     expect(m.internalDate.getTime()).toBe(1700000000000);
   });
 
-  it('sanitizes the HTML: no scripts, no remote images (tracking pixels), links safe', () => {
+  it('sanitizes the HTML: no scripts, images preserved, links safe', () => {
     const html = parseGmailMessage(message).bodyHtml;
     expect(html).toContain('<b>you</b>');
     expect(html).not.toContain('script');
-    expect(html).not.toContain('pixel.gif');
+    expect(html).toContain('pixel.gif');
     expect(html).toContain('rel="noopener noreferrer nofollow"');
     expect(sanitizeMailHtml('<a href="javascript:alert(1)">x</a>')).not.toContain('javascript');
   });
@@ -101,4 +101,43 @@ describe('authentication and bulk headers', () => {
     expect(m.bulk).toBe(true);
     expect(parseGmailMessage({ id: 'c', threadId: 'd', payload: { mimeType: 'text/plain', headers: [], body: { data: Buffer.from('x').toString('base64url') } } }).bulk).toBe(false);
   });
+});
+
+
+it('preserves safe email presentation without restoring active or remote CSS', () => {
+  const html=sanitizeMailHtml('<body style="background-color:#123456;color:#ffffff"><table cellpadding="12" style="width:100%;border-collapse:collapse"><tr><td style="padding:16px;font-size:18px;font-weight:bold;color:#abcdef;background-color:#111111;position:fixed;background-image:url(https://tracker.example/pixel)">Branded message</td></tr></table></body>');
+  expect(html).toContain('background-color:#123456');
+  expect(html).toContain('padding:16px');
+  expect(html).toContain('color:#abcdef');
+  expect(html).toContain('cellpadding="12"');
+  expect(html).not.toContain('position:');
+  expect(html).not.toContain('tracker.example');
+  expect(sanitizeMailHtml('<p style="color:expression(alert(1));font-family:url(https://bad.example)">Safe</p>')).not.toContain('alert');
+});
+
+it('retains email stylesheet classes for the network-blocked message frame',()=>{
+  const html=sanitizeMailHtml('<style>.brand{color:#123456}@media(max-width:600px){.brand{font-size:14px}}</style><p class="brand">Brand</p><script>alert(1)</script>');
+  expect(html).toContain('<style>');expect(html).toContain('class="brand"');expect(html).not.toContain('<script');
+});
+
+it('forwards the complete original message as an attachment without changing normal replies',()=>{
+ const original=Buffer.from('Subject: Original\r\nContent-Type: text/plain\r\n\r\nOriginal content');
+ const raw=Buffer.from(buildRawMessage({from:{email:'me@example.com'},to:[{email:'team@example.com'}],subject:'Fwd: Original',text:'Please review.',originalMessage:original}),'base64url').toString();
+ expect(raw).toContain('multipart/mixed');expect(raw).toContain('filename="original-message.eml"');expect(raw).toContain('Content-Disposition: attachment');
+ expect(raw.replace(/\r\n/g,'')).toContain(original.toString('base64'));
+});
+
+it('keeps inline logo IDs and attachments embedded directly in MIME parts',async()=>{
+ const {embeddedAttachment}=await import('./gmailParse');
+ const message:GmailMessage={id:'inline',threadId:'t',payload:{mimeType:'multipart/mixed',parts:[{mimeType:'image/png',headers:[{name:'Content-ID',value:'<logo@brand>'}],body:{data:Buffer.from('image-bytes').toString('base64url'),size:11}},{mimeType:'text/plain',filename:'notes.txt',body:{data:Buffer.from('attached notes').toString('base64url')}}]}};
+ const parsed=parseGmailMessage(message);
+ expect(parsed.attachments[0]).toMatchObject({contentId:'logo@brand',inline:true,attachmentId:'part:0'});
+ expect(parsed.attachments[1]).toMatchObject({filename:'notes.txt',attachmentId:'part:1'});
+ expect(parsed.bodyText).toBe('');
+ expect(embeddedAttachment(message,'part:1')?.toString()).toBe('attached notes');
+ expect(embeddedAttachment(message,'part:99')).toBeNull();
+});
+it('preserves background shorthand and body bgcolor without active content',()=>{
+ const html=sanitizeMailHtml('<body bgcolor="#203040"><p style="background:#abcdef">Hello</p><img src="https://images.example/logo.png" onerror="alert(1)"></body>');
+ expect(html).toContain('background-color:#203040');expect(html).toContain('background:#abcdef');expect(html).toContain('logo.png');expect(html).not.toContain('onerror');
 });

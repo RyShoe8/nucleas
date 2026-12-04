@@ -1,3 +1,4 @@
+import { navigationContext } from '@/lib/os/navigationCatalog';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
 import { CONTENT_STANDARD, coverageSchema, coverageBrief, evaluateQuality, qualityReviewPrompt, sourcePassages, type ContentQuality } from '@/lib/ai/research/contentQuality';
@@ -336,13 +337,14 @@ function plannerPrompt(context: PortfolioContext, toolCatalog: string, today: st
     `You plan answers for Nucleas, the operating assistant for a portfolio of businesses. Today is ${today} (UTC).`,
     'Do NOT answer the question. Decide what data to fetch and how the answer should be structured. A separate writer produces the answer from the data you request.',
     '',
+    navigationContext(),
     'Return ONLY a JSON object:',
     '{"kind":"answer"|"clarify","scope":"company"|"general"|"mixed","clarifyQuestion":"...","research":[{"query":"..."}],"deepResearch":{"question":"..."},"fetch":[{"company":"<exact name>","tool":"<tool>","days":28}],"team":[{"member":"<member>","ask":"<the question for them>","company":"<exact name, when about one company>"}],"actions":[{"company":"<exact name>","tool":"<change tool>"}],"codeChange":{"company":"<exact name>","request":"<the change, in full>"},"job":{"company":"<exact name>","request":"<the work, in full>"},"capabilityGap":{"need":"<what is missing>","proposal":"<the tool to build>"},"outline":["point 1","point 2"],"review":true|false}',
     '',
     'Rules:',
     '- scope: "company" for questions about these businesses, "general" for anything else (world knowledge, how-to, industry questions), "mixed" when both are needed.',
     '- capabilityGap: when the answer needs information or an action that none of the tools above, research, the company context or the team can provide, set capabilityGap instead of answering from unrelated data. need: what is missing, in plain words ("a list of every scheduled job"). proposal: the tool Nucleas would build for itself to answer it: what it reads or does, for which companies, and what it returns. Nucleas then plans that tool as a change to its own code and shows the user the plan before anything is built. Leave fetch, research and actions empty when you set it. Never use it when an existing tool, research or the company context can answer.',
-    '- Questions about using Nucleas itself ("how do I…", "where do I…", "can I…" change or see something in Nucleas): nothing above lists Nucleas\'s own screens and settings, so never describe a menu, setting or path you have not been shown, and never send the user to "the platform", "settings" or "an administrator". Set capabilityGap: need = what the user cannot do yet, in their words; proposal = the smallest way to let them (usually a setting or button in the window where that thing already lives, saved through its existing route). Nucleas checks the code first and says so if it already exists.',
+    '- Questions about using Nucleas: use only destinations described in the screen capability catalog. Do not invent menus or claim navigation occurred. Use existing data tools for current values. Use capabilityGap only when neither the catalog nor existing tools support the requested capability.',
     '- A short follow-up such as "yes, build me a plan" or "do it" continues the previous turn: restate that earlier need in full (company, what, why) in capabilityGap, codeChange or job, so it stands alone.',
     '- Questions about Nucleas itself — the jobs or responsibilities it runs, what is scheduled, active, paused, waiting for approval or waiting for the user — are answered from the nucleas_jobs tool: fetch it once with company "all" (or the one company asked about). Never say Nucleas cannot see its own jobs.',
     `- research: up to ${MAX_RESEARCH} web searches when the answer depends on current or external facts (news, rankings, prices, competitors, recent events). Omit for timeless knowledge.`,

@@ -1,3 +1,4 @@
+const { listWindows, controlWindow } = require('./window-controls.cjs');
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, dialog, session } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
@@ -7,8 +8,9 @@ const { ORIGIN, trustedRemote, externalUrl, appPage, moduleRequest, visibleBound
 const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
+const { installPermissions } = require('./permissions.cjs');
 const { startupUpdate } = require('./startup-update.cjs');
-const { createQuestionQueue } = require('./taskbar-state.cjs');
+const { createQuestionQueue, restoreWindow } = require('./taskbar-state.cjs');
 const {repairShortcutIcons}=require('./shortcut-icons.cjs');
 const appIcon=path.join(__dirname,'renderer/icon.png');
 const shortcutIcon=app.isPackaged?path.join(process.resourcesPath,'assets/nucleas-v2.ico'):path.join(__dirname,'renderer/icon.ico');
@@ -32,12 +34,13 @@ let starting = app.isPackaged, startupWindow;
 let update = { phase: 'idle', text: 'Checking for updates…' };
 const windows = new Map();
 let saved = {};
+let devicePermissions;
 const settingsPath = () => path.join(app.getPath('userData'), 'windows.json');
 const bounds = value => visibleBounds(value, screen.getAllDisplays().map(d => d.workArea));
 let persistTimer;
 function persist() { clearTimeout(persistTimer); persistTimer = setTimeout(flushBounds, 350); }
 function flushBounds() { clearTimeout(persistTimer); persistTimer = undefined; try { fs.writeFileSync(settingsPath(), JSON.stringify(saved)); } catch { /* Read-only profiles still run. */ } }
-function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:saved.floatingBarEnabled!==false,supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].map(([key, w]) => ({ key, title: w.getTitle() })) }; }
+function state() { return { version: app.getVersion(), update, compact, taskbar:{...taskbarStatus,enabled:saved.floatingBarEnabled!==false,supported:taskbarSupported},apps: catalog.filter(m => !m.hidden), windows: [...windows].filter(([key]) => key !== VOICE_KEY).map(([key, w]) => ({ key, title: w.getTitle() })) }; }
 function broadcast() {
   if (launcher && !launcher.isDestroyed()) launcher.webContents.send('launcher:state', state());
   const main = office();
@@ -51,13 +54,13 @@ let officeHiddenAt = Date.now();
 const testRun = !app.isPackaged && (process.argv.includes('--smoke-test') || process.argv.includes('--resource-test'));
 function office() { return windows.get(OFFICE_KEY); }
 /** App windows a person opened, not counting the Office, which stays open in the background. */
-function openApps() { return [...windows.keys()].filter(key => key !== OFFICE_KEY).length; }
+function openApps() { return [...windows.keys()].filter(key => key !== OFFICE_KEY && key !== VOICE_KEY).length; }
 function officeSender(event) { const main = office(); return Boolean(main && event.sender === main.webContents && event.senderFrame === event.sender.mainFrame && trustedRemote(event.senderFrame.url)); }
 function status(phase, text) { if (update.phase === phase && update.text === text) return; update = { phase, text }; broadcast(); }
 function localSender(event) { return event.sender === launcher?.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === launcherUrl; }
 function moduleSender(event) { return localSender(event) || ([...windows.values()].some(w => w.webContents === event.sender) && event.senderFrame === event.sender.mainFrame && trustedRemote(event.senderFrame.url)); }
-function askSender(event) {
-  const ask = windows.get('assistant:{}');
+function askSender(event, key = 'assistant:{}') {
+  const ask = windows.get(key);
   return Boolean(ask && event.sender === ask.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === targets.get(ask));
 }
 function submitTaskbarQuestion(text) {
@@ -73,10 +76,32 @@ function startVoice() {
   const ask = windows.get('assistant:{}');
   if (!ask) return;
   // Main-process pending delivery survives sign-in and React mounting.
-  pendingVoice = true;
+  pendingVoice = 'assistant:{}';
   ask.webContents.send('voice:start');
 }
-let pendingVoice = false;
+// Right-clicking Ask on the bar just listens. An Ask window that is already on screen listens in place;
+// otherwise a hidden Ask page does the listening and only appears if a command needs a confirmation.
+const VOICE_KEY = 'assistant:{"voice":"background"}';
+let pendingVoice = false, voicePhase = 'idle', voiceStartTimer;
+function setVoicePhase(phase) { if (voicePhase !== phase) { voicePhase = phase; taskbar?.broadcast(); } }
+function listenInBackground() {
+  if (starting) return startVoice();
+  wakeWord?.pauseForRequest();
+  const shown = windows.get('assistant:{}');
+  const key = shown && !shown.isDestroyed() && shown.isVisible() && !shown.isMinimized() ? 'assistant:{}' : VOICE_KEY;
+  if (!windows.get(key)) openModule({ moduleId: 'assistant', payload: { voice: 'background' } }, { background: true });
+  const win = windows.get(key);
+  if (!win) return;
+  pendingVoice = key;
+  win.webContents.send('voice:start');
+  setVoicePhase('starting');
+  clearTimeout(voiceStartTimer);
+  voiceStartTimer = setTimeout(() => {
+    if (voicePhase !== 'starting') return;
+    setVoicePhase('idle');
+    taskbar?.message('Voice did not start. Open Ask Nucleas to check that you are signed in.');
+  }, 20000);
+}
 function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -91,6 +116,7 @@ function trayMenu() {
     {label:taskbarStatus.detail,enabled:false},
     ...(taskbarError ? [{ label: 'Floating bar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
     { label: 'Check for updates', click: checkUpdates },
+    { label: 'Forget microphone approval', enabled: saved.devicePermissions?.microphoneApproved === true, click: () => devicePermissions?.forgetMicrophone() },
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
   ]));
 }
@@ -100,7 +126,11 @@ function configureTaskbar() {
   if (starting || quitting || testRun || !taskbarSupported || saved.floatingBarEnabled === false) return;
   taskbar = createFloatingBar({
     preferences: saved.floatingBar ??= {}, save: persist,
-    openComms: () => openModule({ moduleId: 'comms' }),
+    openComms: () => {
+      const existing = [...windows.keys()].find(key => key.startsWith('comms:'));
+      if (existing && restoreWindow(windows, existing)) return;
+      return openModule({ moduleId: 'comms' });
+    },
     openNotification: id => attention?.open(id),
     toggleWake: () => wakeWord?.toggle(), wakeState: () => wakeWord?.snapshot() ?? { enabled: false, armed: false },
     windows, openOffice: showLauncher, openAsk: () => openModule({ moduleId: 'assistant' }), submit: submitTaskbarQuestion,
@@ -108,7 +138,7 @@ function configureTaskbar() {
     recording: () => captureWindows.size > 0,
     openTool: tool => { const capture = [...captureWindows].find(w => !w.isDestroyed()); if (tool === 'recording' && capture) { capture.restore(); capture.show(); capture.focus(); return; } return openModule({ moduleId: 'tools', payload: { tool } }); },
     openCreativeTool: (moduleId, payload) => openModule({ moduleId, payload }),
-    openVoice: startVoice,
+    openVoice: listenInBackground, voice: () => voicePhase,
     onFailure: reason => { taskbarError = true;taskbarStatus={mode:'error',detail:reason};trayMenu();broadcast(); },
     onStatus: value=>{taskbarStatus=value;trayMenu();broadcast();},
   });
@@ -198,7 +228,7 @@ function toggleMain() {
   // Office shortcuts always open/focus it. Only the explicit window controls dismiss it.
   showLauncher();
 }
-function openModule(raw) {
+function openModule(raw, { background = false } = {}) {
   if (starting) { showLauncher(); return; }
   const value = moduleRequest(raw, catalog);
   if (!value) throw new Error('Unknown app or invalid context.');
@@ -222,14 +252,15 @@ function openModule(raw) {
   }
   secureWindow(win);
   installWindowLifecycle(win);
-  win.once('ready-to-show', () => win.show());
+  // The background voice page is never shown unless a spoken command needs a confirmation.
+  if (!background) win.once('ready-to-show', () => win.show());
   win.on('close', event => {
     saved[value.key] = win.getNormalBounds(); persist();
     // Closing frees the renderer. The tray, taskbar and any app can open Office again.
     if (isOffice) officeHiddenAt = Date.now();
   });
   const voiceWindowId = win.webContents.id;
-  win.on('closed', () => { wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
+  win.on('closed', () => { if (value.moduleId === 'assistant') setVoicePhase('idle'); wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
   // A crashed/reloaded renderer has lost its MediaRecorder. Never leave a phantom recording indicator.
   const clearCapture = () => { if (captureWindows.delete(win)) taskbar?.broadcast(); };
   win.webContents.on('render-process-gone', clearCapture);
@@ -286,15 +317,9 @@ else {
       });
     }
     installDisplayCapture(profile);
-    const allowedThisRun = new Set();
-    profile.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => trustedRemote(requestingOrigin) && ['media', 'notifications', 'clipboard-sanitized-write'].includes(permission));
-    profile.setPermissionRequestHandler(async (webContents, permission, callback, details) => {
-      if (!trustedRemote(webContents.getURL()) || !trustedRemote(details.requestingUrl) || !['media', 'notifications', 'clipboard-sanitized-write'].includes(permission)) return callback(false);
-      // Asked once per run: voice and recording need this every time, and a dialog each time makes them unusable.
-      if (allowedThisRun.has(permission)) return callback(true);
-      const choice = await dialog.showMessageBox(BrowserWindow.fromWebContents(webContents), { type: 'question', buttons: ['Not now', 'Allow'], defaultId: 0, cancelId: 0, message: `Allow Nucleas to use ${permission === 'media' ? 'your microphone or camera' : permission}?` });
-      if (choice.response === 1) allowedThisRun.add(permission);
-      callback(choice.response === 1);
+    devicePermissions = installPermissions({ profile, preferences: saved.devicePermissions ??= {}, save: flushBounds,
+      parentFor: contents => BrowserWindow.fromWebContents(contents), changed: trayMenu,
+      prompt: (parent, options) => dialog.showMessageBox(...(parent?.isVisible() ? [parent] : []), options),
     });
     if (starting) {
       startupWindow = new BrowserWindow({ width: 420, height: 270, frame: false, resizable: false, closable: false, show: false, backgroundColor: '#111a20', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -307,18 +332,44 @@ else {
     trayMenu();
     tray.on('click', showLauncher);
     if (!globalShortcut.register('Alt+Space', () => testRun ? (launcher?.isVisible() ? launcher.hide() : showLauncher()) : toggleMain())) status('notice', 'Alt+Space is in use · open Nucleas from the tray');
-    wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: startVoice, message: text => taskbar?.message(text) });
+    // The wake word just listens, like right-clicking Ask on the bar: nothing opens unless the command needs it.
+    wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: () => listenInBackground(), message: text => taskbar?.message(text) });
     const revealBar = () => { if (!taskbar?.active) { saved.floatingBarEnabled = true; configureTaskbar(); } taskbar?.show(); };
     if (!globalShortcut.register('Super+N', revealBar)) globalShortcut.register('Control+Alt+N', revealBar);
-    ipcMain.handle('voice:pending', event => { if (!askSender(event)) throw Error('Not allowed'); const value = pendingVoice; pendingVoice = false; return value; });
+    ipcMain.handle('voice:pending', event => {
+      const key = ['assistant:{}', VOICE_KEY].find(candidate => askSender(event, candidate));
+      if (!key) throw Error('Not allowed');
+      const value = pendingVoice === key; if (value) pendingVoice = false; return value;
+    });
     ipcMain.handle('voice:speech', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed'); wakeWord?.state(`speech:${event.sender.id}`, active); });
-    ipcMain.handle('voice:activity', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed'); wakeWord?.state(event.sender.id, active); });
+    ipcMain.handle('voice:activity', (event, active, phase) => {
+      if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed');
+      wakeWord?.state(event.sender.id, active);
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win || ![windows.get('assistant:{}'), windows.get(VOICE_KEY)].includes(win)) return;
+      const next = !active ? 'idle' : ['listening', 'processing', 'confirming'].includes(phase) ? phase : 'listening';
+      if (next === 'idle' && voicePhase === 'starting') return;
+      clearTimeout(voiceStartTimer);
+      setVoicePhase(next);
+      // A spoken command waiting on a yes/no needs its dialog on screen.
+      if (next === 'confirming' && !win.isVisible()) win.show();
+    });
+    ipcMain.handle('voice:message', (event, text) => {
+      if (!moduleSender(event) || typeof text !== 'string') throw Error('Not allowed');
+      const win = BrowserWindow.fromWebContents(event.sender);
+      // Only the hidden voice page reports here; a visible Ask window shows its own result.
+      if (!win || win.isVisible() || !text.trim()) return;
+      if (voicePhase === 'starting') { clearTimeout(voiceStartTimer); setVoicePhase('idle'); }
+      taskbar?.message(text.trim().slice(0, 500));
+    });
     ipcMain.handle('capture:state', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw new Error('Not allowed'); const win = BrowserWindow.fromWebContents(event.sender); if (!win) return; if (active) captureWindows.add(win); else captureWindows.delete(win); taskbar?.broadcast(); });
     ipcMain.handle('launcher:show', event => { if (!moduleSender(event)) throw new Error('Not allowed'); showLauncher(); });
     ipcMain.handle('attention:changed', (event, change) => {
       if (!moduleSender(event) || !change || typeof change.jobId !== 'string' || !/^[a-f\d]{24}$/i.test(change.jobId) || typeof change.dismissed !== 'boolean') throw Error('Not allowed');
       attention?.changed(change);
     });
+    ipcMain.handle('windows:list', event => { if (!moduleSender(event)) throw Error('Not allowed'); return listWindows(windows); });
+    ipcMain.handle('windows:control', (event, id, action) => { if (!moduleSender(event)) throw Error('Not allowed'); return controlWindow(windows, id, action); });
     ipcMain.handle('module:open', (event, value) => { if (!moduleSender(event)) throw new Error('Not allowed'); return openModule(value); });
     ipcMain.handle('ask:pending', event => { if (!askSender(event)) throw new Error('Not allowed'); return questions.peek(); });
     ipcMain.handle('ask:accept', (event, id) => { if (!askSender(event)) throw new Error('Not allowed'); return questions.accept(id); });
@@ -371,7 +422,7 @@ else {
     } else void checkUpdates();
     configureTaskbar();
     if (!quitting && !testRun) fullscreenObserver = watchFullscreen(app, value => { fullscreen = value; taskbar?.suppress(value); });
-    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, changed: () => taskbar?.broadcast(), notify: items => taskbar?.notify(items) });
+    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, windows, changed: () => taskbar?.broadcast(), notify: items => taskbar?.notify(items) });
   });
   app.on('before-quit', () => { quitting = true; clearInterval(authRefreshTimer); desktopAuth?.stop(); wakeWord?.stop(); fullscreenObserver?.stop(); taskbar?.stop(); attention?.stop(); });
   app.on('will-quit', () => { if (persistTimer) flushBounds(); globalShortcut.unregisterAll(); });

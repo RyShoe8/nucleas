@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
 import type { JobView } from './JobPrimitives';
@@ -39,7 +40,7 @@ export default function MarketingComposer({ companyId, companyName, onCreated, r
                 <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void discovery('signature_outreach')}>{busy ? 'Preparing job…' : 'Create Tailnote signature spotlight'}</button>
                 <p className="text-xs text-text-secondary">Scout a growing company, create its branded signature with a blog promo, and review the screenshot and tagged social post. Monday, Wednesday and Friday at 9 a.m. Central after activation.</p>
             </div>}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <JobComposer
                 companyId={companyId}
                 companyName={companyName}

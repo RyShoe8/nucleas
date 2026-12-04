@@ -4,6 +4,12 @@ vi.mock('@/lib/security/rateLimit', () => ({ enforceRateLimit: () => null, rateL
 import { middleware } from './middleware';
 const request = (path: string, signedIn = true, host = 'nucleas.app') => new NextRequest(`https://${host}${path}`, { headers: { host, ...(signedIn ? { cookie: 'session=test' } : {}) } });
 describe('OS main-domain routing', () => {
+  it('lets bearer reporting reach its handler without opening session management routes', () => {
+    expect(middleware(request('/api/external/v1/analytics?days=7', false)).status).toBe(200);
+    expect(middleware(request('/api/os/companies/123/reporting-access', false)).status).toBe(401);
+    expect(middleware(request('/os/reporting/123', false)).headers.get('location')).toBe('https://nucleas.app/login');
+    expect(middleware(request('/os/reporting/123')).headers.get('x-middleware-rewrite')).toBe('https://nucleas.app/os/reporting/123');
+  });
   it('preserves the browser handoff cookie until desktop completion validates it', () => {
     const id = 'a'.repeat(64);
     const response = middleware(new NextRequest('https://nucleas.app/', { headers: { host: 'nucleas.app', cookie: `session=test; desktop-login-return=${id}` } }));

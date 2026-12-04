@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useRef, useState } from 'react';
 export type SocialImage = { id: string; url: string; alt: string };
 
@@ -55,6 +56,6 @@ export default function PublishingImagePicker({ companyId, image, onChange, onBu
       </label>
       <button type="button" className="ui-button" disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Uploading…' : 'Choose and upload image'}</button>
     </>}
-    {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+    {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
   </section>;
 }

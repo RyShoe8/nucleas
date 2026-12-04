@@ -15,6 +15,7 @@ import {
   renameJob,
   setJobCompletion,
   setLinkBuildingSettings,
+  setJobSchedule,
   publishingAction,
   rejectJob,
   resumeJob,
@@ -124,6 +125,9 @@ async function performAction(request: NextRequest, { params }: Context) {
       break;
     case 'completion':
       result = await setJobCompletion(viewer, id, body.completion);
+      break;
+    case 'schedule':
+      result = await setJobSchedule(viewer, id, body.schedule);
       break;
     case 'link_building_settings':
       result = await setLinkBuildingSettings(viewer, id, body.settings);

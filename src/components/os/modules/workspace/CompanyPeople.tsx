@@ -1,4 +1,5 @@
 'use client';
+import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
@@ -37,7 +38,7 @@ export default function CompanyPeople({ companyId, companyName }: { companyId: s
     const work = (m: Specialist) => wm.open('work', { payload: { companyId, companyName, role: m.role, ...(m.id ? { assignedMemberId: m.id, ownerKind: m.additional ? 'additional' : 'primary' } : {}) } });
     const count = (m: Specialist) => [...(data?.jobs ?? []).filter(j => !j.responsibilityId), ...(data?.responsibilities ?? []), ...(data?.builds ?? []).filter(b => ['planning', 'proposed', 'queued', 'building', 'ready', 'failed'].includes(b.status)).map(b => ({ ...b, teamRole: b.teamRole ?? 'engineering' }))].filter(j => (m.additional ? j.assignedMemberId === m.id : (!j.assignedMemberId || j.assignedMemberId === m.id) && j.teamRole === m.role) && !['archived', 'rejected', 'done'].includes(j.status)).length;
     return <section className="min-w-0 space-y-4">
-        {error && <p role="alert" className="text-red-400">{error}</p>}
+        {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {!data && !error && <p>Loading team…</p>}
         <RetainedSection active={view === 'team'}>
             <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Team <span className="text-sm font-normal text-text-secondary">· {active.length}</span></h2><div className="flex flex-wrap gap-2"><button className="ui-button-primary" disabled={!active.some(m => m.id)} onClick={() => setView('meeting')}>Start meeting</button>{data?.canManage && <button className="ui-button" onClick={() => setView('manage')}>Manage team</button>}</div></header>
