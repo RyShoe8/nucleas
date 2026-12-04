@@ -90,6 +90,29 @@ describe('runVoiceCommand', () => {
     });
 });
 
+describe('voice modes', () => {
+    it('sends no screen in the background and opens a company to the section that shows the answer', async () => {
+        const t = setup([{ step: { action: 'open_app', app: 'company', company: "Dwight's Gutters", section: 'overview', period: '28' }, say: "Opening Dwight's Gutters overview." }], { opensElsewhere: true });
+        t.deps.mode = () => 'background';
+        t.deps.apps = () => [{ id: 'company', title: 'Company' }];
+        t.execute.mockImplementation(async () => ({ success: true, message: 'Opened.' }));
+        const result = await runVoiceCommand("show me the search impressions for Dwight's Gutters", t.ui, t.deps);
+        const sent = t.bodies[0] as unknown as { mode: string; screen: { controls: unknown[]; app: string; company?: string } };
+        expect(sent.mode).toBe('background');
+        expect(sent.screen.controls).toEqual([]);
+        expect(sent.screen.company).toBeUndefined();
+        expect(t.execute).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'OS_NAVIGATE', slots: { moduleId: 'company', companyQuery: "Dwight's Gutters", section: 'overview', period: '28' } }));
+        expect(result).toEqual({ success: true, message: "Opening Dwight's Gutters overview." });
+    });
+
+    it('tells the AI step when Ask Nucleas is the focused window', async () => {
+        const t = setup([{ step: { action: 'reply' }, say: 'Which company?' }]);
+        t.deps.scope = () => ({ moduleId: 'assistant' });
+        await runVoiceCommand('show the numbers', t.ui, t.deps);
+        expect((t.bodies[0] as unknown as { mode: string }).mode).toBe('ask');
+    });
+});
+
 describe('stepIsRisky', () => {
     const screen = { app: 'Comms', headings: [], openApps: [], controls: [{ id: 'c1', kind: 'field' as const, label: 'Search messages' }, { id: 'c2', kind: 'field' as const, label: 'Reply' }] };
     const reply = (step: VoiceCommandReply['step'], risky = false): VoiceCommandReply => ({ step, say: '', done: true, risky });

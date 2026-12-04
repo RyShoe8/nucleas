@@ -1,6 +1,6 @@
 import type { ParsedIntent } from '@/lib/voice/IntentParser';
 import { parseOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
-import { MAX_VOICE_STEPS, describeStep, isRiskyControl, type VoiceApp, type VoiceCommandReply, type VoiceScreen, type VoiceStepRecord } from '@/lib/voice/voiceCommand';
+import { MAX_VOICE_STEPS, describeStep, isRiskyControl, type VoiceApp, type VoiceCommandReply, type VoiceScreen, type VoiceStepRecord, type VoiceMode } from '@/lib/voice/voiceCommand';
 import { chooseOption, pressControl, readScreen, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
 
 export interface VoiceCommandUi {
@@ -28,6 +28,8 @@ export interface VoiceCommandDeps {
     execute: (intent: ParsedIntent) => Promise<{ success: boolean; message: string }>;
     /** Opening an app moves to another window (the desktop app), so later steps cannot read it from here. */
     opensElsewhere: boolean;
+    /** Where the person is talking from; background means no window is on screen. Defaults to window, or ask in Ask Nucleas. */
+    mode?: () => VoiceMode;
     fetch?: typeof fetch;
     read?: () => ScreenRead;
     settle?: () => Promise<void>;
@@ -69,10 +71,12 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
     const history: VoiceStepRecord[] = [];
     const post = deps.fetch ?? fetch;
     for (let round = 0; round < MAX_VOICE_STEPS; round++) {
-        const read = (deps.read ?? readScreen)();
         const current = deps.scope();
+        const mode: VoiceMode = deps.mode?.() ?? (current.moduleId === 'assistant' ? 'ask' : 'window');
+        // The background voice page is never seen: its own controls are not the person's screen.
+        const read = mode === 'background' ? { headings: [], controls: [], elements: new Map<string, HTMLElement>(), dialog: false } : (deps.read ?? readScreen)();
         const screen: VoiceScreen = {
-            app: deps.appTitle(current.moduleId), appId: current.moduleId, company: current.companyName || undefined, section: current.section || undefined,
+            ...(mode === 'background' ? { app: 'Nothing on screen' } : { app: deps.appTitle(current.moduleId), appId: current.moduleId, company: current.companyName || undefined, section: current.section || undefined }),
             headings: read.headings, controls: read.controls, openApps: deps.openApps(), dialog: read.dialog || undefined,
         };
         ui.progress(round === 0 ? 'Working out what to do…' : 'Next step…');
@@ -81,7 +85,7 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         try {
             const response = await post('/api/os/voice/command', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ transcript: text, today: localToday(), screen, apps: deps.apps(), history }),
+                body: JSON.stringify({ transcript: text, mode, today: localToday(), screen, apps: deps.apps(), history }),
             });
             const body = await response.json().catch(() => ({}));
             if (response.ok) reply = body as VoiceCommandReply; else failure = body.error || failure;
@@ -109,9 +113,9 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         let result: string;
         try {
             if (step.action === 'open_app' || step.action === 'ask_nucleas') {
-                const company: Record<string, string> = step.company ? { companyQuery: step.company } : current.companyId ? { companyId: current.companyId, companyName: current.companyName ?? '' } : {};
+                const company: Record<string, string> = step.company ? { companyQuery: step.company } : current.companyId && mode !== 'background' ? { companyId: current.companyId, companyName: current.companyName ?? '' } : {};
                 const intent: ParsedIntent = step.action === 'open_app'
-                    ? { type: 'OS_NAVIGATE', confidence: 1, rawTranscript: text, slots: { moduleId: step.app, ...company, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}) } }
+                    ? { type: 'OS_NAVIGATE', confidence: 1, rawTranscript: text, slots: { moduleId: step.app, ...company, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}), ...(step.period ? { period: step.period } : {}) } }
                     : { type: 'ASK_NUCLEAS', confidence: 1, rawTranscript: text, slots: { text: step.request, ...company } };
                 const outcome = await deps.execute(intent);
                 if (!outcome.success) return outcome;

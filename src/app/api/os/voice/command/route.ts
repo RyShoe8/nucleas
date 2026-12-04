@@ -10,6 +10,7 @@ import { VOICE_SYSTEM_PROMPT, buildVoiceUserPrompt } from '@/lib/voice/voiceComm
 const text = (max: number) => z.string().trim().max(max);
 const bodySchema = z.object({
     transcript: text(2000).min(1),
+    mode: z.enum(['window', 'ask', 'background']).optional(),
     today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     screen: z.object({
         app: text(120),
