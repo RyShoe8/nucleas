@@ -1,3 +1,4 @@
+import type { GamDemand } from '@/lib/metrics/gamDemand';
 import { Types } from 'mongoose';
 import { IntegrationConnection, IntegrationSecret } from '@/lib/models/Integration';
 import { openSecret, sealSecret, secretHint } from '@/lib/security/secretBox';
@@ -20,6 +21,7 @@ export interface ConnectionView {
   credentialHint?: string;
   accountLabel?: string;
   planLabel?: string;
+  gamDemand?: GamDemand;
   planLimited: boolean;
   lastVerifiedAt?: string;
   lastError?: string;
@@ -42,6 +44,7 @@ type ConnectionLean = {
   accountLabel?: string;
   planLabel?: string;
   planLimited?: boolean;
+  gamDemand?: GamDemand;
   lastVerifiedAt?: Date;
   lastError?: string;
   sites?: string[];
@@ -60,6 +63,7 @@ function toView(c: ConnectionLean): ConnectionView {
     credentialHint: c.credentialHint,
     accountLabel: c.accountLabel,
     planLabel: c.planLabel,
+    gamDemand: c.gamDemand,
     planLimited: Boolean(c.planLimited),
     lastVerifiedAt: c.lastVerifiedAt?.toISOString(),
     lastError: c.lastError,
@@ -71,7 +75,7 @@ function toView(c: ConnectionLean): ConnectionView {
   };
 }
 
-const VIEW_FIELDS = 'provider scope companyId status credentialHint accountLabel planLabel planLimited lastVerifiedAt lastError sites';
+const VIEW_FIELDS = 'provider scope companyId status credentialHint accountLabel planLabel planLimited lastVerifiedAt lastError sites gamDemand';
 
 /** Company connections plus the org-wide accounts that serve it. */
 export async function listCompanyConnections(viewer: CompanyViewer, companyId: string): Promise<ConnectionView[] | null> {

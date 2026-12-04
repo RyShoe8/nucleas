@@ -90,11 +90,11 @@ function dateParts(date: string) {
   return { year, month, day };
 }
 
-export function adxReportDefinition(domain: string | string[], range: { startDate: string; endDate: string }, currency: string) {
+export function adxReportDefinition(domain: string | string[], range: { startDate: string; endDate: string }, currency: string, channel: 'adx' | 'adsense' = 'adx') {
   const domains = (Array.isArray(domain) ? domain : [domain]).slice(0, MAX_REPORT_DOMAINS);
   return {
     reportType: 'HISTORICAL', dimensions: ['DATE', 'SITE'],
-    metrics: ['AD_EXCHANGE_REVENUE', 'AD_EXCHANGE_IMPRESSIONS', 'AD_EXCHANGE_CLICKS'],
+    metrics: channel === 'adsense' ? ['ADSENSE_REVENUE', 'ADSENSE_IMPRESSIONS', 'ADSENSE_CLICKS'] : ['AD_EXCHANGE_REVENUE', 'AD_EXCHANGE_IMPRESSIONS', 'AD_EXCHANGE_CLICKS'],
     dateRange: { fixed: { startDate: dateParts(range.startDate), endDate: dateParts(range.endDate) } },
     currencyCode: currency.toUpperCase(), timeZoneSource: 'PUBLISHER',
     filters: [{ fieldFilter: { field: { dimension: 'SITE' }, operation: 'IN', values: domains.flatMap((d) => [{ stringValue: d }, { stringValue: `www.${d}` }]) } }],
@@ -305,13 +305,16 @@ async function runReport(ctx: CapabilityRunContext, scope: NetworkScope, job: {
   }
 }
 
-export async function admanagerRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<AdxOutput> {
+export const admanagerRevenue = (ctx: CapabilityRunContext, range: { startDate: string; endDate: string }) => admanagerChannelRevenue(ctx, range, 'adx');
+export const admanagerAdsenseRevenue = (ctx: CapabilityRunContext, range: { startDate: string; endDate: string }) => admanagerChannelRevenue(ctx, range, 'adsense');
+
+async function admanagerChannelRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }, channel: 'adx' | 'adsense'): Promise<AdxOutput> {
   const scope = await networkScope(ctx);
   const { site, domain, domains } = scope;
   const rows = await runReport(ctx, scope, {
-    resourceType: 'adx_report', label: 'AdX', key: [site, domains, range, ctx.access.connectionId],
-    displayName: `Nucleas AdX · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${range.startDate}–${range.endDate}`,
-    definition: adxReportDefinition(domains, range, scope.currency),
+    resourceType: channel === 'adx' ? 'adx_report' : 'gam_adsense_report', label: channel === 'adx' ? 'AdX' : 'AdSense', key: [site, domains, range, ctx.access.connectionId],
+    displayName: `Nucleas ${channel === 'adx' ? 'AdX' : 'AdSense'} · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${range.startDate}–${range.endDate}`,
+    definition: adxReportDefinition(domains, range, scope.currency, channel),
   });
   const first = rows[0]?.metricValueGroups?.[0]?.primaryValues?.[0];
   if (first) console.info(`[admanager] ${domain}: ${rows.length} report rows, revenue sent as ${Object.keys(first).join(', ') || 'no value'}`);

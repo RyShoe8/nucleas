@@ -346,6 +346,10 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
         c.accountLabel,
         c.credentialHint,
         c.planLabel,
+        c.provider === 'admanager' ? (['adsense', 'adx'] as const).map(channel => {
+            const report = c.gamDemand?.[channel], label = channel === 'adx' ? 'AdX' : 'AdSense';
+            return report ? label + ': ' + (report.status === 'observed' ? 'activity detected' : report.status === 'no_activity' ? 'no activity in checked dates' : 'report unavailable') : label + ': not checked yet';
+        }).join(' · ') : null,
     ].filter(Boolean);
 
     return (

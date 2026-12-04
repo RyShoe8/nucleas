@@ -17,10 +17,13 @@ import { availableReviewers, companyAssignments, ensureTeamAssignment, ensureEmp
 import { OfficeSceneModel } from '@/lib/models/OfficeScene';
 import { saveSpecialist, validateWorkOwner } from '@/lib/companies/teamSpecialists';
 
+import { reviewerIds } from '@/lib/companies/reviewers';
+import { signalChange } from '@/lib/redis/changes';
+
 export const maxDuration = 800;
 const edit = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('specialist'), role: z.enum(TEAM_ROLES), memberId: z.string().regex(/^[a-f\d]{24}$/i).optional(), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable(), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
-  z.object({ action: z.literal('staff'), role: z.enum(TEAM_ROLES), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable(), remit: z.string().trim().min(10).max(2000).optional(), lessons: z.string().trim().max(4000).optional() }),
+  z.object({ action: z.literal('specialist'), role: z.enum(TEAM_ROLES), memberId: z.string().regex(/^[a-f\d]{24}$/i).optional(), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), reviewerEmployeeIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(100).optional(), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
+  z.object({ action: z.literal('staff'), role: z.enum(TEAM_ROLES), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), reviewerEmployeeIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(100).optional(), remit: z.string().trim().min(10).max(2000).optional(), lessons: z.string().trim().max(4000).optional() }),
   z.object({ action: z.literal('profile'), role: z.enum(TEAM_ROLES), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
   z.object({ action: z.literal('assign'), role: z.enum(TEAM_ROLES), jobId: z.string().regex(/^[a-f\d]{24}$/i), assignedMemberId: z.string().regex(/^[a-f\d]{24}$/i).optional() }),
   z.object({ action: z.literal('delegate'), role: z.enum(TEAM_ROLES).optional(), request: z.string().trim().min(10).max(6000) }),
@@ -57,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
   const body = parsed.data;
   if (body.action === 'specialist') {
-    try { return NextResponse.json({ ok: true, memberId: await saveSpecialist(viewer, id, body) }); }
+    try { const memberId = await saveSpecialist(viewer, id, body); await signalChange(String(viewer.organizationId)); return NextResponse.json({ ok: true, memberId }); }
     catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 409 }); }
   }
   // With no member named, the request text decides who owns it.
@@ -65,7 +68,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!TEAM[role].active) return NextResponse.json({ error: 'Tester is reserved and inactive.' }, { status: 409 });
   const scope = { organizationId: viewer.organizationId, companyId: new Types.ObjectId(id) };
   if (body.action === 'staff') {
-    if (body.reviewerEmployeeId && !(await availableReviewers(viewer.organizationId, company)).some(e => e.id === body.reviewerEmployeeId)) return NextResponse.json({ error: 'Choose a person with access to this company.' }, { status: 400 });
+    const allowed = await availableReviewers(viewer.organizationId, company);
+    if (reviewerIds(body).some(id => !allowed.some(e => e.id === id))) return NextResponse.json({ error: 'Choose a person with access to this company.' }, { status: 400 });
     if (!body.active) {
       const [jobs,builds,primary,responsibilities] = await Promise.all([
         Job.find({...scope,status:{$nin:['done','archived','rejected']}}).select('teamRole assignedMemberId request design.skill design.title design.category').lean(),
@@ -77,8 +81,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (jobs.some(j => teamRoleFor(j) === role && owns(j.assignedMemberId)) || builds.some(b => (b.teamRole ?? 'engineering') === role && owns(b.assignedMemberId)) || responsibilities.some(r => owns(r.agreement.assignedMemberId))) return NextResponse.json({ error: 'Reassign or finish this employee’s work and pause ongoing responsibilities before removing them from the company.' }, { status: 409 });
     }
     const identity=body.active?await ensureEmployeeIdentity(viewer.organizationId,id,role):null;
-    await CompanyTeam.updateOne({ ...scope, role }, { $set: { active: body.active, displayName: body.displayName===TEAM[role].name&&identity?identity:body.displayName, specialty: body.specialty, reviewerEmployeeId: body.reviewerEmployeeId, ...(body.remit !== undefined ? { remit: body.remit } : {}), ...(body.lessons !== undefined ? { lessons: body.lessons } : {}), updatedBy: new Types.ObjectId(viewer.userId) }, ...(body.remit === undefined ? { $setOnInsert: { remit: TEAM[role].remit } } : {}) }, { upsert: true, runValidators: true });
+    await CompanyTeam.updateOne({ ...scope, role }, { $set: { active: body.active, displayName: body.displayName===TEAM[role].name&&identity?identity:body.displayName, specialty: body.specialty, reviewerEmployeeIds: reviewerIds(body), reviewerEmployeeId: null, ...(body.remit !== undefined ? { remit: body.remit } : {}), ...(body.lessons !== undefined ? { lessons: body.lessons } : {}), updatedBy: new Types.ObjectId(viewer.userId) }, ...(body.remit === undefined ? { $setOnInsert: { remit: TEAM[role].remit } } : {}) }, { upsert: true, runValidators: true });
     await OfficeSceneModel.updateOne({ _id: viewer.organizationId }, { $set: { 'scene.contextAt': 0 } });
+    await signalChange(String(viewer.organizationId));
   } else if (body.action === 'profile') {
     await CompanyTeam.updateOne({ ...scope, role: body.role }, { $set: { remit: body.remit, lessons: body.lessons, updatedBy: new Types.ObjectId(viewer.userId) } }, { upsert: true, runValidators: true });
   } else if (body.action === 'assign') {

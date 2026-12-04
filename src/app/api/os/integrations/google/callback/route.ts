@@ -1,5 +1,6 @@
+import { probeAdManager } from '@/lib/integrations/google/probeAdManager';
 import { completeDesktopConnection } from '@/lib/integrations/desktopConnection';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { googleIntegrationRedirectUri, verifyGoogleIntegrationState } from '@/lib/integrations/google/googleOAuth';
 import { completeGoogleConnection } from '@/lib/integrations/google/connectGoogle';
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
     const result = await completeGoogleConnection(viewer, { code, redirectUri });
     if (!result.ok) return finish( { integration_error: result.error, company: state.companyId });
     const s = result.summary;
+    if (s.admanager.granted) after(() => probeAdManager(viewer.organizationId, state.companyId));
     return finish( {
       company: state.companyId,
       integration_notice: `Google (${s.accountEmail}):${s.googleAds?.granted ? " Ads authorized; choose an Ads account in company Connections. " : " "} Analytics connected for ${s.analytics.connected.length}, Search Console for ${s.searchConsole.connected.length}, AdSense for ${s.adsense.connected.length} companies, Ad Manager for ${s.admanager.connected.length} companies.${s.admanager.error ? ' Ad Manager: ' + s.admanager.error : ''}${s.adsense.error ? ' AdSense: ' + s.adsense.error : ''}`,
@@ -38,3 +40,5 @@ export async function GET(request: NextRequest) {
     return finish( { integration_error: 'Connecting Google failed. Please try again.', company: state.companyId });
   }
 }
+
+export const maxDuration = 300;

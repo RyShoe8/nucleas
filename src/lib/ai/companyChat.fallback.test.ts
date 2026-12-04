@@ -308,7 +308,7 @@ beforeEach(() => {
     const p = Promise.resolve(null);
     return Object.assign(p, { session: () => Promise.resolve(null) });
   });
-  mocks.updateLock.mockResolvedValue({});
+  mocks.updateLock.mockResolvedValue({ matchedCount: 1 });
   mocks.deleteLock.mockImplementation(() => Promise.resolve({}));
   mocks.createRun.mockResolvedValue([{ _id: runId }]);
   mocks.updateRun.mockResolvedValue({});

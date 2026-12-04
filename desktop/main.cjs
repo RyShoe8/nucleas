@@ -33,6 +33,7 @@ let desktopAuth, authRefreshTimer;
 let starting = app.isPackaged, startupWindow;
 let update = { phase: 'idle', text: 'Checking for updates…' };
 const windows = new Map();
+let lastAskKey;
 let saved = {};
 let devicePermissions;
 const settingsPath = () => path.join(app.getPath('userData'), 'windows.json');
@@ -133,7 +134,11 @@ function configureTaskbar() {
     },
     openNotification: id => attention?.open(id),
     toggleWake: () => wakeWord?.toggle(), wakeState: () => wakeWord?.snapshot() ?? { enabled: false, armed: false },
-    windows, openOffice: showLauncher, openAsk: () => openModule({ moduleId: 'assistant' }), submit: submitTaskbarQuestion,
+    windows, openOffice: showLauncher, openAsk: () => {
+      const key = lastAskKey && windows.has(lastAskKey) ? lastAskKey : [...windows.keys()].reverse().find(key => key.startsWith('assistant:') && key !== VOICE_KEY);
+      if (key && restoreWindow(windows, key)) return;
+      return openModule({ moduleId: 'assistant' });
+    }, submit: submitTaskbarQuestion,
     attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: anchor => attention?.show(false, anchor),
     recording: () => captureWindows.size > 0,
     openTool: tool => { const capture = [...captureWindows].find(w => !w.isDestroyed()); if (tool === 'recording' && capture) { capture.restore(); capture.show(); capture.focus(); return; } return openModule({ moduleId: 'tools', payload: { tool } }); },
@@ -245,6 +250,7 @@ function openModule(raw, { background = false } = {}) {
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#203b3b', symbolColor: '#b8ccc4', height: 47 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), partition: 'persist:nucleas', sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
   windows.set(value.key, win);
+  if (value.moduleId === 'assistant' && value.key !== VOICE_KEY) win.on('focus', () => { lastAskKey = value.key; });
   targets.set(win, target.href);
   if (!isOffice) {
     // App windows (Company, Work, Ask…) float above every program until closed or minimized.

@@ -16,12 +16,14 @@ const window = (title, minimized = false, destroyed = false) => ({
 });
 test('only minimized Nucleas app windows appear, retaining each company context', () => {
   const windows = new Map([
-    ['office:{}', window('Office', true)], ['assistant:{}', window('Ask', false)],
+    ['office:{}', window('Office', true)], ['assistant:{}', window('Ask', true)],
+    ['assistant:{"askId":"repair"}', window('Ask repair', true)],
+    ['attention:main', window('Needs You', true)], ['tools:{}', window('Tools', true)],
     ['company:{"id":"one"}', window('Frugal Gambler', true)], ['company:{"id":"two"}', window('PlayBound', true)],
     ['closed:{}', window('Old', true, true)],
     ['comms:{}', window('Comms', true)],
   ]);
-  assert.deepEqual(minimizedWindows(windows).map(w => w.title), ['Office', 'Frugal Gambler', 'PlayBound']);
+  assert.deepEqual(minimizedWindows(windows).map(w => w.title), ['Frugal Gambler', 'PlayBound']);
   assert.equal(restoreWindow(windows, 'comms:{}'), true);
   assert.equal(windows.get('comms:{}').focused, true);
   assert.equal(restoreWindow(windows, 'company:{"id":"two"}'), true);

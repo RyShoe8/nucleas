@@ -92,7 +92,7 @@ export function mergeEvidence(into: AnswerEvidence, from: Partial<AnswerEvidence
 export function linksInText(text: string): { url: string; title?: string }[] {
   const found: { url: string; title?: string }[] = [];
   for (const match of text.matchAll(/\[([^\]\n]{1,200})\]\((https:\/\/[^\s)]+)\)/g)) found.push({ url: match[2]!, title: match[1] });
-  for (const match of text.replace(/\[[^\]\n]{1,200}\]\(https:\/\/[^\s)]+\)/g, ' ').matchAll(/https:\/\/[^\s<>()[\]"']+/g)) found.push({ url: match[0].replace(/[.,;:!?]+$/, '') });
+  for (const match of text.replace(/\[[^\]\n]{1,200}\]\(https:\/\/[^\s)]+\)/g, ' ').matchAll(/https:\/\/[^\s<>()[\]"'`]+/g)) found.push({ url: match[0].replace(/[.,;:!?]+$/, '') });
   return found;
 }
 

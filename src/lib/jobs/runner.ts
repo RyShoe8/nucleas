@@ -1,4 +1,6 @@
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
+import { enqueueResearchRun } from '@/lib/redis/jobQueue';
+import { signalChange } from '@/lib/redis/changes';
 import { withWorkBudget, WorkBudgetUnavailable } from '@/lib/work/budgets';
 import { agreementRequirements, workAgreementSchema } from '@/lib/work/agreements';
 import { CONTENT_STANDARD, coverageBrief, defaultCoverage, evaluateQuality, inDepthWork, qualityReviewPrompt, sourcePassages, type ContentQuality, type CoverageItem } from '@/lib/ai/research/contentQuality';
@@ -418,20 +420,21 @@ async function earlierRecords(jobId: Types.ObjectId, excludeRun: Types.ObjectId)
 
 /** Executes a run that is in 'running'. Safe to call once per run; the caller claimed it. */
 /** One run: every paid call it makes counts toward the cap on a single piece of work. */
-export async function executeJobRun(...args: Parameters<typeof executeJobRunUncapped>): ReturnType<typeof executeJobRunUncapped> {
-  if (!Types.ObjectId.isValid(args[0])) return;
-  const run = await JobRun.findById(args[0]).select('jobId status dryRun').lean();
+export async function executeJobRun(runId: string, options: { queueWorker?: boolean } = {}): ReturnType<typeof executeJobRunUncapped> {
+  if (!Types.ObjectId.isValid(runId)) return;
+  if (!options.queueWorker && await enqueueResearchRun(runId)) return;
+  const run = await JobRun.findById(runId).select('jobId status dryRun organizationId').lean();
   if (!run || run.status !== 'running') return;
-  try { return await withWorkBudget(String(run.jobId), 'run', () => executeJobRunUncapped(...args)); }
+  try { return await withWorkBudget(String(run.jobId), 'run', () => executeJobRunUncapped(runId)); }
   catch (error) {
     if (!(error instanceof WorkBudgetUnavailable)) throw error;
     if (error.retryLater) return;
-    const claim = await claimJobRunExecution(args[0]);
+    const claim = await claimJobRunExecution(runId);
     if (claim) {
       await JobRun.updateOne({ _id: run._id, leaseOwner: claim.owner }, { $set: { status: 'failed', error: error.message, finishedAt: new Date() }, $unset: { leaseExpiresAt: 1 } });
       if (run.dryRun) await Job.updateOne({ _id: run.jobId, status: 'testing' }, { $set: { status: 'proposed' } });
     }
-  }
+  } finally { await signalChange(String(run.organizationId)); }
 }
 
 async function executeJobRunUncapped(runId: string): Promise<void> {

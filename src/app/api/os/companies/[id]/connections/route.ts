@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { probeAdManager } from '@/lib/integrations/google/probeAdManager';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { addConnection, listAddableProviders } from '@/lib/integrations/connections';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { Types } from 'mongoose';
@@ -49,6 +50,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     sites.length ? { $set: { sites } } : { $unset: { sites: '' } },
   );
   if (!updated.matchedCount) return NextResponse.json({ error: 'That account is not connected to this company.' }, { status: 404 });
-  if (updated.modifiedCount) await refetchSiteHistory(viewer.organizationId, id);
+  if (updated.modifiedCount) {
+    await refetchSiteHistory(viewer.organizationId, id);
+    if (body.provider === 'admanager') {
+      await IntegrationConnection.updateOne({ organizationId: viewer.organizationId, companyId: id, provider: 'admanager' }, { $unset: { gamDemand: '' }, $inc: { revision: 1 } });
+      after(() => probeAdManager(viewer.organizationId, id));
+    }
+  }
   return NextResponse.json({ ok: true, sites });
 }
+
+export const maxDuration = 300;

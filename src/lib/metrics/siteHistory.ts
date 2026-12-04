@@ -9,6 +9,6 @@ import { MetricSyncState } from '@/lib/models/Metric';
 export async function refetchSiteHistory(organizationId: Types.ObjectId | string, companyId: Types.ObjectId | string): Promise<void> {
   await MetricSyncState.updateOne(
     { organizationId: new Types.ObjectId(String(organizationId)), companyId: new Types.ObjectId(String(companyId)) },
-    { $unset: { backfilledCapabilities: '' } },
+    { $unset: { backfilledCapabilities: '', lastRunAt: '' } },
   );
 }

@@ -1,4 +1,5 @@
 import { retryDatabaseRead } from '@/lib/db/retryRead';
+import { signalChange } from '@/lib/redis/changes';
 import { randomUUID } from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
@@ -199,6 +200,7 @@ async function performAction(request: NextRequest, { params }: Context) {
   }
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   const runId = result.runId ?? result.dryRunId;
+  await signalChange(String(viewer.organizationId));
   if (runId) after(() => executeJobRun(runId));
   return NextResponse.json({ job: result.job, ...(runId ? { runId } : {}) });
 }

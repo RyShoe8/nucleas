@@ -54,6 +54,7 @@ export interface MetricView {
   currency?: string;
 
   warning?: string;
+  note?: string;
 
   key: string;
 
@@ -150,8 +151,13 @@ function buildView(metric: MetricDefinition, rows: { date: string; value: number
 /** Revenue from every source (payments + ads), added when at least one part exists. */
 
 export function withTotalRevenue(views: MetricView[]): MetricView[] {
+  // Direct AdSense may overlap GAM AdSense. Keep both source reports, but never add them
+  // to a headline total unless their scope has been proven disjoint.
+  if (views.some(v => v.key === 'ad_revenue') && views.some(v => v.key === 'gam_adsense_revenue')) {
+    return views.map(v => v.key === 'gam_adsense_revenue' ? { ...v, note: 'Also reported through a direct AdSense connection. Combined revenue is withheld to avoid double-counting overlapping earnings.' } : v);
+  }
 
-  const parts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue');
+  const parts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'gam_adsense_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue');
 
   if (parts.length === 0) return views;
 
@@ -227,7 +233,7 @@ export function whatChanged(views: MetricView[]): string[] {
 
   // With a single revenue source the total equals that source; report it once.
 
-  const revenueParts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue').length;
+  const revenueParts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'gam_adsense_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue').length;
 
   for (const v of views) {
 

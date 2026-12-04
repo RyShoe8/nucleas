@@ -1,4 +1,5 @@
 import 'server-only';
+import { RESEARCH_CONCURRENCY } from '@/lib/ai/control/resourceLimits';
 import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
@@ -80,19 +81,19 @@ export function startJobRunHeartbeat(runId: Types.ObjectId, owner: string): Retu
 const QUEUE_LEASE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * One research job runs at a time, because they share the free model and each can take many minutes. A later run gives up
+ * Up to three research jobs run at a time, because they share the free model and each can take many minutes. A later run gives up
  * its claim and waits, using no server time. Its lease is long, so the stuck-run sweep leaves it alone for a day.
  * Returns true when this run was queued and should stop for now.
  */
 export async function queueIfBusy(runId: Types.ObjectId, now = new Date()): Promise<boolean> {
   const me = await JobRun.findOneAndUpdate({ _id: runId }, { $set: { queueSlot: true } }, { new: true }).select('queuedAt').lean<{ queuedAt?: Date }>();
-  const first = await JobRun.findOne({ status: 'running', queueSlot: true, leaseExpiresAt: { $gt: now }, executionStartedAt: { $exists: true } })
-    .sort({ executionStartedAt: 1, _id: 1 }).select('_id jobId').lean<{ _id: Types.ObjectId; jobId: Types.ObjectId }>();
-  if (!first || first._id.equals(runId)) {
+  const active = await JobRun.find({ status: 'running', queueSlot: true, leaseExpiresAt: { $gt: now }, executionStartedAt: { $exists: true } })
+    .sort({ executionStartedAt: 1, _id: 1 }).limit(RESEARCH_CONCURRENCY).select('_id jobId').lean<{ _id: Types.ObjectId; jobId: Types.ObjectId }[]>();
+  if (active.length < RESEARCH_CONCURRENCY || active.some(run => run._id.equals(runId))) {
     await JobRun.updateOne({ _id: runId }, { $unset: { queuedAt: '' } });
     return false;
   }
-  const ahead = await Job.findById(first.jobId).select('design.title').lean<{ design?: { title?: string } }>();
+  const ahead = await Job.findById(active[0].jobId).select('design.title').lean<{ design?: { title?: string } }>();
   const label = `Queued: starts when ${ahead?.design?.title ?? 'the job ahead of it'} finishes`;
   await JobRun.updateOne({ _id: runId }, {
     $set: { queuedAt: me?.queuedAt ?? now, leaseExpiresAt: new Date(now.getTime() + QUEUE_LEASE_MS), progressState: { stage: 'preparing', label: label.slice(0, 300), percent: 0, updatedAt: now } },

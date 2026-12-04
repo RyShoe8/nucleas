@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { probeAdManager } from '@/lib/integrations/google/probeAdManager';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { listPinOptions, pinResource } from '@/lib/integrations/resourcePicker';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 
@@ -25,5 +26,8 @@ export async function PUT(request: NextRequest, { params }: Params) {
   }
   const result = await pinResource(viewer, id, provider, { secretId: body.secretId, externalId: body.externalId, move: body.move === true });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  if (provider === 'admanager') after(() => probeAdManager(viewer.organizationId, id));
   return NextResponse.json({ label: result.label });
 }
+
+export const maxDuration = 300;

@@ -25,6 +25,7 @@ const buildSchema = new Schema(
     assignedMemberId: Schema.Types.ObjectId,
     workAgreement: Schema.Types.Mixed,
     sourceTurnId: { type: Schema.Types.ObjectId, index: true },
+    repairKey: { type: String, maxlength: 200 },
     teamRole: { type: String, enum: ['design', 'engineering'] },
     teamAdvice: { at: { type: Date }, items: { type: [new Schema({ member: String, question: { type: String, maxlength: 400 }, advice: { type: String, maxlength: 2000 }, model: String, research: { type: String, maxlength: 3000 }, researchModel: String, sources: { type: [String], default: undefined } }, { _id: false })], default: undefined } },
     companyId: { type: Schema.Types.ObjectId, ref: 'Client', required: true },
@@ -77,6 +78,7 @@ const buildSchema = new Schema(
   { timestamps: true }
 );
 buildSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });
+buildSchema.index({ organizationId: 1, companyId: 1, repairKey: 1 }, { unique: true, partialFilterExpression: { repairKey: { $type: 'string' } } });
 buildSchema.index({ organizationId: 1, companyId: 1, createdAt: -1 });
 
 export type BuildRequestDoc = InferSchemaType<typeof buildSchema>;

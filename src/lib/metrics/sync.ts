@@ -1,3 +1,4 @@
+import { gamChannel, observedGamDemand, type GamDemand } from './gamDemand';
 import { randomUUID } from 'crypto';
 import { Types } from 'mongoose';
 import Client from '@/lib/models/Client';
@@ -101,6 +102,15 @@ export async function syncCompanyMetrics(
       continue;
     }
     const inv = res.invocation;
+    const channel = gamChannel(cap.capabilityId);
+    if (channel) {
+      const connection = await IntegrationConnection.findOne({ organizationId, companyId, provider: 'admanager' }).select('gamDemand sites').lean();
+      const previous = (connection?.gamDemand as GamDemand | undefined)?.[channel];
+      const detection = inv.status === 'succeeded' && inv.output != null
+        ? observedGamDemand(inv.output, now, previous)
+        : { ...previous, status: 'unavailable', sites: connection?.sites ?? [], checkedAt: now.toISOString(), error: inv.error ?? 'Report not ready; no zero values inferred.' };
+      await IntegrationConnection.updateOne({ organizationId, companyId, provider: 'admanager' }, { $set: { ['gamDemand.' + channel]: detection } });
+    }
     result.results.push({ capabilityId: cap.capabilityId, title, status: inv.status, error: inv.error });
     if (inv.status !== 'succeeded' || inv.output == null) continue;
 
@@ -116,7 +126,8 @@ export async function syncCompanyMetrics(
       if (metric.kind === 'daily' && dates.length) {
         // Days without activity are written as 0 so a revised day never keeps a stale value.
         const byDate = new Map(points.map((p) => [p.date, p]));
-        points = dates.map((date) => byDate.get(date) ?? { date, value: 0 });
+        const currency = (inv.output as { currency?: string }).currency;
+        points = dates.map((date) => byDate.get(date) ?? { date, value: 0, ...(metric.unit === 'money' && currency ? { breakdown: { [currency]: 0 } } : {}) });
       }
       for (const p of points) {
         ops.push({
@@ -149,12 +160,15 @@ export async function syncCompanyMetrics(
           continue;
         }
         // Only the websites this source actually reports: a site it does not cover has no data, not zeros.
-        for (const site of new Set(points.map((p) => siteKey(p.site)))) {
+        const reportedSites = cap.provider === 'admanager' && Array.isArray((inv.output as { domains?: unknown }).domains)
+          ? (inv.output as { domains: string[] }).domains.filter(s => ownSites.has(siteKey(s))) : [];
+        for (const site of new Set([...points.map((p) => siteKey(p.site)), ...reportedSites.map(siteKey)])) {
           const mine = new Map(points.filter((p) => siteKey(p.site) === site).map((p) => [p.date, p]));
           // Like the totals: a day with no activity is 0, so a revised day never keeps a stale value.
           const daysToWrite = metric.kind === 'daily' && dates.length ? dates : [...mine.keys()];
           for (const date of daysToWrite) {
-            const p: { value: number; breakdown?: Record<string, number> } = mine.get(date) ?? { value: 0 };
+            const currency = (inv.output as { currency?: string }).currency;
+            const p: { value: number; breakdown?: Record<string, number> } = mine.get(date) ?? { value: 0, ...(metric.unit === 'money' && currency ? { breakdown: { [currency]: 0 } } : {}) };
             siteOps.push({
               updateOne: {
                 filter: { companyId, site, metricKey: metric.key, date },
@@ -211,6 +225,10 @@ export async function runCompanySync(
 
   try {
     const done = new Set(claimed.backfilledCapabilities ?? []);
+    const gam = await IntegrationConnection.findOne({ organizationId: company.organizationId, companyId: company._id, provider: 'admanager', status: 'connected' }).select('gamDemand').lean();
+    for (const [channel, capability] of [['adx', 'ads.adx.revenue.read'], ['adsense', 'ads.gam.adsense.revenue.read']] as const) {
+      if (gam && !(gam.gamDemand as GamDemand | undefined)?.[channel]) done.delete(capability);
+    }
     const result = await syncCompanyMetrics(company.organizationId, company._id, {
       days: (id) => (done.has(id) ? REFRESH_DAYS : BACKFILL_DAYS),
       now,

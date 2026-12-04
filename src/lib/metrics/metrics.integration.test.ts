@@ -294,3 +294,52 @@ describe('per-website numbers', () => {
     expect(await MetricSnapshot.countDocuments({ companyId, metricKey: 'sessions' })).toBe(90);
   });
 });
+
+it('syncs GAM AdSense daily for selected websites, detects channels independently and never fills an unselected site', async () => {
+ await Client.updateOne({_id:companyId},{$set:{domain:'boardingschoolreview.com',websites:['privateschoolreview.com','unselected.example']}});
+ await connect('admanager','google','refresh');
+ await IntegrationConnection.updateOne({companyId,provider:'admanager'},{$set:{sites:['boardingschoolreview.com','privateschoolreview.com']}});
+ await ExternalResource.create({organizationId:orgId,companyId,provider:'admanager',resourceType:'network',externalId:'networks/1@'+companyId,canonicalType:'Company',canonicalId:companyId});
+ const definitions=new Map<string,{metrics:string[]}>();
+ let sequence=0;
+ const base=fakeProviders();
+ const fetcher=vi.fn(async (url:string,init?:RequestInit)=>{
+   if(!url.includes('admanager.googleapis.com'))return base(url,init);
+   if(url.endsWith('/networks/1'))return json({currencyCode:'USD',timeZone:'America/New_York'});
+   if(url.endsWith('/reports')){
+     const report=JSON.parse(String(init?.body)).reportDefinition;
+     if(!['ADSENSE_REVENUE','AD_EXCHANGE_REVENUE'].includes(report.metrics[0]))return new Response('{}',{status:400});
+     const id=String(++sequence);definitions.set(id,report);return json({name:'networks/1/reports/'+id});
+   }
+   if(url.endsWith(':run'))return json({name:'networks/1/operations/'+url.split('/reports/')[1].replace(':run','')});
+   if(url.includes('/operations/'))return json({done:true,response:{reportResult:'networks/1/reports/'+url.split('/operations/')[1]+'/results/1'}});
+   if(url.includes('fetchRows')){
+     const report=definitions.get(url.split('/reports/')[1].split('/')[0])!;
+     return json({rows:report.metrics[0]==='ADSENSE_REVENUE'?['boardingschoolreview.com','privateschoolreview.com'].map((site,i)=>({
+       dimensionValues:[{stringValue:'2026-09-27'},{stringValue:site}],
+       metricValueGroups:[{primaryValues:[{intValue:String((i+1)*1230000)},{intValue:'120'},{intValue:'3'}]}],
+     })):[]});
+   }
+   return new Response('{}',{status:400});
+ });
+ const result=await syncCompanyMetrics(orgId,companyId,{days:3,now:NOW,fetchImpl:fetcher});
+ expect(result.results.find(r=>r.capabilityId==='ads.gam.adsense.revenue.read')?.status).toBe('succeeded');
+ const row=await MetricSnapshot.findOne({companyId,metricKey:'gam_adsense_revenue',date:'2026-09-27'}).lean();
+ expect(row).toMatchObject({value:369,breakdown:{usd:369}});
+ expect(await MetricSiteSnapshot.findOne({companyId,site:'privateschoolreview.com',metricKey:'gam_adsense_revenue',date:'2026-09-27'}).lean()).toMatchObject({value:246});
+ expect(await MetricSiteSnapshot.countDocuments({companyId,site:'unselected.example',metricKey:'gam_adsense_revenue'})).toBe(0);
+ expect(await MetricSiteSnapshot.findOne({companyId,site:'privateschoolreview.com',metricKey:'adx_revenue',date:'2026-09-27'}).lean()).toMatchObject({value:0,breakdown:{usd:0}});
+ const connection=await IntegrationConnection.findOne({companyId,provider:'admanager'}).lean();
+ expect(connection?.gamDemand).toMatchObject({adsense:{status:'observed',observedSites:['boardingschoolreview.com','privateschoolreview.com']},adx:{status:'no_activity'}});
+ const report=await getCompanyMetrics(admin,String(companyId),{periodDays:7,now:NOW,site:'privateschoolreview.com'});
+ expect(report?.metrics.find(m=>m.key==='gam_adsense_revenue')).toMatchObject({current:246,currency:'USD'});
+});
+it('does not sum overlapping direct and GAM AdSense sources into a misleading revenue total', async () => {
+ const {withTotalRevenue}=await import('./query');
+ const mk=(key:string):MetricView=>({key,label:key,unit:'money',kind:'daily',currency:'USD',series:[],current:100,previous:null,change:null,lastDay:null});
+ expect(withTotalRevenue([mk('gam_adsense_revenue'),mk('adx_revenue')])[0]).toMatchObject({key:'revenue_total',current:200});
+ const overlapping=withTotalRevenue([mk('ad_revenue'),mk('gam_adsense_revenue'),mk('adx_revenue')]);
+ expect(overlapping.some(m=>m.key==='revenue_total')).toBe(false);
+ expect(overlapping.find(m=>m.key==='gam_adsense_revenue')?.note).toContain('double-counting');
+ expect(overlapping.find(m=>m.key==='gam_adsense_revenue')?.warning).toBeUndefined();
+});

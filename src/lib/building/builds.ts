@@ -201,7 +201,7 @@ export type ProposeResult =
   | { ok: true; build: BuildView; costMicros: number }
   | { ok: false; reason: 'no_repository' | 'no_plan'; message: string; costMicros: number };
 
-type ProposeInput = { sourceTurnId?: string; workAgreement?: import('@/lib/work/agreements').WorkAgreement; assignedMemberId?: string; companyId: string; request: string; level: CostLevel; teamRole?: 'design' | 'engineering'; signal?: AbortSignal; onProgress?: (text: string) => void };
+type ProposeInput = { repairKey?: string; sourceTurnId?: string; workAgreement?: import('@/lib/work/agreements').WorkAgreement; assignedMemberId?: string; companyId: string; request: string; level: CostLevel; teamRole?: 'design' | 'engineering'; signal?: AbortSignal; onProgress?: (text: string) => void };
 
 /** Runs work after the response is sent (Next's after); outside a request (scripts, tests) it simply starts it. */
 function inBackground(task: () => Promise<void>): void {
@@ -223,8 +223,18 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
   if (!target) {
     return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in its Integrations window (Code repository), then ask again.' };
   }
+  const repairScope = input.repairKey ? { organizationId: viewer.organizationId, companyId: new Types.ObjectId(input.companyId), repairKey: input.repairKey } : null;
+  const existingRepair = async () => {
+    const existing = repairScope ? await BuildRequest.findOne(repairScope).lean<BuildDoc>() : null;
+    if (!existing) return null;
+    const company = await getCompanyProfile(viewer, input.companyId);
+    return { ok: true as const, costMicros: 0, build: toView(existing, company?.name ?? 'Company', isCompanyManager(viewer)) };
+  };
+  const existing = await existingRepair();
+  if (existing) return existing;
   const firstLine = input.request.split('\n').map((l) => l.trim()).find(Boolean) ?? 'Code change';
   const doc = await BuildRequest.create({
+    repairKey: input.repairKey,
     organizationId: viewer.organizationId,
     companyId: new Types.ObjectId(input.companyId),
     projectId: target.projectId,
@@ -240,7 +250,15 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
     repository: { owner: target.repository.owner, repo: target.repository.repo, defaultBranch: target.repository.defaultBranch },
     level: input.level,
     events: [event(viewer, 'planning')],
+  }).catch(async error => {
+    if (repairScope && (error as { code?: number }).code === 11000) return null;
+    throw error;
   });
+  if (!doc) {
+    const raced = await existingRepair();
+    if (raced) return raced;
+    throw Error('Repair plan was created concurrently but could not be loaded.');
+  }
   const id = doc._id as Types.ObjectId;
   inBackground(() => withItemCap('code change plan', async () => {
     const outcome = await draftPlan(viewer, input, target, Date.now(), BACKGROUND_PLAN_BUDGET_MS).catch((error: unknown) => ({ ok: false as const, costMicros: 0, message: error instanceof Error ? error.message : 'Planning failed.' }));
@@ -274,6 +292,7 @@ async function proposeCodeChangeUncapped(viewer: CompanyViewer, input: ProposeIn
   const drafted = await draftPlan(viewer, input, target, null, 600_000);
   if (!drafted.ok) return { ok: false, reason: 'no_plan', costMicros: drafted.costMicros, message: drafted.message };
   const doc = await BuildRequest.create({
+    repairKey: input.repairKey,
     organizationId: viewer.organizationId,
     companyId: new Types.ObjectId(input.companyId),
     projectId: target.projectId,

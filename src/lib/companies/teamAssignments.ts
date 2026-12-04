@@ -1,4 +1,5 @@
 import 'server-only';
+import { reviewerIds } from '@/lib/companies/reviewers';
 import { Types } from 'mongoose';
 import { CompanyTeam } from '@/lib/models/CompanyTeam';
 import { Job } from '@/lib/models/Job';
@@ -24,7 +25,7 @@ export async function ensureEmployeeIdentity(organizationId:Types.ObjectId,compa
   throw new Error('Could not allocate an employee identity. Try again.');
 }
 
-export interface TeamAssignment { id?: string; additional?: boolean; companyId: string; role: TeamRole; active: boolean; displayName: string; specialty: string; reviewerEmployeeId: string | null; remit: string; lessons: string }
+export interface TeamAssignment { id?: string; additional?: boolean; companyId: string; role: TeamRole; active: boolean; displayName: string; specialty: string; reviewerEmployeeId: string | null; reviewerEmployeeIds: string[]; remit: string; lessons: string }
 export async function companyAssignments(organizationId: Types.ObjectId, companyIds: string[]): Promise<TeamAssignment[]> {
   if (!companyIds.length) return [];
   const scope = { organizationId, companyId: { $in: companyIds.map(id => new Types.ObjectId(id)) } };
@@ -38,7 +39,7 @@ export async function companyAssignments(organizationId: Types.ObjectId, company
     const hasWork = jobs.some(j => String(j.companyId) === companyId && teamRoleFor(j) === role && (!j.assignedMemberId || String(j.assignedMemberId) === String(saved?._id)))
       || builds.some(b => String(b.companyId) === companyId && (b.teamRole ?? 'engineering') === role && (!b.assignedMemberId || String(b.assignedMemberId) === String(saved?._id)));
     return { id: saved?._id ? String(saved._id) : undefined, additional: false, companyId, role, active: TEAM[role].active && (hasWork || saved?.active === true), displayName: saved?.displayName && saved.displayName!==TEAM[role].name ? saved.displayName : saved?.identityName || TEAM[role].name,
-      specialty: saved?.specialty ?? '', reviewerEmployeeId: saved?.reviewerEmployeeId ? String(saved.reviewerEmployeeId) : null,
+      specialty: saved?.specialty ?? '', reviewerEmployeeIds: reviewerIds(saved), reviewerEmployeeId: saved?.reviewerEmployeeId ? String(saved.reviewerEmployeeId) : null,
       remit: saved?.remit ?? TEAM[role].remit, lessons: saved?.lessons ?? '' };
   }));
   for(const member of result)if(member.active){
@@ -48,7 +49,7 @@ export async function companyAssignments(organizationId: Types.ObjectId, company
     if(saved?.active!==true)await CompanyTeam.updateOne({organizationId,companyId:member.companyId,role:member.role},{$set:{active:true}});
   }
   return [...result, ...profiles.flatMap(p => (p.specialists ?? []).map(s => ({ id: String(s._id), additional: true, companyId: String(p.companyId), role: p.role,
-    active: TEAM[p.role].active && s.active, displayName: s.displayName, specialty: s.specialty ?? '', reviewerEmployeeId: s.reviewerEmployeeId ? String(s.reviewerEmployeeId) : null, remit: s.remit, lessons: s.lessons ?? '' })))];
+    active: TEAM[p.role].active && s.active, displayName: s.displayName, specialty: s.specialty ?? '', reviewerEmployeeIds: reviewerIds(s), reviewerEmployeeId: s.reviewerEmployeeId ? String(s.reviewerEmployeeId) : null, remit: s.remit, lessons: s.lessons ?? '' })))];
 }
 
 /** An assignment does not grant access to another company's data. */

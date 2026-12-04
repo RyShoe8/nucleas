@@ -1,6 +1,9 @@
 /** A conservative review trigger, never a proof that a factual claim is correct. */
 export function numericTokens(text: string): string[] {
-  const clean = text.replace(/https?:\/\/\S+/g, '').replace(/^\s*\d+[.)]\s+/gm, '');
+  const clean = text.replace(/https?:\/\/\S+/g, '')
+    .replace(/\b[a-f\d]{24}\b/gi, '')
+    .replace(/\b[a-z][a-z_-]*-\d[\w./-]*/gi, '')
+    .replace(/^\s*\d+[.)](?:\s+|$)/gm, '');
   return [...new Set([...clean.matchAll(/(?:(?:[$€£]|USD|EUR|GBP)\s*)?-?\d[\d,]*(?:\.\d+)?(?:\s*(?:%|percent|USD|EUR|GBP|hours?|days?|months?|years?|impressions?|customers?|users?))?/gi)]
     .map(m => m[0].replace(/,/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
       .replace(/^usd\s*|\s*usd$/g, '$').replace(/^eur\s*|\s*eur$/g, '€').replace(/^gbp\s*|\s*gbp$/g, '£')

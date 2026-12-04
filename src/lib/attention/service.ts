@@ -1,4 +1,5 @@
 import { hasReviewableVoice } from '@/lib/brandVoice/readiness';
+import { reviewerIds } from '@/lib/companies/reviewers';
 import { AttentionSnooze } from '@/lib/models/AttentionSnooze';
 import { lowBalanceAttention, exhaustedCreditAttention } from '@/lib/ai/billing/accounts';
 import { jobAttentionStates } from './jobDismissal';
@@ -28,7 +29,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   const byCompany = new Map(companies.map(c => [c.id, c]));
   const scope = { organizationId: viewer.organizationId, companyId: { $in: companies.map(c => new Types.ObjectId(c.id)) } };
   const [members, people, jobs, builds, other, voices, plans, approvals] = await Promise.all([
-    CompanyTeam.find(scope).select('companyId role displayName identityName reviewerEmployeeId specialists').lean(),
+    CompanyTeam.find(scope).select('companyId role displayName identityName reviewerEmployeeId reviewerEmployeeIds specialists').lean(),
     Employee.find({ organizationId: String(viewer.organizationId), userId: { $type: 'objectId' } }).select('userId').lean(),
     Job.find({ ...scope, status: { $nin: ['archived', 'rejected'] } }).select('companyId teamRole assignedMemberId design.title design.skill design.category request status updatedAt error lastRunAt publishing.notifyUserIds').lean(),
     BuildRequest.find({ ...scope, status: { $in: ['proposed', 'ready', 'failed'] } }).select('companyId teamRole assignedMemberId title status updatedAt error').lean(),
@@ -44,10 +45,11 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const primary = members.find(m => String(m.companyId) === companyId && m.role === role);
     const specialist = extra.assignedMemberId ? primary?.specialists?.find(m => String(m._id) === extra.assignedMemberId) : undefined;
     const member = specialist ? { ...specialist, identityName: '' } : primary;
-    const recipient = member?.reviewerEmployeeId ? userByEmployee.get(String(member.reviewerEmployeeId)) : String(viewer.organizationId);
+    const recipients = reviewerIds(member).map(id => userByEmployee.get(id)).filter(Boolean);
+    if (!recipients.length) recipients.push(String(viewer.organizationId));
     // Existing job notify lists add recipients; they never replace the assigned reviewer or grant company access.
     const explicitlyNotified = Array.isArray(notifyUserIds) && notifyUserIds.includes(viewer.userId);
-    if ((recipient ?? String(viewer.organizationId)) !== viewer.userId && !explicitlyNotified) return;
+    if (!recipients.includes(viewer.userId) && !explicitlyNotified) return;
     const payload = { companyId, companyName: company.name, role, ...extra };
     items.push({ id, companyId, companyName: company.name, employeeName: member?.displayName || member?.identityName || TEAM[role].name,
       title: title.slice(0, 180), detail: detail.slice(0, 500), since: new Date(since).toISOString(), moduleId, payload, href: attentionLink(moduleId, payload) });

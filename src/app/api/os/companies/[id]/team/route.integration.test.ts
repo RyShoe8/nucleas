@@ -13,7 +13,7 @@ import { Job } from '@/lib/models/Job';
 import { WorkResponsibility } from '@/lib/models/WorkResponsibility';
 let db: MongoMemoryServer;
 const body = { action: 'staff', role: 'marketing', active: true, displayName: 'Finn', specialty: 'Search', reviewerEmployeeId: null, remit: 'Write complete and accurate reviews.', lessons: 'Use primary evidence.' };
-const post = (input = body) => POST(new NextRequest('https://nucleas.test/api/os/companies/' + state.companyId + '/team', { method: 'POST', body: JSON.stringify(input) }), { params: Promise.resolve({ id: state.companyId }) });
+const post = (input: Record<string, unknown> = body) => POST(new NextRequest('https://nucleas.test/api/os/companies/' + state.companyId + '/team', { method: 'POST', body: JSON.stringify(input) }), { params: Promise.resolve({ id: state.companyId }) });
 beforeAll(async () => { db = await MongoMemoryServer.create(); await mongoose.connect(db.getUri('team_profile')); await CompanyTeam.syncIndexes(); });
 afterAll(async () => { await mongoose.disconnect(); await db.stop(); });
 beforeEach(async () => { state.role = 'Administrator'; await Promise.all([CompanyTeam.deleteMany({}), Job.deleteMany({}), WorkResponsibility.deleteMany({})]); });
@@ -52,4 +52,19 @@ it('assigns and renames Content independently of the company Marketing employee'
     expect((await post({ ...body, role: 'content', displayName: 'Sam' })).status).toBe(200);
     expect(await CompanyTeam.findOne({ companyId: state.companyId, role: 'content' }).lean()).toMatchObject({ displayName: 'Sam', active: true });
     expect(await CompanyTeam.findOne({ companyId: state.companyId, role: 'marketing' }).lean()).toMatchObject({ displayName: 'Finn', active: true });
+});
+
+it('saves multiple reviewers, deduplicates them and rejects inaccessible people', async () => {
+ const { default: Employee } = await import('@/lib/models/Employee');
+ const a = await Employee.create({name:'Reviewer A',organizationId:state.organizationId,userId:new Types.ObjectId(),role:'Manager'});
+ const b = await Employee.create({name:'Reviewer B',organizationId:state.organizationId,userId:new Types.ObjectId(),role:'Manager'});
+ const outsider = await Employee.create({name:'Outsider',organizationId:'9'.repeat(24),userId:new Types.ObjectId(),role:'Manager'});
+ const ids = [String(a._id),String(b._id)];
+ expect((await post({...body,reviewerEmployeeIds:[...ids,ids[0]]})).status).toBe(200);
+ expect((await CompanyTeam.findOne({companyId:state.companyId}).lean())?.reviewerEmployeeIds?.map(String)).toEqual(ids);
+ expect((await post({...body,reviewerEmployeeIds:[String(outsider._id)]})).status).toBe(400);
+ expect((await post({...body,action:'specialist',displayName:'Editor',reviewerEmployeeIds:ids})).status).toBe(200);
+ expect((await CompanyTeam.findOne({companyId:state.companyId}).lean())?.specialists?.[0].reviewerEmployeeIds?.map(String)).toEqual(ids);
+ expect((await post({...body,reviewerEmployeeIds:[]})).status).toBe(200);
+ expect((await CompanyTeam.findOne({companyId:state.companyId}).lean())?.reviewerEmployeeIds).toEqual([]);
 });

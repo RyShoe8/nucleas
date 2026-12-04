@@ -1,50 +1,44 @@
 import 'server-only';
 import type { ClientSession, Types } from 'mongoose';
 import { GatewayError } from '@nucleas/ai-core/gateway';
+import { ROGLY_CONCURRENCY } from './resourceLimits';
 import { DISPATCH_USAGE_ID } from '@/lib/ai/control/dispatchLimits';
 import { AiDispatchLock, AiRun } from '@/lib/models/AiControl';
 
 const LIVE_RUN_STATUSES = new Set(['queued', 'running']);
 
-/**
- * If another holder has an unexpired lock tied to a live run or without an associated run, throw unavailable.
- * Only an unexpired lock whose associated run has completed/failed/cancelled is treated as stealable.
- */
-export async function assertDispatchLockClaimable(
-  now: Date,
-  session?: ClientSession
-): Promise<void> {
-  const lock = await AiDispatchLock.findById(DISPATCH_USAGE_ID).session(session ?? null);
-  if (!lock || lock.expiresAt <= now) return;
-
-  const holderRunId = lock.runId;
-  if (!holderRunId) {
-    throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
+export const DISPATCH_SLOT_IDS = Array.from({ length: ROGLY_CONCURRENCY }, (_, i) => i ? `${DISPATCH_USAGE_ID}:${i}` : DISPATCH_USAGE_ID);
+async function availableSlot(now: Date, session?: ClientSession) {
+  for (const id of DISPATCH_SLOT_IDS) {
+    const lock = await AiDispatchLock.findById(id).session(session ?? null);
+    if (!lock || lock.expiresAt <= now) return { id, lock };
+    if (!lock.runId) continue;
+    const run = await AiRun.findById(lock.runId).select('status').session(session ?? null).lean();
+    if (!run || !LIVE_RUN_STATUSES.has(String(run.status))) return { id, lock };
   }
-
-  const run = await AiRun.findById(holderRunId).select('status').session(session ?? null).lean();
-  if (!run || !LIVE_RUN_STATUSES.has(String(run.status))) return;
-
   throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
 }
-
-export async function claimDispatchLock(input: {
-  token: string;
-  expiresAt: Date;
-  runId: Types.ObjectId;
-  session?: ClientSession;
-}): Promise<void> {
-  await AiDispatchLock.updateOne(
-    { _id: DISPATCH_USAGE_ID },
-    {
-      $set: {
-        token: input.token,
-        expiresAt: input.expiresAt,
-        runId: input.runId,
-      },
-    },
-    { upsert: true, session: input.session }
-  );
+export async function assertDispatchLockClaimable(now: Date, session?: ClientSession): Promise<void> {
+  await availableSlot(now, session);
+}
+async function claimSlot(input: { token: string; expiresAt: Date; runId?: Types.ObjectId; session?: ClientSession }): Promise<void> {
+  for (let attempt = 0; attempt < ROGLY_CONCURRENCY; attempt++) {
+    const { id, lock } = await availableSlot(new Date(), input.session);
+    try {
+      const result = await AiDispatchLock.updateOne(
+        { _id: id, ...(lock ? { token: lock.token, expiresAt: lock.expiresAt } : { token: { $exists: false } }) },
+        { $set: { token: input.token, expiresAt: input.expiresAt, ...(input.runId ? { runId: input.runId } : {}) }, ...(!input.runId ? { $unset: { runId: '' } } : {}) },
+        { upsert: !lock, session: input.session });
+      if (result.matchedCount || result.upsertedCount) return;
+    } catch (error) {
+      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 11000) throw error;
+      if (input.session) throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
+    }
+  }
+  throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
+}
+export async function claimDispatchLock(input: { token: string; expiresAt: Date; runId: Types.ObjectId; session?: ClientSession }): Promise<void> {
+  await claimSlot(input);
 }
 
 export async function renewDispatchLock(input: {
@@ -52,14 +46,14 @@ export async function renewDispatchLock(input: {
   expiresAt: Date;
 }): Promise<boolean> {
   const res = await AiDispatchLock.updateOne(
-    { _id: DISPATCH_USAGE_ID, token: input.token },
+    { _id: { $in: DISPATCH_SLOT_IDS }, token: input.token },
     { $set: { expiresAt: input.expiresAt } }
   );
   return res.matchedCount > 0;
 }
 
 export async function releaseDispatchLock(token: string): Promise<void> {
-  await AiDispatchLock.deleteOne({ _id: DISPATCH_USAGE_ID, token }).catch(() => undefined);
+  await AiDispatchLock.deleteOne({ _id: { $in: DISPATCH_SLOT_IDS }, token }).catch(() => undefined);
 }
 
 /**
@@ -76,7 +70,7 @@ export function watchAbortReleaseDispatchLock(
 
   const onAbort = () => {
     void AiDispatchLock.updateOne(
-      { _id: DISPATCH_USAGE_ID, token },
+      { _id: { $in: DISPATCH_SLOT_IDS }, token },
       { $set: { expiresAt: new Date(Date.now() + graceMs) } }
     ).catch(() => undefined);
   };
@@ -132,11 +126,7 @@ export async function whenDispatchFree<T>(admit: () => Promise<T>, options: { ma
  * respected until it expires, so chats wait their turn; release it as soon as the work is done.
  */
 export async function holdDispatchLock(token: string, ms: number): Promise<void> {
-  await AiDispatchLock.updateOne(
-    { _id: DISPATCH_USAGE_ID },
-    { $set: { token, expiresAt: new Date(Date.now() + ms) }, $unset: { runId: '' } },
-    { upsert: true }
-  );
+  await claimSlot({ token, expiresAt: new Date(Date.now() + ms) });
 }
 
 /** True when the shared free model is busy with other work right now (someone holds the lock). */

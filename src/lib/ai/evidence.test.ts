@@ -124,3 +124,7 @@ describe('keeping what an answer is based on', () => {
     expect(finishEvidence(emptyEvidence(), 'Hello there.')).toBeUndefined();
   });
 });
+
+it('strips markdown code delimiters from URLs before opening source pages', () => {
+ expect(linksInText('Rejected candidate: `https://teachonline.ca/`.')).toEqual([{url:'https://teachonline.ca/'}]);
+});

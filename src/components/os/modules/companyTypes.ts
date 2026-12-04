@@ -1,3 +1,4 @@
+import type { GamDemand } from '@/lib/metrics/gamDemand';
 /** Client-side shapes returned by /api/os/companies. */
 
 export interface OsCompanySummary {
@@ -25,6 +26,7 @@ export interface OsConnection {
     credentialHint?: string;
     accountLabel?: string;
     planLabel?: string;
+    gamDemand?: GamDemand;
     planLimited: boolean;
     lastVerifiedAt?: string;
     /** The company websites this account belongs to (payments, email); empty for the whole company. */

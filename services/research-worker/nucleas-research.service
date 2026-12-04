@@ -1,0 +1,23 @@
+[Unit]
+Description=Nucleas research queue worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nucleas
+WorkingDirectory=/opt/nucleas
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/nucleas/research-worker.env
+ExecStart=/usr/bin/npm run research-worker:start
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=180
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

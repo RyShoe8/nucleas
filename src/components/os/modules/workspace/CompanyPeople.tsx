@@ -1,4 +1,5 @@
 'use client';
+import { reviewerIds } from '@/lib/companies/reviewers';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -45,7 +46,7 @@ export default function CompanyPeople({ companyId, companyName }: { companyId: s
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{active.map(m => <article key={m.id ?? m.role} className="rounded-2xl border border-border p-4 space-y-3">
                 <button className="group flex w-full items-center gap-3 text-left rounded-lg focus-visible:outline focus-visible:outline-primary" onClick={() => edit(m)} aria-label={`${m.name}, profile and guidance`}><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-background-card text-primary font-semibold">{m.name.slice(0, 1)}</span><span className="min-w-0"><strong className="block break-words group-hover:underline">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span><span className="ml-auto text-text-secondary" aria-hidden>›</span></button>
                 <p className="text-sm text-text-secondary line-clamp-2">{m.remit}</p>
-                <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2"><button className="text-sm font-medium text-primary min-h-10 hover:underline" onClick={() => work(m)}>{count(m)} active assignments →</button><span className="text-xs text-text-secondary">Review: {data?.reviewers.find(p => p.id === m.reviewerEmployeeId)?.name ?? 'Organization owner'}</span></div>
+                <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-2"><button className="text-sm font-medium text-primary min-h-10 hover:underline" onClick={() => work(m)}>{count(m)} active assignments →</button><span className="text-xs text-text-secondary">Review: {reviewerIds(m).map(id => data?.reviewers.find(p => p.id === id)?.name).filter(Boolean).join(', ') || 'Organization owner'}</span></div>
             </article>)}</div>
             {data && !active.length && <p className="text-sm text-text-secondary">No employees assigned yet.{data.canManage ? ' Open Manage team to choose who works here.' : ''}</p>}
             {data?.board && <div className="mt-4"><SharedBoard board={data.board} /></div>}

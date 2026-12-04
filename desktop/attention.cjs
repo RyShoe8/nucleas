@@ -2,12 +2,16 @@ const { BrowserWindow, ipcMain, screen } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { ORIGIN, moduleRequest } = require('./policy.cjs');
+const { startLiveChanges } = require('./live-changes.cjs');
 const file = path.join(__dirname, 'renderer/attention.html'), url = pathToFileURL(file).href;
 const INTERVALS = [0, 30, 60, 120, 180, 360, 720, 1440];
 
 /** One small authenticated poll per minute for the desktop, independent of all app windows. */
 function startAttention({ profile, catalog, openModule, changed, notify, windows }) {
-  let current = { items: [], intervalMinutes: 0, error: '', userId: null }, popup, timer, toastTimer, stopped = false, polling = false, generation = 0, controller, interactive = false;
+  // Session cookies rotate regularly. Clearing visible data must not re-announce the
+  // same request after reauthentication. Keep bounded, user-isolated IDs only.
+  const announced = new Map();
+  let current = { items: [], intervalMinutes: 0, error: '', userId: null }, popup, timer, toastTimer, stopped = false, polling = false, refreshPending = false, generation = 0, controller, interactive = false;
   const safe = event => popup && !popup.isDestroyed() && event.sender === popup.webContents && event.senderFrame === event.sender.mainFrame && event.senderFrame.url === url;
   const publish = () => { changed(); if (popup && !popup.isDestroyed()) popup.webContents.send('attention:state', current); };
   const close = () => { clearTimeout(toastTimer); if (popup && !popup.isDestroyed()) popup.destroy(); popup = undefined; };
@@ -35,7 +39,8 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
     void win.loadFile(file);
   }
   async function refresh() {
-    if (stopped || polling) return;
+    if (stopped) return;
+    if (polling) { refreshPending = true; return; }
     polling = true;
     const version = generation;
     controller = new AbortController();
@@ -48,14 +53,18 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
       const data = await response.json();
       if (version !== generation || stopped) return;
       if (!Array.isArray(data.items) || typeof data.userId !== 'string') throw new Error('Notifications could not refresh.');
-      const before = new Set(current.userId === data.userId ? current.items.map(i => i.id) : []);
+      let before = announced.get(data.userId);
+      if (!before) { before = new Set(); announced.set(data.userId, before); }
+      if (announced.size > 8) announced.delete(announced.keys().next().value);
       const items = data.items.filter(i => typeof i.id === 'string' && typeof i.title === 'string' && typeof i.companyName === 'string' && moduleRequest({ moduleId: i.moduleId, payload: i.payload }, catalog));
       current = { items, intervalMinutes: INTERVALS.includes(data.intervalMinutes) ? data.intervalMinutes : 0, error: '', userId: data.userId };
       publish();
       const fresh = items.filter(i => !before.has(i.id));
+      for (const item of items) before.add(item.id);
+      while (before.size > 2000) before.delete(before.values().next().value);
       if (fresh.length) { if (notify) notify(fresh); else show(true); }
     } catch { if (!stopped && version === generation) { current = { ...current, error: 'Offline · showing the last review requests. Reconnect to refresh.' }; publish(); } }
-    finally { clearTimeout(timeout); polling = false; if (!stopped) { clearTimeout(timer); timer = setTimeout(refresh, version === generation ? 60_000 : 1500); } }
+    finally { clearTimeout(timeout); polling = false; if (!stopped) { clearTimeout(timer); timer = setTimeout(refresh, refreshPending ? 250 : version === generation ? 60_000 : 1500); refreshPending = false; } }
   }
   const handlers = {
     'attention:state': () => current,
@@ -84,9 +93,11 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
   const cookieChanged = (_event, cookie) => {
     if (cookie.name !== 'session' || !['nucleas.app', '.nucleas.app'].includes(cookie.domain)) return;
     generation++; controller?.abort(); current = { items: [], intervalMinutes: 0, error: '', userId: null }; close(); publish();
+    live.restart();
     clearTimeout(timer); timer = setTimeout(refresh, 1500);
   };
   profile.cookies.on('changed', cookieChanged);
+  const live = startLiveChanges({ profile, changed: () => { clearTimeout(timer); void refresh(); } });
   void refresh();
   return { show, open: id => handlers['attention:open'](id), changed(change) {
     // The authenticated window has saved its dismissal. Remove it without waiting for the polling interval.
@@ -94,6 +105,6 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
     if (change.itemId) current = { ...current, items: current.items.filter(item => item.id !== change.itemId) };
     else if (change.dismissed) current = { ...current, items: current.items.filter(item => item.payload?.jobId !== change.jobId) };
     publish(); clearTimeout(timer); void refresh();
-  }, snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
+  }, snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; live.stop(); controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
 }
 module.exports = { startAttention, INTERVALS };

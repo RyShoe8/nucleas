@@ -7,8 +7,9 @@ function supportsTaskbar(platform, release, arch) {
 }
 function supportsNativeTaskbar(platform,release,arch){return supportsTaskbar(platform,release,arch)&&Number(release.split('.')[2])>=22000;}
 function minimizedWindows(windows) {
-  // Comms and Needs You are reachable from their permanent bubbles.
-  return [...windows].filter(([key, win]) => !key.startsWith('comms:') && !key.startsWith('attention:') && !win.isDestroyed() && win.isMinimized())
+  // Permanent bubbles restore these windows; keep the extra strip for other apps only.
+  const permanent = new Set(['office', 'assistant', 'comms', 'attention', 'tools']);
+  return [...windows].filter(([key, win]) => !permanent.has(key.split(':')[0]) && !win.isDestroyed() && win.isMinimized())
     .map(([key, win]) => ({ key, title: win.getTitle().slice(0, 160) || 'Nucleas' }));
 }
 function restoreWindow(windows, key) {

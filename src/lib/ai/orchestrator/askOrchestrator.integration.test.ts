@@ -936,3 +936,22 @@ it('a failed meeting routing step explains retry without Direct mode or dispatch
   expect(result.role).toBe('status'); expect(result.text).toContain('Retry the draft'); expect(result.text).not.toContain('Direct mode');
   expect(result.stages.length).toBeGreaterThan(1); expect(propose).not.toHaveBeenCalled(); expect(createJob).not.toHaveBeenCalled();
 });
+
+it('attaches real repair work against Nucleas after inspecting the exact failure, even if evidence review fails', async () => {
+ const project=await Project.create({name:'Nucleas',projectType:'internal',category:'website',status:'launched',color:'#111',userId:admin.userId});
+ const own=await Client.create({organizationId:org,name:'Nucleas',color:'#111',relationship:'owned',hubProjectId:project._id});
+ await Project.updateOne({_id:project._id},{$set:{clientId:own._id}});
+ await AiProjectRepository.create({organizationId:String(org),projectId:project._id,owner:'RyShoe8',repo:'nucleas',installationId:'42'});
+ const context=await resolvePortfolioContext(admin,{message:'Frugal Gambler'});
+ const company=context.companies.find(c=>c.name==='Frugal Gambler')!;
+ const jobId=String(new Types.ObjectId()),runId=String(new Types.ObjectId());
+ readJob.mockResolvedValue({id:jobId,companyId:company.id,companyName:company.name,request:'Find links',status:'active',opportunities:[],publishing:null,runs:[{id:runId,status:'failed',error:'Required assets is not a valid list.',progress:[],issues:[{problem:'No verified submission path.'}],output:null}]});
+ propose.mockResolvedValue({ok:true,costMicros:0,build:{id:'repair',status:'planning',repository:{fullName:'RyShoe8/nucleas'}}});
+ chat.mockImplementation(async input=>stageOf(input)==='plan'?reply('{"kind":"answer","scope":"company"}'):reply('The saved run failed.\n\n## Repair plan\nInvestigate the validation path; verify before changing it.'));
+ const text='Diagnose and fix this Nucleas work error. Inspect current work.'+'\n\nDiagnostic context (long fields may be shortened):\n'+JSON.stringify({company:{id:company.id},work:{id:jobId},target:{runId}});
+ const out=await runAskOrchestrator(admin,{text,context,projectId:new Types.ObjectId(),history:[],level:'low'});
+ expect(out.build?.id).toBe('repair');
+ expect(propose).toHaveBeenCalledWith(admin,expect.objectContaining({companyId:String(own._id),repairKey:'work:'+jobId+':'+runId,request:expect.stringContaining('No verified submission path.')}));
+ expect(out.text).toContain('No repair or external retry has been executed');
+ expect(createJob).not.toHaveBeenCalled();
+});

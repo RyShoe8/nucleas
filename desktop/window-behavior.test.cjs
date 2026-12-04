@@ -4,7 +4,7 @@ const {EventEmitter}=require('node:events');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {minimizedWindows}=require('./taskbar-state.cjs');
 
-test('Office and app windows stay open on blur; explicit minimize enters the taskbar and close removes it',async()=>{
+test('Office and Ask stay open on blur and minimize without duplicating permanent bar bubbles',async()=>{
  const created=[],handlers=new Map(),shortcuts=new Map();let registered;
  const app=new EventEmitter();Object.assign(app,{isPackaged:false,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),setAppUserModelId(){},getPath:()=>'',getVersion:()=> 'test'});
  class Window extends EventEmitter{
@@ -28,8 +28,8 @@ test('Office and app windows stay open on blur; explicit minimize enters the tas
  office.emit('blur');ask.emit('blur');await new Promise(resolve=>setTimeout(resolve,160));
  assert.equal(office.isVisible(),true);assert.equal(office.isMinimized(),false);assert.equal(ask.isVisible(),true);assert.equal(ask.isMinimized(),false);
  shortcuts.get('Alt+Space')();assert.equal(office.isVisible(),true,'repeated Office shortcut never hides it');
- office.minimize();ask.minimize();assert.deepEqual(minimizedWindows(registered).map(w=>w.title),['Office','Ask']);
- handlers.get('launcher:show')(event);assert.equal(office.isMinimized(),false);assert.deepEqual(minimizedWindows(registered).map(w=>w.title),['Ask']);
+ office.minimize();ask.minimize();assert.deepEqual(minimizedWindows(registered).map(w=>w.title),[]);
+ handlers.get('launcher:show')(event);assert.equal(office.isMinimized(),false);assert.deepEqual(minimizedWindows(registered).map(w=>w.title),[]);
  ask.close();office.close();assert.equal(registered.size,0);assert.deepEqual(minimizedWindows(registered),[]);
  app.emit('before-quit');app.emit('will-quit');
 });

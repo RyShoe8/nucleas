@@ -14,7 +14,7 @@ test('snooze validates the current item and removes it from the badge immediatel
  assert.equal(f.requests.at(-1).options.method,'POST');f.app.stop();
 });
 function fixture(){
- const handlers=new Map(),timers=new Map(),windows=[],opened=[],requests=[];let timerId=0;
+ const handlers=new Map(),timers=new Map(),windows=[],opened=[],requests=[];let timerId=0;const live={restart(){this.restarts=(this.restarts||0)+1;},stop(){this.stopped=true;}};
  let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'}}]};
  class Window extends EventEmitter{
   constructor(options){super();this.options=options;windows.push(this);this.webContents=new EventEmitter();this.webContents.mainFrame={url:pathToFileURL(path.join(__dirname,'renderer/attention.html')).href};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
@@ -24,12 +24,12 @@ function fixture(){
  const module={exports:{}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'attention.cjs'),'utf8'),{module,__dirname,AbortController,AbortSignal,console,
   setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:id=>timers.delete(id),
-  require:name=>name==='electron'?{BrowserWindow:Window,screen:{getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}})},ipcMain:{handle:(id,fn)=>handlers.set(id,fn),removeHandler:id=>handlers.delete(id)}}:require(name),
+  require:name=>name==='./live-changes.cjs'?{startLiveChanges:options=>{live.changed=options.changed;return live;}}:name==='electron'?{BrowserWindow:Window,screen:{getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}})},ipcMain:{handle:(id,fn)=>handlers.set(id,fn),removeHandler:id=>handlers.delete(id)}}:require(name),
  });
  const app=module.exports.startAttention({profile,catalog:[{id:'team'}],openModule:value=>opened.push(value),changed(){}});
  const event=()=>({sender:windows.at(-1).webContents,senderFrame:windows.at(-1).webContents.mainFrame});
  const fire=ms=>{for(const [id,t]of [...timers])if(t.ms===ms){timers.delete(id);t.fn();}};
- return{app,handlers,windows,profile,requests,opened,event,fire,data:next=>{data=next;},timers};
+ return{app,handlers,windows,profile,requests,opened,event,fire,data:next=>{data=next;},timers,live};
 }
 test('notifications use the saved session and accept IPC only from their own trusted local frame',async()=>{
  const f=fixture();await flush();assert.equal(f.windows.length,1);assert.equal(f.windows[0].passive,true);
@@ -46,6 +46,19 @@ test('resolved work disappears, repeated polls do not create duplicate popups, a
  f.data({userId:'user',intervalMinutes:60,items:[]});f.fire(60000);await flush();assert.equal(f.app.snapshot().count,0);
  f.profile.cookies.emit('changed',{}, {name:'session',domain:'nucleas.app'});assert.equal(f.app.snapshot().count,0);assert.ok([...f.timers.values()].some(t=>t.ms===1500));
  f.app.stop();assert.equal(f.profile.cookies.listenerCount('changed'),0);
+});
+
+test('cookie rotation and temporarily missing items do not announce the same request again',async()=>{
+ const f=fixture();await flush();f.fire(9000);
+ f.profile.cookies.emit('changed',{}, {name:'session',domain:'nucleas.app'});
+ assert.equal(f.app.snapshot().count,0);assert.equal(f.live.restarts,1);
+ f.fire(1500);await flush();assert.equal(f.app.snapshot().count,1);assert.equal(f.windows.length,1);
+ const item={id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{runId:'1'}};
+ f.data({userId:'user',items:[]});f.live.changed();await flush();
+ f.data({userId:'user',items:[item]});f.live.changed();await flush();assert.equal(f.windows.length,1);
+ f.data({userId:'user',items:[item,{...item,id:'run:2'}]});f.live.changed();await flush();assert.equal(f.windows.length,2);
+ f.fire(9000);f.data({userId:'other-user',items:[item]});f.live.changed();await flush();assert.equal(f.windows.length,3);
+ f.app.stop();assert.equal(f.live.stopped,true);
 });
 test('a saved dismissal updates the badge immediately without waiting for a poll',async()=>{
  const f=fixture();

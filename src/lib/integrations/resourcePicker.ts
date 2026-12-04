@@ -217,5 +217,10 @@ export async function pinResource(
       );
     }
   }
+  if (provider === 'admanager') {
+    await IntegrationConnection.updateOne({ organizationId: viewer.organizationId, companyId: companyObjectId, provider }, { $unset: { gamDemand: '' } });
+    const { refetchSiteHistory } = await import('@/lib/metrics/siteHistory');
+    await refetchSiteHistory(viewer.organizationId, companyObjectId);
+  }
   return { ok: true, label: candidate.label };
 }

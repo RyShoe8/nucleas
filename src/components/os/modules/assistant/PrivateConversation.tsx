@@ -9,11 +9,12 @@ export default function PrivateConversation({ children }: { children: (userId: s
     const [revision, setRevision] = useState(0);
     useEffect(() => {
         let request: AbortController | null = null, stopped = false;
-        const check = async () => {
+        const check = async (conceal = true) => {
             if (document.hidden || stopped) return;
             request?.abort();
             const current = request = new AbortController();
-            setVerified(false); setError(false);
+            if (conceal) setVerified(false);
+            setError(false);
             try {
                 const response = await fetch('/api/auth/me', { cache: 'no-store', signal: AbortSignal.any([current.signal, AbortSignal.timeout(8000)]) });
                 if (!response.ok) throw Error();
@@ -26,9 +27,12 @@ export default function PrivateConversation({ children }: { children: (userId: s
         };
         const visibility = () => { if (document.hidden) { request?.abort(); setVerified(false); } else void check(); };
         void check();
-        window.addEventListener('focus', check);
+        // Focusing a visible native window must not remove the clicked control before click fires.
+        // Hidden/account-switched conversations still remain concealed until identity is verified.
+        const focus = () => { void check(false); };
+        window.addEventListener('focus', focus);
         document.addEventListener('visibilitychange', visibility);
-        return () => { stopped = true; request?.abort(); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', visibility); };
+        return () => { stopped = true; request?.abort(); window.removeEventListener('focus', focus); document.removeEventListener('visibilitychange', visibility); };
     }, [revision]);
     return <div className="h-full">
         {!verified && <p className="p-4 text-sm text-text-secondary">{error ? <>Sign in to open your private conversation. <button className="ui-button" onClick={() => setRevision(n => n + 1)}>Try again</button></> : 'Opening your private conversation…'}</p>}

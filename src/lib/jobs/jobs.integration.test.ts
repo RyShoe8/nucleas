@@ -750,6 +750,22 @@ describe('approving and the dry run', () => {
       return { job, run };
     };
 
+    beforeEach(async () => {
+      // Exercise the old full-queue cases with two additional occupied slots.
+      for (let i = 0; i < 2; i++) {
+        const existing = await running(new Date(Date.now() - 300_000 - i * 1000));
+        await queueIfBusy(existing.run._id);
+      }
+    });
+    it('admits three research runs and queues the fourth', async () => {
+      await JobRun.deleteMany({});
+      const results: boolean[] = [];
+      for (let i = 0; i < 4; i++) {
+        const next = await running(new Date(Date.now() + i));
+        results.push(await queueIfBusy(next.run._id));
+      }
+      expect(results).toEqual([false, false, false, true]);
+    });
     it('runs the first job and queues the next, saying what it waits for', async () => {
       const first = await running(new Date(Date.now() - 60_000));
       const second = await running(new Date());
@@ -1032,7 +1048,7 @@ describe('approving and the dry run', () => {
       expect.objectContaining({ field: 'execution', problem: refusal }),
     ]));
     expect(mocks.chat.mock.calls.filter(([input]) => input.model === paid.model)).toHaveLength(1);
-    expect(run?.output).toBeUndefined();
+    expect(run?.output?.summary).toBe('Unverified candidate.'); // Retained for diagnosis, never recommended.
     expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(0);
   });
 
@@ -1050,7 +1066,8 @@ describe('approving and the dry run', () => {
       await executeJobRun(started.runId!);
       const run = await JobRun.findById(started.runId).lean();
       expect(run).toMatchObject({ status: 'failed', error: expect.stringContaining('No verified link-building opportunity') });
-      expect(run?.output).toBeUndefined();
+      expect(run?.output?.summary).toBe('Claimed live.'); // Failed evidence remains inspectable.
+      expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(0);
       const parent = await Job.findById(job.id).lean();
       expect(parent!.nextRunAt!.getTime() - Date.now()).toBeGreaterThan(0);
       expect(parent!.nextRunAt!.getTime() - Date.now()).toBeLessThanOrEqual(86400000);

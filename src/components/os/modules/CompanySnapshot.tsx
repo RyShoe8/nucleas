@@ -1,4 +1,5 @@
 'use client';
+import ObservedExportMenu from './workspace/ObservedExportMenu';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import AnalyticsBreakdown from './workspace/AnalyticsBreakdown';
@@ -52,6 +53,7 @@ export interface OsMetric {
     updatedAt?: string;
     currency?: string;
     warning?: string;
+    note?: string;
     key: string;
     label: string;
     unit: 'count' | 'money' | 'percent' | 'position';
@@ -141,6 +143,9 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
             { key: 'revenue_total', label: 'Revenue', unit: 'money', kind: 'daily' },
             { key: 'subscriber_revenue', label: 'Subscriber revenue', unit: 'money', kind: 'daily' },
             { key: 'ad_revenue', label: 'AdSense revenue', unit: 'money', kind: 'daily' },
+            { key: 'gam_adsense_revenue', label: 'AdSense revenue (GAM)', unit: 'money', kind: 'daily' },
+            { key: 'gam_adsense_impressions', label: 'AdSense impressions (GAM)', unit: 'count', kind: 'daily' },
+            { key: 'gam_adsense_clicks', label: 'AdSense clicks (GAM)', unit: 'count', kind: 'daily' },
             { key: 'adx_revenue', label: 'AdX revenue', unit: 'money', kind: 'daily' },
             { key: 'adx_impressions', label: 'AdX impressions', unit: 'count', kind: 'daily' },
             { key: 'adx_clicks', label: 'AdX clicks', unit: 'count', kind: 'daily' },
@@ -179,6 +184,7 @@ function MetricCard({ m, slot, onExplore, expanded = false }: { m?: OsMetric; sl
         {m && <details className="text-[11px] text-text-secondary"><summary className="cursor-pointer">Source & accuracy</summary>
             <p>{m.source ?? 'Company evidence'}{m.updatedAt ? ` · stored ${new Date(m.updatedAt).toLocaleString()}` : ''}</p>
             {m.warning && <p className="text-amber-300">{m.warning}</p>}
+            {m.note && <p className="text-text-secondary">{m.note}</p>}
             {c && <p>Comparison: {c.previousStart} → {c.previousEnd}. {c.previousObserved}/{c.days} days recorded. Change requires two complete periods and a nonzero baseline. Missing dates are never zero.</p>}
             {slot.key === 'total_visitors' && <p>Sum of daily visitors, not distinct people over the period. Returning visitors can count on multiple days.</p>}
             {m.source === 'gsc' && <p>Search Console reporting is delayed; recent days may not have arrived.</p>}
@@ -234,7 +240,6 @@ export default function CompanySnapshot({
     onOpenAnalytics,
     onConnections,
     onSiteChange,
-    onAllSites = () => {},
 }: {
     companyId: string;
     companyName?: string;
@@ -340,9 +345,8 @@ export default function CompanySnapshot({
     const metrics = new Map([...(data?.metrics ?? []), ...(!range && (aiCitations > 0 || aiCitationSeries.length > 0) ? [citationMetric] : [])].map((metric) => [metric.key, metric]));
     const selected = selectedMetric ? metrics.get(selectedMetric) : undefined;
     const summaryMetrics = ['revenue_total', 'sessions', 'leads_new', 'customers_new', 'bookings_new', 'search_clicks'].map(k => metrics.get(k)).filter((m): m is OsMetric => Boolean(m) && (m!.unit !== 'money' || revenueMetricVisible(m!.key, connections))).slice(0, 4);
-    const [exportMenu, setExportMenu] = useState(false), [exporting, setExporting] = useState<ExportFormat | null>(null);
+    const [exporting, setExporting] = useState<ExportFormat | null>(null);
     const exportData = async (format: ExportFormat) => {
-        setExportMenu(false);
         setExporting(format);
         try {
             const title = site ?? companyName;
@@ -355,22 +359,11 @@ export default function CompanySnapshot({
             setExporting(null);
         }
     };
-    const exportOptions: { format: ExportFormat; label: string; detail: string }[] = [
-        { format: 'csv', label: '.csv', detail: 'Spreadsheet: summary and daily values' },
-        { format: 'pdf', label: '.pdf', detail: 'Laid-out overview with trends' },
-        { format: 'jpg', label: '.jpg', detail: 'Image of the stats' },
-    ];
 
     return (
         <section className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2">{!analyticsWorkspace && <button className="ui-button-primary" onClick={() => onOpenAnalytics ? onOpenAnalytics() : setExploring(true)}>Open Analytics →</button>}{(exploring || analyticsWorkspace) && <div className="relative">
-                <button className="ui-button" disabled={!data || Boolean(exporting)} aria-haspopup="menu" aria-expanded={exportMenu} onClick={() => setExportMenu(open => !open)}>{exporting ? `Exporting .${exporting}…` : 'Export observed data ▾'}</button>
-                {exportMenu && <>
-                    <div className="fixed inset-0 z-10" onClick={() => setExportMenu(false)} />
-                    <div role="menu" className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-md border border-border bg-background-card shadow-lg">
-                        {exportOptions.map(o => <button key={o.format} role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-primary/10" onClick={() => void exportData(o.format)}><span className="text-sm font-medium">{o.label}</span><span className="block text-xs text-text-secondary">{o.detail}</span></button>)}
-                    </div>
-                </>}
+                <ObservedExportMenu disabled={!data} exporting={exporting} onExport={format => void exportData(format)} />
             </div>}</div>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h3 className={analyticsWorkspace ? 'text-xl font-semibold tracking-tight' : 'font-medium'}>{analyticsWorkspace ? 'Analytics' : site ? `${site} performance` : 'Company performance'}</h3><p className="text-xs text-text-secondary">{analyticsWorkspace ? `${companyName}${site ? ` · ${site}` : ' · All websites'} · ` : ''}Completed reporting days · compare with the preceding equal period. Source timezones may differ.</p></div>
@@ -380,11 +373,6 @@ export default function CompanySnapshot({
             {analyticsWorkspace && onSiteChange && Boolean(data?.sites?.length) && <label className="block text-xs text-text-secondary">Website<select className="ui-control ml-2" value={site ?? ''} onChange={e => onSiteChange(e.target.value || null)}><option value="">All websites</option>{data?.sites?.map(host => <option key={host} value={host}>{host}</option>)}</select></label>}
             {exploring && !selectedMetric && <label className="block text-xs text-text-secondary">Find a metric<input className="ui-control mt-1 w-full" type="search" placeholder="Search metrics by name or source…" value={metricSearch} onChange={e => setMetricSearch(e.target.value)} /></label>}
             {analyticsWorkspace && exploring && !selectedMetric && <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={showUntracked} onChange={e => setShowUntracked(e.target.checked)} />Show metrics without observations</label>}
-            {site ? <p className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2 text-xs">
-                <span>Showing <strong>{site}</strong> only.</span>
-                {data?.companyWideOnly?.length ? <span className="text-text-secondary">Kept for the whole company, not per site: {data.companyWideOnly.slice(0, 6).join(', ')}{data.companyWideOnly.length > 6 ? '…' : ''}.</span> : null}
-                <button type="button" className="ml-auto rounded border border-border px-2 py-0.5 hover:bg-background-card" onClick={onAllSites}>All websites</button>
-            </p> : null}
             {loadError && <ErrorMessage className="text-sm text-amber-300">{loadError} <button onClick={() => setReloadKey(k => k + 1)} className="underline">Retry</button></ErrorMessage>}
             {hasPerformanceConnection ? <div className="flex items-center justify-end gap-2">
                     <span className="text-[11px] text-text-secondary">Last successful sync {timeAgo(data?.lastSyncedAt ?? null)}</span>
@@ -419,10 +407,10 @@ export default function CompanySnapshot({
             {exploring && !selectedMetric && METRIC_GROUPS.map((group) => {
                 if (category !== 'All' && group.title !== category) return null;
                 if (!analyticsWorkspace && serviceBusiness && !range && group.title === 'Audience') return null;
-                const slots = (group.title === 'Revenue' ? group.metrics.filter(slot => (metrics.has(slot.key) || revenueMetricVisible(slot.key, connections)) && (analyticsWorkspace || !serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key))) : group.metrics).filter(slot => (!analyticsWorkspace || showUntracked || metrics.has(slot.key)) && `${slot.label} ${metrics.get(slot.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()));
+                const slots = (group.title === 'Revenue' ? group.metrics.filter(slot => (metrics.has(slot.key) || revenueMetricVisible(slot.key, connections)) && (showUntracked || !(slot.key.startsWith('adx_') || slot.key.startsWith('gam_adsense_')) || revenueMetricVisible(slot.key, connections) || metrics.get(slot.key)?.series.some(p => p.value !== 0)) && (analyticsWorkspace || !serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key))) : group.metrics).filter(slot => (!analyticsWorkspace || showUntracked || metrics.has(slot.key)) && `${slot.label} ${metrics.get(slot.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()));
                 return slots.length ? <MetricGroup key={group.title} title={group.title} slots={slots} metrics={metrics} onExplore={explore} /> : null;
             })}
-            {exploring && !selectedMetric && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} />}
+            {exploring && !selectedMetric && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} showAdx={revenueMetricVisible("adx_revenue", connections) || Boolean(metrics.get("adx_revenue")?.series.some(p => p.value !== 0))} />}
             {exploring && !selectedMetric && ['All', 'Social'].includes(category) && <MetricGroup title="Social" slots={[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }) => ({ key: `social_sessions_${id}`, label: `${label} visits`, unit: 'count' as const, kind: 'daily' as const })).filter(s => (!analyticsWorkspace || showUntracked || metrics.has(s.key)) && `${s.label} ${metrics.get(s.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
             {analyticsWorkspace && exploring && !selectedMetric && <p className="text-xs text-text-secondary">Showing {showUntracked ? 'tracked and untracked' : 'observed'} metrics{metricSearch ? ` matching “${metricSearch}”` : ''}. Missing something? <button className="underline text-primary" onClick={onConnections}>Manage data connections</button>.</p>}
             {exploring && !selectedMetric && category === 'All' && <MetricGroup title="Additional observed metrics" slots={[...metrics.values()].filter(m => !METRIC_GROUPS.some(g => g.metrics.some(s => s.key === m.key)) && !m.key.startsWith('social_sessions_') && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}

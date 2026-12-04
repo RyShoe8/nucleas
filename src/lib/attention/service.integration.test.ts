@@ -272,3 +272,21 @@ it('a concrete run review replaces the generic proposed-work notice, while separ
   await JobRun.updateMany({ jobId: job._id }, { $set: { status: 'running' } });
   expect(await attentionFor(owner)).toEqual([]);
 });
+
+it('routes primary and specialist work to every assigned reviewer without exposing it to others', async () => {
+ const secondUser = new Types.ObjectId(), second = new Types.ObjectId();
+ await Employee.create({_id:second,organizationId:String(org),userId:secondUser,name:'Second reviewer',role:'User'});
+ const specialist = new Types.ObjectId();
+ await CompanyTeam.create({organizationId:org,companyId:company,role:'marketing',remit:'Grow audience',updatedBy:org,
+   reviewerEmployeeIds:[employee,second], specialists:[{_id:specialist,displayName:'Editor',remit:'Write articles',reviewerEmployeeIds:[employee,second]}]});
+ const primaryJob = await createJob({status:'proposed'});
+ const specialistJob = await createJob({status:'proposed',assignedMemberId:specialist});
+ for (const user of [colleague,{...colleague,userId:String(secondUser),employeeId:String(second)}]) {
+   const ids = (await attentionFor(user)).map(i=>i.payload.jobId);
+   expect(ids).toContain(String(primaryJob._id)); expect(ids).toContain(String(specialistJob._id));
+ }
+ expect(await attentionFor(owner)).toEqual([]);
+ await CompanyTeam.updateMany({},{$set:{reviewerEmployeeIds:[],reviewerEmployeeId:employee}});
+ expect((await attentionFor(owner)).some(i=>i.payload.jobId===String(primaryJob._id))).toBe(true);
+ expect((await attentionFor(colleague)).some(i=>i.payload.jobId===String(primaryJob._id))).toBe(false);
+});

@@ -1,4 +1,5 @@
 'use client';
+import { useLiveChanges } from '@/hooks/os/useLiveChanges';
 import AppErrorBoundary from '../errors/AppErrorBoundary';
 import {ErrorScopeProvider} from '../errors/ErrorMessage';
 import { Activity, useEffect, useSyncExternalStore } from 'react';
@@ -31,6 +32,7 @@ function VoiceFromMainWindow() {
 registerOsModules();
 
 export default function DesktopModule() {
+    useLiveChanges();
     const visible=usePageVisible();
     const capturing = useActiveCapture();
     const params = useSearchParams();

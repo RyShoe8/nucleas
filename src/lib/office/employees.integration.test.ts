@@ -58,3 +58,14 @@ it('rolls membership and reviewer changes back together when removal fails',asyn
  expect(await Employee.findById(person._id)).not.toBeNull();
  expect(String((await CompanyTeam.findOne({organizationId:org}))?.reviewerEmployeeId)).toBe(String(person._id));
 });
+
+it('removes a departed reviewer from primary and specialist arrays while keeping co-reviewers', async () => {
+ const person=await Employee.create({name:'Departing',organizationId:String(org),userId:new Types.ObjectId(),role:'User'});
+ const remaining=new Types.ObjectId();
+ await CompanyTeam.create({organizationId:org,companyId:new Types.ObjectId(),role:'marketing',remit:'Grow audience',updatedBy:org,
+   reviewerEmployeeIds:[person._id,remaining],specialists:[{displayName:'Editor',remit:'Write articles',reviewerEmployeeIds:[person._id,remaining]}]});
+ await removeOfficeEmployee(viewer,String(person._id));
+ const team=await CompanyTeam.findOne({organizationId:org}).lean();
+ expect(team?.reviewerEmployeeIds?.map(String)).toEqual([String(remaining)]);
+ expect(team?.specialists?.[0].reviewerEmployeeIds?.map(String)).toEqual([String(remaining)]);
+});

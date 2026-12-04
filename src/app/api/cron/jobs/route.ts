@@ -5,6 +5,7 @@ import { advanceResponsibility } from '@/lib/work/responsibilities';
 import connectDB from '@/lib/db/mongodb';
 import { claimDueJobRuns, executeJobRun, sweepJobs } from '@/lib/jobs/jobs';
 import { nextQueuedRunId } from '@/lib/jobs/runLifecycle';
+import { reconcileResearchQueue } from '@/lib/redis/jobQueue';
 import { runQueuedModelChecks } from '@/lib/ai/engine/modelChecks';
 import { verifyDueLinkOpportunities } from '@/lib/jobs/linkOpportunities';
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
@@ -25,6 +26,7 @@ export async function GET(request: NextRequest) {
   }
   try {
     await connectDB();
+    await reconcileResearchQueue();
     const swept = await sweepJobs();
     const postsRecovered = await recoverStuckDeliveries();
     const responsibility = await WorkResponsibility.findOne({ status: { $in: ['active', 'monitoring'] }, $and: [{ $or: [{ leaseExpiresAt: { $exists: false } }, { leaseExpiresAt: { $lte: new Date() } }] }, { $or: [{ nextCheckAt: { $exists: false } }, { nextCheckAt: { $lte: new Date() } }] }] }).sort({ updatedAt: 1 }).select('_id').lean();

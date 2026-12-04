@@ -364,3 +364,14 @@ describe('builds run on the AI engine', () => {
     expect(build).toMatchObject({ status: 'ready', result: { model: 'service-default', engineModel: false, costMicros: null } });
   });
 });
+
+it('deduplicates concurrent repair requests for the same failure without starting duplicate planners', async () => {
+ await connectRepo(); await BuildRequest.syncIndexes();
+ mocks.plan.mockResolvedValue({requestId:'repair',role:'assistant',text:'Planned.',costMicros:0,plan:PLAN});
+ const input={companyId,request:'Investigate failed research',level:'low' as const,repairKey:'work:one:run:one'};
+ const outcomes=await Promise.all([startCodeChange(admin,input),startCodeChange(admin,input),startCodeChange(admin,input)]);
+ expect(outcomes.every(r=>r.ok)).toBe(true);
+ expect(new Set(outcomes.map(r=>r.ok?r.build.id:'failed')).size).toBe(1);
+ expect(await BuildRequest.countDocuments({repairKey:input.repairKey})).toBe(1);
+ await vi.waitFor(async()=>expect((await BuildRequest.findOne({repairKey:input.repairKey}))?.status).toBe('proposed'));
+});

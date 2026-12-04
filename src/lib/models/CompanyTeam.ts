@@ -10,12 +10,14 @@ const schema = new Schema({
   identityName: { type: String, maxlength: 60 },
   specialty: { type: String, maxlength: 120 },
   reviewerEmployeeId: { type: Schema.Types.ObjectId, ref: 'Employee' },
+  reviewerEmployeeIds: { type: [Schema.Types.ObjectId], ref: 'Employee', default: undefined },
   remit: { type: String, maxlength: 2000, required: true },
   lessons: { type: String, maxlength: 4000, default: '' },
   /** Additional named specialists share the skill family, not the primary member's identity or work. */
   specialists: { type: [new Schema({
     displayName: { type: String, required: true, maxlength: 60 }, specialty: { type: String, maxlength: 120 },
     active: { type: Boolean, default: true }, reviewerEmployeeId: { type: Schema.Types.ObjectId, ref: 'Employee' },
+  reviewerEmployeeIds: { type: [Schema.Types.ObjectId], ref: 'Employee', default: undefined },
     remit: { type: String, required: true, maxlength: 2000 }, lessons: { type: String, maxlength: 4000, default: '' },
   })], default: undefined },
   updatedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

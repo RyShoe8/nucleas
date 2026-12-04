@@ -1,5 +1,5 @@
 import { googleAdsKeywordIdeas } from './adapters/googleAds';
-import { admanagerPrebidRevenue, admanagerRevenue, type AdxOutput, type PrebidOutput } from './adapters/admanager';
+import { admanagerPrebidRevenue, admanagerRevenue, admanagerAdsenseRevenue, type AdxOutput, type PrebidOutput } from './adapters/admanager';
 import { z } from 'zod';
 import { CapabilityError, type CapabilityDefinition } from './types';
 import { defaultRange } from './adapters/http';
@@ -187,6 +187,16 @@ const adxRevenue: CapabilityDefinition<DaysInput, AdxOutput> = {
   },
 };
 
+const gamAdsenseRevenue: CapabilityDefinition<DaysInput, AdxOutput> = {
+  id: 'ads.gam.adsense.revenue.read', version: 1, title: 'AdSense revenue through Ad Manager',
+  domain: 'ads', kind: 'read', risk: 'read', approval: 'auto',
+  provider: 'admanager', requiresResource: ['network', 'site'], input: daysInput, cacheSeconds: 600,
+  async run(ctx, input) {
+    const output = await admanagerAdsenseRevenue(ctx, defaultRange(input.days, ctx.now));
+    return { output, summary: 'AdSense performance through GAM for ' + output.domain + ' in ' + output.timeZone };
+  },
+};
+
 const prebidRevenue: CapabilityDefinition<DaysInput, PrebidOutput> = {
   id: 'ads.prebid.revenue.read', version: 1, title: 'Prebid revenue by exchange',
   domain: 'ads', kind: 'read', risk: 'read', approval: 'auto',
@@ -292,6 +302,7 @@ export const CAPABILITIES: CapabilityDefinition[] = [
   paymentsRevenue,
   adRevenue,
   adxRevenue,
+  gamAdsenseRevenue,
   prebidRevenue,
   financeCash,
   seoOverview,

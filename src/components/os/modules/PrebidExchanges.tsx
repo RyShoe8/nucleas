@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { PrebidView } from '@/lib/metrics/prebid';
 
 /** Header bidding revenue per exchange next to AdX, with each exchange's price points one click away. */
-export default function PrebidExchanges({ companyId, period, range, site }: { companyId: string; period: number; range: { start: string; end: string } | null; site?: string | null }) {
+export default function PrebidExchanges({ companyId, period, range, site, showAdx = true }: { companyId: string; period: number; range: { start: string; end: string } | null; site?: string | null; showAdx?: boolean }) {
     const [open, setOpen] = useState<string | null>(null);
     const query = `period=${period}${site ? `&site=${encodeURIComponent(site)}` : ''}${range ? `&start=${range.start}&end=${range.end}` : ''}`;
     const url = `/api/os/companies/${companyId}/prebid?${query}${open ? `&exchange=${encodeURIComponent(open)}` : ''}`;
@@ -20,14 +20,14 @@ export default function PrebidExchanges({ companyId, period, range, site }: { co
     const view = result?.url === url ? result.view : null;
     const error = result?.url === url ? result.error : null;
     if (error) return <p className="text-xs text-amber-300">{error}</p>;
-    if (!view || (!view.exchanges.length && !view.adx)) return null;
+    if (!view || (!view.exchanges.length && !(view.adx && showAdx))) return null;
     const money = (n: number) => view.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: view.currency }).format(n / 100) : '–';
     const count = (n: number) => new Intl.NumberFormat('en-US').format(n);
     const cpm = (revenue: number, impressions: number) => impressions ? money(Math.round((revenue / impressions) * 1000)) : '–';
     const prebidTotal = view.exchanges.reduce((n, e) => n + e.revenue, 0);
     const rows = [
         ...view.exchanges.map((e) => ({ key: e.exchange, label: e.exchange === 'unknown' ? 'Unknown exchange' : e.exchange === 'amazon' ? 'Amazon' : e.exchange, impressions: e.impressions, revenue: e.revenue, share: prebidTotal ? e.revenue / prebidTotal : 0, drill: true })),
-        ...(view.adx ? [{ key: 'adx', label: 'AdX', impressions: view.adx.impressions, revenue: view.adx.revenue, share: null as number | null, drill: false }] : []),
+        ...(view.adx && showAdx ? [{ key: 'adx', label: 'AdX', impressions: view.adx.impressions, revenue: view.adx.revenue, share: null as number | null, drill: false }] : []),
     ];
     return (
         <details className="space-y-2" open>
@@ -55,16 +55,16 @@ export default function PrebidExchanges({ companyId, period, range, site }: { co
                     <table className="w-full text-left text-sm">
                         <thead className="text-xs text-text-secondary"><tr>
                             <th className="px-3 py-2 font-normal">Website</th><th className="px-3 py-2 text-right font-normal">Prebid impressions</th>
-                            <th className="px-3 py-2 text-right font-normal">Prebid revenue</th><th className="px-3 py-2 text-right font-normal">AdX impressions</th>
-                            <th className="px-3 py-2 text-right font-normal">AdX revenue</th>
+                            <th className="px-3 py-2 text-right font-normal">Prebid revenue</th>{showAdx && <th className="px-3 py-2 text-right font-normal">AdX impressions</th>}
+                            {showAdx && <th className="px-3 py-2 text-right font-normal">AdX revenue</th>}
                         </tr></thead>
                         <tbody>{view.sites.map((s) => (
                             <tr key={s.site} className="border-t border-border">
                                 <td className="px-3 py-1.5">{s.site}</td>
                                 <td className="px-3 py-1.5 text-right tabular-nums">{count(s.impressions)}</td>
                                 <td className="px-3 py-1.5 text-right tabular-nums">{money(s.revenue)}</td>
-                                <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? count(s.adx.impressions) : '–'}</td>
-                                <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? money(s.adx.revenue) : '–'}</td>
+                                {showAdx && <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? count(s.adx.impressions) : '–'}</td>}
+                                {showAdx && <td className="px-3 py-1.5 text-right tabular-nums">{s.adx ? money(s.adx.revenue) : '–'}</td>}
                             </tr>
                         ))}</tbody>
                     </table>

@@ -1,4 +1,5 @@
 'use client';
+import { useLiveChanges } from '@/hooks/os/useLiveChanges';
 import AppErrorBoundary from '../errors/AppErrorBoundary';
 import ErrorMessage, {ErrorScopeProvider} from '../errors/ErrorMessage';
 
@@ -22,6 +23,7 @@ import { usePageVisible } from '@/hooks/os/usePageVisible';
 
 /** A focused web workspace. The native desktop owns its independent OS windows. */
 export default function OsShell({ children }: { children?: ReactNode }) {
+    useLiveChanges();
     const pageVisible=usePageVisible();
     const captureOwner = useActiveCapture();
     const wm = useWindowManager();
