@@ -51,12 +51,30 @@ export async function settleRunBudget(organizationId: string, runId: Types.Objec
           if (reservation.actualMicros !== actualMicros) throw new Error('Usage mismatch.');
           continue;
         }
+        // A released hold no longer holds budget; a cost confirmed later is still recorded as spend.
+        const held = reservation.state === 'reserved' ? reservation.amountMicros : 0;
         const result = await AiBudget.updateOne({ _id: reservation.budgetId, organizationId,
-          reservedMicros: { $gte: reservation.amountMicros },
-        }, { $inc: { reservedMicros: -reservation.amountMicros, spentMicros: actualMicros } }, { session });
+          reservedMicros: { $gte: held },
+        }, { $inc: { reservedMicros: -held, spentMicros: actualMicros } }, { session });
         if (result.matchedCount !== 1) throw new Error('Budget ledger inconsistent.');
         reservation.state = 'settled'; reservation.actualMicros = actualMicros;
         await reservation.save({ session });
       }
   }, existingSession);
+}
+
+/** Frees held budget without recording spend. The run's cost stays unknown (never zero); a later confirmed cost can still be settled. */
+export async function releaseRunBudgetWithoutCost(organizationId: string, runId: Types.ObjectId, session: ClientSession) {
+  const reservations = await AiBudgetReservation.find({ organizationId, runId, state: 'reserved' }).session(session);
+  let releasedMicros = 0;
+  for (const reservation of reservations) {
+    const result = await AiBudget.updateOne({ _id: reservation.budgetId, organizationId,
+      reservedMicros: { $gte: reservation.amountMicros },
+    }, { $inc: { reservedMicros: -reservation.amountMicros } }, { session });
+    if (result.matchedCount !== 1) throw new Error('Budget ledger inconsistent.');
+    reservation.state = 'released'; reservation.releasedAt = new Date();
+    await reservation.save({ session });
+    releasedMicros = Math.max(releasedMicros, reservation.amountMicros);
+  }
+  return { count: reservations.length, releasedMicros };
 }

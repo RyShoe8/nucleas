@@ -2,7 +2,7 @@ import 'server-only';
 import { Types } from 'mongoose';
 import { AiBudget, AiBudgetReservation, AiRun, AiRunEvent } from '@/lib/models/AiControl';
 import { aiTransaction } from './transaction';
-import { settleRunBudget } from './budgets';
+import { releaseRunBudgetWithoutCost, settleRunBudget } from './budgets';
 import { AiHttpError } from './access';
 
 export function reservationCost(run: { status: string; costMicros?: number | null }) {
@@ -57,4 +57,79 @@ export async function reconcileReservation(organizationId: string, actor: string
     }], { session });
     return { actualMicros: actual, alreadySettled: false };
   });
+}
+
+export const STALE_HOLD_DEFAULT_HOURS = 24;
+export const STALE_HOLD_MAX_HOURS = 24 * 90;
+const STALE_BATCH_LIMIT = 500;
+/** Runs in these states never execute again (chat and planning only start runs from queued). */
+const FINISHED = ['completed', 'blocked', 'failed', 'cancelled'];
+type StaleRun = { status: string; costMicros?: number | null; modelCalls?: unknown[] | null } | null | undefined;
+export type StaleBlocker = 'missing' | 'active' | 'recent' | 'receipts' | 'recorded_cost';
+
+/** Why a hold cannot be released without a cost, or null when it can. */
+export function staleHoldBlocker(run: StaleRun, holdCreatedAt: Date, cutoff: Date): StaleBlocker | null {
+  if (!run) return 'missing';
+  if (!FINISHED.includes(run.status)) return 'active';
+  if (!(holdCreatedAt.getTime() <= cutoff.getTime())) return 'recent';
+  if (run.modelCalls?.length) return 'receipts';
+  // A run with a recorded cost should be reconciled at that cost, not released.
+  if (Number.isSafeInteger(run.costMicros) && run.costMicros! >= 0) return 'recorded_cost';
+  return null;
+}
+
+function staleCutoff(olderThanHours: number, now: Date) {
+  if (!Number.isInteger(olderThanHours) || olderThanHours < 1 || olderThanHours > STALE_HOLD_MAX_HOURS) throw new AiHttpError(400, `Choose an age between 1 and ${STALE_HOLD_MAX_HOURS} hours.`);
+  return new Date(now.getTime() - olderThanHours * 3_600_000);
+}
+
+async function organizationBudget(organizationId: string) {
+  const period = new Date().toISOString().slice(0, 7);
+  return AiBudget.findOne({ organizationId, scopeKey: 'organization', period }).lean();
+}
+
+export async function previewStaleHolds(organizationId: string, olderThanHours = STALE_HOLD_DEFAULT_HOURS, now = new Date()) {
+  const cutoff = staleCutoff(olderThanHours, now);
+  const skipped: Record<StaleBlocker, number> = { missing: 0, active: 0, recent: 0, receipts: 0, recorded_cost: 0 };
+  const result = { olderThanHours, cutoff: cutoff.toISOString(), count: 0, totalMicros: 0, runIds: [] as string[], skipped, more: false };
+  const budget = await organizationBudget(organizationId);
+  if (!budget) return result;
+  const holds = await AiBudgetReservation.find({ organizationId, budgetId: budget._id, state: 'reserved' }).sort({ createdAt: 1 }).lean();
+  const runs = await AiRun.find({ organizationId, _id: { $in: holds.map(h => h.runId) } }).select('status costMicros modelCalls').lean();
+  for (const hold of holds) {
+    const blocker = staleHoldBlocker(runs.find(r => String(r._id) === String(hold.runId)), hold.createdAt, cutoff);
+    if (blocker) { skipped[blocker] += 1; continue; }
+    if (result.runIds.length >= STALE_BATCH_LIMIT) { result.more = true; continue; }
+    result.runIds.push(String(hold.runId)); result.totalMicros += hold.amountMicros;
+  }
+  result.count = result.runIds.length;
+  return result;
+}
+
+/** Releases only the previewed holds that are still eligible when re-checked inside each transaction. */
+export async function releaseStaleHolds(organizationId: string, actor: string, olderThanHours: number, runIds: string[], now = new Date()) {
+  const cutoff = staleCutoff(olderThanHours, now);
+  const ids = [...new Set(runIds)];
+  if (!ids.length || ids.length > STALE_BATCH_LIMIT || ids.some(id => !Types.ObjectId.isValid(id))) throw new AiHttpError(400, 'Review the stale holds again before releasing them.');
+  const budget = await organizationBudget(organizationId);
+  if (!budget) throw new AiHttpError(409, 'No budget is active this month.');
+  let released = 0, releasedMicros = 0, skipped = 0;
+  for (const id of ids) {
+    const outcome = await aiTransaction(async session => {
+      const run = await AiRun.findOne({ _id: new Types.ObjectId(id), organizationId }).session(session);
+      const hold = await AiBudgetReservation.findOne({ organizationId, runId: new Types.ObjectId(id), budgetId: budget._id, state: 'reserved' }).session(session);
+      if (!run || !hold || staleHoldBlocker(run, hold.createdAt, cutoff)) return null;
+      const amount = hold.amountMicros;
+      const { count } = await releaseRunBudgetWithoutCost(organizationId, run._id, session);
+      if (!count) return null;
+      run.revision += 1;
+      await run.save({ session });
+      await AiRunEvent.create([{ organizationId, projectId: run.projectId, runId: run._id, sequence: run.revision, type: 'budget.released',
+        summary: `Administrator ${actor} released a stale $${(amount / 1_000_000).toFixed(6)} hold without a confirmed cost. The run was ${run.status}, older than ${olderThanHours} hours, and had no saved transport receipts. The cost remains unknown and was not recorded as spend.`,
+      }], { session });
+      return amount;
+    });
+    if (outcome === null) skipped += 1; else { released += 1; releasedMicros += outcome; }
+  }
+  return { released, releasedMicros, skipped };
 }

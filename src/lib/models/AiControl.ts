@@ -101,8 +101,9 @@ const reservationSchema = new Schema({
   runId: { type: Schema.Types.ObjectId, required: true },
   budgetId: { type: Schema.Types.ObjectId, required: true },
   amountMicros: { type: Number, required: true, min: 0 },
-  state: { type: String, enum: ['reserved', 'settled'], default: 'reserved', required: true },
-  actualMicros: Number,
+  /** released: an administrator freed a stale hold whose cost was never confirmed. Not spend, and not zero cost. */
+  state: { type: String, enum: ['reserved', 'settled', 'released'], default: 'reserved', required: true },
+  actualMicros: Number, releasedAt: Date,
 }, { timestamps: true });
 reservationSchema.index({ organizationId: 1, runId: 1, budgetId: 1 }, { unique: true });
 

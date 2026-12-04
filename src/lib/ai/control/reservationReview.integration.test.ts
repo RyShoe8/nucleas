@@ -2,7 +2,7 @@ import { beforeAll, afterAll, beforeEach, expect, it } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { AiBudget, AiBudgetReservation, AiRun, AiRunEvent } from '@/lib/models/AiControl';
-import { listReservations, reconcileReservation } from './reservationReview';
+import { listReservations, previewStaleHolds, reconcileReservation, releaseStaleHolds, staleHoldBlocker } from './reservationReview';
 
 let repl: MongoMemoryReplSet;
 beforeAll(async () => {
@@ -12,11 +12,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await mongoose.disconnect(); await repl?.stop(); });
 beforeEach(async () => { await Promise.all([AiBudget.deleteMany({}), AiBudgetReservation.deleteMany({}), AiRun.deleteMany({}), AiRunEvent.deleteMany({})]); });
+const projectId = new Types.ObjectId();
 async function fixture(status = 'failed', costMicros?: number) {
-  const projectId = new Types.ObjectId();
   const run = await AiRun.create({ organizationId: 'org', projectId, createdByUserId: new Types.ObjectId(), role: 'worker', status, costMicros, inputDigest: 'input', policyDigest: 'policy' });
   for (const scopeKey of ['organization', `project:${projectId}`]) {
-    const budget = await AiBudget.create({ organizationId: 'org', scopeKey, period: new Date().toISOString().slice(0, 7), limitMicros: 75e6, reservedMicros: 2e6 });
+    const budget = await AiBudget.findOneAndUpdate({ organizationId: 'org', scopeKey, period: new Date().toISOString().slice(0, 7) },
+      { $setOnInsert: { limitMicros: 75e6 }, $inc: { reservedMicros: 2e6 } }, { upsert: true, new: true });
     await AiBudgetReservation.create({ organizationId: 'org', runId: run._id, budgetId: budget._id, amountMicros: 2e6 });
   }
   return String(run._id);
@@ -53,4 +54,49 @@ it('rolls back all changes if either scope has an inconsistent ledger', async ()
   expect(await AiBudgetReservation.countDocuments({ state: 'reserved' })).toBe(2);
   expect((await AiBudget.findOne({ scopeKey: 'organization' }))?.spentMicros).toBe(0);
   expect(await AiRunEvent.countDocuments({})).toBe(0);
+});
+
+const later = () => new Date(Date.now() + 48 * 3_600_000);
+it('releases stale finished holds without receipts, records no spend, and audits each release', async () => {
+  const id = await fixture('blocked');
+  const preview = await previewStaleHolds('org', 24, later());
+  expect(preview).toMatchObject({ count: 1, totalMicros: 2e6, runIds: [id] });
+  await Promise.all([releaseStaleHolds('org', 'admin', 24, [id], later()), releaseStaleHolds('org', 'admin', 24, [id], later())]);
+  for (const budget of await AiBudget.find().lean()) expect(budget).toMatchObject({ reservedMicros: 0, spentMicros: 0 });
+  expect(await AiBudgetReservation.countDocuments({ state: 'released' })).toBe(2);
+  expect((await AiRun.findById(id))?.costMicros).toBeUndefined();
+  const events = await AiRunEvent.find().lean();
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ type: 'budget.released' });
+  expect(events[0].summary).toContain('without a confirmed cost');
+  expect((await listReservations('org')).total).toBe(0);
+});
+it('keeps recent, receipted, costed, and still-executing holds', async () => {
+  const recent = await fixture('failed');
+  const receipted = await fixture('blocked');
+  await AiRun.updateOne({ _id: receipted }, { $set: { modelCalls: [{ endpointHost: 'api.example.com', state: 'attempted' }] } });
+  const costed = await fixture('completed', 50);
+  const active = await Promise.all(['queued', 'running', 'review_required', 'waiting_for_approval'].map(s => fixture(s)));
+  const preview = await previewStaleHolds('org', 24, later());
+  expect(preview.count).toBe(1);
+  expect(preview.skipped).toMatchObject({ active: 4, receipts: 1, recorded_cost: 1 });
+  expect((await previewStaleHolds('org', 24)).skipped).toMatchObject({ active: 4, recent: 3 });
+  const result = await releaseStaleHolds('org', 'admin', 24, [receipted, costed, ...active], later());
+  expect(result).toEqual({ released: 0, releasedMicros: 0, skipped: 6 });
+  expect((await releaseStaleHolds('org', 'admin', 24, [recent])).released).toBe(0);
+  expect(await AiBudgetReservation.countDocuments({ state: 'reserved' })).toBe(14);
+  expect(await AiRunEvent.countDocuments({})).toBe(0);
+});
+it('does not release another organization’s holds', async () => {
+  const id = await fixture('blocked');
+  expect((await previewStaleHolds('other', 24, later())).count).toBe(0);
+  await expect(releaseStaleHolds('other', 'admin', 24, [id], later())).rejects.toThrow('No budget');
+  expect(await AiBudgetReservation.countDocuments({ state: 'reserved' })).toBe(2);
+});
+it('still records a cost verified after the hold was released', async () => {
+  const id = await fixture('failed');
+  await releaseStaleHolds('org', 'admin', 24, [id], later());
+  await reconcileReservation('org', 'admin', id, { actualMicros: 777, evidence: 'Provider usage record request-9 confirms this cost.' });
+  for (const budget of await AiBudget.find().lean()) expect(budget).toMatchObject({ reservedMicros: 0, spentMicros: 777 });
+  expect(staleHoldBlocker({ status: 'blocked' }, new Date(), new Date(Date.now() - 1))).toBe('recent');
 });
