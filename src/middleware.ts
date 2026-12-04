@@ -137,8 +137,6 @@ export function middleware(request: NextRequest) {
   }
 
   // Cron routes authenticate via CRON_SECRET in the route handler, not session cookies
-  // Temporary pinned-recipient provisioning verifies a purpose-bound HMAC in its handler.
-  if (pathname === '/api/internal/research-worker/provision') return NextResponse.next();
   if (pathname.startsWith('/api/cron/')) {
     return NextResponse.next();
   }

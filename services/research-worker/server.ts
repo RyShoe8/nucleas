@@ -8,6 +8,7 @@ import { JobRun } from '../../src/lib/models/Job';
 import { JOB_QUEUE, workerReadyKey } from '../../src/lib/redis/jobQueue';
 import { redisPrefix } from '../../src/lib/redis/client';
 import { missingWorkerConfiguration } from './config';
+import { queueEvictionPolicy } from '../../src/lib/redis/queuePolicy';
 
 async function start() {
   const missing = missingWorkerConfiguration(process.env);
@@ -18,8 +19,7 @@ async function start() {
   await connectDB();
   const connection = new Redis(url, { maxRetriesPerRequest: null });
   connection.on('error', () => console.error('[research-worker] Redis connection unavailable'));
-  const policy = await connection.config('GET', 'maxmemory-policy') as string[];
-  if (policy[1] !== 'noeviction') { connection.disconnect(); throw Error('Research queues require maxmemory-policy=noeviction.'); }
+  if (await queueEvictionPolicy(connection) !== 'noeviction') { connection.disconnect(); throw Error('Research queues require maxmemory-policy=noeviction.'); }
   const queue = new Queue(JOB_QUEUE, { connection, prefix: redisPrefix() });
   // Enforced by Redis across overlapping deployments, not merely per Node process.
   await queue.setGlobalConcurrency(RESEARCH_CONCURRENCY);
