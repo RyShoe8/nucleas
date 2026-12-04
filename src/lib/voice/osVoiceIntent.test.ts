@@ -30,6 +30,15 @@ describe('OS voice and palette share workspace routing', () => {
         await executeOsVoiceIntent(parseOsVoiceIntent('open analytics for PlayBound over the last 28 days', context), d);
         expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'overview', period: '28' });
     });
+    it.each(['show me how many email subscribers we have for PlayBound', 'show newsletter subscribers for PlayBound', 'show leads for PlayBound'])('%s opens live analytics instead of knowledge', async text => {
+        const d = deps();
+        await executeOsVoiceIntent(parseOsVoiceIntent(text, context), d);
+        expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'overview' });
+        expect(d.ask).not.toHaveBeenCalled();
+    });
+    it('keeps explanations and subscriber changes in Ask', () => {
+        for (const text of ['Why did email subscribers fall?', 'Show me how to increase email subscribers', 'Delete email subscribers for PlayBound']) expect(parseOsVoiceIntent(text, context).type).toBe('ASK_NUCLEAS');
+    });
     it('resolves possessive names and asks for a company when the portfolio has no focus', async () => {
         const d = deps(); await executeOsVoiceIntent(parseOsVoiceIntent("Open Hearth's people", context), d);
         expect(d.open).toHaveBeenCalledWith('company', expect.objectContaining({ companyId: 'hearth', section: 'people' }));

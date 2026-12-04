@@ -48,6 +48,10 @@ export function parseOsVoiceIntent(text: string, context?: WorkspaceIntentContex
         }
         const direct = destinations[target.toLowerCase()];
         if (direct) return navigate(direct);
+        // Metric display requests belong to the live dashboard, not company knowledge.
+        // Keep analysis and mutations in Ask; this shortcut is only for showing counts/data.
+        const metric = /^(?:how many |the number of |our )?(?:(?:email|newsletter|paying|paid) )?(?:subscribers|customers|leads|users|bookings|revenue|traffic|conversions)(?: we have)?(?:\s+(?:for|of|at)\s+(.+))?$/i.exec(target);
+        if (metric) return navigate({ moduleId: 'company', section: 'overview' }, metric[1]);
         const suffix = /^(.+?)\s+(?:for|of|at)\s+(.+)$/i.exec(target);
         if (suffix && destinations[suffix[1].toLowerCase()]) return navigate(destinations[suffix[1].toLowerCase()], suffix[2]);
         const possessive = /^(.+?)(?:['’]s)\s+(.+)$/i.exec(target);

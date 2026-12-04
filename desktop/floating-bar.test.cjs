@@ -41,6 +41,15 @@ function fixture() {
   const event = () => ({ sender: created[0].webContents, senderFrame: created[0].webContents.mainFrame });
   return { bar, handlers, created, actions, menus, preferences, attention: value => { attention = value; }, pointer: value => { pointer = value; }, event, screen, closed: () => closed };
 }
+test('tooltip panels use transparent corners and size to the gesture instructions', async () => {
+  const f = fixture(); await new Promise(resolve => setImmediate(resolve));
+  f.handlers.get('bar:hint')(f.event(), { text: 'Office · Click to open your shared office' });
+  const small = f.created.at(-1).options;
+  assert.equal(small.transparent, true); assert.equal(small.backgroundColor, '#00000000');
+  f.handlers.get('bar:hint')(f.event(), { text: 'Ask Nucleas · Click to chat · Right-click to speak · Hold right-click to toggle local wake-word listening' });
+  assert.ok(f.created.at(-1).options.height > small.height);
+  f.bar.stop();
+});
 test('Tools menu anchors beside its bubble without adding the desktop position twice', async () => {
   const f = fixture(); await new Promise(resolve => setImmediate(resolve));
   const win = f.created[0];
