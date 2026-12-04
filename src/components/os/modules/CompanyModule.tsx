@@ -176,6 +176,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <RetainedSection key={company.id + 'overview'} active={section === 'overview'}><div className="space-y-4"><CompanyReadiness detail={detail} onOpen={view => { setLibraryView(view); setSection('library'); }} /><CompanySnapshot
                 key={company.id}
                 companyId={company.id}
+                companyName={company.name}
                 site={site}
                 initialPeriod={Number(payload?.period)}
                 onAllSites={() => setSite(null)}

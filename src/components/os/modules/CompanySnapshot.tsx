@@ -11,6 +11,7 @@ import PrebidExchanges from './PrebidExchanges';
 import type { OsConnection } from './companyTypes';
 import { periodDates, type PeriodCoverage } from '@/lib/metrics/period';
 import ServiceDataPanel from './ServiceDataPanel';
+import { buildObservedExport, exportFileName, type ExportFormat } from '@/lib/metrics/observedExport';
 
 /** Mirrors the server InvocationView fields the UI needs. */
 export interface OsInvocation {
@@ -217,6 +218,7 @@ export function timeAgo(iso: string | null): string {
 
 export default function CompanySnapshot({
     companyId,
+    companyName = 'Company',
     connections,
     aiCitations,
     aiCitationSeries,
@@ -226,6 +228,7 @@ export default function CompanySnapshot({
     onAllSites = () => {},
 }: {
     companyId: string;
+    companyName?: string;
     connections: OsConnection[];
     aiCitations: number;
     aiCitationSeries: { date: string; value: number }[];
@@ -320,16 +323,38 @@ export default function CompanySnapshot({
     const metrics = new Map([...(data?.metrics ?? []), ...(!range && (aiCitations > 0 || aiCitationSeries.length > 0) ? [citationMetric] : [])].map((metric) => [metric.key, metric]));
     const selected = selectedMetric ? metrics.get(selectedMetric) : undefined;
     const summaryMetrics = ['revenue_total', 'sessions', 'leads_new', 'customers_new', 'bookings_new', 'search_clicks'].map(k => metrics.get(k)).filter((m): m is OsMetric => Boolean(m) && (m!.unit !== 'money' || revenueMetricVisible(m!.key, connections))).slice(0, 4);
-    const exportData = () => {
-        const cell = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""').replace(/^[=+@-]/, "'")}"`;
-        const lines = [['Metric', 'Date', 'Value', 'Unit', 'Currency', 'Source'], ...[...metrics.values()].filter(m => !m.warning).flatMap(m => m.series.map(p => [m.label, p.date, m.unit === 'money' ? p.value / 100 : p.value, m.unit, m.currency ?? '', m.source ?? '']))];
-        const url = URL.createObjectURL(new Blob([lines.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-        const link = document.createElement('a'); link.href = url; link.download = `company-${companyId}-analytics.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const [exportMenu, setExportMenu] = useState(false), [exporting, setExporting] = useState<ExportFormat | null>(null);
+    const exportData = async (format: ExportFormat) => {
+        setExportMenu(false);
+        setExporting(format);
+        try {
+            const title = site ?? companyName;
+            const blob = await buildObservedExport(format, { title, metrics: [...metrics.values()] });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a'); link.href = url; link.download = exportFileName(title, format); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) {
+            setMessage(error instanceof Error ? error.message : 'Export failed.');
+        } finally {
+            setExporting(null);
+        }
     };
+    const exportOptions: { format: ExportFormat; label: string; detail: string }[] = [
+        { format: 'csv', label: '.csv', detail: 'Spreadsheet: summary and daily values' },
+        { format: 'pdf', label: '.pdf', detail: 'Laid-out overview with trends' },
+        { format: 'jpg', label: '.jpg', detail: 'Image of the stats' },
+    ];
 
     return (
         <section className="space-y-2">
-            <div className="flex flex-wrap justify-between gap-2">{exploring ? <button className="ui-button" onClick={() => { setExploring(false); setSelectedMetric(null); }}>← Summary</button> : <button className="ui-button-primary" onClick={() => setExploring(true)}>Explore analytics →</button>}{exploring && <button className="ui-button" disabled={!data} onClick={exportData}>Export observed data</button>}</div>
+            <div className="flex flex-wrap justify-between gap-2">{exploring ? <button className="ui-button" onClick={() => { setExploring(false); setSelectedMetric(null); }}>← Summary</button> : <button className="ui-button-primary" onClick={() => setExploring(true)}>Explore analytics →</button>}{exploring && <div className="relative">
+                <button className="ui-button" disabled={!data || Boolean(exporting)} aria-haspopup="menu" aria-expanded={exportMenu} onClick={() => setExportMenu(open => !open)}>{exporting ? `Exporting .${exporting}…` : 'Export observed data ▾'}</button>
+                {exportMenu && <>
+                    <div className="fixed inset-0 z-10" onClick={() => setExportMenu(false)} />
+                    <div role="menu" className="absolute right-0 z-20 mt-1 w-64 overflow-hidden rounded-md border border-border bg-background-card shadow-lg">
+                        {exportOptions.map(o => <button key={o.format} role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-primary/10" onClick={() => void exportData(o.format)}><span className="text-sm font-medium">{o.label}</span><span className="block text-xs text-text-secondary">{o.detail}</span></button>)}
+                    </div>
+                </>}
+            </div>}</div>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h3 className="font-medium">{site ? `${site} performance` : 'Company performance'}</h3><p className="text-xs text-text-secondary">Completed reporting days · compare with the preceding equal period. Source timezones may differ.</p></div>
                 <AnalyticsDateSelector period={period} range={range} onChange={(nextPeriod, nextRange) => { setPeriod(nextPeriod); setRange(nextRange); setSelectedMetric(null); }} />
