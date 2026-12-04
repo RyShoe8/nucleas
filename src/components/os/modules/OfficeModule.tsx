@@ -1,5 +1,4 @@
 'use client';
-import { VoiceButton } from '@/components/voice/VoiceOverlay';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 import {createPortal} from 'react-dom';
 import {useTitleSlot} from '@/lib/os/titleSlot';
@@ -33,7 +32,6 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open(desk.instanceId?'work':'team',{payload:{companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
     const controls=<div className="flex min-w-0 items-center gap-1 sm:gap-2" style={{WebkitAppRegion:'no-drag'} as React.CSSProperties}>
-                <VoiceButton inline />
                 <button type="button" className="ui-button h-8 whitespace-nowrap px-2 text-xs" onClick={()=>open('work',{payload:{view:'review'}})}>Needs you</button>
                 <AppsSelector onOpen={onNavigate}/>
             </div>;
