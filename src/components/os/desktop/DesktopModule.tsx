@@ -72,7 +72,7 @@ export default function DesktopModule() {
                 {/* An app can put its own control here (the Company window puts its company picker); the plain title then hides. */}
                 <span className={styles.titleBar}><span className={styles.title}>{title}</span><span id={TITLE_SLOT_ID} data-window-id={`desktop-${moduleId}`} className={styles.titleSlot} /></span>
             </header>
-            <main className={`${styles.body} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
+            <main className={`${styles.body} ${moduleId === 'settings' ? styles.settingsBody : ''} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
                 {content ? <div className={styles.message}>{content}</div> : <ErrorScopeProvider value={{moduleId,title}}><AppErrorBoundary key={moduleId}>{definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}</AppErrorBoundary></ErrorScopeProvider>}
             </main>
         </div>

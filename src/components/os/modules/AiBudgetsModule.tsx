@@ -4,6 +4,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 import { dollarsToMicros, microsToDollars } from '@/lib/ai/settingsSchema';
 import ProviderBalances from './ProviderBalances';
+import BudgetReservations from './BudgetReservations';
 
 const DEFAULT_ITEM_CAP_MICROS = 2_000_000;
 type View = {
@@ -78,8 +79,14 @@ export default function AiBudgetsModule() {
                 <p className="text-xs text-text-secondary">Spent in {view.usage.period}</p>
                 <p className="text-xl font-semibold tabular-nums">{usd(view.usage.spentMicros)} <span className="text-sm font-normal text-text-secondary">of {usd(view.effectiveLimitMicros)}</span></p>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${usd(view.usage.spentMicros)} of ${usd(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
-                <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} held for work in progress` : ''}</p>
+                <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} reserved or awaiting cost confirmation` : ''}</p>
             </div>
+            <BudgetReservations onReconciled={async () => {
+                const response = await fetch('/api/ai/budgets', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Reservation saved. Refresh budgets to update totals.');
+                const next = await response.json() as View;
+                setView(current => current ? { ...current, usage: next.usage } : next);
+            }} />
             <form onSubmit={save} className="budget-limits space-y-4"><h3 className="font-semibold">Spending limits</h3>
                 <fieldset disabled={busy} className="space-y-4">
                     <label className="block space-y-1"><span>Monthly budget (USD)</span><span className="block text-xs text-text-secondary">All paid AI work for your organization stops when this is reached, until next month or until you raise it.</span>
