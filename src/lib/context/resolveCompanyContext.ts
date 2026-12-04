@@ -1,3 +1,4 @@
+import { workErrorReference } from '@/lib/os/workErrorReference';
 import { companyFactsContext } from '@/lib/companies/companyFacts';
 import { Types } from 'mongoose';
 import Project from '@/lib/models/Project';
@@ -201,7 +202,7 @@ export function renderContext(ctx: { sections: ContextSection[] }): string {
 
 /** Words too common to identify a company on their own. */
 const GENERIC_WORDS = new Set([
-  'the', 'shop', 'club', 'media', 'connect', 'content', 'home', 'end', 'demo', 'auto', 'intelligence', 'pay', 'app', 'store', 'agency', 'group', 'company',
+  'the', 'shop', 'club', 'media', 'connect', 'content', 'home', 'end', 'demo', 'auto', 'intelligence', 'pay', 'app', 'store', 'agency', 'group', 'company', 'review', 'reviews',
 ]);
 
 /** Companies a message refers to: full name, domain label, or a distinctive name word (5+ letters). */
@@ -234,8 +235,9 @@ export async function resolvePortfolioContext(
   const now = options.now ?? new Date();
   const budget = options.budgetChars ?? 12_000;
   const companies = await listCompanyProfiles(viewer);
-  const overview = await getTodayOverview(viewer, { now });
-  const byId = new Map(overview.rows.map((r) => [r.companyId, r]));
+  const repair = workErrorReference(options.message);
+  const overview = repair ? null : await getTodayOverview(viewer, { now });
+  const byId = new Map((overview?.rows ?? []).map((r) => [r.companyId, r]));
 
   const lines = companies.map((c) => {
     const row = byId.get(c.id);
@@ -256,16 +258,17 @@ export async function resolvePortfolioContext(
       body: lines.join('\n') || 'No companies yet.',
     },
   ];
-  const sources = ['portfolio overview'];
+  const sources: string[] = repair ? [] : ['portfolio overview'];
+  if (repair) sections.length = 0;
 
   const focusIds = [
     ...(options.focusCompanyId && companies.some((c) => c.id === options.focusCompanyId) ? [options.focusCompanyId] : []),
     ...detectCompanies(options.message, companies).map((c) => c.id),
   ].filter((id, i, all) => all.indexOf(id) === i);
-  const focused = focusIds.slice(0, 2);
-  const omitted: string[] = focusIds.slice(2).map((id) => `${companies.find((c) => c.id === id)?.name} detail (ask about it directly)`);
+  const focused = repair ? companies.filter(c => c.id === repair.companyId).map(c => c.id) : focusIds.slice(0, 2);
+  const omitted: string[] = (repair ? [] : focusIds.slice(2)).map((id) => `${companies.find((c) => c.id === id)?.name} detail (ask about it directly)`);
 
-  let used = sections[0].body.length + sections[0].title.length;
+  let used = sections.reduce((total, section) => total + section.body.length + section.title.length, 0);
   const perCompany = Math.max(1500, Math.floor((budget - used) / Math.max(focused.length, 1)));
   for (const id of focused) {
     const detail = await resolveCompanyContext(viewer, id, { budgetChars: perCompany, now });

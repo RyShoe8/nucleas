@@ -1,4 +1,4 @@
-import { gamChannel, observedGamDemand, type GamDemand } from './gamDemand';
+import { gamChannel, observedGamDemand, needsGamProbe, type GamDemand } from './gamDemand';
 import { randomUUID } from 'crypto';
 import { Types } from 'mongoose';
 import Client from '@/lib/models/Client';
@@ -205,7 +205,7 @@ export async function syncCompanyMetrics(
  */
 export async function runCompanySync(
   company: { _id: Types.ObjectId; organizationId: Types.ObjectId },
-  options: { now?: Date; force?: boolean; fetchImpl?: FetchLike } = {}
+  options: { now?: Date; force?: boolean; recheckGam?: boolean; fetchImpl?: FetchLike } = {}
 ): Promise<{ status: 'synced' | 'busy' | 'not_due'; result?: CompanySyncResult }> {
   const now = options.now ?? new Date();
   const token = randomUUID();
@@ -225,9 +225,10 @@ export async function runCompanySync(
 
   try {
     const done = new Set(claimed.backfilledCapabilities ?? []);
-    const gam = await IntegrationConnection.findOne({ organizationId: company.organizationId, companyId: company._id, provider: 'admanager', status: 'connected' }).select('gamDemand').lean();
+    const gam = await IntegrationConnection.findOne({ organizationId: company.organizationId, companyId: company._id, provider: 'admanager', status: 'connected' }).select('gamDemand sites').lean();
+    const gamSites = gam?.sites?.length ? gam.sites : gam ? [(await Client.findById(company._id).select('domain').lean())?.domain ?? ''].filter(Boolean) : [];
     for (const [channel, capability] of [['adx', 'ads.adx.revenue.read'], ['adsense', 'ads.gam.adsense.revenue.read']] as const) {
-      if (gam && !(gam.gamDemand as GamDemand | undefined)?.[channel]) done.delete(capability);
+      if (gam && needsGamProbe((gam.gamDemand as GamDemand | undefined)?.[channel], gamSites, options.recheckGam)) done.delete(capability);
     }
     const result = await syncCompanyMetrics(company.organizationId, company._id, {
       days: (id) => (done.has(id) ? REFRESH_DAYS : BACKFILL_DAYS),

@@ -355,8 +355,8 @@ describe('orchestrated Ask', () => {
     chat.mockImplementation(async () => reply('{"kind":"clarify","clarifyQuestion":"Which business do you mean?"}'));
     const clarify = await ask('how is it going?');
     expect(clarify).toMatchObject({ role: 'assistant', text: 'Which business do you mean?' });
-    // One answer (plan + write + evidence review); unusable plans get 2 tries on the first model and 2 on the model above; 1 clarify.
-    expect(chat).toHaveBeenCalledTimes(3 + 4 + 1);
+    // One answer (plan + write + two malformed evidence reviews); unusable plans get 2 tries on the first model and 2 on the model above; 1 clarify.
+    expect(chat).toHaveBeenCalledTimes(4 + 4 + 1);
   });
 });
 
@@ -514,7 +514,7 @@ describe('deep research', () => {
     expect(followUps).toHaveLength(1);
     expect(checks).toBe(2);
     expect(writerModel).not.toBe(ROGLY_MODELS.general);
-    expect(out.stages.map((s) => s.stage)).toEqual(['plan', 'fetch', 'research', 'gaps', 'research', 'verify', 'gaps', 'work', 'check', 'verify', 'review']);
+    expect(out.stages.map((s) => s.stage)).toEqual(['plan', 'fetch', 'research', 'gaps', 'research', 'verify', 'gaps', 'work', 'check', 'verify', 'review', 'review']);
     expect(out.stages[3]?.note).toBe('incomplete: the full list');
     expect(out.stages[4]?.note).toContain('Follow-up: Open the sitemap');
     expect(out.evidence?.sources.find((source) => source.url.includes('site-b.com'))?.usedFor).toEqual(['Sites: A and B.']);
@@ -876,6 +876,7 @@ describe('live progress', () => {
       `Writing the answer with ${ROGLY_MODELS.general.split('/').pop()}`,
       'Screening numeric claims for evidence mismatches',
       'Reviewing the answer with o4-mini',
+      'Reviewing the answer with o4-mini', // The mock review is malformed; retry once.
     ]);
   });
 });
@@ -956,4 +957,23 @@ it('attaches real repair work against Nucleas after inspecting the exact failure
  expect(propose).toHaveBeenCalledWith(admin,expect.objectContaining({companyId:String(own._id),repairKey:'work:'+jobId+':'+runId,request:expect.stringContaining('No verified submission path.')}));
  expect(out.text).toContain('No repair or external retry has been executed');
  expect(createJob).not.toHaveBeenCalled();
+});
+
+it('retries an unreadable evidence review against the same answer without rewriting supported content', async () => {
+  let reviews=0, writes=0;
+  chat.mockImplementation(async input=>{
+    if(stageOf(input)==='plan') return reply('{"kind":"answer","fetch":[{"company":"Frugal Gambler","tool":"company_metrics"}],"review":true}');
+    if(stageOf(input)==='review') {
+      reviews++;
+      if(reviews===1) return reply('The review JSON was cut off.');
+      expect(input.systemPrompt).toContain('previous review could not be parsed');
+      return reply(metricsReview(input));
+    }
+    writes++;
+    return reply('Frugal Gambler had 2,100 sessions in the last 7 days, up 50% from 1,400.');
+  });
+  const out=await ask('How many sessions did frugal get this week?');
+  expect(reviews).toBe(2);
+  expect(writes).toBe(1);
+  expect(out.evidence?.quality?.status).toBe('ready');
 });

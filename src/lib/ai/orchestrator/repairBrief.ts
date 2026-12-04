@@ -24,6 +24,7 @@ export const REPAIR_ANSWER_RULES = [
     'An unverified submission path is not a proven absence. Manual navigation does not make a form non-self-service.',
     'Do not claim metrics were unavailable unless a tool result establishes that. A recommendation need not be mathematically proven.',
     'Preserve the work safeguards. Verification is read-only: inspect instructions, forms, cost and link policy. Never propose dummy/test submissions, account creation, or sending as verification of recommendations-only work.',
+    'Preserve requirement strength: preferences are not hard cutoffs. Never add qualifying conditions such as social posting frequency unless the saved brief requires them. A clipped diagnostic quote does not prove the original source was truncated. Do not declare a candidate poisoned or a reset the only remedy without evidence.',
     'Virtual employee names are not human reviewers. Clearly label proposed changes separately from executed actions.',
 ].join('\n');
 

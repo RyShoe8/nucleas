@@ -333,6 +333,15 @@ it('syncs GAM AdSense daily for selected websites, detects channels independentl
  expect(connection?.gamDemand).toMatchObject({adsense:{status:'observed',observedSites:['boardingschoolreview.com','privateschoolreview.com']},adx:{status:'no_activity'}});
  const report=await getCompanyMetrics(admin,String(companyId),{periodDays:7,now:NOW,site:'privateschoolreview.com'});
  expect(report?.metrics.find(m=>m.key==='gam_adsense_revenue')).toMatchObject({current:246,currency:'USD'});
+ await MetricSyncState.updateOne({companyId},{$set:{organizationId:orgId,backfilledCapabilities:['ads.adx.revenue.read','ads.gam.adsense.revenue.read']}},{upsert:true});
+ const manual=await runCompanySync({_id:companyId,organizationId:orgId},{force:true,recheckGam:true,now:NOW,fetchImpl:fetcher});
+ expect(manual.status).toBe('synced');
+ const observed=await IntegrationConnection.findOne({companyId,provider:'admanager'}).lean();
+ const detection=observed?.gamDemand as {adsense:{startDate:string;endDate:string};adx:{startDate:string;endDate:string}};
+ for(const channel of [detection.adsense,detection.adx]) {
+   expect((Date.parse(channel.endDate)-Date.parse(channel.startDate))/86400000).toBe(89);
+ }
+
 });
 it('does not sum overlapping direct and GAM AdSense sources into a misleading revenue total', async () => {
  const {withTotalRevenue}=await import('./query');

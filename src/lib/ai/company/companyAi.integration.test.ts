@@ -221,3 +221,25 @@ describe('assistant tools', () => {
     expect(await CapabilityInvocation.countDocuments({ capabilityId: 'seo.project.create' })).toBe(0);
   });
 });
+
+
+it('does not infer Boarding School Review from ordinary review instructions', async () => {
+  await company('Boarding School Review','boardingschoolreview.com','client');
+  const companies=await listCompanyProfiles(admin);
+  expect(detectCompanies('Review this failed run and review the evidence.',companies)).toEqual([]);
+  expect(detectCompanies('Review Boarding School Review analytics',companies).map(c=>c.name)).toEqual(['Boarding School Review']);
+});
+
+it('scopes Fix It to its accessible company ID, ignoring incidental names and stale window focus', async () => {
+  const schoolId=await company('Boarding School Review','boardingschoolreview.com','client');
+  const message='Diagnose and fix this Nucleas work error.\n\nDiagnostic context (long fields may be shortened):\n'+JSON.stringify({company:{id:fgId},work:{id:String(new Types.ObjectId())},run:{error:'Review failed. Boarding School Review and PlayBound appear in copied logs.'}});
+  const context=await resolvePortfolioContext(admin,{message,focusCompanyId:schoolId});
+  expect(context.focused).toEqual([fgId]);
+  expect(context.sources).not.toContain('portfolio overview');
+  expect(context.sources.every(source=>source.startsWith('Frugal Gambler'))).toBe(true);
+  expect(renderContext(context)).not.toContain('Boarding School Review');
+  expect(renderContext(context)).not.toContain('PlayBound');
+  const inaccessible=await resolvePortfolioContext(member,{message:message.replace(fgId,pbId),focusCompanyId:fgId});
+  expect(inaccessible.focused).toEqual([]);
+  expect(inaccessible.sections).toEqual([]);
+});

@@ -64,3 +64,10 @@ it('only sends the current user’s prior messages and attachments to the orches
     expect(String(answer!.userId)).toBe(String(person));
     expect((await listAssistantTurns({ ...viewer, userId: String(colleague) })).map(t => t.text)).toEqual(['Colleague confidential question']);
 });
+
+it('starts an explicit Fix It diagnosis without unrelated previous conversation', async () => {
+    const text='Diagnose and fix this Nucleas work error.\n\nDiagnostic context (long fields may be shortened):\n'+JSON.stringify({company:{id:scope.companyId},work:{id:'d'.repeat(24)}});
+    expect((await askAssistant(viewer,{text,level:'low'})).ok).toBe(true);
+    expect(orchestrator.mock.calls.at(-1)![1].history).toEqual([]);
+    expect(await CompanyAssistantTurn.exists({organizationId:org,userId:person,text:'My private question'})).toBeTruthy();
+});

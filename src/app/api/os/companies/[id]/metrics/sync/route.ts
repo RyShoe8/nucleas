@@ -19,7 +19,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!(await getCompanyProfile(viewer, id))) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
 
   try {
-    const res = await runCompanySync({ _id: new Types.ObjectId(id), organizationId: viewer.organizationId }, { force: true });
+    const res = await runCompanySync({ _id: new Types.ObjectId(id), organizationId: viewer.organizationId }, { force: true, recheckGam: true });
     if (res.status === 'busy') return NextResponse.json({ error: 'A sync is already running for this company.' }, { status: 409 });
     return NextResponse.json({ written: res.result?.written ?? 0, results: res.result?.results ?? [] });
   } catch (error) {

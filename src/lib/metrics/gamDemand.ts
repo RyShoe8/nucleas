@@ -1,3 +1,4 @@
+import { siteKey } from '@/lib/companies/productionDomain';
 export type GamChannel = 'adsense' | 'adx';
 export type GamDemand = Partial<Record<GamChannel, {
     status: 'observed' | 'no_activity' | 'unavailable';
@@ -16,4 +17,11 @@ export function observedGamDemand(output: unknown, checkedAt: Date, previous?: G
     const unchangedScope = previous?.sites.length === sites.length && sites.every(site => previous.sites.includes(site));
     const observedSites = [...new Set([...(unchangedScope ? previous?.observedSites ?? [] : []), ...(data.siteDays ?? []).filter(day => day.earnings !== 0 || day.impressions > 0 || day.clicks > 0).map(day => day.site)])];
     return { status: observedSites.length ? 'observed' : 'no_activity', sites, observedSites, checkedAt: checkedAt.toISOString(), startDate: data.startDate, endDate: data.endDate };
+}
+
+/** A short refresh must not stand in for discovery after the selected websites change. */
+export function needsGamProbe(previous: GamDemand[GamChannel], sites: string[], requested = false): boolean {
+    if (requested || !previous || previous.status === 'unavailable') return true;
+    const normalized = (values: string[]) => [...new Set(values.map(siteKey).filter(Boolean))].sort();
+    return JSON.stringify(normalized(previous.sites)) !== JSON.stringify(normalized(sites));
 }

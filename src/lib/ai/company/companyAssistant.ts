@@ -1,3 +1,4 @@
+import { workErrorReference } from '@/lib/os/workErrorReference';
 import 'server-only';
 import type { WorkDraft } from '@/lib/work/drafts';
 import { NEWS_SLIDES_PROMPT } from '@/lib/ai/answerSlides';
@@ -89,7 +90,7 @@ export async function askAssistant(
     .select('role text attachments')
     .lean<{ role: 'user' | 'assistant' | 'status'; text: string; attachments?: ProcessedAttachment[] }[]>();
   // Follow-up questions can still refer to files attached earlier in the conversation.
-  const prior = priorRows.map((r) => ({
+  const prior = (workErrorReference(text) ? [] : priorRows).map((r) => ({
     role: r.role,
     text: r.attachments?.length ? `${r.text}\n\n# Files attached to this message\n${renderAttachments(r.attachments, 8000)}` : r.text,
   }));
