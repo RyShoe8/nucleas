@@ -3,7 +3,18 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { attentionFor } from '@/lib/attention/service';
 import { AttentionPreference } from '@/lib/models/AttentionPreference';
 import { DIGEST_MINUTES } from '@/lib/attention/types';
+import { AttentionSnooze } from '@/lib/models/AttentionSnooze';
 const headers = { 'Cache-Control': 'private, no-store' };
+export async function POST(request: NextRequest) {
+  const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
+  const body = await request.json().catch(() => null);
+  if (typeof body?.itemId !== 'string' || body.itemId.length > 300 || ![1, 3, 7].includes(body.days)) return NextResponse.json({ error: 'Choose a request and snooze for 1, 3 or 7 days.' }, { status: 400, headers });
+  const items = await attentionFor(viewer);
+  if (!items.some(item => item.id === body.itemId)) return NextResponse.json({ error: 'This request is no longer waiting for you.' }, { status: 404, headers });
+  const until = new Date(Date.now() + body.days * 86400000);
+  await AttentionSnooze.updateOne({ organizationId: viewer.organizationId, userId: viewer.userId, itemId: body.itemId }, { $set: { until } }, { upsert: true, runValidators: true });
+  return NextResponse.json({ ok: true, until: until.toISOString() }, { headers });
+}
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const [items, preference] = await Promise.all([attentionFor(viewer), AttentionPreference.findOne({ organizationId: viewer.organizationId, userId: viewer.userId }).lean()]);

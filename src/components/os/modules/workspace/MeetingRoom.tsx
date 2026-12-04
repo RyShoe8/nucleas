@@ -113,7 +113,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
 
             <section className="min-w-0 rounded-2xl border border-border flex flex-col max-h-[70vh]" aria-label="Discussion">
                 <h3 className="border-b border-border px-4 py-2 text-sm font-semibold">Discussion</h3>
-                <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+                <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3" style={{ overflowAnchor: 'none' }}>
                     {turns.map(t => <div key={t.id} className="space-y-2">
                         <div className="flex justify-end"><p className="max-w-[92%] whitespace-pre-wrap rounded-xl border border-primary/35 bg-primary/15 px-3 py-2 text-sm">{t.question}</p></div>
                         <div className="ui-card rounded-xl px-3 py-2 text-sm">

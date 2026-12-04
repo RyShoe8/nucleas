@@ -7,9 +7,6 @@
 .launcher { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding: 3px 8px 3px 3px; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); border-radius: 8px; background: var(--primary-light); color: inherit; font-size: 12px; cursor: pointer; }
 .launcher:hover, .launcher:focus-visible { background: #ffffff18; }
 .titleBar { min-width: 0; flex: 1; display: flex; align-items: center; }
-.voice { -webkit-app-region: no-drag; display: flex; align-items: center; flex-shrink: 0; }
-.voice > button { align-self: center; width: 36px; height: 36px; }
-.voice > button svg { width: 20px; height: 20px; }
 .titleSlot { min-width: 0; -webkit-app-region: no-drag; }
 .titleSlot:empty { display: none; }
 .titleBar:has(.titleSlot:not(:empty)) .title { display: none; }

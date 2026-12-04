@@ -397,7 +397,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 )}
             </div>
 
-            <div onCopy={copyAskSelection} className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
+            <div onCopy={copyAskSelection} className="flex-1 overflow-y-auto px-3 py-3 space-y-3" style={{ overflowAnchor: 'none' }}>
                 {turns === null ? <p className="text-sm text-text-secondary">Loading…</p> : null}
                 {turns?.length === 0 ? (
                     <div className="space-y-2">

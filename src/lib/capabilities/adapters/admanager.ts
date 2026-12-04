@@ -191,6 +191,26 @@ type Operation = { name?: string; done?: boolean; error?: { code?: number }; res
 type ReportState = { report?: string; operation?: string; completedAt?: string; leaseUntil?: Date; leaseToken?: string };
 type ReportRequest = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 
+export class ReportSizeError extends CapabilityError {
+  constructor() { super('failed', 'Ad Manager report is too large for one date window.'); }
+}
+
+/** Split only oversized reports; authentication, malformed pagination and other failures stay failures. */
+export async function readReportWindows<T>(range: { startDate: string; endDate: string }, read: (range: { startDate: string; endDate: string }) => Promise<T[]>): Promise<T[]> {
+  try { return await read(range); }
+  catch (error) {
+    if (!(error instanceof ReportSizeError)) throw error;
+    const start = Date.parse(`${range.startDate}T00:00:00Z`);
+    const end = Date.parse(`${range.endDate}T00:00:00Z`);
+    const days = Math.round((end - start) / 86_400_000) + 1;
+    if (days <= 1) throw new CapabilityError('failed', `Ad Manager report for ${range.startDate} exceeds the safe single-day size. No partial revenue totals were returned.`);
+    const windows = chunkRange(range, Math.ceil(days / 2));
+    const rows: T[] = [];
+    for (const window of windows) for (const row of await readReportWindows(window, read)) rows.push(row);
+    return rows;
+  }
+}
+
 /** The chosen network, the company websites it reports on, its currency and timezone, and an authorised request. */
 interface NetworkScope { network: string; site: string; domain: string; domains: string[]; currency: string; timeZone: string; request: ReportRequest }
 
@@ -270,10 +290,12 @@ async function runReport(ctx: CapabilityRunContext, scope: NetworkScope, job: {
     const seen = new Set<string>();
     do {
       const query = new URLSearchParams({ pageSize: '10000', ...(pageToken ? { pageToken } : {}) });
-      const page = await request<{ rows?: AdxRow[]; nextPageToken?: string }>(`${result}:fetchRows?${query}`);
+      const page = await request<{ rows?: AdxRow[]; nextPageToken?: string; totalRowCount?: number }>(`${result}:fetchRows?${query}`);
+      if ((page.totalRowCount ?? 0) > 100_000) throw new ReportSizeError();
       rows.push(...(page.rows ?? []));
       pageToken = page.nextPageToken ?? '';
-      if ((pageToken && seen.has(pageToken)) || seen.size >= 100 || rows.length > 100_000) throw new CapabilityError('failed', 'Ad Manager report exceeded the supported pagination limit.');
+      if (pageToken && seen.has(pageToken)) throw new CapabilityError('failed', 'Ad Manager report pagination did not advance. No partial revenue totals were returned.');
+      if ((pageToken && seen.size >= 99) || rows.length > 100_000) throw new ReportSizeError();
       seen.add(pageToken);
     } while (pageToken);
     if (!state.completedAt) await save({ completedAt: new Date().toISOString() });
@@ -312,7 +334,7 @@ export async function admanagerRevenue(ctx: CapabilityRunContext, range: { start
 export const PREBID_BIDDER_KEY = 'hb_bidder';
 /** Order names that hold header bidding line items; the rest of each row is classified in headerBiddingSource. */
 const HEADER_BIDDING_ORDER_HINTS = ['Prebid', 'prebid', 'PREBID', 'A9', 'UAM', 'TAM'];
-/** Days per report: a full day of Prebid rows can be ~1,700, so 30 days stays well inside the row limit. */
+/** Start with 30 days; dense reports automatically split into smaller date windows. */
 export const PREBID_CHUNK_DAYS = 30;
 
 export interface PrebidRow {
@@ -484,15 +506,17 @@ export async function admanagerPrebidRevenue(ctx: CapabilityRunContext, range: {
   const keyId = await bidderKeyId(scope);
   const rows: PrebidRow[] = [];
   for (const chunk of chunkRange(range)) {
-    const reportRows = await runReport(ctx, scope, {
-      resourceType: 'prebid_report', label: 'Prebid', key: ['prebid', site, domains, chunk, keyId, ctx.access.connectionId],
-      displayName: `Nucleas Prebid · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${chunk.startDate}–${chunk.endDate}`,
-      definition: prebidReportDefinition(chunk, scope.currency, keyId),
+    const chunkRows = await readReportWindows(chunk, async window => {
+      const reportRows = await runReport(ctx, scope, {
+        resourceType: 'prebid_report', label: 'Prebid', key: ['prebid', site, domains, window, keyId, ctx.access.connectionId],
+        displayName: `Nucleas Prebid · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${window.startDate}–${window.endDate}`,
+        definition: prebidReportDefinition(window, scope.currency, keyId),
+      });
+      return parsePrebidRows(reportRows, domains, window, Boolean(keyId));
     });
-    const chunkRows = parsePrebidRows(reportRows, domains, chunk, Boolean(keyId));
     summarizePrebid(chunkRows); // refuses an implausible money format before anything is stored
     await storePrebidRows(ctx, chunk, chunkRows, scope.currency);
-    rows.push(...chunkRows);
+    for (const row of chunkRows) rows.push(row);
   }
   const { days, siteDays } = summarizePrebid(rows);
   const exchanges = new Map<string, { exchange: string; format: 'display' | 'native'; micros: number; impressions: number }>();

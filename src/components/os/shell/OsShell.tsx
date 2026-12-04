@@ -14,7 +14,6 @@ const OfficeModule = dynamic(() => import('@/components/os/modules/OfficeModule'
 import OsAccountMenu from './OsAccountMenu';
 import OsInstallButton from './OsInstallButton';
 import IntegrationNotice from './IntegrationNotice';
-import { VoiceButton } from '@/components/voice/VoiceOverlay';
 import { setAssistantFocus } from '@/lib/os/assistantFocus';
 import styles from './DesktopShell.module.css';
 import { TITLE_SLOT_ID } from '@/lib/os/titleSlot';
@@ -82,7 +81,6 @@ export default function OsShell({ children }: { children?: ReactNode }) {
                 {allowed.length > 0 && <div className={styles.appSwitches}>{allowed.map(w => <button type="button" key={w.id} aria-pressed={!atHome && active?.id === w.id} title={windowLabel(w, ModuleRegistry.get(w.moduleId))} onClick={() => select(w.id)}>
                     <span className={styles.switchDot} aria-hidden />{windowLabel(w, ModuleRegistry.get(w.moduleId))}{w.poppedOut ? ' ↗' : ''}
                 </button>)}</div>}
-                {!atHome && active?.moduleId !== 'assistant' ? <VoiceButton inline /> : null}
             </nav>
         </div>}
     </div></Activity>;

@@ -12,6 +12,7 @@ import {setJobAttention,jobAttentionStates} from './jobDismissal';
 import {JobAttentionDismissal} from '@/lib/models/JobAttentionDismissal';
 import {sendDueAttentionDigests} from './digest';
 import {AttentionPreference} from '@/lib/models/AttentionPreference';
+import {AttentionSnooze} from '@/lib/models/AttentionSnooze';
 import User from '@/lib/models/User';
 import {CompanyTeam} from '@/lib/models/CompanyTeam';
 import {Job,JobRun} from '@/lib/models/Job';
@@ -36,6 +37,19 @@ it('shows low provider balances only to administrators, including when there are
 });
 const profile={id:String(company),name:'Our company',teamEmployeeIds:[String(employee)]} as CompanyProfile;
 const createJob=(extra:Record<string,unknown>={})=>Job.create({organizationId:org,companyId:company,createdByUserId:org,request:'Create a useful campaign',teamRole:'marketing',status:'active',design:{title:'Campaign'},...extra});
+it('snoozes only the selected item for one person and restores it after expiry', async () => {
+ mocks.companies.mockResolvedValue([]);
+ const account = await ProviderBillingAccount.create({ organizationId: String(org), name: 'Test provider', provider: 'openrouter', source: 'api', balanceMicros: 100, thresholdMicros: 1000, checkedAt: new Date(), lowSince: new Date() });
+ const [item] = await attentionFor(owner);
+ expect(item).toBeDefined();
+ await AttentionSnooze.create({ organizationId: org, userId: org, itemId: item.id, until: new Date(Date.now() + 86400000) });
+ expect(await attentionFor(owner)).toEqual([]);
+ expect(await attentionFor({ ...owner, userId: String(person) })).toHaveLength(1);
+ await AttentionSnooze.updateMany({}, { $set: { until: new Date(0) } });
+ expect(await attentionFor(owner)).toHaveLength(1);
+ await ProviderBillingAccount.updateOne({ _id: account._id }, { $set: { lowSince: null } });
+ expect(await attentionFor(owner)).toEqual([]);
+});
 beforeAll(async()=>{db=await MongoMemoryServer.create();await mongoose.connect(db.getUri('attention_test'));});
 afterAll(async()=>{await mongoose.disconnect();await db.stop();});
 beforeEach(async()=>{

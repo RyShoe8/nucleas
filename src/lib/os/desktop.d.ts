@@ -2,7 +2,7 @@ export {};
 declare global {
     interface Window {
         nucleasDesktop?: {
-            attentionChanged?: (change: { jobId: string; dismissed: boolean }) => Promise<void>;
+            attentionChanged?: (change: { jobId: string; dismissed: boolean } | { itemId: string }) => Promise<void>;
             showLauncher?: () => Promise<void>;
             captureState?: (active: boolean) => Promise<void>;
             listWindows?: () => Promise<import('./windowCommand').CommandWindow[]>;
