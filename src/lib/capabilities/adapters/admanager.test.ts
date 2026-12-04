@@ -4,6 +4,7 @@ import { adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefiniti
 import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { ExternalResource } from '@/lib/models/Integration';
 import type { CapabilityRunContext } from '../types';
+import { readReportWindows, ReportSizeError } from './admanager';
 
 vi.mock('@/lib/models/Integration', () => ({ ExternalResource: { updateOne: vi.fn(async () => ({})), findOneAndUpdate: vi.fn() } }));
 vi.mock('@/lib/models/PrebidDaily', () => ({ PrebidDaily: { deleteMany: vi.fn(async () => ({})), insertMany: vi.fn(async () => []) } }));
@@ -14,6 +15,35 @@ const row = (site = 'playbound.club', micros = '1230000'): AdxRow => ({
   metricValueGroups: [{ primaryValues: [{ intValue: micros }, { intValue: '120' }, { intValue: '3' }] }],
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); vi.useRealTimers(); });
+
+describe('adaptive report windows', () => {
+  it('preserves every individual day exactly once when dense reports split repeatedly', async () => {
+    const read = vi.fn(async (window: { startDate: string; endDate: string }) => {
+      if (window.startDate !== window.endDate) throw new ReportSizeError();
+      return [{ date: window.startDate, revenue: 123 }];
+    });
+    const rows = await readReportWindows({ startDate: '2026-11-29', endDate: '2026-12-03' }, read);
+    expect(rows.map(r => r.date)).toEqual(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(rows.reduce((n, r) => n + r.revenue, 0)).toBe(615);
+  });
+  it('does not return partial data if a later window fails', async () => {
+    const read = vi.fn(async (window: { startDate: string; endDate: string }) => {
+      if (window.startDate !== window.endDate) throw new ReportSizeError();
+      if (window.startDate === range.endDate) throw Error('Provider unavailable');
+      return [{ date: window.startDate }];
+    });
+    await expect(readReportWindows(range, read)).rejects.toThrow('Provider unavailable');
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+  it('stops at one day and does not recursively retry unrelated errors', async () => {
+    const oversized = vi.fn(async () => { throw new ReportSizeError(); });
+    await expect(readReportWindows({ startDate: range.startDate, endDate: range.startDate }, oversized)).rejects.toThrow('single-day');
+    expect(oversized).toHaveBeenCalledOnce();
+    const failed = vi.fn(async () => { throw Error('pagination did not advance'); });
+    await expect(readReportWindows(range, failed)).rejects.toThrow('pagination did not advance');
+    expect(failed).toHaveBeenCalledOnce();
+  });
+});
 
 describe('Ad Manager reporting', () => {
   it('filters explicitly to the site and requests only AdX metrics', () => {
@@ -224,7 +254,7 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
     ]);
     expect(chunkRange(range)).toEqual([range]);
   });
-  it('finds the hb_bidder key, runs the report, stores the detail and returns totals per exchange', async () => {
+  it.each([false, true])('stores daily exchange detail, including automatic oversized-report splitting (%s)', async (oversized) => {
     vi.stubEnv('GOOGLE_CLIENT_ID', 'test'); vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test');
     vi.mocked(ExternalResource.findOneAndUpdate).mockReturnValue({ lean: async () => ({ metadata: {} }) } as never);
     let definition: ReturnType<typeof prebidReportDefinition> | null = null;
@@ -238,6 +268,8 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
       if (url.endsWith('/networks/1/reports')) { definition = JSON.parse(String(init?.body)).reportDefinition; return json({ name: 'networks/1/reports/9' }); }
       if (url.endsWith(':run')) return json({ name: 'networks/1/operations/reports/runs/9' });
       if (url.includes('/operations/')) return json({ done: true, response: { reportResult: 'networks/1/reports/9/results/1' } });
+      if (url.includes('fetchRows') && oversized && definition!.dateRange.fixed.startDate.day !== definition!.dateRange.fixed.endDate.day) return json({ totalRowCount: 150000, nextPageToken: 'must-not-download' });
+      if (url.includes('fetchRows') && oversized && definition!.dateRange.fixed.startDate.day === 2) return json({ rows: [] });
       if (url.includes('fetchRows')) return json({ rows: [
         hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 1000, 600_000),
         hb('TAS Prebid Native - All (High) - 0.01 to 4.50', 'nativo', 0.85, 100, 85_000),
@@ -258,5 +290,9 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
     ]);
     expect(PrebidDaily.deleteMany).toHaveBeenCalledWith({ companyId, date: { $gte: range.startDate, $lte: range.endDate } });
     expect(vi.mocked(PrebidDaily.insertMany).mock.calls[0][0]).toHaveLength(2);
+    if (oversized) {
+      expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/networks/1/reports'))).toHaveLength(3);
+      expect(fetcher.mock.calls.some(([url]) => url.includes('must-not-download'))).toBe(false);
+    }
   });
 });

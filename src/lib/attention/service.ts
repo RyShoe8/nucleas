@@ -1,4 +1,5 @@
 import { hasReviewableVoice } from '@/lib/brandVoice/readiness';
+import { AttentionSnooze } from '@/lib/models/AttentionSnooze';
 import { lowBalanceAttention, exhaustedCreditAttention } from '@/lib/ai/billing/accounts';
 import { jobAttentionStates } from './jobDismissal';
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
@@ -112,5 +113,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const refillKeys = new Set(exhausted.map(i => i.id.split(':')[1]));
     items.push(...low.filter(i => !refillKeys.has(i.id.split(':')[1])), ...exhausted);
   }
-  return items.filter(i => !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  const snoozes = await AttentionSnooze.find({ organizationId: viewer.organizationId, userId: viewer.userId, until: { $gt: new Date() } }).select('itemId').lean();
+  const hidden = new Set(snoozes.map(s => s.itemId));
+  return items.filter(i => !hidden.has(i.id) && !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

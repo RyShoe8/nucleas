@@ -26,9 +26,14 @@ export function usePersonalAttention() {
       void refresh();
     };
     window.addEventListener('nucleas:attention-dismissed', dismissed);
+    const snoozed = (event: Event) => {
+      const itemId = (event as CustomEvent<{ itemId?: string }>).detail?.itemId;
+      if (typeof itemId === 'string') setItems(old => old.filter(item => item.id !== itemId));
+    };
+    window.addEventListener('nucleas:attention-snoozed', snoozed);
     ATTENTION_CHANGE_EVENTS.forEach(event => window.addEventListener(event, refresh));
     window.addEventListener('focus', refresh);
-    return () => { controller?.abort(); stop(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); window.removeEventListener('nucleas:attention-dismissed', dismissed); };
+    return () => { controller?.abort(); stop(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); window.removeEventListener('nucleas:attention-dismissed', dismissed); window.removeEventListener('nucleas:attention-snoozed', snoozed); };
   }, []);
   return items;
 }

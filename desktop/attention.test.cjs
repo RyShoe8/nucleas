@@ -4,6 +4,15 @@ const {EventEmitter}=require('node:events');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('snooze validates the current item and removes it from the badge immediately',async()=>{
+ const f=fixture();await flush();
+ await assert.rejects(f.handlers.get('attention:snooze')(f.event(),{itemId:'run:1',days:2}),/1, 3 or 7/);
+ await assert.rejects(f.handlers.get('attention:snooze')(f.event(),{itemId:'foreign',days:1}),/waiting item/);
+ await f.handlers.get('attention:snooze')(f.event(),{itemId:'run:1',days:3});
+ assert.equal(f.app.snapshot().count,0);
+ assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{itemId:'run:1',days:3});
+ assert.equal(f.requests.at(-1).options.method,'POST');f.app.stop();
+});
 function fixture(){
  const handlers=new Map(),timers=new Map(),windows=[],opened=[],requests=[];let timerId=0;
  let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'}}]};

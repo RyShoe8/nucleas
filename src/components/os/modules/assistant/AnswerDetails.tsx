@@ -256,11 +256,14 @@ function SourceCard({ source, images }: { source: EvidenceSource; images: Eviden
 }
 
 function Collapsed({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
-    <details>
-      <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wide text-text-secondary hover:text-text-primary">{title}</summary>
-      <div className="mt-2">{children}</div>
-    </details>
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} className="text-left text-[10px] font-semibold uppercase tracking-wide text-text-secondary hover:text-text-primary">
+        <span aria-hidden="true">{open ? '▾' : '▸'} </span>{title}
+      </button>
+      <div className="mt-2" hidden={!open}>{children}</div>
+    </div>
   );
 }
 
@@ -280,8 +283,8 @@ export default function AnswerDetails({ stages, evidence, contextSources, costMi
   // Only a cost to report: say it, with no button that would open onto nothing.
   if (!steps.length && !used.length && !read.length && !seen.length && !otherImages.length && !data.length && !context.length && !evidence?.quality) return <p className="mt-2 border-t border-border pt-1.5 text-[11px] text-text-secondary">{summary}</p>;
   return (
-    <div className="mt-2 border-t border-border pt-1.5">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 text-left text-[11px] text-text-secondary hover:text-text-primary">
+    <div className="mt-2 border-t border-border pt-1.5" style={{ overflowAnchor: 'none' }}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} className="flex w-full items-center justify-between gap-3 text-left text-[11px] text-text-secondary hover:text-text-primary">
         <span className="min-w-0 truncate">{summary || 'Company context'}</span>
         <span className="shrink-0">{open ? 'Hide details' : 'Show details'}</span>
       </button>

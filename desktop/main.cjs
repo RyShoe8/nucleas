@@ -365,7 +365,8 @@ else {
     ipcMain.handle('capture:state', (event, active) => { if (!moduleSender(event) || typeof active !== 'boolean') throw new Error('Not allowed'); const win = BrowserWindow.fromWebContents(event.sender); if (!win) return; if (active) captureWindows.add(win); else captureWindows.delete(win); taskbar?.broadcast(); });
     ipcMain.handle('launcher:show', event => { if (!moduleSender(event)) throw new Error('Not allowed'); showLauncher(); });
     ipcMain.handle('attention:changed', (event, change) => {
-      if (!moduleSender(event) || !change || typeof change.jobId !== 'string' || !/^[a-f\d]{24}$/i.test(change.jobId) || typeof change.dismissed !== 'boolean') throw Error('Not allowed');
+      const valid = change && ((typeof change.itemId === 'string' && change.itemId.length > 0 && change.itemId.length <= 300) || (typeof change.jobId === 'string' && /^[a-f\d]{24}$/i.test(change.jobId) && typeof change.dismissed === 'boolean'));
+      if (!moduleSender(event) || !valid) throw Error('Not allowed');
       attention?.changed(change);
     });
     ipcMain.handle('windows:list', event => { if (!moduleSender(event)) throw Error('Not allowed'); return listWindows(windows); });

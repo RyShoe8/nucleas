@@ -64,6 +64,14 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
     'attention:minimize': () => { interactive = true; clearTimeout(toastTimer); popup.minimize(); },
     'attention:maximize': () => { interactive = true; clearTimeout(toastTimer); if (popup.isMaximized()) popup.unmaximize(); else popup.maximize(); },
     'attention:open': id => { const item = current.items.find(i => i.id === id); if (!item) throw Error('This request is no longer waiting.'); openModule({ moduleId: item.moduleId, payload: item.payload }); close(); },
+    'attention:snooze': async value => {
+      if (!value || ![1, 3, 7].includes(value.days) || !current.items.some(i => i.id === value.itemId)) throw Error('Choose a waiting item and 1, 3 or 7 days.');
+      const version = generation;
+      const response = await profile.fetch(`${ORIGIN}/api/os/attention`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemId: value.itemId, days: value.days }), signal: AbortSignal.timeout(20_000), redirect: 'error' });
+      if (!response.ok || version !== generation) throw Error('Could not snooze this request.');
+      generation++; controller?.abort();
+      current = { ...current, items: current.items.filter(i => i.id !== value.itemId) }; publish();
+    },
     'attention:interval': async minutes => {
       if (!INTERVALS.includes(minutes)) throw Error('Choose an available interval.');
       const version = generation;
@@ -83,7 +91,8 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
   return { show, open: id => handlers['attention:open'](id), changed(change) {
     // The authenticated window has saved its dismissal. Remove it without waiting for the polling interval.
     generation++; controller?.abort();
-    if (change.dismissed) current = { ...current, items: current.items.filter(item => item.payload?.jobId !== change.jobId) };
+    if (change.itemId) current = { ...current, items: current.items.filter(item => item.id !== change.itemId) };
+    else if (change.dismissed) current = { ...current, items: current.items.filter(item => item.payload?.jobId !== change.jobId) };
     publish(); clearTimeout(timer); void refresh();
   }, snapshot: () => ({ count: current.items.length, error: current.error, userId: current.userId, ids: current.items.map(item => item.id) }), stop() { stopped = true; generation++; controller?.abort(); clearTimeout(timer); close(); profile.cookies.removeListener('changed', cookieChanged); for (const key of Object.keys(handlers)) ipcMain.removeHandler(key); } };
 }
