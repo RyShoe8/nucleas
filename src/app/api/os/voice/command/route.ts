@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
     try {
         // A person is waiting: the engine answers interactively and tries another model when a reply is unusable.
         const answer = await askEngine({
-            organizationId: String(viewer.organizationId), userId: viewer.userId, need: 'utility', interactive: true,
+            organizationId: String(viewer.organizationId), userId: viewer.userId, need: 'utility', level: 'free', interactive: true,
             system: VOICE_SYSTEM_PROMPT, user, maxTokens: 600, attemptTimeoutMs: 15_000, maxAttempts: 3,
             validate: (t) => { const r = parseVoiceReply(t, body); return typeof r === 'string' ? r : null; },
         });

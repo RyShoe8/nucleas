@@ -1,3 +1,4 @@
+import { navigationTargetError } from '@/lib/os/navigationCatalog';
 /**
  * Context-aware voice commands. The client reads what is on screen (the focused window and the controls a
  * person could use there), the server asks the AI engine for the one next step, and the client runs it.
@@ -112,6 +113,8 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
             const wanted = str(o.app)?.toLowerCase();
             const app = request.apps.find(a => a.id.toLowerCase() === wanted || a.title.toLowerCase() === wanted);
             if (!app) return `Unknown app "${wanted ?? ''}".`;
+            const invalidTarget = navigationTargetError(app.id, str(o.section, 60)?.toLowerCase(), str(o.view, 60)?.toLowerCase());
+            if (invalidTarget) return invalidTarget;
             const period = String(o.period ?? '').replace(/\D/g, '');
             step = { action, app: app.id, company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase(), ...(['7', '14', '28', '90'].includes(period) ? { period } : {}) };
             break;

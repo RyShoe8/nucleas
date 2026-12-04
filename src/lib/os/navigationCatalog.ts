@@ -1,0 +1,44 @@
+/** Shared semantic destinations. No user records, credentials or model-specific rules. */
+export const COMPANY_SECTIONS = ['overview', 'work', 'people', 'library', 'about', 'settings', 'connections', 'activity'] as const;
+export const NAVIGATION_CATALOG = [
+    { id: 'company', title: 'Company', sections: {
+        overview: 'Live analytics and performance. Traffic, search impressions/clicks, revenue, email audience, leads, users, customers and bookings from connected sources. Date selection and deeper charts. Not strategy documents.',
+        work: 'Company responsibilities, schedules, active runs, results, approvals and blockers.',
+        people: 'Virtual employees, assignments, human reviewers and guidance.',
+        library: 'Saved marketing plans, brand Voice, content and research. Documents, not current performance.',
+        about: 'Company knowledge, positioning, offering, audience and source evidence. Not live audience counts.',
+        settings: 'Company details and configuration.', connections: 'Connect or manage provider accounts and data sources.', activity: 'Action history and receipts.',
+    } },
+    { id: 'work', title: 'Work', purpose: 'Responsibilities across companies, schedules, results and history.', views: ['review', 'history'] },
+    { id: 'comms', title: 'Comms', purpose: 'Read and respond to personal email and shared company social messages. Not audience analytics.', views: ['email', 'setup'] },
+    { id: 'office', title: 'Office', purpose: 'Shared office scene and access to companies and staff.' },
+    { id: 'companies', title: 'Companies', purpose: 'Choose an accessible company.' },
+    { id: 'assistant', title: 'Ask Nucleas', purpose: 'Answers, comparisons, analysis, research, writing and new work.' },
+    { id: 'growth', title: 'Growth', purpose: 'Marketing and audience growth work.' },
+    { id: 'content', title: 'Content', purpose: 'Articles and writing work.' },
+    { id: 'marketing', title: 'Marketing', purpose: 'Marketing responsibilities and publishing work.' },
+    { id: 'brand-voice', title: 'Brand voice', purpose: 'Approved editorial persona and writing guidance.' },
+    { id: 'building', title: 'Building', purpose: 'Code and website changes.' },
+    { id: 'tools', title: 'Tools', purpose: 'Screenshots, screen recording and creative tools.' },
+    { id: 'video', title: 'Video Studio', purpose: 'Video creation and editing.' },
+    { id: 'audio', title: 'Audio Studio', purpose: 'Narration, music and sound.' },
+    { id: 'animation', title: 'Animation Studio', purpose: 'Animated assets and GIFs.' },
+    { id: 'ai-spend', title: 'AI Spend', purpose: 'Recorded model usage and costs.' },
+    { id: 'ai-budgets', title: 'AI Budgets', purpose: 'Spending limits, provider balances and alerts.' },
+    { id: 'ai-routing', title: 'AI Engine', purpose: 'Model selection, credentials and benchmarks.' },
+    { id: 'settings', title: 'Settings', purpose: 'Organization and personal settings.' },
+] as const;
+
+export function navigationContext(available?: readonly { id: string }[]): string {
+    const allowed = available && new Set(available.map(a => a.id));
+    return 'Nucleas screen capabilities (not evidence of a connected account or a metric value):\n' + NAVIGATION_CATALOG.filter(d => !allowed || allowed.has(d.id)).map(d =>
+        `${d.id} (${d.title}): ${'sections' in d ? Object.entries(d.sections).map(([key, meaning]) => `${key}: ${meaning}`).join('; ') : d.purpose}${'views' in d ? ` Views: ${d.views.join(', ')}.` : ''}`
+    ).join('\n') + '\nData semantics: email contacts/audience come from the email provider; total contacts do not necessarily mean opted-in subscribers. Paying subscribers are recurring customers, not mailing-list contacts. Users may be free; customers can come from commerce or completed services. Use source labels, freshness and filters; never invent a count or treat missing data as zero. Knowledge documents do not establish current metrics.\nChoose the destination by the information or action needed, not matching words. If a screen shows it, open that screen. If explanation, cross-source calculation or research is needed, use Ask and its data tools. Clarify ambiguous companies or meanings. Opening a screen is not proof the requested data exists.';
+}
+
+export function navigationTargetError(app: string, section?: string, view?: string): string | null {
+    const entry = NAVIGATION_CATALOG.find(d => d.id === app);
+    if (section && (!entry || !('sections' in entry) || !Object.hasOwn(entry.sections, section))) return `Unknown section "${section}" for ${app}.`;
+    if (view && (!entry || !('views' in entry) || !(entry.views as readonly string[]).includes(view))) return `Unknown view "${view}" for ${app}.`;
+    return null;
+}
