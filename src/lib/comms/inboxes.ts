@@ -86,7 +86,7 @@ function sourceView(s: SourceRow): Omit<SourceView, 'open'> {
 /** Everything the Comms window needs to show inboxes and set them up. */
 /** What lands in someone's Needs You: open items assigned to them, and open direct messages nobody has taken. */
 export function needsYouMatch(userId: string): Record<string, unknown> {
-  return { status: 'open', $or: [{ assigneeUserId: new Types.ObjectId(userId) }, { assigneeUserId: null, kind: 'dm' }] };
+  return { status: 'open', $expr: { $gt: ['$lastMessageAt', { $ifNull: [`$needsDismissed.${new Types.ObjectId(userId)}`, new Date(0)] }] }, $or: [{ assigneeUserId: new Types.ObjectId(userId) }, { assigneeUserId: null, kind: 'dm' }] };
 }
 
 export async function listInboxes(viewer: CompanyViewer): Promise<{

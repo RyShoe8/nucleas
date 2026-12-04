@@ -10,9 +10,10 @@ import { buildRawMessage, replySubject } from './gmailMime';
 import { parseAddressList, parseGmailMessage, embeddedAttachment, type MailAddress } from './gmailParse';
 import { mailStoreFor } from './accounts';
 
-export type MailView = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious';
+export type MailView = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious' | 'spam';
 export interface ThreadQuery {
   view?: MailView;
+  needsUserId?: string;
   accountId?: string;
   /** Mailboxes filed under this company. */
   companyAccountIds?: string[];
@@ -25,7 +26,10 @@ export interface ThreadQuery {
 
 /** The match for a list of conversations. Pure, so the rules are testable without a database. */
 export function threadFilter(organizationId: Types.ObjectId, query: ThreadQuery): Record<string, unknown> {
-  const match: Record<string, unknown> = { organizationId, trashed: false };
+  const match: Record<string, unknown> = { organizationId, trashed: false, labels: query.view === 'spam' ? 'SPAM' : { $ne: 'SPAM' } };
+  if (query.needsUserId && Types.ObjectId.isValid(query.needsUserId)) {
+    match.$expr = { $gt: ['$internalDate', { $ifNull: [`$needsDismissed.${query.needsUserId}`, new Date(0)] }] };
+  }
   switch (query.view ?? 'inbox') {
     // The main box is what is left after triage: important and normal mail only.
     case 'inbox': match.inInbox = true; match['triage.bucket'] = { $in: MAIN_BUCKETS }; break;
@@ -35,6 +39,7 @@ export function threadFilter(organizationId: Types.ObjectId, query: ThreadQuery)
     case 'sent': match.sent = true; break;
     case 'all': break;
   }
+  if (query.needsUserId) match['triage.bucket'] = 'important';
   if (query.accountId && Types.ObjectId.isValid(query.accountId)) match.accountId = new Types.ObjectId(query.accountId);
   else if (query.companyAccountIds) match.accountId = { $in: query.companyAccountIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id)) };
   const q = query.q?.trim();
@@ -233,7 +238,7 @@ export async function mailCounts(viewer: CompanyViewer): Promise<Record<'inbox' 
   if (!canUseMail(viewer)) return null;
   const accounts = await MailAccount.find(await mailFilterFor(viewer)).select('_id').lean();
   const rows = await MailMessage.aggregate<{ _id: string; n: number }>([
-    { $match: { organizationId: viewer.organizationId, accountId: { $in: accounts.map(a => a._id) }, inInbox: true, unread: true, trashed: false } },
+    { $match: { organizationId: viewer.organizationId, accountId: { $in: accounts.map(a => a._id) }, inInbox: true, unread: true, trashed: false, labels: { $ne: 'SPAM' } } },
     { $group: { _id: { bucket: '$triage.bucket', a: '$accountId', t: '$threadId' } } },
     { $group: { _id: '$_id.bucket', n: { $sum: 1 } } },
   ]);
@@ -257,7 +262,7 @@ export async function teachFilter(
   if (!Types.ObjectId.isValid(input.accountId)) return { ok: false, status: 404, error: 'Mailbox not found.' };
   const account = await MailAccount.findOne({ _id: new Types.ObjectId(input.accountId), ...(await mailFilterFor(viewer)) }).lean();
   if (!account) return { ok: false, status: 404, error: 'Mailbox not found.' };
-  const messages = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId: input.threadId }).select('_id gmailId from sent').lean();
+  const messages = await MailMessage.find({ organizationId: viewer.organizationId, accountId: account._id, threadId: input.threadId }).select('_id gmailId from sent labels').lean();
   if (!messages.length) return { ok: false, status: 404, error: 'Conversation not found.' };
   const sender = messages.find((m) => !m.sent)?.from?.email?.toLowerCase();
   if (!sender || account.emailAddress === sender) return { ok: false, status: 400, error: 'There is no sender to teach the filter about.' };
@@ -272,8 +277,22 @@ export async function teachFilter(
     } catch (error) {
       return { ok: false, status: 502, error: `Gmail did not file it as spam (${error instanceof Error ? error.message.slice(0, 120) : 'error'}). Nothing was changed here.` };
     }
-    await MailMessage.deleteMany({ _id: { $in: messages.filter((m) => !m.sent).map((m) => m._id) } });
+    const ids = messages.filter(m => !m.sent).map(m => m._id);
+    await MailMessage.updateMany({ _id: { $in: ids } }, { $addToSet: { labels: 'SPAM' }, $set: { inInbox: false } });
+    await MailMessage.updateMany({ _id: { $in: ids } }, { $pull: { labels: 'INBOX' } });
   } else {
+    try {
+      const spam = messages.filter(m => !m.sent && m.labels.includes('SPAM'));
+      if (spam.length) {
+        const api = await apiForAccount(account, fetchImpl);
+        for (const m of spam) await api.modify(m.gmailId, { add: ['INBOX'], remove: ['SPAM'] });
+      }
+    } catch (error) {
+      return { ok: false, status: 502, error: `Gmail could not restore this message (${error instanceof Error ? error.message.slice(0, 120) : 'error'}).` };
+    }
+    const ids = messages.filter(m => !m.sent && m.labels.includes('SPAM')).map(m => m._id);
+    await MailMessage.updateMany({ _id: { $in: ids } }, { $pull: { labels: 'SPAM' }, $set: { inInbox: true } });
+    await MailMessage.updateMany({ _id: { $in: ids } }, { $addToSet: { labels: 'INBOX' } });
     // Everything already here from this sender (or domain) that triage filed away comes back.
     const from = scope === 'domain' ? { 'from.email': { $regex: `@${rule.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } : { 'from.email': sender };
     await MailMessage.updateMany({ organizationId: viewer.organizationId, accountId: account._id, ...from, 'triage.bucket': { $nin: MAIN_BUCKETS } }, { $set: { 'triage.bucket': 'normal', 'triage.by': 'user', 'triage.uncertain': false, 'triage.reasons': [`You allowed ${rule.value}.`] } });

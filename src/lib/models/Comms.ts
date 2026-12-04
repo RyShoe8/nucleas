@@ -127,6 +127,7 @@ const conversationSchema = new Schema(
     preview: { type: String, maxlength: 400, default: '' },
     lastInboundAt: { type: Date },
     lastOutboundAt: { type: Date },
+    needsDismissed: { type: Map, of: Date, default: undefined },
     lastMessageAt: { type: Date, required: true },
     status: { type: String, enum: ['open', 'done'], default: 'open' },
     assigneeUserId: { type: Schema.Types.ObjectId, default: null },

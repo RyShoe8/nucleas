@@ -55,6 +55,22 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [social, setSocial] = useState<List<QueueItem> | null>(null);
     const [email, setEmail] = useState<List<ThreadSummary> | null>(null);
     const [selected, setSelected] = useState<FeedEntry | null>(null);
+    const [dismissing, setDismissing] = useState<string | null>(null);
+    async function dismiss(entry: FeedEntry) {
+        if (dismissing) return;
+        setDismissing(entry.key);
+        const result = await post('/api/os/comms/dismiss', entry.type === 'social'
+            ? {type: 'social', id: entry.item.id, through: entry.date}
+            : {type: 'email', accountId: entry.thread.accountId, threadId: entry.thread.threadId, through: entry.date});
+        setDismissing(null);
+        if (!result.ok) { setError(result.error); return; }
+        if (entry.type === 'social') {
+            setSocial(cur => cur ? {...cur, items: cur.items.filter(i => i.id !== entry.item.id)} : cur);
+            setData(cur => cur ? {...cur, needsYou: Math.max(0, cur.needsYou - 1)} : cur);
+        } else setEmail(cur => cur ? {...cur, items: cur.items.filter(t => !(t.accountId === entry.thread.accountId && t.threadId === entry.thread.threadId))} : cur);
+        setSelected(cur => cur?.key === entry.key ? null : cur);
+        refresh();
+    }
     const [syncing, setSyncing] = useState(false);
     const [tick, setTick] = useState(0);
     const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -133,7 +149,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                     title: 'Needs You',
                     subtitle: 'Assigned to you, direct messages nobody has taken, and important unread email.',
                     social: sources.length ? base({ needs: '1' }) : null,
-                    email: hasEmail ? base({ view: 'unread' }) : null,
+                    email: hasEmail ? base({ view: 'unread', needs: '1' }) : null,
                     emailKeep: (t) => t.triage?.bucket === 'important',
                     empty: q ? 'Nothing here matches that search.' : 'You are all caught up. Anything assigned to you lands here.',
                 };
@@ -154,10 +170,10 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
             case 'email': {
                 const account = place.accountId ? mail?.find((a) => a.id === place.accountId) : null;
                 return {
-                    title: account ? account.label || account.emailAddress : 'All email',
+                    title: (place.folder === 'spam' ? 'Spam · ' : '') + (account ? account.label || account.emailAddress : 'All email'),
                     subtitle: account ? account.emailAddress : 'Every mailbox together.',
                     social: null,
-                    email: base({ view: 'inbox', ...(place.accountId ? { accountId: place.accountId } : {}) }),
+                    email: base({ view: place.folder === 'spam' ? 'spam' : 'inbox', ...(place.accountId ? { accountId: place.accountId } : {}) }),
                     emailKeep: keepAll,
                     empty: q ? 'No email matches that search.' : 'No email in this inbox.',
                 };
@@ -266,6 +282,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         { label: `Needs You${data.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
         { label: 'Feed', place: { kind: 'feed' } },
         ...(mail ? [{ label: 'All email', place: { kind: 'email' } as Place }, ...mail.map((a) => ({ label: `  ${a.label || a.emailAddress}`, place: { kind: 'email', accountId: a.id } as Place }))] : []),
+        ...(mail ?? []).map(a => ({label: `Spam · ${a.label || a.emailAddress}`, place: {kind: 'email', accountId: a.id, folder: 'spam'} as Place})),
         { label: 'All social', place: { kind: 'social' } },
         ...sources.map((s) => ({ label: `  ${sourceLabel(s)}`, place: { kind: 'social', sourceId: s.id } as Place })),
         { label: 'Our posts', place: { kind: 'posts' } },
@@ -323,7 +340,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                                     ) : null}
                                 </div>
                                 <div ref={listNode} className="flex-1 overflow-y-auto" onScroll={e=>{listScroll.current=e.currentTarget.scrollTop;}}>
-                                    <FeedList entries={entries} selected={selected?.key ?? null} onSelect={setSelected} me={data.me} mail={mail} hasMore={Boolean(social?.more || email?.more)} onMore={() => void loadMore()} empty={plan.empty} />
+                                    <FeedList onDismiss={place.kind === 'needs' ? entry => void dismiss(entry) : undefined} dismissing={dismissing} entries={entries} selected={selected?.key ?? null} onSelect={setSelected} me={data.me} mail={mail} hasMore={Boolean(social?.more || email?.more)} onMore={() => void loadMore()} empty={plan.empty} />
                                 </div>
                             </div>
                         ) : null}

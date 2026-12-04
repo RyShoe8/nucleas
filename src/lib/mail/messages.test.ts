@@ -10,6 +10,16 @@ import { actionPlan, threadFilter, threadPipeline } from './messages';
 const org = new Types.ObjectId();
 
 describe('what each place in Mail shows', () => {
+  it('isolates Gmail Spam from ordinary views and scopes dismissals to the viewer', () => {
+    expect(threadFilter(org, {view: 'spam'})).toMatchObject({labels: 'SPAM'});
+    expect(threadFilter(org, {view: 'all'})).toMatchObject({labels: {$ne: 'SPAM'}});
+    const user = new Types.ObjectId().toHexString();
+    const filter = threadFilter(org, {view: 'unread', needsUserId: user});
+    expect(filter['triage.bucket']).toBe('important');
+    expect(filter.$expr).toEqual({$gt: ['$internalDate', {$ifNull: [`$needsDismissed.${user}`, new Date(0)]}]});
+    expect(threadFilter(org, {view: 'unread'})).not.toHaveProperty('$expr');
+  });
+
   it('keeps the main box to important and normal mail; other places show their own bucket', () => {
     expect(threadFilter(org, { view: 'inbox' })).toMatchObject({ inInbox: true, trashed: false, 'triage.bucket': { $in: ['important', 'normal'] } });
     expect(threadFilter(org, { view: 'unread' })).toMatchObject({ unread: true, 'triage.bucket': { $in: ['important', 'normal'] } });

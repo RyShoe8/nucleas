@@ -17,20 +17,20 @@ export interface SyncResult {
   historyId: string | null;
   /** The cursor was too old, so a fresh 30-day sync ran instead. */
   reset: boolean;
-  /** More remains than one run takes; the next run continues. */
+  /** The recent import hit its cap, or incremental history remains for the next run. */
   partial: boolean;
 }
 
-const BACKFILL_QUERY = 'newer_than:30d -in:spam';
-const MAX_PER_RUN = 300;
+const BACKFILL_QUERY = 'newer_than:30d -in:trash -in:drafts';
+const MAX_PER_RUN = 750;
 const CONCURRENCY = 6;
 
 async function inBatches<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
   for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(fn));
 }
 
-/** Spam and drafts are not part of the inbox copy. */
-const keep = (m: ParsedMessage) => !m.labels.includes('SPAM') && !m.labels.includes('DRAFT');
+/** Retain spam for its own folder; drafts are not imported. */
+const keep = (m: ParsedMessage) => !m.labels.includes('DRAFT');
 
 async function fetchAndStore(api: GmailApi, store: MailStore, ids: string[], result: SyncResult) {
   const gone: string[] = [];
@@ -59,7 +59,7 @@ async function backfill(api: GmailApi, store: MailStore, result: SyncResult) {
   let pageToken: string | undefined;
   const ids: string[] = [];
   do {
-    const page = await api.listMessageIds({ q: BACKFILL_QUERY, pageToken, maxResults: 100 });
+    const page = await api.listMessageIds({ q: BACKFILL_QUERY, includeSpamTrash: true, pageToken, maxResults: 100 });
     ids.push(...page.ids);
     pageToken = page.nextPageToken;
   } while (pageToken && ids.length < MAX_PER_RUN);
@@ -68,11 +68,15 @@ async function backfill(api: GmailApi, store: MailStore, result: SyncResult) {
   result.historyId = profile.historyId;
 }
 
-export async function syncMailbox(api: GmailApi, store: MailStore, historyId: string | null | undefined): Promise<SyncResult> {
+export async function syncMailbox(api: GmailApi, store: MailStore, historyId: string | null | undefined, refreshRecent = false): Promise<SyncResult> {
   const result: SyncResult = { fetched: 0, removed: 0, historyId: historyId ?? null, reset: false, partial: false };
   if (!historyId) {
     await backfill(api, store, result);
     return result;
+  }
+  if (refreshRecent) {
+    await backfill(api, store, result);
+    result.historyId = historyId; // Keep the old cursor until its changes have also been applied.
   }
   try {
     const changed = new Set<string>();

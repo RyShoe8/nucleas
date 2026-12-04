@@ -103,6 +103,21 @@ describe('Comms with Bluesky', () => {
     return source.id;
   }
 
+  it('dismisses only for one viewer, preserves the feed, and returns on a new message', async () => {
+    const sourceId = await teamWithAccount();
+    await syncSource(sourceId, fakeBluesky([]));
+    const row = await CommsConversation.findOne({sourceId});
+    if (!row) throw new Error('Missing conversation');
+    await CommsConversation.updateOne({_id: row._id}, {$set: {kind: 'dm', assigneeUserId: null, [`needsDismissed.${admin.userId}`]: row.lastMessageAt}});
+    expect(await listQueue(admin, {needs: true})).toHaveLength(0);
+    expect((await listInboxes(admin)).needsYou).toBe(0);
+    expect(await listQueue(teammate, {needs: true})).toHaveLength(1);
+    expect(await listQueue(admin, {status: 'all'})).toHaveLength(1);
+    await CommsConversation.updateOne({_id: row._id}, {$set: {lastMessageAt: new Date(row.lastMessageAt.getTime() + 1000)}});
+    expect(await listQueue(admin, {needs: true})).toHaveLength(1);
+    expect((await listInboxes(admin)).needsYou).toBe(1);
+  });
+
   it('takes in replies and our posts, and is safe to run twice', async () => {
     const posted: unknown[] = [];
     const sourceId = await teamWithAccount();

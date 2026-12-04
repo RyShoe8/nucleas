@@ -1,5 +1,5 @@
 export type Bucket = 'important' | 'normal' | 'updates' | 'promotions' | 'suspicious';
-export type View = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious';
+export type View = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious' | 'spam';
 
 export interface MailAddress { name: string; email: string }
 

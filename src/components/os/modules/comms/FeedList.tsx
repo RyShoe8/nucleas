@@ -28,6 +28,8 @@ export default function FeedList({
     hasMore,
     onMore,
     empty,
+    onDismiss,
+    dismissing,
 }: {
     entries: FeedEntry[] | null;
     selected: string | null;
@@ -37,6 +39,8 @@ export default function FeedList({
     hasMore: boolean;
     onMore: () => void;
     empty: string;
+    onDismiss?: (entry: FeedEntry) => void;
+    dismissing?: string | null;
 }) {
     if (!entries) return <p className="p-6 text-sm text-text-secondary">Loading…</p>;
     if (!entries.length) return <p className="p-6 text-sm text-text-secondary leading-relaxed">{empty}</p>;
@@ -85,6 +89,7 @@ export default function FeedList({
                                 <span className="flex flex-wrap gap-1 pt-0.5">{pills}</span>
                             </span>
                         </button>
+                        {onDismiss && <div className="px-4 pb-2 text-right"><button type="button" className={styles.action} disabled={dismissing === e.key} onClick={() => onDismiss(e)} title="Hide from your Needs You until a new message arrives. It remains in its mailbox or social account.">{dismissing === e.key ? 'Dismissing…' : 'Dismiss'}</button></div>}
                     </li>
                 );
             })}

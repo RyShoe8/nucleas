@@ -3,11 +3,11 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
-import { useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { Fragment, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
 
 export const samePlace = (a: Place, b: Place) =>
-    a.kind === b.kind && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId;
+    a.kind === b.kind && (a as { folder?: string }).folder === (b as { folder?: string }).folder && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId;
 
 function Row({ active, onClick, icon, label, hint, count, strong, indent, reorder }: { active: boolean; onClick: () => void; icon?: ReactNode; label: string; hint?: string; count?: number; strong?: boolean; indent?: boolean; reorder?: ButtonHTMLAttributes<HTMLButtonElement> }) {
     return (
@@ -101,7 +101,9 @@ export default function Sidebar({
                         <Heading>Email</Heading>
                         <Row active={at({ kind: 'email' })} onClick={go({ kind: 'email' })} icon="✉" label="All email" count={mailUnread} />
                         {orderedMail.map((a) => (
-                            <Row key={a.id} reorder={reorder('email',a.id,orderedMail.map(a=>a.id))} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
+                            <Fragment key={a.id}><Row reorder={reorder('email',a.id,orderedMail.map(a=>a.id))} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
+                            <Row indent active={at({kind: 'email', accountId: a.id, folder: 'spam'})} onClick={go({kind: 'email', accountId: a.id, folder: 'spam'})} label="Spam" hint={a.emailAddress} />
+                            </Fragment>
                         ))}
                         {!mail.length ? <button type="button" onClick={go({ kind: 'setup' })} className={styles.action}>Connect Gmail</button> : null}
                     </>

@@ -71,9 +71,9 @@ export class GmailApi {
     return this.call<{ emailAddress: string; historyId: string; messagesTotal?: number }>('/profile');
   }
 
-  async listMessageIds(options: { q?: string; labelIds?: string[]; pageToken?: string; maxResults?: number }) {
+  async listMessageIds(options: { includeSpamTrash?: boolean; q?: string; labelIds?: string[]; pageToken?: string; maxResults?: number }) {
     const data = await this.call<{ messages?: { id: string; threadId: string }[]; nextPageToken?: string }>('/messages', {
-      query: { q: options.q, labelIds: options.labelIds, pageToken: options.pageToken, maxResults: String(options.maxResults ?? 100) },
+      query: { includeSpamTrash: options.includeSpamTrash ? 'true' : undefined, q: options.q, labelIds: options.labelIds, pageToken: options.pageToken, maxResults: String(options.maxResults ?? 100) },
     });
     return { ids: (data.messages ?? []).map((m) => m.id), nextPageToken: data.nextPageToken };
   }

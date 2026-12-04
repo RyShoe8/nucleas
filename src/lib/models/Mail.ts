@@ -18,6 +18,7 @@ const accountSchema = new Schema(
     refreshTokenSealed: { type: String, required: true, maxlength: 4000 },
     scopes: { type: [String], default: [] },
     /** Gmail's history cursor: changes since this point are fetched next time. */
+    recentImportVersion: { type: Number, default: 0 },
     historyId: { type: String, maxlength: 40 },
     /** Set while a sync runs, so two runs never overlap (expires on its own if one dies). */
     syncingUntil: { type: Date },
@@ -45,6 +46,7 @@ const messageSchema = new Schema(
     accountId: { type: Schema.Types.ObjectId, required: true, immutable: true },
     gmailId: { type: String, required: true, maxlength: 40 },
     threadId: { type: String, required: true, maxlength: 40 },
+    needsDismissed: { type: Map, of: Date, default: undefined },
     internalDate: { type: Date, required: true },
     from: { type: addressSchema, default: () => ({}) },
     to: { type: [addressSchema], default: [] },

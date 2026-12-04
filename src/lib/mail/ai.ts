@@ -134,7 +134,7 @@ interface UncertainRow {
 /** Looks at messages the rules flagged as uncertain, at no cost (free models only). Never touches a decision a person made. */
 export async function aiTriageUncertain(organizationId: Types.ObjectId, options: { userId: string; limit?: number } ): Promise<{ looked: number; moved: number }> {
   const accounts = await MailAccount.find(ownedMailFilter({ organizationId, userId: options.userId })).select('_id').lean();
-  const rows = await MailMessage.find({ organizationId, accountId: { $in: accounts.map(a => a._id) }, 'triage.uncertain': true, 'triage.by': 'rules', trashed: false })
+  const rows = await MailMessage.find({ organizationId, accountId: { $in: accounts.map(a => a._id) }, 'triage.uncertain': true, 'triage.by': 'rules', trashed: false, labels: { $ne: 'SPAM' } })
     .sort({ internalDate: -1 })
     .limit(options.limit ?? 10)
     .select('organizationId from subject snippet bodyText auth triage')

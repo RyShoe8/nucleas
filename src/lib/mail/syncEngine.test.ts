@@ -26,6 +26,34 @@ function memoryStore() {
 }
 
 describe('syncMailbox', () => {
+  it('caps the recent import at 750 messages across pages', async () => {
+    const {api} = fakeGmail({
+      '/profile': () => ({historyId: '100'}),
+      '/messages': url => {
+        const page = Number(url.searchParams.get('pageToken') || 0);
+        return {messages: Array.from({length: 100}, (_, i) => ({id: String(page * 100 + i)})), nextPageToken: String(page + 1)};
+      },
+      '/messages/*': url => msg(url.pathname.split('/').pop()!),
+    });
+    const {store, rows} = memoryStore();
+    const result = await syncMailbox(api, store, null);
+    expect(rows.size).toBe(750);
+    expect(result.partial).toBe(true);
+  });
+
+  it('refreshes existing accounts without skipping older incremental changes', async () => {
+    const {api, calls} = fakeGmail({
+      '/profile': () => ({historyId: '200'}),
+      '/messages': () => ({messages: [{id: 'recent'}]}),
+      '/history': () => ({historyId: '201', history: [{messagesAdded: [{message: {id: 'older'}}]}]}),
+      '/messages/*': url => msg(url.pathname.split('/').pop()!),
+    });
+    const {store, rows} = memoryStore();
+    expect(await syncMailbox(api, store, '100', true)).toMatchObject({historyId: '201', fetched: 2});
+    expect(calls.find(c => c.startsWith('/history?'))).toContain('startHistoryId=100');
+    expect([...rows.keys()]).toEqual(['recent', 'older']);
+  });
+
   it('backfills the last 30 days on the first run and keeps the cursor taken before it started', async () => {
     const { api, calls } = fakeGmail({
       '/profile': () => ({ emailAddress: 'me@x.com', historyId: '100' }),
@@ -34,8 +62,9 @@ describe('syncMailbox', () => {
     });
     const { rows, store } = memoryStore();
     const result = await syncMailbox(api, store, null);
-    expect(result).toMatchObject({ fetched: 2, removed: 1, historyId: '100', reset: false, partial: false });
-    expect([...rows.keys()].sort()).toEqual(['1', '2']);
+    expect(result).toMatchObject({ fetched: 3, removed: 0, historyId: '100', reset: false, partial: false });
+    expect([...rows.keys()].sort()).toEqual(['1', '2', '3']);
+    expect(calls.find(c => c.startsWith('/messages?'))).toContain('includeSpamTrash=true');
     expect(calls.find((c) => c.startsWith('/messages?'))).toContain('newer_than%3A30d');
   });
 

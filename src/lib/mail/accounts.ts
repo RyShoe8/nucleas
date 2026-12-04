@@ -90,10 +90,10 @@ export async function syncAccount(accountId: Types.ObjectId | string, fetchImpl:
     const api = await apiForAccount(account, fetchImpl);
     // Company domains count as "ours": mail from them is never triaged away.
     const data = await loadOrgTriageData(account.organizationId, [], account.createdByUserId ?? undefined);
-    const result = await syncMailbox(api, triagingStore(account.organizationId, account._id, data), account.historyId);
+    const result = await syncMailbox(api, triagingStore(account.organizationId, account._id, data), account.historyId, account.recentImportVersion !== 1);
     await MailAccount.updateOne(
       { _id: id },
-      { $set: { lastSyncAt: new Date(), lastSyncOk: true, needsReauth: false, ...(result.historyId ? { historyId: result.historyId } : {}) }, $unset: { lastSyncError: 1, syncingUntil: 1 } }
+      { $set: { recentImportVersion: 1, lastSyncAt: new Date(), lastSyncOk: true, needsReauth: false, ...(result.historyId ? { historyId: result.historyId } : {}) }, $unset: { lastSyncError: 1, syncingUntil: 1 } }
     );
     // New mail the rules could not place gets a free AI second opinion. Never blocks or fails the sync.
     if (result.fetched > 0 && account.createdByUserId) await aiTriageUncertain(account.organizationId, { userId: String(account.createdByUserId), limit: 6 }).catch(() => undefined);
@@ -129,7 +129,7 @@ export async function listAccounts(viewer: CompanyViewer): Promise<MailAccountVi
   if (!canUseMail(viewer)) return null;
   const rows = await MailAccount.find(await mailFilterFor(viewer)).sort({ emailAddress: 1 }).lean<AccountRow[]>();
   const unread = await MailMessage.aggregate<{ _id: Types.ObjectId; n: number }>([
-    { $match: { organizationId: viewer.organizationId, accountId: { $in: rows.map(a => a._id) }, unread: true, inInbox: true, trashed: false } },
+    { $match: { organizationId: viewer.organizationId, accountId: { $in: rows.map(a => a._id) }, unread: true, inInbox: true, trashed: false, labels: { $ne: 'SPAM' } } },
     { $group: { _id: '$accountId', n: { $sum: 1 } } },
   ]);
   const unreadBy = new Map(unread.map((u) => [String(u._id), u.n]));

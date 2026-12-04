@@ -4,7 +4,7 @@ import { canUseMail, MAIL_FORBIDDEN } from '@/lib/mail/accounts';
 import { listThreads, type MailView } from '@/lib/mail/messages';
 
 export const dynamic = 'force-dynamic';
-const VIEWS: MailView[] = ['inbox', 'unread', 'starred', 'sent', 'all', 'updates', 'promotions', 'suspicious'];
+const VIEWS: MailView[] = ['inbox', 'unread', 'starred', 'sent', 'all', 'updates', 'promotions', 'suspicious', 'spam'];
 
 /** Conversations: ?view=&accountId=&companyId=&q=&before=&limit= */
 export async function GET(request: NextRequest) {
@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
   const view = (VIEWS as string[]).includes(p.get('view') ?? '') ? (p.get('view') as MailView) : 'inbox';
   const threads = await listThreads(viewer, {
     view,
+    needsUserId: p.get('needs') === '1' ? viewer.userId : undefined,
     accountId: p.get('accountId') ?? undefined,
     companyId: p.get('companyId') ?? undefined,
     q: p.get('q') ?? undefined,

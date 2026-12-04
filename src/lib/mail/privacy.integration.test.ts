@@ -28,6 +28,21 @@ beforeEach(async () => {
 });
 
 describe('personal Gmail isolation', () => {
+  it('keeps dismissed mail unread and available, returning the thread on a new message', async () => {
+    const through = new Date();
+    await MailMessage.updateOne({_id: messageId}, {$set: {'triage.bucket': 'important', [`needsDismissed.${owner.userId}`]: through}});
+    expect(await listThreads(owner, {view: 'unread', needsUserId: owner.userId})).toEqual([]);
+    expect(await listThreads(owner, {view: 'inbox'})).toHaveLength(1);
+    expect((await MailMessage.findById(messageId))?.unread).toBe(true);
+    await MailMessage.create({organizationId: org, accountId, gmailId: 'new', threadId: 't1', internalDate: new Date(through.getTime() + 1000), unread: true, inInbox: true, triage: {bucket: 'important'}});
+    expect(await listThreads(owner, {view: 'unread', needsUserId: owner.userId})).toHaveLength(1);
+    expect(await listThreads(other, {view: 'unread', needsUserId: other.userId})).toEqual([]);
+    await MailMessage.updateMany({accountId}, {$set: {labels: ['SPAM']}});
+    expect(await listThreads(owner, {view: 'inbox'})).toEqual([]);
+    expect(await listThreads(owner, {view: 'spam'})).toHaveLength(1);
+    expect(await listThreads(other, {view: 'spam'})).toEqual([]);
+  });
+
   it('keeps learned filters and private contacts within their owner’s mail context', async () => {
     const second = await MailAccount.create({ organizationId: org, emailAddress: 'other@example.org', createdByUserId: other.userId, refreshTokenSealed: 'test-only' });
     await MailMessage.updateOne({ _id: messageId }, { $set: { sent: true, to: [{ email: 'private-contact@example.net' }] } });
