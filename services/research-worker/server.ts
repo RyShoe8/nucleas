@@ -4,12 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import Redis from 'ioredis';
 import connectDB from '../../src/lib/db/mongodb';
-import { executeJobRun } from '../../src/lib/jobs/runner';
 import { JobRun } from '../../src/lib/models/Job';
 import { JOB_QUEUE, workerReadyKey } from '../../src/lib/redis/jobQueue';
 import { redisPrefix } from '../../src/lib/redis/client';
+import { missingWorkerConfiguration } from './config';
 
 async function start() {
+  const missing = missingWorkerConfiguration(process.env);
+  if (missing.length) { console.error('[research-worker] Missing configuration:', missing.join(', ')); throw Error('Incomplete worker configuration'); }
+  const { executeJobRun } = await import('../../src/lib/jobs/runner');
   const url = process.env.NUCLEAS_REDIS_URL;
   if (!url) throw Error('NUCLEAS_REDIS_URL is required.');
   await connectDB();
