@@ -9,13 +9,49 @@ export interface AnthropicCallUsage {
   readTokens: number;
   writeTokens: number;
 }
-export interface CacheTally { readTokens: number; writeTokens: number; anthropicCalls?: AnthropicCallUsage[] }
+export interface ModelCallReceipt {
+  requestedModel: string; endpointHost: string; startedAt: string;
+  httpStatus?: number; requestId?: string; responseId?: string; reportedModel?: string;
+  state: 'attempted' | 'transport_error' | 'http_error' | 'response_received' | 'validated';
+}
+export interface CacheTally { calls?: ModelCallReceipt[]; readTokens: number; writeTokens: number; anthropicCalls?: AnthropicCallUsage[] }
 const cacheTallies = new AsyncLocalStorage<CacheTally>();
 
 /** Runs work with a fresh tally of the prompt-cache tokens its model calls report. */
 export function withCacheTally<T>(work: (tally: CacheTally) => Promise<T>): Promise<T> {
   const tally: CacheTally = { readTokens: 0, writeTokens: 0 };
   return cacheTallies.run(tally, () => work(tally));
+}
+
+const responseReceipts = new WeakMap<Response, ModelCallReceipt>();
+const receiptText = (value: unknown): string | undefined => typeof value === 'string' && /^[a-zA-Z0-9_./:@+ -]{1,200}$/.test(value) ? value : undefined;
+/** Transport metadata only: never store headers, credentials, prompts or response text. */
+function tracedFetch(config: GatewayConfiguration, fetcher: typeof fetch): typeof fetch {
+  return async (url, init) => {
+    const tally = cacheTallies.getStore();
+    const receipt: ModelCallReceipt = { requestedModel: config.model, endpointHost: new URL(String(url)).hostname,
+      startedAt: new Date().toISOString(), state: 'attempted' };
+    if (tally) (tally.calls ??= []).push(receipt);
+    try {
+      const response = await fetcher(url, init);
+      receipt.httpStatus = response.status;
+      receipt.requestId = receiptText(response.headers.get('x-request-id') ?? response.headers.get('request-id'));
+      receipt.state = response.ok ? 'response_received' : 'http_error';
+      responseReceipts.set(response, receipt);
+      return response;
+    } catch (error) { receipt.state = 'transport_error'; throw error; }
+  };
+}
+function recordResponseIdentity(response: Response, body: unknown): void {
+  const receipt = responseReceipts.get(response);
+  if (!receipt || !body || typeof body !== 'object') return;
+  const object = body as Record<string, unknown>;
+  receipt.reportedModel = receiptText(object.model);
+  receipt.responseId = receiptText(object.id);
+}
+function markValidated(response: Response): void {
+  const receipt = responseReceipts.get(response);
+  if (receipt) receipt.state = 'validated';
 }
 
 function tallyCache(body: unknown, config: GatewayConfiguration): void {
@@ -345,6 +381,7 @@ export async function readStreamedCompletion(response: Response, maxTextChars: n
   let pending = '';
   let size = 0;
   let model: string | undefined;
+  let responseId: string | undefined;
   let content = '';
   let reasoning = '';
   let finishReason: string | null = null;
@@ -355,12 +392,13 @@ export async function readStreamedCompletion(response: Response, maxTextChars: n
   const handle = (payload: string): boolean => {
     if (payload === '[DONE]') return true;
     let event: {
-      model?: string; usage?: unknown; error?: unknown;
+      id?: string; model?: string; usage?: unknown; error?: unknown;
       choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
     };
     try { event = JSON.parse(payload); } catch { return false; }
     if (event.error) throw new GatewayError('unavailable', { kind: 'stream_error' });
     if (typeof event.model === 'string') model = event.model;
+    if (typeof event.id === 'string') responseId = event.id;
     const usage = readTokenUsage(event);
     promptTokens = usage.inputTokens ?? promptTokens;
     completionTokens = usage.outputTokens ?? completionTokens;
@@ -410,6 +448,7 @@ export async function readStreamedCompletion(response: Response, maxTextChars: n
   }
   return {
     ...(model ? { model } : {}),
+    ...(responseId ? { id: responseId } : {}),
     choices: [{
       message: {
         content: content || null,
@@ -536,6 +575,7 @@ async function readCompletion(response: Response, config: GatewayConfiguration, 
     if (error instanceof AnthropicStreamError) throw new GatewayError(error.code, { kind: 'anthropic_stream' });
     throw error;
   }
+  recordResponseIdentity(response, body);
   return parseOrInvalidResponse(() => responseSchema.parse(native ? fromAnthropicResponse(body, config.model) : body));
 }
 
@@ -547,6 +587,7 @@ export async function invokeModel(
 ): Promise<ModelResult> {
   const endpoint = validateGatewayConfiguration(config);
   const input = parseOrInvalidResponse(() => modelRequestSchema.parse(request));
+  const fetcher = tracedFetch(config, options.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (options.signal?.aborted) throw new GatewayError('cancelled');
@@ -556,7 +597,7 @@ export async function invokeModel(
   try {
     // Anthropic's own API in its native format (same request, but with caching available); every other host as before.
     const native = isAnthropicDirect(endpoint);
-    const response = await (options.fetcher ?? fetch)(native ? anthropicMessagesUrl(endpoint) : endpoint, {
+    const response = await fetcher(native ? anthropicMessagesUrl(endpoint) : endpoint, {
       method: 'POST',
       redirect: 'error',
       cache: 'no-store',
@@ -590,6 +631,7 @@ export async function invokeModel(
         hasReasoning: visible.hasReasoning,
       });
     }
+    markValidated(response);
     return {
       content: visible.text,
       model: config.model,
@@ -678,6 +720,7 @@ export async function invokeModelWithTools(
 ): Promise<ModelToolResult> {
   const endpoint = validateGatewayConfiguration(config);
   const input = parseOrInvalidResponse(() => modelToolRequestSchema.parse(request));
+  const fetcher = tracedFetch(config, options.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (options.signal?.aborted) throw new GatewayError('cancelled', { kind: 'cancelled' });
@@ -694,7 +737,7 @@ export async function invokeModelWithTools(
       ...streamBody(config),
     };
     const send = (extra: Record<string, unknown>) =>
-      (options.fetcher ?? fetch)(endpoint, {
+      fetcher(endpoint, {
         method: 'POST',
         redirect: 'error',
         cache: 'no-store',
@@ -719,7 +762,7 @@ export async function invokeModelWithTools(
       const url = responsesUrlFromChatEndpoint(config.endpoint);
       const post = (effort: string) => {
         timer.touch();
-        return (options.fetcher ?? fetch)(url, {
+        return fetcher(url, {
           method: 'POST',
           redirect: 'error',
           cache: 'no-store',
@@ -746,10 +789,13 @@ export async function invokeModelWithTools(
       }
       if (!reply.ok) throw await httpGatewayError(reply, config.bearerToken);
       learnedReasoningEffort.set(modelId, effort);
-      const parsed = parseResponsesOutput(await readBoundedJson(reply, 512000));
+      const raw = await readBoundedJson(reply, 512000);
+      recordResponseIdentity(reply, raw);
+      const parsed = parseResponsesOutput(raw);
       if (!parsed.toolCalls.length && !parsed.text) {
         throw new GatewayError('invalid_response', { kind: 'empty_content', finishReason: parsed.truncated ? 'length' : null, contentChars: 0, hasToolCalls: false, hasReasoning: false });
       }
+      markValidated(reply);
       return {
         content: parsed.text,
         toolCalls: parsed.toolCalls,
@@ -766,7 +812,7 @@ export async function invokeModelWithTools(
     const native = isAnthropicDirect(endpoint);
 
     let response = native
-      ? await (options.fetcher ?? fetch)(anthropicMessagesUrl(endpoint), {
+      ? await fetcher(anthropicMessagesUrl(endpoint), {
           method: 'POST',
           redirect: 'error',
           cache: 'no-store',
@@ -821,6 +867,7 @@ export async function invokeModelWithTools(
       });
     }
     // Accept truncated text-only replies (plain path already does); only empty+no-tools fails above.
+    markValidated(response);
     return {
       content: visible.text,
       toolCalls,

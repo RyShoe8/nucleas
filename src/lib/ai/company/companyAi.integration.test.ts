@@ -12,6 +12,8 @@ import { listCompanyProfiles, type CompanyViewer } from '@/lib/companies/company
 import { detectCompanies, renderContext, resolveCompanyContext, resolvePortfolioContext } from '@/lib/context/resolveCompanyContext';
 import { buildAssistantTools, matchCompany, toolNameFor } from './companyTools';
 import { buildSystemPrompt } from './companyAssistant';
+import { toolDefinitionSchema } from '@nucleas/ai-contracts';
+import { ideChatToolDefinitions } from '@/lib/ai/tools/definitions';
 
 vi.mock('server-only', () => ({}));
 
@@ -141,6 +143,10 @@ describe('assistant tools', () => {
   it('offer non-sensitive capabilities with a company argument limited to accessible companies', async () => {
     const tools = await buildAssistantTools(admin, await listCompanyProfiles(admin));
     const defs = tools.toolSet.definitions;
+    // Validate the real shared catalogue, including tools unrelated to this research task.
+    for (const definition of [...defs, ...ideChatToolDefinitions({ includeImage: true })]) {
+      expect(toolDefinitionSchema.safeParse(definition).success, definition.function.name).toBe(true);
+    }
     const names = defs.map((d) => d.function.name);
     expect(names).toEqual(expect.arrayContaining(['list_companies', 'company_metrics', toolNameFor('email.audience.read'), toolNameFor('payments.revenue.read')]));
     expect(names).not.toContain(toolNameFor('finance.cash.read'));

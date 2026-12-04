@@ -182,6 +182,33 @@ describe('attemptOrchestratedIdeReply full orchestra', () => {
     expect(mocks.companyChat).toHaveBeenCalledTimes(accept ? 3 : 7);
   });
 
+  it('uses the paid fallback when review requires code evidence that the free worker never read', async () => {
+    mocks.selectModel.mockImplementation(async (_org: string, need: string) => ({
+      primary: { profileId: need === 'plan' ? plannerId : need === 'review' ? reviewerId : workerId,
+        model: need === 'plan' ? 'sol' : need === 'review' ? 'review' : 'qwen', free: !['plan', 'review'].includes(need) },
+      fallback: !['plan', 'review'].includes(need) ? { profileId: plannerId, model: 'paid-code', free: false } : null,
+    }));
+    const workers: string[] = [];
+    let reviews = 0;
+    mocks.companyChat.mockImplementation(async (args: { systemPrompt: string; model: string }) => {
+      const stage = args.systemPrompt.match(/Pipeline stage: (planner|worker|reviewer)/)![1];
+      if (stage === 'planner') return { requestId: 'p', role: 'assistant', text: PLAN_FENCE, toolsUsed: ['repo_read'], costMicros: 100 };
+      if (stage === 'worker') {
+        workers.push(args.model);
+        return { requestId: 'w' + workers.length, role: 'assistant', text: 'Checked app/routes.ts:1.',
+          toolsUsed: workers.length === 1 ? [] : ['repo_read'], costMicros: workers.length === 1 ? 0 : 200 };
+      }
+      reviews++;
+      return { requestId: 'r' + reviews, role: 'assistant', costMicros: 50,
+        text: reviews === 1 ? 'Need code.\n```nucleas-gate\n{"status":"needs_more","jobs":["Read app/routes.ts and quote the declaration"]}\n```'
+          : 'Verified.\n```nucleas-gate\n{"status":"accept"}\n```' };
+    });
+    const turn = await attemptOrchestratedIdeReply({ projectName: 'Nucleas', organizationId: 'org', projectId: new Types.ObjectId(), userId: 'a'.repeat(24), userText: 'plan a blog', priorTurns: [], interactionMode: 'plan' });
+    expect(workers).toEqual(['qwen', 'paid-code']);
+    expect(turn.plan?.status).toBe('ready_for_review');
+    expect(turn.costMicros).toBe(400);
+  });
+
   it('runs planner → worker → reviewer on chat and returns the reviewer reply', async () => {
     const stages: string[] = [];
     mocks.companyChat

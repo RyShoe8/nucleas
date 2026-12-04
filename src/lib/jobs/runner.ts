@@ -1173,7 +1173,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           const fixer = work.fallback;
           if (paidRecord && !paidFixUsed && fixer && !fixer.free && output.records.length === 1 && workCalls < maxWorkCalls) {
             paidFixUsed = true;
-            const fix = await workWithPages(fixer, `Fix only this problem and keep everything else in the record as it is: ${problem}\nOpen the page it names and use its exact words. Never invent a value.\nRecord: ${JSON.stringify(output.records[0]).slice(0, 8000)}`, true);
+            const missing = checkRecords(activeDesign.fields, output);
+            const fix = await workWithPages(fixer, `Repair this same prospect against ALL required fields. The first qualification failure is: ${problem}\nOther current validation issues: ${JSON.stringify(missing)}\nRequired fields: ${activeDesign.fields.filter(field => field.required).map(field => field.key).join(', ')}\nReturn the COMPLETE record, including its website identity and sources, not a patch. Preserve existing supported values and investigate every missing requirement, including the blog feed. Open primary pages and use their exact words. Never invent a value or treat prior unverified claims as facts. If a requirement cannot be verified, report the gap explicitly.\nRecord: ${JSON.stringify(output.records[0]).slice(0, 8000)}`, true);
             const fixed = await readResearchRetry(fix).catch(() => null);
             if (fixed && openedPages(fix.toolsUsed) && fixed.records.length === 1) output = preserveCandidateEvidence(output, fixed);
             issues = checkRecords(activeDesign.fields, output);

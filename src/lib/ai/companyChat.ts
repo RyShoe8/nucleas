@@ -469,6 +469,7 @@ async function chatUncapped(input: {
             $set: {
               status: args.status,
               completedAt: new Date(),
+              modelCalls: tally.calls ?? [],
               ...(args.failureCode ? { failureCode: args.failureCode } : {}),
               ...(args.result?.inputTokens != null ? { inputTokens: args.result.inputTokens } : {}),
               ...(args.result?.outputTokens != null ? { outputTokens: args.result.outputTokens } : {}),

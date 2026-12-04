@@ -11,6 +11,9 @@ import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
 import { getOrgAiSpend, isValidPeriod } from './spendReport';
 import { Job, JobRun } from '@/lib/models/Job';
 import { CompanyAssistantTurn } from '@/lib/models/CompanyAssistantTurn';
+import { BuildRequest } from '@/lib/models/BuildRequest';
+import { CompanyPlan } from '@/lib/models/CompanyPlan';
+import { AiModelProfile } from '@/lib/models/AiModelProfile';
 
 let replica: MongoMemoryReplSet;
 const org = String(new Types.ObjectId());
@@ -48,7 +51,7 @@ function run(fields: { projectId: Types.ObjectId; user: Types.ObjectId; costMicr
 }
 
 beforeEach(async () => {
-  await Promise.all([AiRun.deleteMany({}), AiBudgetReservation.deleteMany({}), AiRunEvent.deleteMany({}), AiBudget.deleteMany({}), AiSearchApiUsage.deleteMany({}), Job.collection.deleteMany({}), JobRun.collection.deleteMany({}), CompanyAssistantTurn.collection.deleteMany({}), Project.deleteMany({}), Client.deleteMany({}), User.collection.deleteMany({})]);
+  await Promise.all([BuildRequest.collection.deleteMany({}), CompanyPlan.collection.deleteMany({}), AiRun.deleteMany({}), AiBudgetReservation.deleteMany({}), AiRunEvent.deleteMany({}), AiBudget.deleteMany({}), AiSearchApiUsage.deleteMany({}), Job.collection.deleteMany({}), JobRun.collection.deleteMany({}), CompanyAssistantTurn.collection.deleteMany({}), Project.deleteMany({}), Client.deleteMany({}), User.collection.deleteMany({})]);
   await User.collection.insertMany([
     { _id: ryan, name: 'Ryan', email: 'ryan@example.com' },
     { _id: sam, name: 'Sam', email: 'sam@example.com' },
@@ -56,6 +59,64 @@ beforeEach(async () => {
 });
 
 describe('organization AI spend', () => {
+  it('exposes the recorded provider and credential label without returning secrets or inventing a bill', async () => {
+    const profile = await AiModelProfile.collection.insertOne({ label: 'Shared router', secretCiphertext: 'must-not-leak' });
+    const row = await run({ projectId: new Types.ObjectId(), user: ryan, model: 'openai/gpt-test', costMicros: 1234, createdAt: '2026-12-03T00:00:00Z' });
+    const modelCalls = [{ requestedModel: 'openai/gpt-test', reportedModel: 'openai/gpt-test-version', endpointHost: 'openrouter.ai', startedAt: '2026-12-03T00:00:00Z', httpStatus: 200, responseId: 'gen_test', state: 'validated' }];
+    await AiRun.updateOne({ _id: row.insertedId }, { $set: { provider: 'openrouter', modelProfileId: profile.insertedId, modelCalls } });
+    await run({ projectId: new Types.ObjectId(), user: ryan, model: 'claude-test', createdAt: '2026-12-03T00:01:00Z', status: 'blocked' });
+    const report = await getOrgAiSpend(org, '2026-12');
+    expect(report.recentCalls[0]).toMatchObject({ model: 'claude-test', provider: 'Unavailable', credential: 'Unavailable', costMicros: null, status: 'blocked' });
+    expect(report.recentCalls[1]).toMatchObject({ model: 'openai/gpt-test', provider: 'openrouter', credential: 'Shared router', costMicros: 1234 });
+    expect(report.recentCalls[1].modelCalls).toEqual(modelCalls);
+    expect(report.recentCalls[0].modelCalls).toBeUndefined();
+    expect(JSON.stringify(report.recentCalls)).not.toContain('must-not-leak');
+    await AiModelProfile.collection.deleteOne({ _id: profile.insertedId });
+  });
+  it('counts whole events and includes failed work in cost per success without counting model calls twice', async () => {
+    const organizationId = new Types.ObjectId(org), companyId = new Types.ObjectId();
+    const createdAt = new Date('2026-12-02T10:00:00Z');
+    const jobId = new Types.ObjectId();
+    await Job.collection.insertOne({ _id: jobId, organizationId, design: { skill: 'link_building' } });
+    await JobRun.collection.insertMany([
+      ...[['completed', 100], ['failed', 300], ['needs_review', 200], ['rejected', 400], ['running', 900]].map(([status, costMicros]) => ({ organizationId, jobId, createdAt, status, costMicros })),
+      { organizationId, jobId: new Types.ObjectId(), createdAt, status: 'completed', researchSkill: 'marketing_plan', costMicros: 100 },
+      { organizationId, jobId: new Types.ObjectId(), createdAt, status: 'failed', researchSkill: 'marketing_plan', costMicros: 100 },
+      { organizationId: new Types.ObjectId(), jobId, createdAt, status: 'completed', costMicros: 9000 },
+      { organizationId, jobId, createdAt: new Date('2026-11-30T23:59:59Z'), status: 'completed', costMicros: 9000 },
+    ]);
+    await BuildRequest.collection.insertMany([
+      { organizationId, createdAt, status: 'failed', approvedAt: createdAt, planCostMicros: 100, result: { costMicros: 9999 } },
+      { organizationId, createdAt, status: 'discarded', planCostMicros: 300 },
+      { organizationId, createdAt, status: 'planning', planCostMicros: 999 },
+    ]);
+    await CompanyAssistantTurn.collection.insertMany([
+      { organizationId, createdAt, role: 'user', costMicros: 9999 },
+      { organizationId, createdAt, role: 'assistant', costMicros: 100 },
+      { organizationId, createdAt, role: 'status', costMicros: 300 },
+      ...[100, 100].map(costMicros => ({ organizationId, userId: ryan, meetingCompanyId: companyId, meetingSessionId: 'meeting', createdAt, role: 'assistant', costMicros })),
+      { organizationId, userId: sam, meetingCompanyId: companyId, meetingSessionId: 'meeting', createdAt, role: 'assistant', costMicros: 50 },
+    ]);
+    await CompanyPlan.collection.insertOne({ organizationId, companyId, userId: ryan, sessionId: 'meeting', createdAt });
+    await run({ projectId: new Types.ObjectId(), user: ryan, createdAt: createdAt.toISOString(), costMicros: 999999 });
+    const report = await getOrgAiSpend(org, '2026-12');
+    expect(report.eventCosts.find(r => r.kind === 'question')).toMatchObject({ events: 2, successful: null, costMicros: 400, averageCostMicros: 200, costPerSuccessMicros: null });
+    expect(report.eventCosts.find(r => r.kind === 'job')).toMatchObject({ events: 4, successful: 1, costMicros: 1000, averageCostMicros: 250, costPerSuccessMicros: 1000 });
+    expect(report.eventCosts.find(r => r.kind === 'plan')).toMatchObject({ events: 6, successful: 3, costMicros: 850, averageCostMicros: 850 / 6, costPerSuccessMicros: 850 / 3 });
+  });
+
+  it('keeps missing costs and zero successes distinct from known free work', async () => {
+    const organizationId = new Types.ObjectId(org), createdAt = new Date('2026-12-02T00:00:00Z');
+    await CompanyAssistantTurn.collection.insertMany([{ organizationId, createdAt, role: 'assistant' }, { organizationId, createdAt, role: 'status', costMicros: 100 }]);
+    await JobRun.collection.insertOne({ organizationId, createdAt, status: 'completed', costMicros: 100, costUnknown: true });
+    await BuildRequest.collection.insertOne({ organizationId, createdAt, status: 'discarded', planCostMicros: 0 });
+    const report = await getOrgAiSpend(org, '2026-12');
+    expect(report.eventCosts.find(r => r.kind === 'question')).toMatchObject({ events: 2, unknownCostEvents: 1, averageCostMicros: null });
+    expect(report.eventCosts.find(r => r.kind === 'job')).toMatchObject({ successful: 1, unknownCostEvents: 1, costPerSuccessMicros: null });
+    expect(report.eventCosts.find(r => r.kind === 'plan')).toMatchObject({ events: 1, successful: 0, averageCostMicros: 0, costPerSuccessMicros: null });
+    expect((await getOrgAiSpend(org, '2026-11')).eventCosts.every(r => r.events === 0 && r.averageCostMicros === null && r.costPerSuccessMicros === null)).toBe(true);
+  });
+
   it('groups by the billed provider, not the model maker, and reconciles to the total', async () => {
     const projectId = new Types.ObjectId();
     await run({ projectId, user: ryan, model: 'claude-sonnet', costMicros: 1000, createdAt: '2026-12-02T23:59:59Z' });

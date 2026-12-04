@@ -1,6 +1,17 @@
 /** A conservative review trigger, never a proof that a factual claim is correct. */
 export function numericTokens(text: string): string[] {
+  // Compare timestamps as UTC seconds, not accidental fragments of dates or milliseconds.
+  const dates: string[] = [];
   const clean = text.replace(/https?:\/\/\S+/g, '')
+    .replace(/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\s+UTC|[+-]\d{2}:\d{2}))?/g, value => {
+      const timestamp = value.replace(/ UTC$/, 'Z').replace(' ', 'T');
+      const parsed = Date.parse(timestamp);
+      if (Number.isFinite(parsed) && timestamp.includes('T')) {
+        const utc = new Date(parsed).toISOString();
+        dates.push(`date:${utc.slice(0, 10)}`, `timestamp:${utc.replace(/\.\d{3}Z$/, 'Z')}`);
+      } else dates.push(`date:${value}`);
+      return '';
+    })
     .replace(/\b[a-f\d]{24}\b/gi, '')
     .replace(/\b[a-z][a-z_-]*-\d[\w./-]*/gi, '')
     .replace(/^\s*\d+[.)](?:\s+|$)/gm, '');
@@ -9,7 +20,7 @@ export function numericTokens(text: string): string[] {
       .replace(/^usd\s*|\s*usd$/g, '$').replace(/^eur\s*|\s*eur$/g, '€').replace(/^gbp\s*|\s*gbp$/g, '£')
       .replace(/^(.*?)([$€£])$/, '$2$1').replace(/\s*percent|\s*%/g, '%').replace(/([$€£])\s+/g, '$1')
       .replace(/\b(hour|day|month|year|impression|customer|user)s\b/g, '$1')
-      .replace(/\d+\.\d+/g, n => String(Number(n)))))];
+      .replace(/\d+\.\d+/g, n => String(Number(n)))).concat(dates))];
 }
 
 export function numericClaimWarnings(draft: string, sources: string[]): string[] {

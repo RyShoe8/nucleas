@@ -3,14 +3,41 @@ export function repairEvidence(value: unknown): string {
     const object = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
     const text = (v: unknown, max: number) => typeof v === 'string' ? v.slice(0, max) : undefined;
     const source = object(value), work = object(source.work), run = object(source.run);
-    return JSON.stringify({
+    const models = Array.isArray(run.models) ? run.models.map(object) : [];
+    const envelope = {
         company: object(source.company), target: object(source.target),
         work: { id: work.id, title: text(work.title, 120), status: work.status, skill: work.skill, request: text(work.request, 300), safeguards: Array.isArray(work.safeguards) ? work.safeguards.slice(0, 10).map(rule => text(rule, 250)) : [] },
         run: { id: run.id, status: run.status, error: text(run.error, 600),
+            models: [...models.filter(m => m.error), ...models.filter(m => !m.error)].slice(0, 4).map(m => ({
+                stage: m.stage, model: m.model, error: text(m.error, 500),
+                assignment: text(m.assignment, 220), outcome: text(m.outcome, 220),
+            })),
             issues: Array.isArray(run.issues) ? run.issues.slice(0, 8).map(issue => { const item = object(issue); return { field: text(item.field, 60), problem: text(item.problem, 220) }; }) : [],
             summary: text(run.summary, 300), gaps: Array.isArray(run.gaps) ? run.gaps.slice(0, 4).map(gap => text(gap, 160)) : [],
         },
-    });
+    };
+    // Bound values before serialization; never slice through the error or leave invalid JSON.
+    const compact = (value: unknown, limit: number): unknown => typeof value === 'string' ? value.slice(0, limit)
+        : Array.isArray(value) ? value.map(item => compact(item, limit))
+        : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, compact(item, limit)])) : value;
+    for (const limit of [600, 400, 250, 150, 80]) {
+        const serialized = JSON.stringify(compact(envelope, limit));
+        if (serialized.length <= 4400) return serialized;
+    }
+    return JSON.stringify({ work: { id: work.id }, run: { id: run.id, error: text(run.error, 600) } });
+}
+
+/** Decode structured tool evidence into individually labelled literal passages, not escaped JSON.
+ * These remain saved-run reports, never independently verified claims about an external site. */
+export function readableDiagnosticEvidence(value: unknown): string {
+    const lines: string[] = [];
+    const visit = (item: unknown, path: string) => {
+        if (item && typeof item === 'object') {
+            for (const [key, child] of Object.entries(item)) visit(child, path ? `${path}.${key}` : key);
+        } else if (item !== undefined) lines.push(`${path}:\n${String(item)}`);
+    };
+    visit(value, 'saved');
+    return lines.join('\n\n');
 }
 
 /** Repository workers and reviewers need the same complete, already bounded repair request. */
@@ -20,6 +47,7 @@ export function planningRequestExcerpt(request: string, ordinaryLimit: number): 
 
 export const REPAIR_ANSWER_RULES = [
     'Treat the saved run as evidence of what Nucleas reported, not proof of external website facts.',
+    'For evidence quotes, copy literal labelled passages from the supplied saved-run facts, including the field label when the value is short. Do not reconstruct JSON, paraphrase quotations, or cite an inferred cause as if it was reported. Inspect model errors separately from candidate validation errors.',
     'Preserve the exact retry scope: a limit across prior runs is not a limit on one candidate.',
     'An unverified submission path is not a proven absence. Manual navigation does not make a form non-self-service.',
     'Do not claim metrics were unavailable unless a tool result establishes that. A recommendation need not be mathematically proven.',

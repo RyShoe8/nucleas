@@ -6,6 +6,8 @@ import { useWindowManager } from '@/hooks/os/useWindowManager';
 
 import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import { spendSeries } from '@/lib/ai/spendSeries';
+import type { EventCostMetric } from '@/lib/ai/eventCosts';
+import type { OrgAiSpend } from '@/lib/ai/spendReport';
 import { useEffect, useMemo, useState } from 'react';
 
 interface Row {
@@ -21,6 +23,8 @@ interface Row {
 
 interface Spend {
     period: string;
+    eventCosts?: EventCostMetric[];
+    recentCalls?: OrgAiSpend['recentCalls'];
     budget: { limitMicros: number | null; spentMicros: number; reservedMicros: number };
     totals: { costMicros: number; runs: number; unknownCostRuns: number; inputTokens: number; outputTokens: number };
     byDay: { date: string; costMicros: number; runs: number; unknownCostRuns?: number }[];
@@ -61,6 +65,33 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
 
 function DailyBars({ days, period }: { days: Spend['byDay']; period: string }) {
     return <TimeSeriesChart points={spendSeries(days, period)} label="Daily AI spend" format={usd} height={220} />;
+}
+
+function EventCosts({ rows }: { rows: EventCostMetric[] }) {
+    const names = { question: 'Question', plan: 'Plan', job: 'Job run' };
+    return <section aria-labelledby="event-cost-heading">
+        <h3 id="event-cost-heading" className="font-semibold">Cost per result</h3>
+        <p className="text-xs text-text-secondary mt-1 mb-3">Whole events, including their model calls and recorded retries.</p>
+        <div className="spend-event-costs">
+            {rows.map(row => <div key={row.kind} className="spend-tile">
+                <h4 className="text-sm font-medium">{names[row.kind]}</h4>
+                <dl className="mt-3 space-y-3">
+                    <div><dt className="text-xs text-text-secondary">Average cost</dt><dd className="text-2xl font-semibold tabular-nums">{row.averageCostMicros === null ? row.events ? 'Unavailable' : '—' : usd(row.averageCostMicros)}</dd></div>
+                    {row.successful !== null && <div className="border-t border-border pt-3"><dt className="text-xs text-text-secondary">Cost per successful {row.kind === 'job' ? 'run' : 'plan'}</dt><dd className="text-lg font-semibold tabular-nums">{row.costPerSuccessMicros === null ? row.unknownCostEvents ? 'Unavailable' : '—' : usd(row.costPerSuccessMicros)}</dd></div>}
+                </dl>
+                <p className="text-xs text-text-secondary mt-3">{nf.format(row.events)} events{row.successful !== null ? ` · ${nf.format(row.successful)} successful` : ''}</p>
+                {row.unknownCostEvents > 0 && <p className="text-xs text-amber-300 mt-1">{nf.format(row.unknownCostEvents)} with incomplete cost data</p>}
+            </div>)}
+        </div>
+        <details className="mt-3 text-xs text-text-secondary"><summary className="cursor-pointer py-2">How these metrics are calculated</summary>
+            <div className="space-y-2 pb-2 max-w-3xl">
+                <p>Average = recorded event cost ÷ event count. Cost per success = all recorded costs in that category, including failed and rejected work, ÷ successful events. No successes displays a dash; missing costs display Unavailable.</p>
+                <p>Questions count Ask responses and failed responses, excluding meetings. Plans count code-plan requests, marketing-plan runs and team-meeting sessions. Other finished job runs, including trials, count as jobs. Individual model calls are not extra events.</p>
+                <p>Success means a completed job or marketing-plan run, an approved code plan, or a finalized meeting plan. Results awaiting review do not count as successes. Running jobs and code plans still being generated are excluded.</p>
+                <p>Events belong to the UTC month they began; Ask uses the response date and meetings use their first response. Their recorded retries and current outcomes can update later. These are attributed event costs, not an additional charge or a reconciliation of the daily billing graph. Responsibility-design calls and legacy meetings without session IDs are not included.</p>
+            </div>
+        </details>
+    </section>;
 }
 
 function Breakdown({ title, rows, total, noTokens = false }: { title: string; rows: Row[]; total: number; /** Rows priced from recorded costs, without token counts. */ noTokens?: boolean }) {
@@ -162,6 +193,8 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                         />
                     </div>
 
+                    {data.eventCosts && <EventCosts rows={data.eventCosts} />}
+
                     {data.totals.unknownCostRuns > 0 ? (
                         <p className="text-xs text-amber-400">
                             {nf.format(data.totals.unknownCostRuns)} completed run(s) have no reported cost, so the total may be understated.
@@ -180,9 +213,35 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                         <Breakdown title="By person" rows={data.byUser} total={data.totals.costMicros} />
                         <Breakdown title="By model" rows={data.byModel} total={data.totals.costMicros} />
                     </div>
+                    {data.recentCalls && <details className="spend-breakdown">
+                        <summary className="cursor-pointer font-medium">Recent calls and billing routes</summary>
+                        <p className="text-xs text-text-secondary my-3">Latest 20 calls in this month. The provider and credential identify the selected route; the model name alone does not. Costs are Nucleas’s recorded estimates, not confirmed provider charges. A failed or queued call does not prove billable usage.</p>
+                        <div className="overflow-x-auto"><table className="w-full text-xs text-left" aria-label="Recent model calls">
+                            <thead><tr>{['Time', 'Model', 'Provider / credential', 'Status', 'Tokens in / out', 'Recorded cost'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+                            <tbody>{data.recentCalls.map(call => <tr key={call.id} className="border-t border-border">
+                                <td className="p-2 whitespace-nowrap"><time dateTime={call.at}>{new Date(call.at).toLocaleString()}</time></td>
+                                <td className="p-2">{call.model}</td><td className="p-2">{call.provider}<div className="text-text-secondary">{call.credential}</div></td>
+                                <td className="p-2">{call.status}
+                                    {call.modelCalls === undefined ? <div className="text-text-secondary">No saved transport receipt</div>
+                                        : !call.modelCalls.length ? <div className="text-amber-300">No model request recorded</div>
+                                        : <details className="mt-1"><summary className="cursor-pointer">{call.modelCalls.length} request receipts</summary>
+                                            <ul className="space-y-3 mt-2">{call.modelCalls.map((receipt, index) => <li key={index} className="min-w-56">
+                                                <div>{receipt.endpointHost} · HTTP {receipt.httpStatus ?? 'no response'}</div>
+                                                <div>Requested: {receipt.requestedModel}</div>
+                                                <div>Reported: {receipt.reportedModel ?? 'Not supplied by provider'}</div>
+                                                <div>{receipt.state === 'validated' ? 'Usable response validated' : receipt.state.replaceAll('_', ' ')}</div>
+                                                {receipt.reportedModel && receipt.reportedModel !== receipt.requestedModel && <div className="text-amber-300">Reported name differs; may be an alias or different model.</div>}
+                                                {receipt.requestId && <div className="break-all">Request ID: {receipt.requestId}</div>}
+                                                {receipt.responseId && <div className="break-all">Response ID: {receipt.responseId}</div>}
+                                            </li>)}</ul>
+                                        </details>}
+                                </td><td className="p-2 whitespace-nowrap">{call.inputTokens === null ? '—' : nf.format(call.inputTokens)} / {call.outputTokens === null ? '—' : nf.format(call.outputTokens)}</td>
+                                <td className="p-2 tabular-nums">{call.costMicros === null ? 'Unavailable' : usd(call.costMicros)}</td>
+                            </tr>)}</tbody>
+                        </table></div>
+                    </details>}
                     <p className="text-[11px] text-text-secondary">
-                        AI spend sums the settled cost recorded on every AI run this month (UTC). The budget ledger is the organization&apos;s accounting record and can differ slightly while runs are
-                        in flight.
+                        AI spend sums Nucleas&apos;s recorded call costs this month (UTC), generally estimated from reported tokens and model rates. It is not a live provider billing statement. The budget ledger is internal accounting and can differ while runs are in flight.
                     </p>
                 </>
             ) : null}

@@ -1,5 +1,5 @@
 import { workErrorReference } from '@/lib/os/workErrorReference';
-import { repairEvidence, REPAIR_ANSWER_RULES, unverifiedRepairSummary } from './repairBrief';
+import { repairEvidence, readableDiagnosticEvidence, REPAIR_ANSWER_RULES, unverifiedRepairSummary } from './repairBrief';
 import { navigationContext } from '@/lib/os/navigationCatalog';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
@@ -323,7 +323,7 @@ export function factSheet(results: { company: string; tool: string; result: Reco
       continue;
     }
     if (tool === 'nucleas_work_detail') {
-      lines.push(`${company} saved work inspected now: ${JSON.stringify(result)}`);
+      lines.push(`${company} saved work inspected now (reported run evidence, not independently verified external facts):\n${readableDiagnosticEvidence(result)}`);
       continue;
     }
     if (tool === 'nucleas_jobs' && Array.isArray(result.jobs)) {

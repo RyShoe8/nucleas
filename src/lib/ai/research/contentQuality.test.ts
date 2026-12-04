@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultCoverage, evaluateQuality, sourcePassages, type SourcePassage } from './contentQuality';
 import { numericClaimWarnings, numericTokens } from './numericClaims';
+import { readableDiagnosticEvidence } from '@/lib/ai/orchestrator/repairBrief';
 
 const now = new Date('2026-11-25T15:00:00Z');
 const sources: SourcePassage[] = [{ id: 'page-1', url: 'https://example.com/terms', text: 'Alpha advertises withdrawals within 24 hours after identity approval. Bank processing takes 3–5 working days.', checkedAt: now.toISOString(), origin: 'page' }];
@@ -10,6 +11,19 @@ const review = () => ({ verdict: 'pass', notes: 'The advertised target is qualif
   coverage: [{ id: 'timing', status: 'supported', reason: 'Target and exceptions explained.' }], editorial: { depth: true, originality: true, voice: true, honestExperience: true, notes: 'A useful distinction.' },
 });
 describe('evidence quality gates', () => {
+  it('verifies literal saved-run errors and equivalent timestamps without accepting invented evidence', () => {
+    const error = 'The model returned "Missing feed".\nNo result was saved.';
+    const source = { id: 'company-data', text: readableDiagnosticEvidence({ run: { error, startedAt: '2026-12-04T14:42:57.098Z' } }),
+      checkedAt: now.toISOString(), origin: 'connected_data' as const };
+    const value = review();
+    value.claims = [{ ...value.claims[0], sourceId: source.id, claim: 'The saved run reports "Missing feed".', quote: error },
+      { ...value.claims[0], sourceId: source.id, claim: 'The run started at 2026-12-04 14:42:57 UTC.', quote: '2026-12-04T14:42:57.098Z' }];
+    expect(evaluateQuality(value, [source], coverage, { now }).status).toBe('ready');
+    value.claims[1].claim = 'The run started at 2026-12-05 14:42:57 UTC.';
+    expect(evaluateQuality(value, [source], coverage, { now }).status).toBe('incomplete');
+    value.claims[0].quote = 'The feed was verified on the company site.';
+    expect(evaluateQuality(value, [source], coverage, { now }).claims[0].quoteMatched).toBe(false);
+  });
   it('requires every human-agreed check even when the planner or reviewer omits it', () => {
     const fields = Array.from({ length: 12 }, (_, i) => ({ key: `field_${i}`, label: `Field ${i}`, required: true }));
     const gates = Array.from({ length: 12 }, (_, i) => `Verify mandatory condition ${i + 1}.`);

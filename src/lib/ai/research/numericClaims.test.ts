@@ -6,3 +6,9 @@ it('ignores numbered-list markers and technical identifiers, while retaining act
     expect(numericClaimWarnings('Revenue $347.37.', ['Revenue $347.37.'])).toEqual([]);
     expect(numericClaimWarnings('Revenue $999.', ['Revenue $347.37.'])).toHaveLength(1);
 });
+it('compares ISO and prose UTC timestamps without losing changed dates or times', () => {
+    expect(numericTokens('Run at 2026-12-04T14:42:57.098Z')).toEqual(numericTokens('Run at 2026-12-04 14:42:57 UTC'));
+    expect(numericTokens('2026-12-04T14:42:57Z')).not.toEqual(numericTokens('2026-12-05T14:42:57Z'));
+    expect(numericTokens('2026-12-04T14:42:57Z')).not.toEqual(numericTokens('2026-12-04T14:42:58Z'));
+    expect(numericTokens('2026-12-04')).not.toEqual(numericTokens('2026-12-05'));
+});

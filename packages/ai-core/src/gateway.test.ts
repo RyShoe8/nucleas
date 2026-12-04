@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   completionLimitBody,
+  withCacheTally,
   invokeModel,
   invokeModelWithTools,
   needsResponsesApi,
@@ -19,6 +20,40 @@ const config: GatewayConfiguration = { endpoint: 'https://llm.rogly.net/v1/chat/
 const request = { role: 'architect' as const, messages: [{ role: 'user' as const, content: 'Plan a synthetic task.' }], maxOutputTokens: 100 };
 const output = { choices: [{ message: { content: 'A plan' }, finish_reason: 'stop' }] };
 describe('remote inference gateway', () => {
+  it('records the real response identity separately from the requested model without credentials', async () => {
+    await withCacheTally(async tally => {
+      await invokeModel(config, request, { fetcher: vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...output, model: 'actual-model', id: 'chatcmpl-proof' }, { headers: { 'x-request-id': 'req-proof' } })) });
+      expect(tally.calls).toEqual([expect.objectContaining({ requestedModel: 'test-model', reportedModel: 'actual-model', endpointHost: 'llm.rogly.net', httpStatus: 200, requestId: 'req-proof', responseId: 'chatcmpl-proof', state: 'validated' })]);
+      expect(JSON.stringify(tally.calls)).not.toContain('test-secret');
+      expect(JSON.stringify(tally.calls)).not.toContain('A plan');
+    });
+  });
+  it('never manufactures model confirmation when the provider omits its model', async () => {
+    await withCacheTally(async tally => {
+      await invokeModel(config, request, { fetcher: vi.fn<typeof fetch>().mockResolvedValue(Response.json(output)) });
+      expect(tally.calls?.[0]).toMatchObject({ state: 'validated', requestedModel: 'test-model' });
+      expect(tally.calls?.[0].reportedModel).toBeUndefined();
+    });
+  });
+  it('distinguishes rejected HTTP calls, malformed replies and transport failures from validated responses', async () => {
+    for (const [fetcher, state] of [
+      [vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: 'No credits' }, { status: 402 })), 'http_error'],
+      [vi.fn<typeof fetch>().mockResolvedValue(Response.json({ model: 'actual', choices: [] })), 'response_received'],
+      [vi.fn<typeof fetch>().mockRejectedValue(new Error('offline')), 'transport_error'],
+    ] as const) await withCacheTally(async tally => {
+      await expect(invokeModel(config, request, { fetcher })).rejects.toThrow();
+      expect(tally.calls?.[0].state).toBe(state);
+    });
+  });
+  it('records no transport attempt when local request validation fails', async () => {
+    await withCacheTally(async tally => {
+      const fetcher = vi.fn<typeof fetch>();
+      await expect(invokeModel(config, { ...request, maxOutputTokens: -1 }, { fetcher })).rejects.toThrow();
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(tally.calls ?? []).toEqual([]);
+    });
+  });
+
   it('identifies invalid response fields without leaking their values', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ choices: [{ message: { content: { private: 'do-not-expose' } } }] }));
     try {
@@ -210,7 +245,12 @@ describe('remote inference gateway', () => {
 
       it('goes to /v1/responses after chat completions refuses both none and tools, then remembers', async () => {
         const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(noNone()).mockResolvedValueOnce(noTools()).mockResolvedValueOnce(toolReply());
-        const result = await call('gpt-6.1-sol-test', fetcher);
+        const result = await withCacheTally(async tally => {
+          const result = await call('gpt-6.1-sol-test', fetcher);
+          expect(tally.calls?.map(receipt => receipt.state)).toEqual(['http_error', 'http_error', 'validated']);
+          expect(tally.calls?.[2].reportedModel).toBeUndefined();
+          return result;
+        });
         expect(result.toolCalls).toEqual([{ id: 'call_abc', type: 'function', function: { name: 'web_search', arguments: '{"q":"x"}' } }]);
         expect(result).toMatchObject({ inputTokens: 120, outputTokens: 30, finishReason: 'tool_calls' });
         expect(fetcher).toHaveBeenCalledTimes(3);
@@ -296,14 +336,18 @@ describe('streamed responses', () => {
 
   it('asks for a stream and assembles content, reasoning and usage, even when events split across chunks', async () => {
     const events = [
-      { model: 'test-model', choices: [{ delta: { reasoning_content: 'Let me think. ' } }] },
+      { id: 'chatcmpl-stream-test', model: 'test-model', choices: [{ delta: { reasoning_content: 'Let me think. ' } }] },
       { choices: [{ delta: { content: 'A ' } }] },
       { choices: [{ delta: { content: 'plan' }, finish_reason: 'stop' }] },
       { choices: [], usage: { prompt_tokens: 12, completion_tokens: 34 } },
       '[DONE]',
     ];
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => sse(events, 7));
-    const result = await invokeModel(streamConfig, request, { fetcher });
+    const result = await withCacheTally(async tally => {
+      const result = await invokeModel(streamConfig, request, { fetcher });
+      expect(tally.calls).toEqual([expect.objectContaining({ state: 'validated', reportedModel: 'test-model', responseId: 'chatcmpl-stream-test', httpStatus: 200 })]);
+      return result;
+    });
     const body = JSON.parse(String(fetcher.mock.calls[0][1]!.body));
     expect(body).toMatchObject({ stream: true, stream_options: { include_usage: true } });
     expect(result).toMatchObject({ content: 'A plan', inputTokens: 12, outputTokens: 34, finishReason: 'stop' });

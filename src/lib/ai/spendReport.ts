@@ -8,6 +8,9 @@ import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
 import { estimateSearchApiMicros } from '@/lib/ai/pricing/searchApiRates';
 import { Job, JobRun } from '@/lib/models/Job';
 import { CompanyAssistantTurn } from '@/lib/models/CompanyAssistantTurn';
+import { eventCosts, type EventCostMetric } from './eventCosts';
+import { AiModelProfile } from '@/lib/models/AiModelProfile';
+import type { ModelCallReceipt } from '../../../packages/ai-core/src/gateway';
 
 /**
  * Organization-wide AI spend for one UTC month. Costs are the settled amounts recorded on each AI
@@ -29,6 +32,8 @@ export interface SpendRow {
 
 export interface OrgAiSpend {
   period: string;
+  eventCosts: EventCostMetric[];
+  recentCalls: { id: string; at: string; model: string; provider: string; credential: string; status: string; costMicros: number | null; inputTokens: number | null; outputTokens: number | null; modelCalls?: ModelCallReceipt[] }[];
   budget: { limitMicros: number | null; spentMicros: number; reservedMicros: number };
   totals: { costMicros: number; runs: number; unknownCostRuns: number; inputTokens: number; outputTokens: number };
   byDay: { date: string; costMicros: number; runs: number; unknownCostRuns: number }[];
@@ -98,7 +103,7 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
       { $sort: { costMicros: -1, runs: -1 } },
     ]);
 
-  const [days, sources, models, users, byJob, providers] = await Promise.all([
+  const [days, sources, models, users, byJob, providers, eventMetrics, recent] = await Promise.all([
     AiRun.aggregate<Pick<Group, '_id' | 'costMicros' | 'runs'> & { unknownCostRuns: number }>([
       { $match: match },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, costMicros: { $sum: costExpr }, runs: { $sum: 1 }, unknownCostRuns: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$costMicros', null] }, null] }, 1, 0] } } } },
@@ -109,7 +114,13 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
     group('$createdByUserId'),
     spendByJob(organizationId, start, end),
     group('$provider'),
+    eventCosts(organizationId, start, end),
+    AiRun.find(match).sort({ createdAt: -1, _id: -1 }).limit(20)
+      .select('createdAt model provider modelProfileId status costMicros inputTokens outputTokens modelCalls').lean(),
   ]);
+  // Labels only: never load credentials or expose secrets to the spend view.
+  const profiles = await AiModelProfile.find({ _id: { $in: recent.map(r => r.modelProfileId).filter(Boolean) } }).select('label').lean();
+  const profileLabels = new Map(profiles.map(p => [String(p._id), p.label]));
 
   // Label sources: Ask Nucleas and Free Chat ledgers, otherwise the project (and its company).
   const freeChat = String(freeChatLedgerProjectId(organizationId));
@@ -158,6 +169,11 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
 
   return {
     period,
+    eventCosts: eventMetrics,
+    recentCalls: recent.map(r => ({ id: String(r._id), at: r.createdAt.toISOString(), model: r.model ?? 'Unavailable',
+      provider: r.provider ?? 'Unavailable', credential: profileLabels.get(String(r.modelProfileId)) ?? 'Unavailable',
+      status: r.status, costMicros: r.costMicros ?? null, inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null,
+      modelCalls: r.modelCalls as ModelCallReceipt[] | undefined })),
     budget: { limitMicros: budget?.limitMicros ?? null, spentMicros: budget?.spentMicros ?? 0, reservedMicros: budget?.reservedMicros ?? 0 },
     totals: totalsRow ?? { costMicros: 0, runs: 0, unknownCostRuns: 0, inputTokens: 0, outputTokens: 0 },
     byDay: days.map((d) => ({ date: String(d._id), costMicros: d.costMicros, runs: d.runs, unknownCostRuns: d.unknownCostRuns })),

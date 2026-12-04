@@ -8,6 +8,13 @@ const native = (body: Record<string, unknown>) => Response.json({ type: 'message
 const sent = (fetcher: ReturnType<typeof vi.fn>) => ({ url: String(fetcher.mock.calls[0][0]), init: fetcher.mock.calls[0][1] as RequestInit, body: JSON.parse(String((fetcher.mock.calls[0][1] as RequestInit).body)) });
 
 describe('chat-completions messages in Anthropic form', () => {
+  it('retains the native provider response identity before conversion', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(native({ id: 'msg_native_test', model: 'claude-reported-model', content: [{type: 'text', text: 'Verified reply'}], stop_reason: 'end_turn', usage: {input_tokens: 10, output_tokens: 3} }));
+    await withCacheTally(async tally => {
+      await invokeModel(direct, {role: 'worker', messages: [{role: 'user', content: 'Reply'}], maxOutputTokens: 100}, {fetcher});
+      expect(tally.calls).toEqual([expect.objectContaining({endpointHost: 'api.anthropic.com', requestedModel: direct.model, reportedModel: 'claude-reported-model', responseId: 'msg_native_test', state: 'validated'})]);
+    });
+  });
   it('keeps bounded frame evidence on the shared native and compatible provider paths',async()=>{
     const image='data:image/jpeg;base64,YWJj';
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(native({content:[{type:'text',text:'Observed frame'}],stop_reason:'end_turn',usage:{input_tokens:22,output_tokens:3}}));
@@ -84,7 +91,8 @@ describe('the gateway with a direct Anthropic key', () => {
     expect(call.init.headers).not.toHaveProperty('Authorization');
     expect(call.body).toMatchObject({ model: 'claude-opus-5-5', system: 'Rules', max_tokens: 1000, cache_control: { type: 'ephemeral' }, tools: [{ name: 'web_search', input_schema: { type: 'object', required: ['query'] } }] });
     expect(result).toMatchObject({ toolCalls: [{ id: 'tu1', function: { name: 'web_search', arguments: '{"query":"slots"}' } }], finishReason: 'tool_calls', inputTokens: 5400, outputTokens: 20 });
-    expect(tally).toEqual({ readTokens: 5000, writeTokens: 300, anthropicCalls: [{ model: direct.model, inputTokens: 5400, outputTokens: 20, readTokens: 5000, writeTokens: 300 }] });
+    expect(tally).toMatchObject({ readTokens: 5000, writeTokens: 300, anthropicCalls: [{ model: direct.model, inputTokens: 5400, outputTokens: 20, readTokens: 5000, writeTokens: 300 }] });
+    expect(tally.calls).toEqual([expect.objectContaining({ endpointHost: 'api.anthropic.com', state: 'validated', reportedModel: undefined })]);
   });
 
   it('sends a single plain call natively without caching, and keeps other hosts on chat completions', async () => {

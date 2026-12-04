@@ -1014,7 +1014,8 @@ export async function attemptOrchestratedIdeReply(input: {
   let noChangeNote = '';
   const WORKER_UNREAD_NOTE = '(Earlier Worker report; it read no files, so treat its statements about the repository as unverified.)';
   // Whether the Worker actually read anything: a Worker with no tool calls can only guess about the repository.
-  let workerRead = (workerTurn.toolsUsed?.length ?? 0) > 0;
+  let workerRead = Boolean(workerTurn.toolsUsed?.some(tool => tool.startsWith('repo_')));
+  let correctionBinding = workerBinding;
 
   if (reviewerBinding) {
     for (let pass = 0; pass < maxCompletionPasses; pass += 1) {
@@ -1120,14 +1121,17 @@ export async function attemptOrchestratedIdeReply(input: {
 
       // The checks the Critic asks for are run by Nucleas itself against the repository: a Worker with no tools would guess.
       const lookups = interactionMode === 'plan' && planFiles ? safely(() => repoLookups(planFiles, [...gate.jobs, gate.reason ?? ''], evidencePack?.terms ?? []), '') : '';
-      if (interactionMode === 'plan' && lookups && !workerRead) {
+      if (interactionMode === 'plan' && lookups && !workerRead && !workerFallback) {
         workerTurn = { ...workerTurn, text: [WORKER_UNREAD_NOTE, workerTurn.text.replace(WORKER_UNREAD_NOTE, '').trim().slice(0, 4500), '', lookups].join('\n') };
         assistantStages.push(workerTurn);
         continue;
       }
+      // A plausible prose answer with no repository inspection is a worker failure too.
+      // Use the configured fallback for the critic's concrete jobs, retaining all prior costs.
+      if (interactionMode === 'plan' && !workerRead && workerFallback) correctionBinding = workerFallback;
       workerTurn = await runStage({
         stage: 'worker',
-        binding: workerBinding,
+        binding: correctionBinding,
         userText: [
           'User request:',
           planningRequestExcerpt(input.userText, 2000),
@@ -1151,8 +1155,8 @@ export async function attemptOrchestratedIdeReply(input: {
       if (workerTurn.role !== 'assistant') {
         return interruptedStage('Worker', workerTurn, assistantStages);
       }
-      logStage('worker', workerTurn, workerBinding.model);
-      workerRead = workerRead || (workerTurn.toolsUsed?.length ?? 0) > 0;
+      logStage('worker', workerTurn, correctionBinding.model);
+      workerRead = workerRead || Boolean(workerTurn.toolsUsed?.some(tool => tool.startsWith('repo_')));
       if (lookups) workerTurn = { ...workerTurn, text: `${workerTurn.text.trim()}\n\n${lookups}` };
     }
   }
