@@ -41,6 +41,7 @@ interface Benchmark {
 }
 
 interface ModelRow {
+    routing?: string[];
     profileId: string;
     profileLabel: string;
     model: string;
@@ -199,6 +200,23 @@ function ModelChooser({ models, freeOnly, onChoose, onCancel }: { models: ModelR
     );
 }
 
+function ModelConnectionTest({ model }: { model: ModelRow }) {
+    const [busy, setBusy] = useState(false);
+    const [result, setResult] = useState<{ ok: boolean; message: string; costMicros?: number | null; modelCalls?: { endpointHost: string; httpStatus?: number; requestedModel: string; reportedModel?: string; requestId?: string; responseId?: string; state: string }[] }>();
+    const test = async () => {
+        setBusy(true); setResult(undefined);
+        try {
+            const response = await fetch('/api/os/ai-engine', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'test_model', profileId: model.profileId, model: model.model }), signal: AbortSignal.timeout(100_000) });
+            const body = await response.json();
+            setResult(response.ok ? body : { ok: false, message: body.error ?? 'Connection test failed.' });
+        } catch { setResult({ ok: false, message: 'The test did not return a confirmed result. Check Recent calls before retrying.' }); }
+        finally { setBusy(false); }
+    };
+    return <div className="my-2"><button className="ui-button" disabled={busy} onClick={() => void test()}>{busy ? 'Testing exact route…' : 'Test connection'}</button><span className="ml-2 text-text-secondary">{model.free ? 'Free test' : 'Small paid test · subject to budgets'} · no fallback</span>
+        {result && <div role="status" className="mt-2 rounded border border-border p-3"><p className={result.ok ? 'text-emerald-400' : 'text-amber-400'}>{result.message}</p>{result.modelCalls?.map((receipt, i) => <div key={i} className="mt-2 break-all">{receipt.endpointHost} · HTTP {receipt.httpStatus ?? 'Unavailable'} · {receipt.state}<br />Requested: {receipt.requestedModel} · Reported: {receipt.reportedModel ?? 'Not supplied'}{receipt.requestId && <div>Request ID: {receipt.requestId}</div>}{receipt.responseId && <div>Response ID: {receipt.responseId}</div>}</div>)}<p>Recorded cost: {result.costMicros == null ? 'Unavailable' : `$${(result.costMicros / 1_000_000).toFixed(6)}`}</p></div>}
+    </div>;
+}
+
 function FindModel({ models }: { models: ModelRow[] }) {
     const [query, setQuery] = useState('');
     const needle = query.trim().toLowerCase();
@@ -216,6 +234,8 @@ function FindModel({ models }: { models: ModelRow[] }) {
                             <li key={`${m.profileId}::${m.model}`}>
                                 <span className="font-medium">{m.model}</span> <span className="text-text-secondary">· {m.profileLabel} · {m.free ? 'free' : m.price !== null ? `~${m.price}/1M` : 'no price'} · </span>
                                 <span className={m.status === 'excluded' ? 'text-amber-400' : 'text-emerald-400'}>{statusText(m)}</span>
+                                {m.routing?.map(reason => <p key={reason} className="text-text-secondary">{reason}</p>)}
+                                <ModelConnectionTest model={m} />
                             </li>
                         ))}
                         {hits.length > 25 ? <li className="text-text-secondary">…and {hits.length - 25} more. Type more to narrow it down.</li> : null}

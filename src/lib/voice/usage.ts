@@ -1,4 +1,5 @@
 import 'server-only';
+import { withCacheTally, type ModelCallReceipt } from '@nucleas/ai-core/gateway';
 import { Types } from 'mongoose';
 import { AiBudget, AiRun } from '@/lib/models/AiControl';
 import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
@@ -26,6 +27,7 @@ export async function trackVoiceTranscription(organizationId: string, userId: st
     const policy = await getPipelineInferencePolicy(organizationId, String(projectId), session, {requirePositiveReservation: false});
     const [run] = await AiRun.create([{organizationId, projectId, createdByUserId: new Types.ObjectId(userId),
       role: 'worker', status: 'queued', model: 'whisper-1', provider: 'openai', usageCategory: 'voice_transcription',
+      credentialLabel: 'OpenAI · server transcription credential',
       inputDigest: 'voice-audio-not-retained', policyDigest: policy.digest, rateMicrosPerMinute: WHISPER_RATE_MICROS_PER_MINUTE,
     }], {session});
     const budgetIds: Types.ObjectId[] = [];
@@ -39,16 +41,18 @@ export async function trackVoiceTranscription(organizationId: string, userId: st
     return run._id;
   });
   let result: {text: string; durationSeconds: number | null};
-  try { result = await transcribe(); }
+  let modelCalls: ModelCallReceipt[] = [];
+  try { result = await withCacheTally(async tally => { try { return await transcribe(); } finally { modelCalls = tally.calls ?? []; } }); }
   catch (error) {
     // A timeout or rejected response does not prove that the provider charged nothing.
-    await AiRun.updateOne({_id: runId, organizationId}, {$set: {status: 'failed', completedAt: new Date(), failureCode: 'voice_transcription_unconfirmed'}});
+    await AiRun.updateOne({_id: runId, organizationId}, {$set: {status: 'failed', completedAt: new Date(), modelCalls, failureCode: 'voice_transcription_unconfirmed'}});
     throw error;
   }
   const charge = voiceCharge(result.durationSeconds);
   await aiTransaction(async session => {
     await settleRunBudget(organizationId, runId, charge?.costMicros ?? null, session);
     await AiRun.updateOne({_id: runId, organizationId}, {$set: {status: 'completed', completedAt: new Date(),
+      modelCalls,
       ...(charge ? {audioSeconds: result.durationSeconds, billedAudioSeconds: charge.billedSeconds, costMicros: charge.costMicros} : {}),
     }}, {session});
   });

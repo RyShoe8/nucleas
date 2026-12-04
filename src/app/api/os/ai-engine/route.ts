@@ -1,4 +1,9 @@
 import { after, NextRequest, NextResponse } from 'next/server';
+import { Types } from 'mongoose';
+import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
+import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
+import { AiRun } from '@/lib/models/AiControl';
+import { enforceRateLimit } from '@/lib/security/rateLimit';
 import User from '@/lib/models/User';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listAvailableModels, listMediaModels } from '@/lib/ai/engine/catalog';
@@ -85,6 +90,13 @@ export async function GET(request: NextRequest) {
           benchmark: m.benchmark,
           status: m.free || m.autoEligible ? (rankedKeys.has(`${m.profileId}::${m.model}`) ? 'ranked' : 'eligible') : 'excluded',
           reason: m.excludedReason ?? null,
+          routing: needs.filter(n => n.need === 'plan' || n.need === 'review').map(n => {
+            const pick = n.picks[settings.defaultCostLevel];
+            const selected = pick.primary?.profileId === m.profileId && pick.primary?.model === m.model;
+            const ceiling = settings.defaultCostLevel === 'free' ? 0 : settings.priceCeilings[settings.defaultCostLevel];
+            const reason = selected ? 'Selected' : !m.autoEligible ? m.excludedReason : !m.free && settings.defaultCostLevel === 'free' ? 'Free level excludes paid models' : !m.free && ceiling !== null && m.blendedPricePer1M !== null && m.blendedPricePer1M > ceiling ? `Above the $${ceiling}/1M ceiling` : pick.primary ? `${pick.source === 'pinned' ? 'Override selects' : 'Automatic ranking selects'} ${pick.primary.model} via ${pick.primary.label}` : 'No eligible route';
+            return `${n.label} (${settings.defaultCostLevel}): ${reason ?? 'Not selected'}`;
+          }),
         })),
     },
     { headers: { 'Cache-Control': 'no-store' } }
@@ -136,7 +148,25 @@ export async function PUT(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const viewer = await requireAdmin(request);
   if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { action?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { action?: unknown; profileId?: unknown; model?: unknown };
+  if (body.action === 'test_model') {
+    const limited = enforceRateLimit({ key: `ai-model-test:${viewer.organizationId}:${viewer.userId}`, limit: 5, windowMs: 60_000 });
+    if (limited) return limited;
+    if (typeof body.profileId !== 'string' || !Types.ObjectId.isValid(body.profileId) || typeof body.model !== 'string' || body.model.length > 200) return NextResponse.json({ error: 'Select a valid credential and model.' }, { status: 400 });
+    const models = await listAvailableModels();
+    const model = models.find(m => m.profileId === body.profileId && m.model === body.model);
+    if (!model) return NextResponse.json({ error: 'This enabled credential does not list that model. Refresh model lists first.' }, { status: 400 });
+    const org = String(viewer.organizationId);
+    const turn = await attemptCompanyCredentialChat({ organizationId: org, userId: viewer.userId, projectId: assistantLedgerProjectId(org),
+      modelProfileId: model.profileId, model: model.model, systemPrompt: 'Connection check. Reply with exactly: Nucleas connection verified.',
+      userText: 'Confirm this connection.', priorTurns: [], forcePlain: true, includeRepoTools: false, includeImageTool: false,
+      disableLookupAssist: true, standIn: false, stopOnUpstreamFailure: true, maxOutputTokensOverride: 256, signal: AbortSignal.timeout(90_000) });
+    const run = turn.runId && Types.ObjectId.isValid(turn.runId) ? await AiRun.findOne({ _id: turn.runId, organizationId: org, createdByUserId: new Types.ObjectId(viewer.userId) }).select('modelCalls').lean() : null;
+    const receipts = run?.modelCalls ?? [];
+    return NextResponse.json({ ok: turn.role === 'assistant' && receipts.some(r => r.state === 'validated'),
+      message: turn.role === 'assistant' ? 'Model answered. Inspect the actual destination and reported model below.' : turn.text,
+      modelCalls: receipts, costMicros: turn.costMicros ?? null, runId: turn.runId ?? null });
+  }
   if (body.action === 'cancel_checks') return NextResponse.json({ ok: true, cancelled: await cancelModelChecks() });
   if (body.action !== 'run_checks') return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
   const queued = await queueModelChecks();

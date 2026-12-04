@@ -116,7 +116,7 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
     group('$provider'),
     eventCosts(organizationId, start, end),
     AiRun.find(match).sort({ createdAt: -1, _id: -1 }).limit(20)
-      .select('createdAt model provider modelProfileId status costMicros inputTokens outputTokens modelCalls').lean(),
+      .select('createdAt model provider modelProfileId credentialLabel status costMicros inputTokens outputTokens modelCalls').lean(),
   ]);
   // Labels only: never load credentials or expose secrets to the spend view.
   const profiles = await AiModelProfile.find({ _id: { $in: recent.map(r => r.modelProfileId).filter(Boolean) } }).select('label').lean();
@@ -171,7 +171,7 @@ export async function getOrgAiSpend(organizationId: string, period: string, now 
     period,
     eventCosts: eventMetrics,
     recentCalls: recent.map(r => ({ id: String(r._id), at: r.createdAt.toISOString(), model: r.model ?? 'Unavailable',
-      provider: r.provider ?? 'Unavailable', credential: profileLabels.get(String(r.modelProfileId)) ?? 'Unavailable',
+      provider: r.provider ?? 'Unavailable', credential: profileLabels.get(String(r.modelProfileId)) ?? r.credentialLabel ?? (r.model === 'whisper-1' && r.provider === 'openai' ? 'OpenAI · legacy transcription (credential not recorded)' : 'Unavailable'),
       status: r.status, costMicros: r.costMicros ?? null, inputTokens: r.inputTokens ?? null, outputTokens: r.outputTokens ?? null,
       modelCalls: r.modelCalls as ModelCallReceipt[] | undefined })),
     budget: { limitMicros: budget?.limitMicros ?? null, spentMicros: budget?.spentMicros ?? 0, reservedMicros: budget?.reservedMicros ?? 0 },

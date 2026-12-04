@@ -28,7 +28,7 @@ export function withCacheTally<T>(work: (tally: CacheTally) => Promise<T>): Prom
 const responseReceipts = new WeakMap<Response, ModelCallReceipt>();
 const receiptText = (value: unknown): string | undefined => typeof value === 'string' && /^[a-zA-Z0-9_./:@+ -]{1,200}$/.test(value) ? value : undefined;
 /** Transport metadata only: never store headers, credentials, prompts or response text. */
-function tracedFetch(config: GatewayConfiguration, fetcher: typeof fetch): typeof fetch {
+export function tracedFetch(config: GatewayConfiguration, fetcher: typeof fetch): typeof fetch {
   return async (url, init) => {
     const tally = cacheTallies.getStore();
     const receipt: ModelCallReceipt = { requestedModel: config.model, endpointHost: new URL(String(url)).hostname,
@@ -44,7 +44,7 @@ function tracedFetch(config: GatewayConfiguration, fetcher: typeof fetch): typeo
     } catch (error) { receipt.state = 'transport_error'; throw error; }
   };
 }
-function recordResponseIdentity(response: Response, body: unknown): void {
+export function recordResponseIdentity(response: Response, body: unknown): void {
   const receipt = responseReceipts.get(response);
   if (!receipt || !body || typeof body !== 'object') return;
   const object = body as Record<string, unknown>;
@@ -52,7 +52,7 @@ function recordResponseIdentity(response: Response, body: unknown): void {
   receipt.responseId = receiptText(object.id);
   Object.assign(receipt, readTokenUsage(body), readCacheUsage(body));
 }
-function markValidated(response: Response): void {
+export function markValidated(response: Response): void {
   const receipt = responseReceipts.get(response);
   if (receipt) receipt.state = 'validated';
 }
