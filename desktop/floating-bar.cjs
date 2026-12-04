@@ -69,6 +69,7 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     'bar:action': (name, value) => {
       closePanel();
       switch (name) {
+        case 'rotate': drag = undefined; vertical = !vertical; layout(); remember(); broadcast(); return;
         case 'office': return openOffice();
         case 'ask': return openAsk();
         case 'comms': return openComms();

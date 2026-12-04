@@ -82,6 +82,11 @@ test('floating bar authenticates IPC, routes gestures, closes only minimized win
   drag('rotate'); f.pointer({ x: 100, y: 220 }); drag('move'); drag('end');
   assert.equal(f.handlers.get('bar:state')(f.event()).vertical, true);
   assert.equal(Object.values(f.preferences.positions)[0].vertical, true);
+  action('rotate');
+  assert.equal(f.handlers.get('bar:state')(f.event()).vertical, false);
+  assert.equal(Object.values(f.preferences.positions)[0].vertical, false);
+  action('rotate');
+  assert.equal(f.handlers.get('bar:state')(f.event()).vertical, true);
   f.bar.stop(); assert.equal(f.handlers.size, 0); assert.equal(f.screen.listenerCount('display-removed'), 0);
 });
 test('notification card never focuses a window and closes the exact minimized target', async () => {

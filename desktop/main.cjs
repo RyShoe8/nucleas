@@ -8,6 +8,7 @@ const { ORIGIN, trustedRemote, externalUrl, appPage, moduleRequest, visibleBound
 const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
+const { installPermissions } = require('./permissions.cjs');
 const { startupUpdate } = require('./startup-update.cjs');
 const { createQuestionQueue, restoreWindow } = require('./taskbar-state.cjs');
 const {repairShortcutIcons}=require('./shortcut-icons.cjs');
@@ -33,6 +34,7 @@ let starting = app.isPackaged, startupWindow;
 let update = { phase: 'idle', text: 'Checking for updates…' };
 const windows = new Map();
 let saved = {};
+let devicePermissions;
 const settingsPath = () => path.join(app.getPath('userData'), 'windows.json');
 const bounds = value => visibleBounds(value, screen.getAllDisplays().map(d => d.workArea));
 let persistTimer;
@@ -114,6 +116,7 @@ function trayMenu() {
     {label:taskbarStatus.detail,enabled:false},
     ...(taskbarError ? [{ label: 'Floating bar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
     { label: 'Check for updates', click: checkUpdates },
+    { label: 'Forget microphone approval', enabled: saved.devicePermissions?.microphoneApproved === true, click: () => devicePermissions?.forgetMicrophone() },
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
   ]));
 }
@@ -314,17 +317,9 @@ else {
       });
     }
     installDisplayCapture(profile);
-    const allowedThisRun = new Set();
-    profile.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => trustedRemote(requestingOrigin) && ['media', 'notifications', 'clipboard-sanitized-write'].includes(permission));
-    profile.setPermissionRequestHandler(async (webContents, permission, callback, details) => {
-      if (!trustedRemote(webContents.getURL()) || !trustedRemote(details.requestingUrl) || !['media', 'notifications', 'clipboard-sanitized-write'].includes(permission)) return callback(false);
-      // Asked once per run: voice and recording need this every time, and a dialog each time makes them unusable.
-      if (allowedThisRun.has(permission)) return callback(true);
-      const parent = BrowserWindow.fromWebContents(webContents);
-      // The hidden voice page has no visible window to attach the question to.
-      const choice = await dialog.showMessageBox(...(parent?.isVisible() ? [parent] : []), { type: 'question', buttons: ['Not now', 'Allow'], defaultId: 0, cancelId: 0, message: `Allow Nucleas to use ${permission === 'media' ? 'your microphone or camera' : permission}?` });
-      if (choice.response === 1) allowedThisRun.add(permission);
-      callback(choice.response === 1);
+    devicePermissions = installPermissions({ profile, preferences: saved.devicePermissions ??= {}, save: flushBounds,
+      parentFor: contents => BrowserWindow.fromWebContents(contents), changed: trayMenu,
+      prompt: (parent, options) => dialog.showMessageBox(...(parent?.isVisible() ? [parent] : []), options),
     });
     if (starting) {
       startupWindow = new BrowserWindow({ width: 420, height: 270, frame: false, resizable: false, closable: false, show: false, backgroundColor: '#111a20', webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });

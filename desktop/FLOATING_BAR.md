@@ -9,8 +9,10 @@ The native shell starts `floating-bar.cjs` instead of the Explorer/taskbar attac
 - Office: click to open/focus the shared office.
 - Comms: click for communication; right-click for screenshot, recorder, recent captures and the shared creative-tools catalog.
 - Minimized windows: click restores the original window/context; right-click closes it. No server responsibility is cancelled. Ask text drafts are user-scoped and retained; saved content remains in the existing application storage. Unsaved edits in other tools follow those tools' existing save behavior.
-- Hover or keyboard focus for three seconds reveals each bubble's instructions.
-- Drag gaps to move. Drag either end handle at least 60 pixels predominantly across the current axis to rotate. The layout is previewed while dragging. There is no orientation menu. Each end has a dotted grip that lights up while held; when the orientation flips, the capsule folds into the grabbed end and the bubbles spin a quarter turn into place (about 0.4 s, skipped when Windows animations are turned off).
+- Hover or keyboard focus for one second reveals each bubble's instructions. Buttons use scalable, two-tone icons: an attention inbox, AI chat bubble, office building and conversation bubbles.
+- Drag gaps to move. Drag either end handle at least 60 pixels predominantly across the current axis to rotate, or double-click a handle. Keyboard users can focus either handle and press Enter or Space to rotate. The layout is previewed while dragging. Each end has a dotted grip that lights up while held; when the orientation flips, the capsule folds into the grabbed end and the bubbles spin a quarter turn into place (about 0.4 s, skipped when Windows animations are turned off).
+
+Microphone consent offers **Remember on this Windows profile**. Explicit audio-only approval is persisted locally, shared by Nucleas app windows and restored on restart. It applies only to the exact Nucleas origin; camera or combined audio/video requests still ask separately. Concurrent microphone requests share one prompt. The tray menu's **Forget microphone approval** clears the remembered grant and asks again on the next request; it does not stop an already active recording. Windows microphone privacy settings still apply.
 
 Positions are stored by monitor arrangement, geometry and scaling. Disconnected displays cannot strand the bar. All minimized windows remain accessible; overflow scrolls only when physical screen space is exhausted. Closing Office does not close the bar.
 

@@ -14,6 +14,17 @@ app.whenReady().then(async () => {
     await new Promise(resolve => setTimeout(resolve, 300));
     const measurement = await win.webContents.executeJavaScript(`({buttons:document.querySelectorAll('#bubbles button').length,width:innerWidth,height:innerHeight,scroll:document.querySelector('#bubbles').scrollWidth,client:document.querySelector('#bubbles').clientWidth})`);
     assert.equal(measurement.buttons, 4); assert.equal(measurement.height, 52); assert.ok(measurement.scroll <= measurement.client);
+    const handles = await win.webContents.executeJavaScript("[...document.querySelectorAll('[data-handle]')].map(e=>({width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height,tab:e.tabIndex}))");
+    assert.equal(handles.length, 2); assert.ok(handles.every(h => h.width >= 20 && h.height >= 40 && h.tab === 0), 'grip hit targets must retain their CSS sizing');
+    assert.equal(await win.webContents.executeJavaScript("document.querySelectorAll('#bubbles .symbol svg').length"), 4);
+    await win.webContents.executeJavaScript("document.querySelector('[data-handle]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+    await new Promise(resolve => setTimeout(resolve, 450));
+    assert.ok(Math.abs(win.getBounds().width - 52) <= 1, 'vertical native bounds tolerate one DIP of display rounding');
+    assert.equal(await win.webContents.executeJavaScript("document.querySelector('#bar').classList.contains('vertical')"), true);
+    await win.webContents.executeJavaScript("document.querySelector('[data-handle]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+    await new Promise(resolve => setTimeout(resolve, 450));
+    assert.ok(Math.abs(win.getBounds().height - 52) <= 1);
+    assert.equal(await win.webContents.executeJavaScript("document.querySelector('#bar').classList.contains('vertical')"), false);
     await win.webContents.executeJavaScript("document.querySelector('#office').click();document.querySelector('#comms').click()");
     await new Promise(resolve => setTimeout(resolve, 50)); assert.deepEqual(actions, ['office', 'comms']);
     // Exercise real pointer capture and short/held right-click separation.

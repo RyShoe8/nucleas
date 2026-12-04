@@ -45,6 +45,13 @@ bar.addEventListener('pointerdown', event => {
 bar.addEventListener('pointermove', () => { if (drag && !movePending) { movePending = true; requestAnimationFrame(() => { movePending = false; if (drag) void api.drag('move'); }); } });
 bar.addEventListener('pointerup', () => { if (drag) { drag = false; bar.classList.remove('dragging'); void api.drag('end'); } });
 bar.addEventListener('pointercancel', cancel);
+bar.querySelectorAll('[data-handle]').forEach(handle => {
+  handle.addEventListener('dblclick', () => { cancel(); call('rotate'); });
+  handle.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault(); cancel(); call('rotate');
+  });
+});
 window.addEventListener('contextmenu', event => event.preventDefault());
 let windowSignature = '';
 // Rotation: the bar folds into the grabbed end, then unfolds along the new axis while each
