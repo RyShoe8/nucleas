@@ -375,3 +375,24 @@ it('deduplicates concurrent repair requests for the same failure without startin
  expect(await BuildRequest.countDocuments({repairKey:input.repairKey})).toBe(1);
  await vi.waitFor(async()=>expect((await BuildRequest.findOne({repairKey:input.repairKey}))?.status).toBe('proposed'));
 });
+
+
+it('retains rejected draft findings and retries failed repair planning once under concurrent requests', async () => {
+  await connectRepo(); await BuildRequest.syncIndexes();
+  mocks.plan.mockResolvedValue({role:'assistant', text:'Draft not approved. Still missing: verified retry history.', costMicros:100});
+  const input={companyId, request:'Investigate failed research', level:'low' as const, repairKey:'work:retry:run'};
+  const first=await startCodeChange(admin,input);
+  if(!first.ok) throw new Error(first.message);
+  await vi.waitFor(async()=>expect((await getBuild(admin,first.build.id))?.status).toBe('discarded'));
+  expect(await getBuild(admin,first.build.id)).toMatchObject({planMarkdown:expect.stringContaining('verified retry history'), summary:expect.not.stringContaining('will be ready')});
+  mocks.plan.mockResolvedValue({role:'assistant',text:'Planned.',costMicros:200,plan:PLAN});
+  const retried=await Promise.all([startCodeChange(admin,input), startCodeChange(admin,input)]);
+  expect(retried.every(r=>r.ok && r.build.id===first.build.id)).toBe(true);
+  await vi.waitFor(async()=>expect((await getBuild(admin,first.build.id))?.status).toBe('proposed'));
+  expect(mocks.plan).toHaveBeenCalledTimes(2);
+  expect(mocks.plan.mock.calls[1][0].contextBlock).toContain('verified retry history');
+  expect((await BuildRequest.findById(first.build.id))?.planCostMicros).toBe(300);
+  await rejectBuild(admin,first.build.id);
+  await startCodeChange(admin,input);
+  expect(mocks.plan).toHaveBeenCalledTimes(2);
+});

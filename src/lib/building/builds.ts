@@ -223,10 +223,37 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
   if (!target) {
     return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in its Integrations window (Code repository), then ask again.' };
   }
+  const planningTarget = target;
+  function queuePlanning(id: Types.ObjectId, previousFindings = '') {
+    inBackground(() => withItemCap('code change plan', async () => {
+      const previous = await BuildRequest.findById(id).select('planCostMicros').lean();
+      const priorCost = previous?.planCostMicros ?? 0;
+      const outcome = await draftPlan(viewer, input, planningTarget, Date.now(), BACKGROUND_PLAN_BUDGET_MS, previousFindings).catch((error: unknown) => ({ ok: false as const, costMicros: 0, message: error instanceof Error ? error.message : 'Planning failed.' }));
+      if (outcome.ok) {
+        await BuildRequest.updateOne({ _id: id, status: 'planning' }, { $set: { status: 'proposed', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros }, $push: { events: event(null, 'proposed') } });
+      } else {
+        await BuildRequest.updateOne({ _id: id, status: 'planning' }, {
+          $set: { status: 'discarded', summary: 'Planning stopped before review passed. The draft and review findings are available below; no work was executed.', planMarkdown: outcome.message.slice(0, 40000), planCostMicros: priorCost + outcome.costMicros, error: `The plan could not be drafted: ${outcome.message.slice(-850)}`, finishedAt: new Date() },
+          $push: { events: event(null, 'planning_failed', outcome.message) },
+        });
+      }
+    }));
+  }
   const repairScope = input.repairKey ? { organizationId: viewer.organizationId, companyId: new Types.ObjectId(input.companyId), repairKey: input.repairKey } : null;
   const existingRepair = async () => {
     const existing = repairScope ? await BuildRequest.findOne(repairScope).lean<BuildDoc>() : null;
     if (!existing) return null;
+    const lastEvent = existing.events?.at(-1)?.action;
+    // Explicit Fix Error retries may restart failed planning, never rejected/discarded-by-user or executed work.
+    if (existing.status === 'discarded' && ['planning_failed', 'planning_timed_out'].includes(lastEvent ?? '')) {
+      const claimed = await BuildRequest.findOneAndUpdate({ _id: existing._id, status: 'discarded', updatedAt: existing.updatedAt }, {
+        $set: { status: 'planning', summary: 'Retrying the repair plan using the saved failure and previous review findings.' },
+        $unset: { error: 1, finishedAt: 1 }, $push: { events: event(viewer, 'planning_retried') },
+      }, { new: true }).lean<BuildDoc>();
+      if (claimed) queuePlanning(existing._id, existing.planMarkdown + '\n' + (existing.error ?? ''));
+      const current = await getBuild(viewer, String(existing._id));
+      if (current) return { ok: true as const, costMicros: 0, build: current };
+    }
     const company = await getCompanyProfile(viewer, input.companyId);
     return { ok: true as const, costMicros: 0, build: toView(existing, company?.name ?? 'Company', isCompanyManager(viewer)) };
   };
@@ -260,17 +287,7 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
     throw Error('Repair plan was created concurrently but could not be loaded.');
   }
   const id = doc._id as Types.ObjectId;
-  inBackground(() => withItemCap('code change plan', async () => {
-    const outcome = await draftPlan(viewer, input, target, Date.now(), BACKGROUND_PLAN_BUDGET_MS).catch((error: unknown) => ({ ok: false as const, costMicros: 0, message: error instanceof Error ? error.message : 'Planning failed.' }));
-    if (outcome.ok) {
-      await BuildRequest.updateOne({ _id: id, status: 'planning' }, { $set: { status: 'proposed', ...outcome.fields }, $push: { events: event(null, 'proposed') } });
-    } else {
-      await BuildRequest.updateOne({ _id: id, status: 'planning' }, {
-        $set: { status: 'discarded', planCostMicros: outcome.costMicros, error: `The plan could not be drafted: ${outcome.message}`.slice(0, 1000), finishedAt: new Date() },
-        $push: { events: event(null, 'planning_failed', outcome.message) },
-      });
-    }
-  }));
+  queuePlanning(id);
   const profile = await getCompanyProfile(viewer, input.companyId);
   return { ok: true, costMicros: 0, build: toView(doc.toObject() as unknown as BuildDoc, profile?.name ?? 'Company', isCompanyManager(viewer)) };
 }
@@ -319,7 +336,7 @@ type Drafted =
  * `startedAt` null means the budget counts from when the planner itself starts (the older, waiting path);
  * otherwise it counts from `startedAt`, so teammate advice and page checks come out of the same budget.
  */
-async function draftPlan(viewer: CompanyViewer, input: ProposeInput, target: RepoTarget, startedAt: number | null, budgetMs: number): Promise<Drafted> {
+async function draftPlan(viewer: CompanyViewer, input: ProposeInput, target: RepoTarget, startedAt: number | null, budgetMs: number, previousFindings = ''): Promise<Drafted> {
   // The planner also sees what changed recently for the company (commits, builds, actions).
   const { companyTimeline, renderTimeline } = await import('@/lib/companies/activityLog');
   const recent = await companyTimeline(viewer, input.companyId, { limit: 15 }).catch(() => null);
@@ -335,7 +352,7 @@ async function draftPlan(viewer: CompanyViewer, input: ProposeInput, target: Rep
   let adviceCost = 0;
   const advice = await consultTeammates(viewer, input.companyId, input.teamRole ?? 'engineering', `Code change requested: ${input.request}`, { level: input.level, signal: input.signal, interactive: true, onCost: (micros) => { adviceCost += micros; } }).catch(() => [] as MemberAdvice[]);
   const referenceMaterial = await (await import('@/lib/work/resources')).workResourceContext(viewer, input.companyId, input.workAgreement);
-  const background = [referenceMaterial, memberContext, renderAdvice(advice), recent?.length ? renderTimeline(recent) : '', rejected].filter(Boolean).join('\n\n');
+  const background = [previousFindings ? 'Previous planning attempt (unverified draft and review findings; resolve the objections, do not treat claims as facts):\n' + previousFindings.slice(-12000) : '', referenceMaterial, memberContext, renderAdvice(advice), recent?.length ? renderTimeline(recent) : '', rejected].filter(Boolean).join('\n\n');
   // With a admin account for the site the request names, look at the page as it is now (read-only, time-boxed).
   const budgetFrom = startedAt ?? Date.now();
   const { observePageForRequest } = await import('@/lib/companies/adminAccount');

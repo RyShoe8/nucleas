@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { matchGa4Property, matchGscSite } from './connectGoogle';
+import { listGa4Properties, matchGa4Property, matchGscSite } from './connectGoogle';
 import {
   buildGoogleIntegrationAuthUrl,
   createGoogleIntegrationState,
@@ -75,4 +75,48 @@ it('requests Google Ads only when explicitly connecting Ads', () => {
   const options = { clientId: 'cid', redirectUri: 'https://nucleas.app/cb', state: 's' };
   expect(new URL(buildGoogleIntegrationAuthUrl(options)).searchParams.get('scope')).not.toContain('/auth/adwords');
   expect(new URL(buildGoogleIntegrationAuthUrl({ ...options, googleAds: true })).searchParams.get('scope')).toBe('email https://www.googleapis.com/auth/adwords');
+});
+
+
+describe('complete Analytics property discovery', () => {
+  it('includes properties beyond 100 and subsequent account pages without fetching streams in the picker', async () => {
+    const fetcher = vi.fn(async (raw: string) => {
+      const url = new URL(raw);
+      expect(url.pathname).toBe('/v1beta/accountSummaries');
+      if (url.searchParams.get('pageToken') === 'next account & page') return Response.json({accountSummaries:[{propertySummaries:[{property:'properties/999',displayName:'Boarding School Review'}]}]});
+      return Response.json({accountSummaries:[{propertySummaries:Array.from({length:120},(_,i)=>({property:`properties/${i}`,displayName:`Site ${i}`}))}],nextPageToken:'next account & page'});
+    });
+    const properties = await listGa4Properties(fetcher, 'test-token', {includeHosts:false});
+    expect(properties).toHaveLength(121);
+    expect(properties.at(-1)).toMatchObject({id:'999',displayName:'Boarding School Review'});
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows stream pages for matching, deduplicates properties, and retains inaccessible stream settings', async () => {
+    const fetcher = async (raw: string) => {
+      const url = new URL(raw);
+      if (url.pathname.endsWith('accountSummaries')) return Response.json({accountSummaries:[{propertySummaries:[{property:'properties/1',displayName:'Schools'},{property:'properties/1',displayName:'Schools'},{property:'properties/2',displayName:'Restricted settings'}]}]});
+      if (url.pathname.includes('/2/')) return Response.json({}, {status:403});
+      return url.searchParams.has('pageToken')
+        ? Response.json({dataStreams:[{webStreamData:{defaultUri:'https://www.boardingschoolreview.com/'}}]})
+        : Response.json({dataStreams:[{webStreamData:{defaultUri:'https://privateschoolreview.com/'}}],nextPageToken:'stream-page-2'});
+    };
+    const properties = await listGa4Properties(fetcher,'test-token');
+    expect(properties).toHaveLength(2);
+    expect(matchGa4Property('boardingschoolreview.com',properties)?.id).toBe('1');
+    expect(properties[1]).toMatchObject({id:'2',hosts:[]});
+  });
+
+  it('reports a failed later page instead of silently returning only the first page', async () => {
+    const fetcher = async (raw: string) => new URL(raw).searchParams.has('pageToken')
+      ? Response.json({}, {status:503})
+      : Response.json({accountSummaries:[],nextPageToken:'next'});
+    await expect(listGa4Properties(fetcher,'test-token',{includeHosts:false})).rejects.toThrow('503');
+  });
+
+  it('stops repeated page tokens instead of looping forever', async () => {
+    const fetcher = vi.fn(async () => Response.json({accountSummaries:[],nextPageToken:'repeat'}));
+    await expect(listGa4Properties(fetcher,'test-token',{includeHosts:false})).rejects.toThrow('pagination token');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });

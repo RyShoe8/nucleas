@@ -1,3 +1,4 @@
+import { planningRequestExcerpt } from './orchestrator/repairBrief';
 import type { AnswerEvidence } from '@/lib/ai/evidence';
 import 'server-only';
 import { randomUUID } from 'crypto';
@@ -939,7 +940,7 @@ export async function attemptOrchestratedIdeReply(input: {
   const distilledPlanner = distillPlannerBriefing(plannerTurn.text, interactionMode);
 
   const workerBrief = [
-    'User request:', input.userText.slice(0, 2000), '', 'Planner briefing / jobs:', distilledPlanner, '',
+    'User request:', planningRequestExcerpt(input.userText, 2000), '', 'Planner briefing / jobs:', distilledPlanner, '',
     ...(automatedFindings ? [automatedFindings, `For each claim in the plan, read the cited file and confirm or refute it with a quoted line (file:line).${/^- (?:FAILED|INCOMPLETE):/m.test(automatedFindings) ? ' Resolve every FAILED or INCOMPLETE item above first.' : ''}`, ''] : []),
     ...(interactionMode === 'build' ? [BUILD_METHOD, ...(guide ? ['', 'Project guide (excerpt):', guide.slice(0, 3000)] : []), ''] : []),
     'Return one concise completion report covering all jobs. Include concrete evidence, checks performed, limitations, and anything still unverified. Do not narrate routine progress.',
@@ -1030,7 +1031,7 @@ export async function attemptOrchestratedIdeReply(input: {
         binding: reviewerBinding,
         userText: [
           'User request:',
-          input.userText.slice(0, 1500),
+          planningRequestExcerpt(input.userText, 1500),
           '',
           'Planner briefing:',
           distilledPlanner,
@@ -1129,7 +1130,7 @@ export async function attemptOrchestratedIdeReply(input: {
         binding: workerBinding,
         userText: [
           'User request:',
-          input.userText.slice(0, 2000),
+          planningRequestExcerpt(input.userText, 2000),
           '',
           'Planner briefing / jobs:',
           distilledPlanner,

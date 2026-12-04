@@ -951,6 +951,8 @@ it('attaches real repair work against Nucleas after inspecting the exact failure
  const text='Diagnose and fix this Nucleas work error. Inspect current work.'+'\n\nDiagnostic context (long fields may be shortened):\n'+JSON.stringify({company:{id:company.id},work:{id:jobId},target:{runId}});
  const out=await runAskOrchestrator(admin,{text,context,projectId:new Types.ObjectId(),history:[],level:'low'});
  expect(out.build?.id).toBe('repair');
+ expect(out.text).toContain('proposed investigation steps, not completed repairs');
+ expect(out.evidence?.quality?.claims).toEqual([]);
  expect(propose).toHaveBeenCalledWith(admin,expect.objectContaining({companyId:String(own._id),repairKey:'work:'+jobId+':'+runId,request:expect.stringContaining('No verified submission path.')}));
  expect(out.text).toContain('No repair or external retry has been executed');
  expect(createJob).not.toHaveBeenCalled();

@@ -34,22 +34,48 @@ function hostOf(uri: string | undefined): string | undefined {
   return uri ? domainFromProject({ url: uri }) : undefined;
 }
 
-export async function listGa4Properties(fetchImpl: FetchLike, accessToken: string): Promise<Ga4Property[]> {
-  const summaries = await googleJson<{
-    accountSummaries?: { propertySummaries?: { property: string; displayName: string }[] }[];
-  }>(fetchImpl, 'https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200', accessToken);
-  const properties = (summaries.accountSummaries ?? []).flatMap((a) => a.propertySummaries ?? []).slice(0, 100);
-  const out: Ga4Property[] = [];
-  for (const p of properties) {
-    const id = p.property.replace(/^properties\//, '');
-    const streams = await googleJson<{ dataStreams?: { webStreamData?: { defaultUri?: string } }[] }>(
-      fetchImpl,
-      `https://analyticsadmin.googleapis.com/v1beta/properties/${encodeURIComponent(id)}/dataStreams`,
-      accessToken
-    ).catch(() => ({ dataStreams: [] }));
-    const hosts = (streams.dataStreams ?? []).map((s) => hostOf(s.webStreamData?.defaultUri)).filter((h): h is string => Boolean(h));
-    out.push({ id, displayName: p.displayName, hosts: [...new Set(hosts)] });
-  }
+/** Follow every page; never silently report a truncated resource list as complete. */
+async function googlePages<T>(fetchImpl: FetchLike, base: string, accessToken: string, items: (page: T) => unknown[]): Promise<unknown[]> {
+  const out: unknown[] = [];
+  const seen = new Set<string>();
+  let token: string | undefined;
+  do {
+    const url = new URL(base);
+    if (token) url.searchParams.set('pageToken', token);
+    const page = await googleJson<T & { nextPageToken?: string }>(fetchImpl, url.href, accessToken);
+    out.push(...items(page));
+    token = page.nextPageToken;
+    if (token && seen.has(token)) throw new Error('Google repeated a pagination token. Refresh the property list to try again.');
+    if (token) seen.add(token);
+  } while (token);
+  return out;
+}
+
+export async function listGa4Properties(fetchImpl: FetchLike, accessToken: string, options: { includeHosts?: boolean } = {}): Promise<Ga4Property[]> {
+  type PropertySummary = { property: string; displayName: string };
+  type SummaryPage = { accountSummaries?: { propertySummaries?: PropertySummary[] }[] };
+  const rows = await googlePages<SummaryPage>(fetchImpl, 'https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200', accessToken,
+    page => (page.accountSummaries ?? []).flatMap(account => account.propertySummaries ?? [])) as PropertySummary[];
+  const properties = [...new Map(rows.map(p => [p.property, p])).values()];
+  const out: Ga4Property[] = properties.map(p => ({ id: p.property.replace(/^properties\//, ''), displayName: p.displayName, hosts: [] }));
+  // Choosing a property needs the accessible list, not hundreds of separate stream lookups.
+  if (options.includeHosts === false) return out;
+  type Stream = { webStreamData?: { defaultUri?: string } };
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, out.length) }, async () => {
+    while (next < out.length) {
+      const property = out[next++];
+      try {
+        const streams = await googlePages<{ dataStreams?: Stream[] }>(fetchImpl,
+          `https://analyticsadmin.googleapis.com/v1beta/properties/${encodeURIComponent(property.id)}/dataStreams?pageSize=200`, accessToken,
+          page => page.dataStreams ?? []) as Stream[];
+        property.hosts = [...new Set(streams.map(stream => hostOf(stream.webStreamData?.defaultUri)).filter((h): h is string => Boolean(h)))];
+      } catch {
+        // Access to a property does not guarantee access to its stream settings. Keep it selectable.
+        property.hosts = [];
+      }
+    }
+  }));
   return out;
 }
 
@@ -195,7 +221,7 @@ export async function completeGoogleConnection(
         target.bucket.unmatched.push(company.name);
         if (connection.status !== 'connected') {
           const note = company.domain
-            ? `${accountEmail} has no ${target.provider === 'ga4' ? 'Analytics property' : 'Search Console site'} for ${company.domain}.`
+            ? `${accountEmail}: Nucleas could not automatically match an ${target.provider === 'ga4' ? 'Analytics property' : 'accessible Search Console site'} to ${company.domain}. Use ${target.provider === 'ga4' ? 'Choose property' : 'Choose site'} to select it. This does not mean the account lacks access.`
             : 'Set a production domain so a property can be matched.';
           await IntegrationConnection.updateOne({ _id: connection._id }, { $set: { lastError: note } });
         }

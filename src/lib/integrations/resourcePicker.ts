@@ -77,7 +77,7 @@ async function candidatesFor(provider: string, credential: string, fetchImpl: Fe
   if (provider === 'ga4' || provider === 'gsc') {
     const token = await refreshGoogleAccessToken(credential, fetchImpl);
     if (provider === 'ga4') {
-      return (await listGa4Properties(fetchImpl, token)).map((p) => ({ externalId: p.id, label: p.displayName, detail: p.hosts.join(', ') || undefined }));
+      return (await listGa4Properties(fetchImpl, token, { includeHosts: false })).map((p) => ({ externalId: p.id, label: p.displayName, detail: `Property ${p.id}` }));
     }
     return (await listGscSites(fetchImpl, token)).map((s) => ({ externalId: s.siteUrl, label: s.siteUrl, detail: s.permissionLevel }));
   }
