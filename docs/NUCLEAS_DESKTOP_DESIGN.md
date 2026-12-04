@@ -64,3 +64,7 @@ Validation: full TypeScript check; lint of modified UI files (one pre-existing i
 ### Work detail completion
 
 Run history now has concise result rows, separate status badges, explicit loading/empty states and direct navigation to the saved run. Timing settings separate schedule mode, outcome target and permitted work hours; seven-day controls fit narrow windows. Result editing has its own readable writing surface and formatting toolbar. Reference attachments display complete wrapped filenames. Scheduling schema behavior and historical-run navigation remain unchanged. Targeted schedule tests, lint, TypeScript and a 390px browser interaction fixture passed.
+
+## One chart standard
+
+All desktop time-series graphs use `TimeSeriesChart`, including Company Overview, Analytics summaries/details and AI Spend. Do not add miniature SVG trends or hide chart controls at small heights. Keep Trend/Bars, date inspection, exact values, missing-data gaps and source-aware formatting. Metric-card grids adapt to the containing window with a readable minimum width rather than desktop viewport breakpoints.

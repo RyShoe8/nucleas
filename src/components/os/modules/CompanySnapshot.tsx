@@ -104,7 +104,7 @@ export function dayTicks(firstMs: number, lastMs: number): { ms: number; label: 
     return out;
 }
 
-export function Sparkline({ series, label, start, end, format, height = 56 }: { series: { value: number; date?: string }[]; label: string; start?: string; end?: string; format?: (value: number) => string; height?: number }) {
+function MetricChart({ series, label, start, end, format, height = 180 }: { series: { value: number; date?: string }[]; label: string; start?: string; end?: string; format?: (value: number) => string; height?: number }) {
     return <TimeSeriesChart label={label} points={series.filter(p => p.date).map(p => ({ date: p.date!, value: p.value }))} start={start} end={end} format={format} height={height} />;
 }
 
@@ -169,7 +169,7 @@ function MetricCard({ m, slot, onExplore, expanded = false }: { m?: OsMetric; sl
         {m && open ? <section aria-label={`${slot.label} details`} className="py-4">
             <div className="space-y-4 text-sm">
                 <p><span className="text-3xl font-semibold tabular-nums">{value}</span> <ChangeBadge change={m.warning ? null : m.change ?? null} /><span className="ml-2 text-text-secondary">{c ? `${c.start} to ${c.end}${m.previous !== null && m.previous !== undefined ? `, against ${shown(m.previous)} in the ${c.days} days before` : ''}` : `Latest value${m.asOf ? `, ${m.asOf}` : ''}`}</span></p>
-                {m.warning ? <p className="text-amber-300">{m.warning}</p> : <Sparkline series={m.series} label={slot.label} start={c?.start} end={c?.end} format={shown} height={180} />}
+                {m.warning ? <p className="text-amber-300">{m.warning}</p> : <MetricChart series={m.series} label={slot.label} start={c?.start} end={c?.end} format={shown} height={180} />}
                 {c ? <p className={c.observed < c.days ? 'text-amber-300' : 'text-text-secondary'}>{c.observed} of {c.days} days have a recorded value{c.observed < c.days ? '. The total covers only those days; a missing day is unknown, not zero.' : '.'}</p> : null}
                 <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
                     <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-background text-xs text-text-secondary"><tr><th className="px-3 py-2 font-normal">Day</th><th className="px-3 py-2 text-right font-normal">{slot.label}</th></tr></thead>
@@ -180,7 +180,7 @@ function MetricCard({ m, slot, onExplore, expanded = false }: { m?: OsMetric; sl
         </section> : null}
         <p className="text-[11px] text-text-secondary">{!m ? 'No observations for this period' : c ? `${c.start} → ${c.end}` : `Latest observation${m.asOf ? ` · ${m.asOf}` : ''}`}</p>
         {c && <p className={`text-[11px] ${c.observed < c.days ? 'text-amber-300' : 'text-text-secondary'}`}>{c.observed}/{c.days} days recorded{c.observed < c.days ? ' · partial total' : ''}</p>}
-        {m?.series.length && !m.warning ? <Sparkline series={m.series} label={slot.label} start={c?.start} end={c?.end} format={(value) => m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency, maximumFractionDigits: 2 }).format(value / 100) : formatMetric(m.unit, value)} /> : null}
+        {m?.series.length && !m.warning ? <MetricChart series={m.series} label={slot.label} start={c?.start} end={c?.end} format={(value) => m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency, maximumFractionDigits: 2 }).format(value / 100) : formatMetric(m.unit, value)} /> : null}
         {m && <details className="text-[11px] text-text-secondary"><summary className="cursor-pointer">Source & accuracy</summary>
             <p>{m.source ?? 'Company evidence'}{m.updatedAt ? ` · stored ${new Date(m.updatedAt).toLocaleString()}` : ''}</p>
             {m.warning && <p className="text-amber-300">{m.warning}</p>}
@@ -197,7 +197,7 @@ function MetricGroup({ title, slots, metrics, onExplore }: { title: string; slot
     return (
         <details className="space-y-2" open>
             <summary className="cursor-pointer text-[11px] uppercase tracking-wider text-text-secondary">{title}</summary>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2">
+            <div className="grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-3 pt-2">
                 {slots.map((slot) => <MetricCard key={slot.key} m={metrics.get(slot.key)} slot={slot} onExplore={onExplore} />)}
             </div>
         </details>
@@ -401,7 +401,7 @@ export default function CompanySnapshot({
 
             {!range && <ServiceDataPanel period={period} companyId={companyId} onEnabled={setServiceBusiness} />}
             {analyticsWorkspace && !exploring && data && <AnalyticsOverview metrics={[...metrics.values()]} onExplore={explore} onCategory={c => { setCategory(c); setExploring(true); setSelectedMetric(null); }} onConnections={onConnections} />}
-            {!analyticsWorkspace && !exploring && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">{(summaryMetrics.length ? summaryMetrics : [...metrics.values()].slice(0, 4)).map(m => <MetricCard key={m.key} m={m} slot={m} onExplore={explore} />)}</div>}
+            {!analyticsWorkspace && !exploring && <div className="grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-3">{(summaryMetrics.length ? summaryMetrics : [...metrics.values()].slice(0, 4)).map(m => <MetricCard key={m.key} m={m} slot={m} onExplore={explore} />)}</div>}
             {exploring && selectedMetric && !selected && data && <div role="status" className="ui-card space-y-3 p-4"><h4 className="font-medium">{METRIC_GROUPS.flatMap(g => g.metrics).find(m => m.key === selectedMetric)?.label ?? selectedMetric.replace(/_/g, ' ')} isn’t observed in this period</h4><p className="text-sm text-text-secondary">This is unavailable data, not a count of zero. Explore a related observed metric or check its data connection.</p>{METRIC_GROUPS.filter(g => g.metrics.some(m => m.key === selectedMetric)).flatMap(g => g.metrics).filter(m => metrics.has(m.key)).map(m => <button key={m.key} className="ui-button mr-2" onClick={() => explore(m.key)}>View {m.label}</button>)}{selectedMetric === 'subscribers_active' && metrics.has('contacts_total') && <p className="text-xs text-amber-300">Email contacts are available in Audience. They are not a verified count of opted-in email subscribers or paying subscribers.</p>}<button className="ui-button" onClick={() => { setSelectedMetric(null); setCategory('All'); }}>Explore all data</button>{onConnections && <button className="ui-button ml-2" onClick={onConnections}>Check connections</button>}</div>}
             {exploring && selected && <div><button className="ui-button mb-2" onClick={() => setSelectedMetric(null)}>← All metrics</button><MetricCard key={`${selected.key}:${period}:${range?.end}`} m={selected} slot={selected} expanded /></div>}
             {exploring && !selectedMetric && ['All','Revenue'].includes(category) && connections.filter(c=>c.provider==='admanager' && c.status==='connected').map(c=><section key={c.id} className="ui-card p-4 space-y-3" aria-label="Google ad revenue reporting"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Google ad revenue</h3><button className="ui-button" disabled={syncing} onClick={syncNow}>{syncing ? 'Checking…' : 'Refresh reports'}</button></div><div className="grid gap-3 sm:grid-cols-2">{(['adsense','adx'] as const).map(channel=>{const report=c.gamDemand?.[channel];return <div key={channel} className="rounded-xl border border-border p-3 text-sm"><strong>{channel==='adsense'?'AdSense through GAM':'AdX through GAM'}</strong><p className="mt-1 text-text-secondary">{!report ? 'Not checked yet. Refresh reports to discover this source.' : report.status==='no_activity' ? 'Google returned no activity in the checked dates. This does not mean AdSense or AdX is disabled.' : report.status==='unavailable' ? 'Report unavailable. Missing data is not zero.' : 'Activity detected. Available daily observations appear below.'}</p>{report?.startDate && <p className="mt-2 text-xs text-text-secondary">Checked {report.startDate}–{report.endDate} · {report.sites.join(', ')}</p>}{report?.error && <ErrorMessage className="mt-2 text-xs text-amber-300">{report.error}</ErrorMessage>}</div>})}</div>{onConnections && <button className="editor-text-action" onClick={onConnections}>Check network and selected websites →</button>}</section>)}

@@ -1,20 +1,8 @@
 'use client';
+import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import type { OsMetric } from '../CompanySnapshot';
 import { formatMetric, ChangeBadge } from '../CompanySnapshot';
 import { analyticsInsights } from '@/lib/metrics/analyticsInsights';
-
-function TrendPreview({ metric }: { metric: OsMetric }) {
-    const points = [...metric.series].filter(p => Number.isFinite(p.value) && Number.isFinite(Date.parse(p.date))).sort((a, b) => a.date.localeCompare(b.date));
-    if (points.length < 2) return <div className="h-10" />;
-    const min = Math.min(...points.map(p => p.value)), max = Math.max(...points.map(p => p.value));
-    const first = Date.parse(points[0].date), duration = Math.max(1, Date.parse(points.at(-1)!.date) - first);
-    const groups: string[][] = [[]];
-    points.forEach((p, i) => {
-        if (i && Date.parse(p.date) - Date.parse(points[i - 1].date) > 1.5 * 86400000) groups.push([]);
-        groups.at(-1)!.push(`${2 + (Date.parse(p.date) - first) / duration * 296},${35 - (p.value - min) / Math.max(1, max - min) * 30}`);
-    });
-    return <svg viewBox="0 0 300 40" className="mt-3 h-10 w-full text-primary" role="img" aria-label={`${metric.label} trend preview. Missing days are gaps. Open for exact values.`}>{groups.map((g, i) => g.length > 1 ? <polyline key={i} points={g.join(' ')} stroke="currentColor" strokeWidth="2" fill="none" vectorEffect="non-scaling-stroke" /> : <circle key={i} cx={g[0]?.split(',')[0]} cy={g[0]?.split(',')[1]} r="2" fill="currentColor" />)}</svg>;
-}
 
 export default function AnalyticsOverview({ metrics, onExplore, onCategory, onConnections }: { metrics: OsMetric[]; onExplore: (key: string) => void; onCategory: (category: string) => void; onConnections?: () => void }) {
     const selected = ['sessions', 'contacts_total', 'revenue_total', 'bookings_new', 'users_new', 'search_clicks', 'customers_new'].flatMap(key => metrics.find(m => m.key === key) ?? []).slice(0, 4);
@@ -27,14 +15,14 @@ export default function AnalyticsOverview({ metrics, onExplore, onCategory, onCo
     ];
     const shown = (m: OsMetric) => m.warning ? 'Check source' : m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(m.current / 100) : m.unit === 'money' ? 'Currency unavailable' : formatMetric(m.unit, m.current);
     return <div className="space-y-6">
-        <section aria-label="Performance pulse" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {selected.map(m => <button key={m.key} onClick={() => onExplore(m.key)} className="group min-w-0 rounded-2xl border border-border bg-gradient-to-br from-primary/10 via-background-card to-background-card p-4 text-left transition hover:border-primary/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-                <div className="flex justify-between gap-2 text-xs text-text-secondary"><span>{m.label}</span><span aria-hidden className="text-primary">↗</span></div>
+        <section aria-label="Performance pulse" className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))]">
+            {selected.map(m => <article key={m.key} className="min-w-0 rounded-2xl border border-border bg-background-card p-4">
+                <div className="flex justify-between gap-2 text-xs text-text-secondary"><span>{m.label}</span><button type="button" className="ui-button" aria-label={`Explore ${m.label}`} onClick={() => onExplore(m.key)}>Details →</button></div>
                 <p className="my-3 text-3xl font-semibold tracking-tight tabular-nums">{shown(m)}</p>
                 <div className="flex items-center justify-between gap-2 text-[11px] text-text-secondary"><span>{m.kind === 'snapshot' ? `Latest observation${m.asOf ? ` · ${m.asOf}` : ''}` : 'Observed period total'}</span><ChangeBadge change={m.warning ? null : m.change} /></div>
-                {!m.warning && <TrendPreview metric={m} />}
+                {!m.warning && <TimeSeriesChart points={m.series} label={m.label} start={m.coverage?.start} end={m.coverage?.end} format={value => m.unit === 'money' ? m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(value / 100) : 'Currency unavailable' : formatMetric(m.unit, value)} />}
                 <p className="mt-2 text-[11px] text-text-secondary">{m.source ?? 'Connected source'}{m.coverage ? ` · ${m.coverage.observed}/${m.coverage.days} days` : ''}</p>
-            </button>)}
+            </article>)}
         </section>
         <section aria-label="What needs attention" className="space-y-3">
             <div><h3 className="font-semibold">What needs attention</h3><p className="text-xs text-text-secondary">Signals from recorded data. Open a signal to investigate before taking action.</p></div>

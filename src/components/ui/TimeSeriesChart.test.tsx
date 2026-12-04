@@ -11,3 +11,11 @@ it('exposes exact values and keyboard date inspection without converting missing
   expect(html).toContain('Trend');
   expect(html).toContain('Bars');
 });
+
+it('keeps full controls and readable height even if a caller requests a miniature', () => {
+  const html = renderToStaticMarkup(createElement(TimeSeriesChart, { label: 'Visits', points: [{ date: '2026-12-01', value: 0 }], height: 40 }));
+  expect(html).toContain('height="180"');
+  expect(html).toContain('View exact values');
+  expect(html).toContain('>Trend</button>');
+  expect(html).toContain('>Bars</button>');
+});

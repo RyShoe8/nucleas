@@ -13,3 +13,14 @@ it('keeps unavailable data distinct from zero and offers setup', () => {
     expect(html).toContain('No observations available yet'); expect(html).toContain('Open connections');
     expect(html).not.toContain('$0.00');
 });
+
+it('uses the full shared chart with controls outside the exploration button', () => {
+    const html = renderToStaticMarkup(<AnalyticsOverview metrics={[m]} onExplore={() => {}} onCategory={() => {}} />);
+    expect(html).toContain('Inspect Email contacts by date');
+    expect(html).toContain('View exact values');
+    expect(html).toContain('>Trend</button>');
+    expect(html).toContain('>Bars</button>');
+    expect(html).toContain('aria-label="Explore Email contacts"');
+    expect(html).not.toContain('<polyline');
+    expect(html).toContain('<article');
+});
