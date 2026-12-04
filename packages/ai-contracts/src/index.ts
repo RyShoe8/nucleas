@@ -101,13 +101,28 @@ export const toolCallSchema = z
   })
   .strict();
 
+/** Longest tool description a request may carry; longer ones are trimmed by `fitToolDescription`. */
+export const MAX_TOOL_DESCRIPTION_CHARS = 1000;
+
+/**
+ * Trims a tool description to MAX_TOOL_DESCRIPTION_CHARS, ending at a word boundary with an
+ * ellipsis, so a description built from data (company lists, capability text) can never make
+ * the whole request invalid.
+ */
+export function fitToolDescription(description: string, max = MAX_TOOL_DESCRIPTION_CHARS): string {
+  if (description.length <= max) return description;
+  const cut = description.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.8 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
 export const toolDefinitionSchema = z
   .object({
     type: z.literal('function'),
     function: z
       .object({
         name: z.string().min(1).max(64),
-        description: z.string().max(1000),
+        description: z.string().max(MAX_TOOL_DESCRIPTION_CHARS),
         parameters: z.record(z.unknown()),
       })
       .strict(),

@@ -78,6 +78,7 @@ import {
   type ModelToolRequest,
   type ModelToolResult,
   type ToolCall,
+  fitToolDescription,
 } from '@nucleas/ai-contracts';
 import { z } from 'zod';
 import { toolCallsFromText } from '@nucleas/ai-contracts';
@@ -482,15 +483,33 @@ function parseToolCalls(raw: unknown[] | undefined): ToolCall[] {
 }
 
 
-function parseOrInvalidResponse<T>(parse: () => T): T {
+function parseOrInvalidResponse<T>(parse: () => T, kind: 'schema' | 'request_schema' = 'schema'): T {
   try {
     return parse();
   } catch (error) {
     const validationIssues = error instanceof z.ZodError
-      ? error.issues.slice(0, 4).map(issue => `${issue.path.join('.') || 'response'} (${issue.code})`).join('; ').slice(0, 300)
+      ? error.issues.slice(0, 4).map(issue => `${issue.path.join('.') || (kind === 'schema' ? 'response' : 'request')} (${issue.code})`).join('; ').slice(0, 300)
       : undefined;
-    throw new GatewayError('invalid_response', { kind: 'schema', validationIssues });
+    throw new GatewayError('invalid_response', { kind, validationIssues });
   }
+}
+
+/**
+ * Trims every tool description to the contract limit before validation. Descriptions can be
+ * assembled from data (company names, capability text), and one long description must not
+ * reject the whole request before it reaches the provider.
+ */
+export function fitToolRequest(request: ModelToolRequest): ModelToolRequest {
+  if (!Array.isArray(request?.tools)) return request;
+  return {
+    ...request,
+    tools: request.tools.map((tool) => {
+      const description = tool?.function?.description;
+      if (typeof description !== 'string') return tool;
+      const fitted = fitToolDescription(description);
+      return fitted === description ? tool : { ...tool, function: { ...tool.function, description: fitted } };
+    }),
+  };
 }
 
 /** Strip common thinking wrappers; keep remaining visible text. */
@@ -589,7 +608,7 @@ export async function invokeModel(
   options: { signal?: AbortSignal; fetcher?: typeof fetch } = {}
 ): Promise<ModelResult> {
   const endpoint = validateGatewayConfiguration(config);
-  const input = parseOrInvalidResponse(() => modelRequestSchema.parse(request));
+  const input = parseOrInvalidResponse(() => modelRequestSchema.parse(request), 'request_schema');
   const fetcher = tracedFetch(config, options.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -722,7 +741,7 @@ export async function invokeModelWithTools(
   options: { signal?: AbortSignal; fetcher?: typeof fetch } = {}
 ): Promise<ModelToolResult> {
   const endpoint = validateGatewayConfiguration(config);
-  const input = parseOrInvalidResponse(() => modelToolRequestSchema.parse(request));
+  const input = parseOrInvalidResponse(() => modelToolRequestSchema.parse(fitToolRequest(request)), 'request_schema');
   const fetcher = tracedFetch(config, options.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
