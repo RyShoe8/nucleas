@@ -347,20 +347,38 @@ export function exchangeName(value: string | undefined): string {
   return /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(v) ? v : 'unknown';
 }
 
-export function prebidReportDefinition(domains: string[], range: { startDate: string; endDate: string }, currency: string, bidderKeyId: string | null) {
-  const sites = domains.slice(0, MAX_REPORT_DOMAINS);
+/**
+ * The header bidding report. SITE is "(Not applicable)" for ad server line items and Domain cannot be combined with
+ * the ad server metrics and a key-value, so the website comes from the top-level ad unit (one per site, such as
+ * "Boarding School Review") and is matched to the company's domains when the rows are read.
+ */
+export function prebidReportDefinition(range: { startDate: string; endDate: string }, currency: string, bidderKeyId: string | null) {
   return {
     reportType: 'HISTORICAL',
-    dimensions: ['DATE', 'SITE', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', ...(bidderKeyId ? ['CUSTOM_DIMENSION_0_VALUE'] : [])],
+    dimensions: ['DATE', 'AD_UNIT_NAME_TOP_LEVEL', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', ...(bidderKeyId ? ['CUSTOM_DIMENSION_0_VALUE'] : [])],
     ...(bidderKeyId ? { customDimensionKeyIds: [bidderKeyId] } : {}),
-    metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_CPM_AND_CPC_REVENUE'],
+    // AD_SERVER_REVENUE_WITHOUT_CPD is "Ad server CPM and CPC revenue" in the Ad Manager UI.
+    metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_REVENUE_WITHOUT_CPD'],
     dateRange: { fixed: { startDate: dateParts(range.startDate), endDate: dateParts(range.endDate) } },
     currencyCode: currency.toUpperCase(), timeZoneSource: 'PUBLISHER',
     filters: [
-      { fieldFilter: { field: { dimension: 'SITE' }, operation: 'IN', values: sites.flatMap((d) => [{ stringValue: d }, { stringValue: `www.${d}` }]) } },
       { fieldFilter: { field: { dimension: 'ORDER_NAME' }, operation: 'CONTAINS', values: HEADER_BIDDING_ORDER_HINTS.map((stringValue) => ({ stringValue })) } },
     ],
   };
+}
+
+const compact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** The company domain a top-level ad unit stands for ("Boarding School Review" is boardingschoolreview.com), or null. */
+export function adUnitSite(adUnit: string, domains: string[]): string | null {
+  const name = compact(adUnit);
+  if (!name) return null;
+  for (const d of domains) {
+    const host = compact(d);
+    const label = compact(d.replace(/\.[a-z.]+$/i, ''));
+    if (name === host || name === label || (label.length >= 6 && (name.includes(label) || label.includes(name) && name.length >= 6))) return d;
+  }
+  return null;
 }
 
 /**
@@ -368,17 +386,22 @@ export function prebidReportDefinition(domains: string[], range: { startDate: st
  * header bidding are dropped; rows outside the company's websites or the dates asked for are refused.
  */
 export function parsePrebidRows(rows: AdxRow[], domains: string[], range: { startDate: string; endDate: string }, withExchange: boolean): PrebidRow[] {
-  const allowed = new Set(domains);
+  const adUnitOf = (row: AdxRow) => row.dimensionValues?.[1]?.stringValue ?? '';
+  // When no ad unit is named after one of the company's sites and it has only one, every row is that site.
+  const anyMatch = rows.some((row) => adUnitSite(adUnitOf(row), domains));
+  const fallback = !anyMatch && domains.length === 1 ? domains[0] : null;
   const out = new Map<string, PrebidRow>();
   for (const row of rows) {
     const dims = row.dimensionValues ?? [];
     const text = (i: number) => dims[i]?.stringValue ?? dims[i]?.intValue ?? '';
     const raw = text(0);
     const date = /^\d{8}$/.test(raw) ? `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}` : raw;
-    const site = normalizeDomain(text(1));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < range.startDate || date > range.endDate || !allowed.has(site)) {
-      throw new CapabilityError('failed', "Ad Manager returned data outside the company's websites or the requested date range.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < range.startDate || date > range.endDate) {
+      throw new CapabilityError('failed', 'Ad Manager returned data outside the requested date range.');
     }
+    // Ad units for websites of other companies in the same network are skipped.
+    const site = adUnitSite(text(1), domains) ?? fallback;
+    if (!site) continue;
     const source = headerBiddingSource(text(2), text(3));
     if (!source) continue;
     if (row.metricValueGroups?.length !== 1) throw new CapabilityError('failed', 'Unexpected Ad Manager comparison columns.');
@@ -390,7 +413,7 @@ export function parsePrebidRows(rows: AdxRow[], domains: string[], range: { star
     const key = [date, site, exchange, format, cpmMicros].join('|');
     const entry = out.get(key) ?? { date, site, exchange, format, cpmMicros, impressions: 0, revenueMicros: 0 };
     entry.impressions += parseInteger(values[0], 'AD_SERVER_IMPRESSIONS');
-    entry.revenueMicros += moneyMicros(values[1], 'AD_SERVER_CPM_AND_CPC_REVENUE');
+    entry.revenueMicros += moneyMicros(values[1], 'AD_SERVER_REVENUE_WITHOUT_CPD');
     out.set(key, entry);
   }
   return [...out.values()].sort((a, b) => a.date.localeCompare(b.date) || a.site.localeCompare(b.site) || a.exchange.localeCompare(b.exchange) || a.cpmMicros - b.cpmMicros);
@@ -464,7 +487,7 @@ export async function admanagerPrebidRevenue(ctx: CapabilityRunContext, range: {
     const reportRows = await runReport(ctx, scope, {
       resourceType: 'prebid_report', label: 'Prebid', key: ['prebid', site, domains, chunk, keyId, ctx.access.connectionId],
       displayName: `Nucleas Prebid · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${chunk.startDate}–${chunk.endDate}`,
-      definition: prebidReportDefinition(domains, chunk, scope.currency, keyId),
+      definition: prebidReportDefinition(chunk, scope.currency, keyId),
     });
     const chunkRows = parsePrebidRows(reportRows, domains, chunk, Boolean(keyId));
     summarizePrebid(chunkRows); // refuses an implausible money format before anything is stored

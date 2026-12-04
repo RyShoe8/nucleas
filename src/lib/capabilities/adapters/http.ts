@@ -35,7 +35,9 @@ export async function providerJson<T>(
   if (res.status === 401) throw new CapabilityError('needs_reauth', `${providerName} rejected the saved credential. Reconnect it.`);
   if (res.status === 403) throw new CapabilityError('needs_reauth', `${providerName} credential lacks permission for this. Check its scopes.`);
   if (res.status === 429) throw new CapabilityError('failed', `${providerName} rate limit reached. Try again shortly.`);
-  throw new CapabilityError('failed', `${providerName} returned ${res.status}.`);
+  const detail = (body as { error?: { message?: unknown } } | null)?.error?.message;
+  const reason = typeof detail === 'string' && detail.trim() ? `: ${detail.trim().replace(/\s+/g, ' ').slice(0, 200)}` : '.';
+  throw new CapabilityError('failed', `${providerName} returned ${res.status}${reason}`);
 }
 
 export function isoDate(d: Date): string {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
-import { admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
+import { adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
 import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { ExternalResource } from '@/lib/models/Integration';
 import type { CapabilityRunContext } from '../types';
@@ -145,8 +145,8 @@ describe('Ad Manager reporting', () => {
 });
 
 describe('Header bidding (Prebid and Amazon) reporting', () => {
-  // DATE, SITE, ADVERTISER_NAME, ORDER_NAME, LINE_ITEM_COST_PER_UNIT, hb_bidder × impressions, revenue
-  const hb = (order: string, bidder: string | null, rate: number, impressions: number, revenueMicros: number, advertiser = 'The Ad Shop Prebid', site = 'boardingschoolreview.com', date = '20261101'): AdxRow => ({
+  // DATE, AD_UNIT_NAME_TOP_LEVEL, ADVERTISER_NAME, ORDER_NAME, LINE_ITEM_COST_PER_UNIT, hb_bidder × impressions, revenue
+  const hb = (order: string, bidder: string | null, rate: number, impressions: number, revenueMicros: number, advertiser = 'The Ad Shop Prebid', site = 'Boarding School Review', date = '20261101'): AdxRow => ({
     dimensionValues: [{ stringValue: date }, { stringValue: site }, { stringValue: advertiser }, { stringValue: order }, { intValue: String(rate * 1_000_000) }, ...(bidder === null ? [] : [{ stringValue: bidder }])],
     metricValueGroups: [{ primaryValues: [{ intValue: String(impressions) }, { intValue: String(revenueMicros) }] }],
   });
@@ -166,22 +166,24 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
     expect(exchangeName(undefined)).toBe('unknown');
   });
   it('reports the exchange key as a custom dimension next to the price point, only for header bidding orders', () => {
-    const def = prebidReportDefinition(sites, range, 'usd', '123');
+    const def = prebidReportDefinition(range, 'usd', '123');
     expect(def).toMatchObject({
-      dimensions: ['DATE', 'SITE', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', 'CUSTOM_DIMENSION_0_VALUE'],
-      customDimensionKeyIds: ['123'], metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_CPM_AND_CPC_REVENUE'], currencyCode: 'USD',
+      dimensions: ['DATE', 'AD_UNIT_NAME_TOP_LEVEL', 'ADVERTISER_NAME', 'ORDER_NAME', 'LINE_ITEM_COST_PER_UNIT', 'CUSTOM_DIMENSION_0_VALUE'],
+      customDimensionKeyIds: ['123'], metrics: ['AD_SERVER_IMPRESSIONS', 'AD_SERVER_REVENUE_WITHOUT_CPD'], currencyCode: 'USD',
     });
-    expect(def.filters[1].fieldFilter).toMatchObject({ field: { dimension: 'ORDER_NAME' }, operation: 'CONTAINS' });
-    const without = prebidReportDefinition(sites, range, 'usd', null);
+    expect(def.filters).toHaveLength(1);
+    expect(def.filters[0].fieldFilter).toMatchObject({ field: { dimension: 'ORDER_NAME' }, operation: 'CONTAINS' });
+    const without = prebidReportDefinition(range, 'usd', null);
     expect(without.dimensions).not.toContain('CUSTOM_DIMENSION_0_VALUE');
     expect(without).not.toHaveProperty('customDimensionKeyIds');
   });
   it('splits rows by exchange, display or native and price point, and drops orders that are not header bidding', () => {
     const rows = parsePrebidRows([
       hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 1000, 600_000),
-      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 500, 300_000, undefined, 'www.boardingschoolreview.com'),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 500, 300_000, undefined, 'boarding school review'),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 700, 420_000, undefined, 'Public School Review'),
       hb('TAS Prebid Native - All (High) - 0.01 to 4.50', 'gourmetads', 0.6, 100, 60_000),
-      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'seedtag', 0.07, 2000, 140_000, undefined, 'privateschoolreview.com'),
+      hb('TAS Prebid - All (High) - 0.01 to 4.50', 'seedtag', 0.07, 2000, 140_000, undefined, 'Private School Review'),
       hb('A9_UAM_ORDER_ALL_SIZES', 'seedtag', 1.2, 10, 12_000, 'Amazon'),
       hb('Impact Affiliate Brands', 'sovrn', 0.01, 9000, 90_000, 'Impact'),
     ], sites, range, true);
@@ -199,8 +201,18 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
       ],
     });
   });
-  it('refuses rows for other websites or days', () => {
-    expect(() => parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, 'other.com')], sites, range, true)).toThrow('outside');
+  it('matches top-level ad units to the company websites', () => {
+    expect(adUnitSite('Boarding School Review', sites)).toBe('boardingschoolreview.com');
+    expect(adUnitSite('privateschoolreview.com', sites)).toBe('privateschoolreview.com');
+    expect(adUnitSite('Public School Review', sites)).toBeNull();
+    expect(adUnitSite('(not applicable)', sites)).toBeNull();
+  });
+  it('puts every row on the only website when no ad unit is named after it', () => {
+    const rows = parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, 'Leaderboard')], ['playbound.club'], range, true);
+    expect(rows[0].site).toBe('playbound.club');
+    expect(parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, 'Leaderboard')], sites, range, true)).toEqual([]);
+  });
+  it('refuses rows for other days', () => {
     expect(() => parsePrebidRows([hb('TAS Prebid', 'rubicon', 1, 1, 1000, undefined, undefined, '20261105')], sites, range, true)).toThrow('outside');
   });
   it('labels every Prebid row "unknown" when the exchange key is not reportable', () => {
