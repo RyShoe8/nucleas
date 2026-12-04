@@ -350,6 +350,7 @@ export default function CompanySnapshot({
 
     return (
         <section className="space-y-2">
+            {auth.isManagerOrAdmin && <a className="ui-button inline-block" href={`/os/reporting/${companyId}`} target="_blank" rel="noopener noreferrer">Website reporting API</a>}
             <div className="flex flex-wrap justify-between gap-2">{exploring ? <button className="ui-button" onClick={() => { setExploring(false); setSelectedMetric(null); }}>← Summary</button> : <button className="ui-button-primary" onClick={() => setExploring(true)}>Explore analytics →</button>}{exploring && <div className="relative">
                 <button className="ui-button" disabled={!data || Boolean(exporting)} aria-haspopup="menu" aria-expanded={exportMenu} onClick={() => setExportMenu(open => !open)}>{exporting ? `Exporting .${exporting}…` : 'Export observed data ▾'}</button>
                 {exportMenu && <>
