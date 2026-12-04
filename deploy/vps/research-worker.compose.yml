@@ -1,3 +1,4 @@
+name: nucleas-research
 services:
   research-worker:
     build:

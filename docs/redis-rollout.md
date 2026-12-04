@@ -1,35 +1,51 @@
-# Redis rollout
+# Redis operations
 
-MongoDB remains authoritative for work, approvals, evidence, budgets, notifications and submission receipts. Redis is optional for read caching and change signals. The research queue is separately opt-in.
+MongoDB remains authoritative for work, approvals, evidence, budgets, notifications and receipts. Redis adds disposable caches, invalidation signals and research dispatch. Publishing and browser/media execution retain their existing executors and approval checks.
 
-## Vercel
+## Production deployment
 
-- The integration supplies `NUCLEAS_REDIS_URL`. Do not expose it through `NEXT_PUBLIC_*` or commit/pull production credentials locally.
-- Keys are namespaced by deployment environment; preview deployments also include their deployment ID.
-- Read caches use 512 fixed slots, each at most 32 KiB of JSON payload (16 MiB total plus Redis overhead), and TTLs of at most ten minutes. Collisions are misses; full scope fingerprints prevent cross-tenant reuse.
-- SEO reads use this cache after a Mongo miss to coalesce provider lookups. This does not move financial records, analytics truth, or provider budget locks into Redis.
-- Authenticated `/api/os/changes` streams poll two tiny scope-version keys every 2.5 seconds and reconnect after 50 seconds. No content is broadcast. Clients refetch through normal authorization. Hidden app windows close streams; the native bar keeps one session-authenticated stream so Needs You still updates when all windows are closed. Sign-in changes abort/reconnect that stream; minute polling remains fallback when Redis is unavailable. This initial transport uses version keys, not Pub/Sub, and has serverless execution cost to monitor.
+- Web: Vercel uses `NUCLEAS_REDIS_URL`.
+- Worker: VPS `/opt/nucleas-research`, Docker image `nucleas-research-worker:latest`, separate Compose project `nucleas-research`.
+- Configuration: `/etc/nucleas/research-worker.json`, mode 0600, owned by container UID 1000, beneath a root-only directory. Compose mounts only this file, read-only. Never print it or copy it to a developer workstation.
+- Runtime: Node 22 in the container, unprivileged, read-only filesystem, no exposed inbound port, 2 GB RAM / 2 CPU limits, bounded logs and temporary storage.
+- Health: container-local `http://127.0.0.1:4318/health`; reports readiness and concurrency. It does not return configuration or credentials.
 
-## Research worker pilot
+On December 4, 2026, configuration was provisioned directly from Vercel to the VPS in an AES-GCM envelope encrypted for a pinned RSA recipient. Authentication was purpose-bound to the existing execution-worker credential, with a short expiry. The grant was consumed, its ciphertext removed, the temporary route removed from the application, and the recipient private key deleted. No production secret was printed or pulled locally.
 
-The VPS container option is `deploy/vps/research-worker.compose.yml`; it bundles Node 22 without replacing the host runtime, has no inbound port, runs as an unprivileged user, and limits memory/CPU/logs. Build with `docker compose -f deploy/vps/research-worker.compose.yml build`, then start with `up -d` only after securely provisioning `/etc/nucleas/research-worker.env`. Use the existing production application's MongoDB URI and secret-encryption key (not a new key), Redis URL, and the research engine's existing provider/search/browser/callback configuration. Never commit the environment file or pull it to a developer workstation.
+Read-only preflight verified production MongoDB and Redis access, noeviction, and decryption of all six enabled model credentials. The worker was started and recreated cleanly under its separate Compose project. The earlier disposable Redis test verified global concurrency, duplicate suppression, retry, delay and interrupted-worker recovery without production work or paid model calls.
 
-1. Provision a persistent Node 22+ service from this checkout. Run `npm ci`, then `npm run research-worker:start`.
-2. Supply the existing application worker environment securely, including MongoDB and application secret-broker configuration, plus `NUCLEAS_REDIS_URL`. This worker runs the application research engine; the browser-only worker environment is insufficient. Set `NODE_ENV=production` so it uses the same namespace as Vercel production. Do not share production Redis dispatch with previews.
-3. Confirm Redis uses `maxmemory-policy=noeviction`; startup checks this and refuses readiness otherwise. The provider must permit reading this configuration.
-4. Start one worker service for the initial pilot. BullMQ enforces three concurrent processors globally, including overlapping deployments. Mongo's execution leases, budgets and shared three-slot Rogly admission remain authoritative. The worker renews a 30-second readiness marker.
-5. Once verified, set `NUCLEAS_REDIS_QUEUE_ENABLED=true` on Vercel and redeploy. A missing Redis connection or readiness marker uses the existing Mongo/HTTP dispatch path instead of stranding work.
+## Queue controls
 
-Only research runs move to BullMQ initially. Social publishing and property crawls retain their existing executors. The queue carries a run ID only. It retains at most 100 completed/200 failed entries (also age-bounded), and approximately 1,000 events. Pending dispatches are reconciled from Mongo by the existing job cron. A completed Mongo run is a no-op on redelivery. Queue retries do not authorize publishing, retries of uncertain submissions, or new paid research after a terminal run failure.
+From the VPS:
 
-Do not remove the existing cron recovery or Mongo resource guards during the pilot. Redis does not provide exactly-once external side effects. Worker deployment, live noeviction/persistence verification, memory/connection monitoring and an outage exercise are required before enabling dispatch. None of these are implied by merely connecting the Vercel integration.
+```bash
+cd /opt/nucleas-research
+docker exec -i nucleas-research-worker node - status < services/research-worker/dispatch-control.cjs
+docker exec -i nucleas-research-worker node - enable < services/research-worker/dispatch-control.cjs
+docker exec -i nucleas-research-worker node - disable < services/research-worker/dispatch-control.cjs
+```
 
-## Initial scope and follow-up
+Enable requires a fresh readiness marker and healthy worker. It sets `nucleas:production:worker:research-enabled=1`; disable removes that marker. The Vercel override `NUCLEAS_REDIS_QUEUE_ENABLED=false` always disables dispatch; `true` explicitly enables it. With no override, the server-side activation marker controls dispatch. A missing worker or Redis connection falls back to Mongo/HTTP dispatch, preserving existing cron recovery. Disabling dispatch does not cancel already queued or active work.
 
-The service template is `services/research-worker/nucleas-research.service`. It expects a `nucleas` service account, checkout at `/opt/nucleas`, and a securely provisioned `/etc/nucleas/research-worker.env`; adjust these on the deployment host. Its localhost health endpoint is `http://127.0.0.1:4318/health` (`RESEARCH_WORKER_PORT` overrides the port). Require HTTP 200 with `ready: true` before enabling dispatch, then verify a real run and a controlled worker restart. Shutdown removes only its own readiness token and waits for active work; forced termination relies on BullMQ recovery plus Mongo leases.
+BullMQ enforces three concurrent runs across worker instances. Mongo execution leases, budgets and the three-slot Rogly guard remain authoritative. Queue payloads contain only run IDs. Completed Mongo runs are no-ops on redelivery. Retries do not authorize uncertain submissions or publishing.
 
-Implemented: shared connection, bounded read cache, scoped change signals for work edits/completion and personal snoozes/dismissals, native floating-bar refresh, and opt-in research dispatch. Queue admission falls back to Mongo/HTTP at 1,000 pending/active dispatches (a soft threshold under concurrent admissions); saved Mongo runs remain recoverable. Not yet migrated: provider-wide concurrency controls, browser/media queues, all dashboard caches, or every business-domain event. Extend only after measuring the pilot; preserve existing authoritative controls throughout.
+Completed/failed history is bounded to 100/200 entries with age limits; event history is approximately 1,000 entries. New admissions fall back at 1,000 pending/active dispatches (a soft threshold under concurrent admissions). Monitor actual Redis usage; noeviction prevents memory pressure from silently deleting queue state. Managed providers may expose the effective policy through `INFO memory` instead of `CONFIG GET`.
 
-Deployment check on December 4, 2026: the VPS is reachable but has no installed research service or application environment at the documented paths, and its host Node is v20.20.2. Provision Node 22+ and the worker environment securely on the host before enabling queue dispatch. No production environment values were pulled locally or printed. Cache/signals activate with the web deployment when its configured Redis connection is available; queue execution remains a separate rollout.
+## Updates
 
-The isolated Node 22 container has now been built on the VPS under `/opt/nucleas-research`. A disposable Redis smoke test verified global concurrency of three across two workers, stable-ID deduplication, delayed jobs, retry, and recovery after an interrupted worker. The research engine also loaded successfully with network disabled and a dummy test authentication secret. This does not verify production Mongo access or credential decryption. Required worker configuration includes `NUCLEAS_REDIS_URL`, `MONGODB_URI`, `CRON_SECRET`, and `NEXTAUTH_SECRET`; retain any dedicated model/integration encryption keys used by production as well. The existing execution-worker environment does not contain these application settings.
+```bash
+cd /opt/nucleas-research
+docker compose -f deploy/vps/research-worker.compose.yml build
+docker compose -f deploy/vps/research-worker.compose.yml up -d --no-build
+docker compose -f deploy/vps/research-worker.compose.yml ps
+```
+
+Update the checked-out source first. Check active work before restarting; graceful shutdown waits up to 180 seconds and forced interruption relies on queue recovery plus Mongo leases. Do not remove the existing job cron or resource guards. Redis does not guarantee exactly-once external side effects.
+
+## Cache and live changes
+
+Cache payloads use 512 slots at up to 32 KiB each (16 MiB plus Redis overhead), with TTLs up to ten minutes. Scope fingerprints prevent cross-tenant reuse. SEO provider reads use the cache; financial truth and provider budget locks stay in Mongo.
+
+Authenticated `/api/os/changes` streams poll organization/user version keys every 2.5 seconds and reconnect after 50 seconds. Signals contain no content; clients refetch through normal authorization. Hidden app windows release their streams. The desktop bar keeps one authenticated stream so Needs You refreshes with all windows closed, and minute polling remains fallback. Session changes abort/reconnect the stream without re-announcing unchanged requests. Monitor serverless stream cost as usage grows.
+
+Not migrated: provider-wide concurrency controls, browser/media queues, every dashboard cache or every business-domain event. Expand only after observing the pilot.
