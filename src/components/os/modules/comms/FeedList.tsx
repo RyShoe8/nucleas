@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- avatars come from the platforms' own image hosts */
 
+import styles from './Comms.module.css';
 import { CHANNEL_LABEL, KIND_LABEL, personName, shortDate, type FeedEntry, type MailAccount } from './types';
 
 function Avatar({ src, name, color }: { src?: string; name: string; color?: string }) {
@@ -65,12 +66,13 @@ export default function FeedList({
                     title = t.subject || '(no subject)';
                     body = t.snippet;
                     pills.push(<Pill key="ch">Email · {account?.label || account?.emailAddress || 'Mailbox'}</Pill>);
+                    pills.push(<Pill key="mail-status">{t.unread?'Unread':t.responseStatus==='both'?'Replied & forwarded':t.responseStatus==='forwarded'?'Forwarded':t.responseStatus==='replied'?'Replied':'Read'}</Pill>);
                     if (t.count > 1) pills.push(<Pill key="n">{t.count} messages</Pill>);
                     if (t.triage?.bucket === 'important') pills.push(<Pill key="imp" tone="warn">Important</Pill>);
                 }
                 return (
                     <li key={e.key}>
-                        <button type="button" onClick={() => onSelect(e)} aria-current={active ? 'true' : undefined} className={`w-full text-left px-4 py-3 flex gap-3 ${active ? 'bg-primary/10' : 'hover:bg-background-card/60'}`}>
+                        <button type="button" onClick={() => onSelect(e)} aria-current={active ? 'true' : undefined} className={`w-full text-left px-4 py-3 flex gap-3 ${e.type==='email' ? `${styles.emailRow} ${e.unread?styles.emailUnread:e.thread.responseStatus?styles.emailAnswered:styles.emailRead}` : active ? 'bg-primary/10' : 'hover:bg-background-card/60'}`}>
                             <Avatar src={avatar} name={name} color={color} />
                             <span className="min-w-0 flex-1 space-y-1">
                                 <span className="flex items-baseline gap-2">

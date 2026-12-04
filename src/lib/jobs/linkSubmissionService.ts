@@ -1,4 +1,6 @@
 import 'server-only';
+import { insideWorkWindow } from './schedule';
+import { jobScheduleSchema } from './schema';
 import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
@@ -29,6 +31,7 @@ export async function allowLinkSubmissionRetry(viewer: CompanyViewer, jobId: str
     const job = await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, companyId: row.companyId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } });
     if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
     if (row.submission?.state !== 'uncertain' || !['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'].includes(row.status) || row.values?.listing_cost === 'paid') return { ok: false, status: 409, error: 'Only an unconfirmed listing eligible for automatic submission can be reopened.' };
+    if (row.submission.receipt?.handoff && new Date(row.submission.receipt.handoff.expiresAt).getTime() > Date.now()) return { ok: false, status: 409, error: 'Continue or close the retained browser before allowing a new attempt.' };
     const changed = await LinkOpportunity.updateOne({ _id: row._id, organizationId: viewer.organizationId, jobId: row.jobId, status: row.status, updatedAt: new Date(input.expectedUpdatedAt), 'submission.state': 'uncertain' }, {
         $set: { submission: { state: 'manual', key: row.submission.key, automatic: false, contact: row.submission.contact, message: 'Another attempt is allowed following your check. Choose Submit when ready; no new submission has been sent.' } },
         $push: { history: { at: new Date(), status: row.status, userId: new Types.ObjectId(viewer.userId), note: 'Checked the destination and allowed another attempt. Previous submission preserved; nothing was queued or sent.', submission: row.submission } },
@@ -52,6 +55,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };
+    if (row.submission?.receipt?.handoff && new Date(row.submission.receipt.handoff.expiresAt).getTime() > Date.now()) return { ok: false, status: 409, error: 'Continue the retained browser instead of starting another submission.' };
     if (row.submission && (automatic || row.submission.state !== 'manual')) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
     const job = await Job.findOne({_id:jobId,organizationId:row.organizationId,companyId:row.companyId}).select('submissionContact').lean();
     const identity=await validateSubmissionContact(row.organizationId,row.companyId,job?.submissionContact);
@@ -91,6 +95,11 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
     try {
         const job = await Job.findOne({ _id: row.jobId, organizationId: row.organizationId, companyId: row.companyId }).lean();
         const run = await JobRun.findOne({ _id: row.runId, jobId: row.jobId }).lean();
+        const schedule = jobScheduleSchema.safeParse(job?.design?.schedule);
+        if (row.submission?.automatic && schedule.success && !insideWorkWindow(schedule.data,new Date())) {
+            await LinkOpportunity.updateOne({_id:row._id,'submission.state':'submitting','submission.attemptId':row.submission.attemptId},{$set:{'submission.state':'queued','submission.message':'Waiting for the allowed working hours.'},$unset:{'submission.startedAt':''}});
+            return;
+        }
         if (!job || !run || !['approved', 'submission_rejected'].includes(row.status) || ['archived', 'rejected'].includes(job.status)) throw Error('The responsibility or opportunity is no longer eligible to submit.');
         if (row.submission?.automatic && (job.linkBuilding?.submission !== 'automatic' || !job.linkBuilding.enabledAt || run.startedAt < job.linkBuilding.enabledAt || !['active', 'ready'].includes(job.status) || run.dryRun || run.status !== 'completed' || run.review?.verdict !== 'pass' || (Array.isArray(run.issues) && run.issues.length > 0))) throw Error('Automatic submission is no longer enabled or this run still needs review.');
         const values = row.values as Record<string, unknown>;
@@ -112,6 +121,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
             companyId: String(row.companyId), submissionContact: identity.contact,
+            ...(row.submission?.receipt?.handoff ? { resume: row.submission.receipt.handoff } : {}),
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
             onAttempt: async step => { await JobRun.updateOne({ _id: run._id, jobId: job._id }, {
                 $push: { modelPath: step }, $inc: { costMicros: step.costMicros ?? 0 }, ...(step.costMicros === null && !step.free ? { $set: { costUnknown: true } } : {}),
@@ -130,7 +140,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
     const now = new Date();
     await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.attemptId': row.submission?.attemptId ?? { $exists: false }, 'submission.startedAt': row.submission?.startedAt }, {
         $set: { 'submission.state': receipt.status, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
-        ...(receipt.status === 'manual' ? { $unset: { 'submission.key': '' } } : {}),
+        ...(receipt.status === 'manual' && !receipt.handoff ? { $unset: { 'submission.key': '' } } : {}),
         $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },
     });
 }

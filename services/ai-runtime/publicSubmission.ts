@@ -9,7 +9,8 @@ import { accountBlocker, prepareAccountForm, safeAccountLink, type AccountSecret
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
-type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
+export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
+class HumanHandoff extends Error { constructor(readonly receipt: PublicSubmissionResult) { super(receipt.message); } }
 type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts' | 'blockers' | 'forms'> & { text: string; busy: boolean };
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
@@ -86,7 +87,7 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
 }
 
 /** One isolated session, bounded verified steps and one POST per step. Account secrets arrive privately from the server. */
-export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined } = {}): Promise<PublicSubmissionResult> {
+export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined; humanHandoff?: (page: FormPage, receipt: PublicSubmissionResult) => Promise<boolean> } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
@@ -99,7 +100,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let operating = 'inspect the submission page';
     const steps: NonNullable<PublicSubmissionResult['steps']> = [];
     const filled = new Map<string, string>();
-    const deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
+    let deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
+    let canHandoff = false, humanControl = false, humanWrote = false;
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     let continuation: { afterStep: number; button: string; candidates: string[] } | undefined;
@@ -133,7 +135,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     const handoff = (message: string, reasons = [message]) => {
         const nextAction = 'Use the prepared entry to open the form in your own browser. This starts a separate session; the site may return to its first step. Mark it submitted only after the site confirms receipt.';
         stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, browserSession: 'closed', ...(continuation || approvedContinuation ? { pendingStep: true } : {}), headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
-        return result(listingSent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' Earlier steps sent data; check the destination before retrying.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
+        const receipt = result(listingSent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' Earlier steps sent data; check the destination before retrying.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
+        if (canHandoff && options.humanHandoff) throw new HumanHandoff(receipt);
+        return receipt;
     };
     try {
         if (!await publicUrl(input.url)) return result('manual', 'The destination could not be verified as a public site.');
@@ -142,6 +146,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             requestPolicy: async (url, method) => {
                 if (credentialPhase && new URL(url).origin !== new URL(input.url).origin) return false;
                 if (!await publicUrl(url)) return false;
+                // Only the person holding this session can write during handoff. No model runs then.
+                if (humanControl) { if (!['GET','HEAD','OPTIONS'].includes(method) && new URL(url).origin === new URL(input.url).origin) { humanWrote = true; listingSent = true; } return true; }
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 sent = stepSent = true;
@@ -212,6 +218,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           let feedback = '';
           let controlResult: FormObservation['controlResult'];
           for (let turn = 0; turn < (options.decide ? input.accountAccess ? 28 : 18 : 6); turn++) {
+            try {
+            canHandoff = true;
             if (steps.length >= (input.accountAccess ? 10 : 6) || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
             currentUrl = page.url();
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
@@ -485,6 +493,26 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (!transition.advanced) return handoff(reasons.join(' ') || 'The destination did not advance after the button was activated and Nucleas waited for the form to change. No second click was attempted.');
             context = { websiteVerified, freeConfirmed };
             clicking = false;
+            } catch (error) {
+                if (!(error instanceof HumanHandoff) || !options.humanHandoff) throw error;
+                canHandoff = false; armedAction = ''; clicking = false; credentialPhase = false;
+                const beforeHuman = await stepSnapshot(page, 'button');
+                humanControl = true; humanWrote = false;
+                let resumed = false;
+                try { resumed = await options.humanHandoff(page, error.receipt); }
+                finally { humanControl = false; }
+                if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
+                deadline = Date.now() + FORM_TIMING.sessionMs;
+                const fresh = await stepSnapshot(page, 'button'); currentUrl = page.url();
+                const confirmation = submissionConfirmation(beforeHuman.text, fresh.text);
+                if (confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
+                if (humanWrote) {
+                    const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
+                    continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
+                    if (!candidates.length) return { ...error.receipt, status: 'uncertain', handoff: undefined, message: 'Your interaction may have sent data. No new continuation form or receipt was confirmed; no automatic repeat was attempted.' };
+                }
+                stop = undefined; feedback = 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes.';
+            } finally { canHandoff = false; }
           }
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));
         });

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 /** Builds the RFC 2822 message Gmail's send API wants (base64url). Pure. */
 
 export interface OutgoingMail {
@@ -7,6 +8,7 @@ export interface OutgoingMail {
   bcc?: { name?: string; email: string }[];
   subject: string;
   text: string;
+  originalMessage?: Buffer;
   /** Replying: the Message-ID of the message answered and the thread's References. */
   inReplyTo?: string;
   references?: string;
@@ -47,6 +49,12 @@ export function buildRawMessage(mail: OutgoingMail): string {
     '',
     wrap76(Buffer.from(mail.text.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64')),
   ];
+  if(mail.originalMessage){
+    const boundary=`nucleas-${randomUUID()}`;
+    const at=lines.indexOf('Content-Type: text/plain; charset="UTF-8"');
+    const textPart=lines.splice(at);
+    lines.push(`Content-Type: multipart/mixed; boundary="${boundary}"`,'',`--${boundary}`,...textPart,`--${boundary}`,'Content-Type: application/octet-stream; name="original-message.eml"','Content-Disposition: attachment; filename="original-message.eml"','Content-Transfer-Encoding: base64','',wrap76(mail.originalMessage.toString('base64')),`--${boundary}--`,'');
+  }
   return Buffer.from(lines.join('\r\n'), 'utf8').toString('base64url');
 }
 

@@ -1,4 +1,5 @@
 'use client';
+import { controlWindows } from '@/lib/os/controlWindows';
 import './shell/MobileWorkspace.css';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -152,6 +153,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
             return Boolean(mod) && !(mod!.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') && !(mod!.permissions === 'manager' && !auth.isManagerOrAdmin);
         };
         return runVoiceCommand(text, ui, {
+            controlWindows: text => controlWindows(text, wmRef.current),
             scope: () => getOsVoiceContext().os ?? {},
             apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
             appTitle: (id) => (id && ModuleRegistry.get(id)?.title) || 'Office',

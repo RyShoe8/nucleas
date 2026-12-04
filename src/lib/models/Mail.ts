@@ -54,8 +54,12 @@ const messageSchema = new Schema(
     snippet: { type: String, maxlength: 400, default: '' },
     bodyText: { type: String, maxlength: 120_000, default: '' },
     bodyHtml: { type: String, maxlength: 400_000, default: '' },
+    bodyFormatVersion: Number,
     /** The Message-ID header, for threading replies. */
     messageIdHeader: { type: String, maxlength: 500 },
+    repliedAt: Date,
+    forwardedAt: Date,
+    inReplyToHeader: { type: String, maxlength: 500 },
     referencesHeader: { type: String, maxlength: 2000 },
     labels: { type: [String], default: [] },
     unread: { type: Boolean, default: false },

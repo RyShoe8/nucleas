@@ -32,8 +32,10 @@ export interface ParsedMessage {
   snippet: string;
   bodyText: string;
   bodyHtml: string;
+  bodyFormatVersion?: number;
   messageIdHeader?: string;
   referencesHeader?: string;
+  inReplyToHeader?: string;
   labels: string[];
   unread: boolean;
   starred: boolean;
@@ -94,16 +96,32 @@ export function parseAddressList(header: string | undefined): MailAddress[] {
   return out;
 }
 
-/** HTML from an email made safe to show: no scripts, styles, forms or remote images (tracking pixels); links open in a new tab. */
+/** HTML from an email made safe to show: no scripts, forms or remote images (tracking pixels); links open in a new tab. */
 export function sanitizeMailHtml(html: string): string {
   return sanitizeHtml(html, {
-    allowedTags: ['a', 'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'img', 'small', 'sub', 'sup'],
-    allowedAttributes: { a: ['href', 'name', 'target', 'rel'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], img: ['src', 'alt', 'width', 'height'] },
+    allowedTags: ['a', 'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'blockquote', 'pre', 'code', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'img', 'small', 'sub', 'sup', 'font', 'style'],
+    allowedAttributes: { '*': ['style','class','id','align','valign','bgcolor','width','height'], table: ['cellpadding','cellspacing','border','role'], font: ['color','face','size'], a: ['href', 'name', 'target', 'rel'], td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'], img: ['src', 'alt', 'width', 'height'] },
+    // Stylesheets are rendered only inside MessageBody's scriptless, network-blocked iframe.
+    allowVulnerableTags: true,
+    allowedStyles: { '*': {
+      color: [/^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\))$/i],
+      'background-color': [/^(?:#[0-9a-f]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\))$/i],
+      'font-family': [/^[\w\s,'"-]+$/], 'font-size': [/^[\d.]+(?:px|pt|em|rem|%)$/],
+      'font-weight': [/^(?:normal|bold|[1-9]00)$/], 'font-style': [/^(?:normal|italic|oblique)$/],
+      'text-align': [/^(?:left|right|center|justify)$/], 'text-decoration': [/^(?:none|underline|line-through)$/],
+      'line-height': [/^[\d.]+(?:px|pt|em|rem|%)?$/],
+      'vertical-align': [/^(?:top|middle|bottom|baseline)$/],
+      'border-collapse': [/^(?:collapse|separate)$/],
+      'border-spacing': [/^[\d.]+(?:px|pt)(?:\s+[\d.]+(?:px|pt))?$/],
+      ...Object.fromEntries(['width','height','max-width','min-width','padding','padding-top','padding-right','padding-bottom','padding-left','margin','margin-top','margin-right','margin-bottom','margin-left','border-radius'].map(key=>[key,[/^(?:auto|0|[\d.]+(?:px|pt|em|rem|%))(?:\s+(?:auto|0|[\d.]+(?:px|pt|em|rem|%))){0,3}$/]])),
+      ...Object.fromEntries(['border','border-top','border-bottom','border-left','border-right'].map(key=>[key,[/^(?:0|none|[\d.]+px\s+(?:solid|dashed|dotted)\s+(?:#[0-9a-f]{3,8}|[a-z]+))$/i]])),
+    } },
     allowedSchemes: ['http', 'https', 'mailto', 'tel'],
     // Images are only kept when they are embedded in the message (cid:), never fetched from the web.
     allowedSchemesByTag: { img: ['cid', 'data'] },
     allowProtocolRelative: false,
     transformTags: {
+      body: (tag, attribs) => ({ tagName: 'div', attribs }),
       a: (tag, attribs) => ({ tagName: 'a', attribs: { ...attribs, target: '_blank', rel: 'noopener noreferrer nofollow' } }),
     },
     exclusiveFilter: (frame) => frame.tag === 'img' && !frame.attribs.src,
@@ -167,7 +185,9 @@ export function parseGmailMessage(message: GmailMessage): ParsedMessage {
     snippet: (message.snippet ?? '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').slice(0, 400),
     bodyText,
     bodyHtml: bodyHtml.slice(0, 400_000),
+    bodyFormatVersion: 2,
     messageIdHeader: header(p, 'Message-ID') ?? header(p, 'Message-Id'),
+    inReplyToHeader: header(p, 'In-Reply-To')?.slice(0,500),
     referencesHeader: header(p, 'References')?.slice(0, 2000),
     labels,
     unread: labels.includes('UNREAD'),

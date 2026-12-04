@@ -94,3 +94,12 @@ describe('personal Gmail isolation', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+it('shows sent replies even when the inbox filter excludes outgoing mail, without confusing an original sent message for a reply',async()=>{
+ await MailMessage.updateOne({_id:messageId},{$set:{unread:false,forwardedAt:new Date()}});
+ await MailMessage.create({organizationId:org,accountId,gmailId:'reply1',threadId:'t1',internalDate:new Date(),sent:true,inInbox:false,inReplyToHeader:'<original@example.org>',referencesHeader:'<original@example.org>'});
+ expect((await listThreads(owner,{view:'inbox'}))?.[0]).toMatchObject({responseStatus:'both',unread:false});
+ expect(await listThreads(other,{view:'inbox'})).toEqual([]);
+ await MailMessage.updateOne({_id:messageId},{$set:{unread:true}});
+ expect((await listThreads(owner,{view:'inbox'}))?.[0]).toMatchObject({responseStatus:'both',unread:true});
+});

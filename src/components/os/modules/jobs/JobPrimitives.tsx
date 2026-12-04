@@ -42,7 +42,7 @@ interface JobDesign {
     fields: JobField[];
     sourcePolicy: string;
     delivery: { method: string; detail: string; setupSteps: string[] };
-    schedule: { kind: 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly'; time?: string; timezone?: string; weekday?: number; weekdays?: number[]; dayOfMonth?: number; everyDays?: number; anchorDate?: string; randomWindow?: { startHour: number; endHour: number } };
+    schedule: import('@/lib/jobs/schema').JobSchedule;
     recordsPerRun: number;
     safeguards: string[];
     recommendedCompletion: 'review' | 'automatic';
@@ -125,6 +125,7 @@ export interface JobView {
     updatedAt: string;
     lastRunAt: string | null;
     nextRunAt: string | null;
+    goalProgress?: { completed:number; pending:number; target:number; due:number; periodStart:string; periodEnd:string; canStart:boolean };
     error: string | null;
     runs: JobRunView[];
     canManage: boolean;
@@ -207,6 +208,7 @@ export function jobListProgress(job: JobView): JobListProgress {
 }
 
 export function scheduleLabel(s: JobDesign['schedule'] | undefined): string {
+    if (s?.kind === 'goal') return `Goal: ${s.goal?.quantity ?? 0} per ${s.goal?.period ?? 'week'} · ${s.workWindow?.weekdays.map(d=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', ')} ${s.workWindow?.start}–${s.workWindow?.end} (${s.timezone})`;
     if (!s || s.kind === 'once') return 'Once';
     if (s.kind === 'hourly') return 'Every hour';
     if (s.randomWindow) {

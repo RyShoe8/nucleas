@@ -71,3 +71,16 @@ The worker requires Playwright, tsx and **zod** (the submission schema uses the 
 The automated tests cover field mapping, cost policy, eligibility, permissions, concurrency, cross-job duplicates, uncertain outcomes, and dry-run/backlog exclusion. `publicSubmission.browser.test.ts` exercises a local fixture in real Chromium when Playwright and `TEST_CHROME_PATH` are available; it sends no requests to external submission sites.
 
 The full wizard fixture includes two delayed pickers, disappearing placeholders, reordered options, retained selections and a verified single final POST. Learning integration tests cover organization isolation, current-company source binding, stale/changed forms, verified versus uncertain outcomes, partial progress and concurrent updates. The learning store runs in the web application; the browser worker reports control verification without database access.
+
+
+## Retained human handoff and outcome goals
+
+The browser worker can retain the original page when a human step is required. The authorized company manager opens an interactive screenshot of that page, completes the step, and selects Continue automation. The worker retains cookies and entered fields; the web client never receives browser credentials, a CDP endpoint, or cookies. Human control pauses model actions. Sessions expire after 15 minutes and at most three human handoffs are allowed per attempt. Worker restart loses the retained browser. Expiry or an uncertain receipt never authorizes an automatic fresh submission.
+
+Resume requires the saved session revision and an unchanged digest of the approved entry. Models inspect fresh page evidence after the human step. A sent form, account access, receipt awaiting moderation, and a verified live link are distinct outcomes. Existing verified form knowledge remains advisory and must match current observations before use.
+
+Work settings → Timing & outcome goal supports a calendar-week or calendar-month quantity, allowed weekdays, local start/end times, and an IANA timezone. New research and automatic submissions start within those hours; in-flight work may finish afterward. Explicit human Run now/Continue actions remain intentional overrides. Goal work produces one record per run. An hourly eligibility check launches work only when progress is behind the working-time pace, pending work leaves capacity, and existing budgets and approval rules allow it.
+
+Link goals credit confirmed directory submissions, including human-marked submissions, and verified live links from other sources. Rechecking a link does not count it again. Duplicate directory URLs on the same hostname share a credit; non-directory URLs use their normalized page path. Pending candidates and reviews reserve capacity without being counted as successes. Unsuitable or failed research never counts toward a goal.
+
+Deploy the browser worker together with the web changes to enable retained handoff controls. The worker advertises retained_submission_handoff in its health response.

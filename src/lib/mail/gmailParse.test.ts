@@ -102,3 +102,27 @@ describe('authentication and bulk headers', () => {
     expect(parseGmailMessage({ id: 'c', threadId: 'd', payload: { mimeType: 'text/plain', headers: [], body: { data: Buffer.from('x').toString('base64url') } } }).bulk).toBe(false);
   });
 });
+
+
+it('preserves safe email presentation without restoring active or remote CSS', () => {
+  const html=sanitizeMailHtml('<body style="background-color:#123456;color:#ffffff"><table cellpadding="12" style="width:100%;border-collapse:collapse"><tr><td style="padding:16px;font-size:18px;font-weight:bold;color:#abcdef;background-color:#111111;position:fixed;background-image:url(https://tracker.example/pixel)">Branded message</td></tr></table></body>');
+  expect(html).toContain('background-color:#123456');
+  expect(html).toContain('padding:16px');
+  expect(html).toContain('color:#abcdef');
+  expect(html).toContain('cellpadding="12"');
+  expect(html).not.toContain('position:');
+  expect(html).not.toContain('tracker.example');
+  expect(sanitizeMailHtml('<p style="color:expression(alert(1));font-family:url(https://bad.example)">Safe</p>')).not.toContain('alert');
+});
+
+it('retains email stylesheet classes for the network-blocked message frame',()=>{
+  const html=sanitizeMailHtml('<style>.brand{color:#123456}@media(max-width:600px){.brand{font-size:14px}}</style><p class="brand">Brand</p><script>alert(1)</script>');
+  expect(html).toContain('<style>');expect(html).toContain('class="brand"');expect(html).not.toContain('<script');
+});
+
+it('forwards the complete original message as an attachment without changing normal replies',()=>{
+ const original=Buffer.from('Subject: Original\r\nContent-Type: text/plain\r\n\r\nOriginal content');
+ const raw=Buffer.from(buildRawMessage({from:{email:'me@example.com'},to:[{email:'team@example.com'}],subject:'Fwd: Original',text:'Please review.',originalMessage:original}),'base64url').toString();
+ expect(raw).toContain('multipart/mixed');expect(raw).toContain('filename="original-message.eml"');expect(raw).toContain('Content-Disposition: attachment');
+ expect(raw.replace(/\r\n/g,'')).toContain(original.toString('base64'));
+});

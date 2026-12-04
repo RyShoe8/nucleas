@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { accountColor, post, type Account } from './types';
+import { useEffect, useState } from 'react';
+import { accountColor, api, post, type Account } from './types';
 
 export interface ComposerInit {
     accountId: string;
@@ -10,6 +10,7 @@ export interface ComposerInit {
     subject: string;
     text: string;
     replyToMessageId?: string;
+    forwardOfMessageId?: string;
 }
 
 /** Compose a new message or reply. A reply is sent from the mailbox that received it, in the same conversation. */
@@ -32,6 +33,8 @@ export default function Composer({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const reply = Boolean(init.replyToMessageId);
+    const [people,setPeople]=useState<{userId:string;name:string;email:string}[]>([]);
+    useEffect(()=>{let active=true;void api<{people:typeof people}>('/api/os/mail/recipients').then(r=>{if(active&&r.ok)setPeople(r.data.people);});return()=>{active=false;};},[]);
     const patch = (p: Partial<ComposerInit>) => setState((s) => ({ ...s, ...p }));
     const from = accounts.find((a) => a.id === state.accountId);
 
@@ -49,7 +52,7 @@ export default function Composer({
         <div className="rounded-md border border-border bg-background p-2 space-y-1.5" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') void send(); }}>
             <div className="flex items-center gap-2 text-[12px] text-text-secondary">
                 <span className="w-10">From</span>
-                {reply ? (
+                {reply || init.forwardOfMessageId ? (
                     <span className="text-text-primary">{from?.label ? `${from.label} <${from.emailAddress}>` : from?.emailAddress}</span>
                 ) : (
                     <select value={state.accountId} onChange={(e) => patch({ accountId: e.target.value })} aria-label="From" className={`${field} flex-1`} style={{ borderLeft: from ? `3px solid ${accountColor(from, accounts)}` : undefined }}>
@@ -71,6 +74,8 @@ export default function Composer({
                     </button>
                 ) : null}
             </div>
+            {people.length>0&&<label className="flex items-center gap-2 text-sm">Add teammate<select aria-label="Add organization teammate" className="ui-control min-w-0 flex-1" value="" onChange={e=>{const person=people.find(p=>p.userId===e.target.value);if(person&&!state.to.toLowerCase().includes(person.email.toLowerCase()))patch({to:[state.to.trim(),person.email].filter(Boolean).join(', ')});}}><option value="">Select a name…</option>{people.map(p=><option key={p.userId} value={p.userId}>{p.name} · {p.email}</option>)}</select></label>}
+            {init.forwardOfMessageId&&<p className="text-xs text-text-secondary">Includes the complete original email and its attachments as an .eml file, plus your editable message above.</p>}
             {showCc ? (
                 <div className="flex items-center gap-2 text-[12px] text-text-secondary">
                     <span className="w-10">Cc</span>

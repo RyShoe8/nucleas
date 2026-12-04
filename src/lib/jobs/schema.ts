@@ -59,7 +59,9 @@ export const jobQuestionSchema = z.object({
 export type JobQuestion = z.infer<typeof jobQuestionSchema>;
 
 export const jobScheduleSchema = z.object({
-  kind: z.enum(['once', 'hourly', 'daily', 'weekly', 'monthly']).catch('once'),
+  kind: z.enum(['once', 'hourly', 'daily', 'weekly', 'monthly', 'goal']).catch('once'),
+  goal: z.object({ quantity: z.number().int().min(1).max(1000), period: z.enum(['week','month']) }).optional(),
+  workWindow: z.object({ weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7), start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), end: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }).refine(w => w.end > w.start, 'Work hours must end after they start.').optional(),
   /** Local time "HH:MM" for repeating jobs. */
   time: z.string().regex(/^\d{2}:\d{2}$/).optional(),
   /** IANA timezone used to turn the local schedule into an exact run time. */
@@ -70,7 +72,7 @@ export const jobScheduleSchema = z.object({
   everyDays: z.number().int().min(1).max(365).optional(),
   anchorDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   randomWindow: z.object({ startHour: z.number().int().min(0).max(23), endHour: z.number().int().min(1).max(24) }).refine(v => v.endHour > v.startHour, 'Window must end after it starts').optional(),
-});
+}).superRefine((s, ctx) => { if (s.kind === 'goal' && (!s.goal || !s.workWindow || !s.timezone)) ctx.addIssue({ code: 'custom', message: 'A goal needs a quantity, period, timezone and work window.' }); if(s.timezone) { try { new Intl.DateTimeFormat('en',{timeZone:s.timezone}); } catch { ctx.addIssue({ code:'custom',message:'Choose a valid timezone.' }); } } });
 export type JobSchedule = z.infer<typeof jobScheduleSchema>;
 
 /** What the designer must return. */
@@ -105,7 +107,7 @@ export const jobDesignSchema = z.object({
   findings: z.array(z.string().max(500)).max(12).default([]),
   /** Questions only the person can answer. Empty when the design is complete. */
   questions: z.array(jobQuestionSchema).max(6).default([]),
-});
+}).transform(design => design.schedule.kind === 'goal' ? {...design,recordsPerRun:1} : design);
 export type JobDesign = z.infer<typeof jobDesignSchema>;
 
 /** What a run must return. */

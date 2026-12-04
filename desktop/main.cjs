@@ -1,3 +1,4 @@
+const { listWindows, controlWindow } = require('./window-controls.cjs');
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, dialog, session } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
@@ -8,7 +9,7 @@ const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
 const { startupUpdate } = require('./startup-update.cjs');
-const { createQuestionQueue } = require('./taskbar-state.cjs');
+const { createQuestionQueue, restoreWindow } = require('./taskbar-state.cjs');
 const {repairShortcutIcons}=require('./shortcut-icons.cjs');
 const appIcon=path.join(__dirname,'renderer/icon.png');
 const shortcutIcon=app.isPackaged?path.join(process.resourcesPath,'assets/nucleas-v2.ico'):path.join(__dirname,'renderer/icon.ico');
@@ -122,7 +123,11 @@ function configureTaskbar() {
   if (starting || quitting || testRun || !taskbarSupported || saved.floatingBarEnabled === false) return;
   taskbar = createFloatingBar({
     preferences: saved.floatingBar ??= {}, save: persist,
-    openComms: () => openModule({ moduleId: 'comms' }),
+    openComms: () => {
+      const existing = [...windows.keys()].find(key => key.startsWith('comms:'));
+      if (existing && restoreWindow(windows, existing)) return;
+      return openModule({ moduleId: 'comms' });
+    },
     openNotification: id => attention?.open(id),
     toggleWake: () => wakeWord?.toggle(), wakeState: () => wakeWord?.snapshot() ?? { enabled: false, armed: false },
     windows, openOffice: showLauncher, openAsk: () => openModule({ moduleId: 'assistant' }), submit: submitTaskbarQuestion,
@@ -368,6 +373,8 @@ else {
       if (!moduleSender(event) || !change || typeof change.jobId !== 'string' || !/^[a-f\d]{24}$/i.test(change.jobId) || typeof change.dismissed !== 'boolean') throw Error('Not allowed');
       attention?.changed(change);
     });
+    ipcMain.handle('windows:list', event => { if (!moduleSender(event)) throw Error('Not allowed'); return listWindows(windows); });
+    ipcMain.handle('windows:control', (event, id, action) => { if (!moduleSender(event)) throw Error('Not allowed'); return controlWindow(windows, id, action); });
     ipcMain.handle('module:open', (event, value) => { if (!moduleSender(event)) throw new Error('Not allowed'); return openModule(value); });
     ipcMain.handle('ask:pending', event => { if (!askSender(event)) throw new Error('Not allowed'); return questions.peek(); });
     ipcMain.handle('ask:accept', (event, id) => { if (!askSender(event)) throw new Error('Not allowed'); return questions.accept(id); });

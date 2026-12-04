@@ -50,6 +50,21 @@ function zonedToUtc(year: number, month: number, day: number, hour: number, minu
 
 /** Next occurrence strictly after `after`. Repeating job schedules are evaluated in their saved timezone. */
 export function nextScheduledAt(schedule: JobSchedule, after: Date, random: () => number = Math.random): Date | null {
+  if (schedule.kind === 'goal') {
+    if (!schedule.workWindow) return null;
+    const earliest = new Date(after.getTime()+3_600_000);
+    const tz=validTimezone(schedule.timezone), local=zonedParts(earliest,tz);
+    const [sh,sm]=schedule.workWindow.start.split(':').map(Number), [eh,em]=schedule.workWindow.end.split(':').map(Number);
+    for(let offset=0;offset<8;offset++) {
+      const day=new Date(Date.UTC(local.year,local.month-1,local.day+offset,12));
+      if(!schedule.workWindow.weekdays.includes(day.getUTCDay()))continue;
+      const start=zonedToUtc(day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),sh,sm,tz);
+      const end=zonedToUtc(day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),eh,em,tz);
+      const candidate=new Date(Math.max(start.getTime(),earliest.getTime()));
+      if(candidate<end)return candidate;
+    }
+    return null;
+  }
   if (schedule.kind === 'once') return null;
   if (schedule.kind === 'hourly') return new Date(after.getTime() + 3_600_000);
   const timezone = validTimezone(schedule.timezone);
@@ -78,4 +93,28 @@ export function nextScheduledAt(schedule: JobSchedule, after: Date, random: () =
     if (candidate.getTime() > after.getTime()) return candidate;
   }
   return null;
+}
+
+export function insideWorkWindow(schedule: JobSchedule, at: Date): boolean {
+  if (!schedule.workWindow) return schedule.kind !== 'goal';
+  const p = zonedParts(at, validTimezone(schedule.timezone));
+  const time = `${String(p.hour).padStart(2,'0')}:${String(p.minute).padStart(2,'0')}`;
+  return schedule.workWindow.weekdays.includes(p.weekday) && time >= schedule.workWindow.start && time < schedule.workWindow.end;
+}
+
+/** Calendar periods in the job timezone; weeks start Monday. No rolling-period double counts. */
+export function goalPeriod(schedule: JobSchedule, at: Date) {
+  const tz = validTimezone(schedule.timezone), p = zonedParts(at, tz);
+  const startDay = new Date(Date.UTC(p.year, p.month-1, schedule.goal?.period === 'month' ? 1 : p.day - (p.weekday+6)%7, 12));
+  const endDay = new Date(startDay);
+  if (schedule.goal?.period === 'month') endDay.setUTCMonth(endDay.getUTCMonth()+1); else endDay.setUTCDate(endDay.getUTCDate()+7);
+  const convert = (d: Date, h=0, m=0) => zonedToUtc(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),h,m,tz);
+  let total = 0, elapsed = 0;
+  if (schedule.workWindow) for(let d = new Date(startDay); d < endDay; d.setUTCDate(d.getUTCDate()+1)) {
+    if (!schedule.workWindow.weekdays.includes(d.getUTCDay())) continue;
+    const [sh,sm] = schedule.workWindow.start.split(':').map(Number), [eh,em] = schedule.workWindow.end.split(':').map(Number);
+    const start = convert(d,sh,sm).getTime(), end = convert(d,eh,em).getTime();
+    total += end-start; elapsed += Math.max(0,Math.min(end-start,at.getTime()-start));
+  }
+  return { start: convert(startDay), end: convert(endDay), due: Math.min(schedule.goal?.quantity ?? 0, Math.floor((schedule.goal?.quantity ?? 0)*elapsed/Math.max(total,1))+1) };
 }

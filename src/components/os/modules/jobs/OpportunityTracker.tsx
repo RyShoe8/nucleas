@@ -8,6 +8,7 @@ import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import SubmissionContactEditor from './SubmissionContactEditor';
 import RemoveWorkResult from './RemoveWorkResult';
+import SubmissionBrowser from './SubmissionBrowser';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
@@ -23,10 +24,11 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const [editingContact, setEditingContact] = useState(false);
     const inflight = ['queued', 'submitting'].includes(o.submission?.state ?? '');
     const uncertain = o.submission?.state === 'uncertain';
+    const retained = !!o.submission?.receipt?.handoff && new Date(o.submission.receipt.handoff.expiresAt).getTime() > Date.now();
     const pendingStep = uncertain && o.submission?.receipt?.stop?.pendingStep;
     const canAct = job.canManage && ACTIONABLE.includes(o.status) && !inflight;
-    const canSend = canAct && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
-    const canAllowRetry = canAct && uncertain && o.values.listing_cost !== 'paid';
+    const canSend = canAct && !retained && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
+    const canAllowRetry = canAct && !retained && uncertain && o.values.listing_cost !== 'paid';
     const historical = inflight || uncertain || ['submitted', 'live'].includes(o.status);
     const submissionEmail = historical ? o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email : job.submissionContact?.email;
     const packet = linkSubmissionPacket(job.companyName, o, submissionEmail);
@@ -66,6 +68,8 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         </div>
         {editingContact && <SubmissionContactEditor job={job} onChange={onChange} onSaved={() => setEditingContact(false)} />}
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
+        {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
         {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
             : uncertain ? <p role="status" className="text-sm text-amber-300">{pendingStep ? 'The site opened another form; completion was not confirmed. Earlier steps may have saved details.' : 'Completion was not confirmed. The site may have saved details from this attempt.'} {canAllowRetry ? 'Check the destination for an existing or pending listing before allowing another attempt. This restores Submit and keeps the previous receipt; nothing is sent until you choose Submit.' : 'Check the existing entry before starting again; automatic retries are blocked.'}</p>
             : o.status === 'submitted' || o.status === 'live' ? <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified.' : 'Submission recorded. No further submission is needed.'}</p>

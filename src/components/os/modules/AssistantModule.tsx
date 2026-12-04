@@ -1,4 +1,5 @@
 'use client';
+import { controlWindows } from '@/lib/os/controlWindows';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 import type { AssistantFocus } from '@/lib/os/assistantFocus';
 
@@ -223,6 +224,11 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         try {
             if (taskbarQuestionId && !(await window.nucleasDesktop?.acceptTaskbarAsk?.(taskbarQuestionId))) {
                 throw new Error('Question already accepted');
+            }
+            const windowReply = !attachments.length ? await controlWindows(trimmed, wm) : null;
+            if (windowReply) {
+                setTurns(t => [...(t ?? []).filter(x => x.id !== 'pending'), {id:`window-${Date.now()}`,role:'assistant',text:windowReply,createdAt:new Date().toISOString()}]);
+                return true;
             }
             const res = await fetch('/api/os/assistant', {
                 method: 'POST',

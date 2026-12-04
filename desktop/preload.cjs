@@ -11,6 +11,8 @@ if (local || location.origin === 'https://nucleas.app') {
     pendingVoice: () => ipcRenderer.invoke('voice:pending'),
     captureState: active => ipcRenderer.invoke('capture:state', Boolean(active)),
     showLauncher: () => ipcRenderer.invoke('launcher:show'),
+    listWindows: () => ipcRenderer.invoke('windows:list'),
+    controlWindow: (id, action) => ipcRenderer.invoke('windows:control', id, action),
     openModule: (moduleId, payload) => ipcRenderer.invoke('module:open', { moduleId, payload }),
     // An app window can be told to start listening; it cannot start voice in another window itself.
     onVoiceStart: callback => { const listener = () => callback(); ipcRenderer.on('voice:start', listener); return () => ipcRenderer.removeListener('voice:start', listener); },

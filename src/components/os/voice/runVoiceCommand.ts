@@ -20,6 +20,7 @@ export interface VoiceCommandOutcome {
 }
 
 export interface VoiceCommandDeps {
+    controlWindows?: (text:string) => Promise<string|null>;
     scope: () => OsVoiceScope;
     apps: () => VoiceApp[];
     appTitle: (moduleId: string | undefined) => string;
@@ -59,6 +60,8 @@ export function stepIsRisky(reply: VoiceCommandReply, screen: VoiceScreen): bool
  * screen, asks the server for the next step, runs it, and repeats (up to MAX_VOICE_STEPS) until done.
  */
 export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: VoiceCommandDeps): Promise<VoiceCommandOutcome> {
+    const controlled = await deps.controlWindows?.(text);
+    if (controlled) return {success:true,message:controlled};
     const scope = deps.scope();
     const quick = parseOsVoiceIntent(text, { os: scope, projectId: null, projectName: null, phase: null, view: { lens: 'os', pathname: '/os' }, referenceDate: localToday() });
     if (quick.type === 'OS_NAVIGATE') {

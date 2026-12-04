@@ -37,6 +37,7 @@ export interface ThreadSummary {
     starred: boolean;
     count: number;
     hasAttachments: boolean;
+    responseStatus?: 'replied'|'forwarded'|'both'|null;
     aiSummary: string | null;
     triage: Triage | null;
 }
