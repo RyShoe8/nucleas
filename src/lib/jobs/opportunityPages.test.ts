@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/publishing/fetchPublic', () => ({ fetchPublic: vi.fn() }));
 
-import { evidenceProblems, judgePrompt, placementSupportingUrls, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
+import { evidenceProblems, judgePrompt, placementSupportingUrls, quotedPassages, submissionLinks, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
 
 const URL1 = 'https://directory.example/submit/';
 const PAGE: PageReading = { url: URL1, finalUrl: URL1, title: 'Submit your site', description: 'Add your resource to our free directory.', text: 'Submit your site for free. Our directory lists helpful tools for budget gamers and accepts suggestions through the form below.' };
@@ -107,5 +107,45 @@ describe('verifying a recommended opportunity', () => {
     expect(opened).toContain(policy);
     expect(opened).not.toContain('https://unrelated.example/claims');
     expect(supporting[0].text).toContain('Games category');
+  });
+});
+
+describe('finding and reading the real submission page', () => {
+  it('finds same-site "add your listing" links and ignores other links', () => {
+    const html = '<a href="/add-listing">Add Your Listing</a><a href="/blog">Blog</a><a href="https://other.example/submit">Submit</a><a href="/tools/submit-tool"><span>New</span></a>';
+    expect(submissionLinks(html, 'https://dir.example/')).toEqual(['https://dir.example/add-listing', 'https://dir.example/tools/submit-tool']);
+  });
+
+  it('accepts a quote that only appears once the page has run its JavaScript', async () => {
+    const thin: PageReading = { ...PAGE, text: 'Loading…' };
+    const render: ReadPage = async () => ({ ok: true, page: { ...PAGE, rendered: true } });
+    const out = await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, { read: reads({ [URL1]: { ok: true, page: thin } }), render });
+    expect(out.hard).toEqual([]);
+    const without = await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, { read: reads({ [URL1]: { ok: true, page: thin } }), render: null });
+    expect(without.hard[0]).toMatch(/None of the passages/);
+  });
+
+  it('shows the judge the page that the submission link leads to', async () => {
+    const home = 'https://dir.example/';
+    const form = 'https://dir.example/add-listing';
+    const seen: string[] = [];
+    const judge: Judge = async (input) => { seen.push(...(input.supporting ?? []).map(page => page.finalUrl)); return { verdict: 'pass', reason: 'Free form.' }; };
+    await verifyOpportunity({ url: home, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, {
+      read: reads({ [home]: { ok: true, page: { ...PAGE, url: home, finalUrl: home, submitLinks: [form] } }, [form]: { ok: true, page: { ...PAGE, url: form, finalUrl: form } } }), render: null, judge,
+    });
+    expect(seen).toEqual([form]);
+  });
+});
+
+describe('sites that block automated readers', () => {
+  it('recognizes whole-page bot checks but not a form that merely has a CAPTCHA field', async () => {
+    const { looksLikeChallenge } = await import('./opportunityPages');
+    expect(looksLikeChallenge('Just a moment...', 'Checking your browser before accessing sourceforge.net.')).toBe(true);
+    expect(looksLikeChallenge('Submit your tool', 'Name Website Description Please complete the reCAPTCHA below before you submit.')).toBe(false);
+  });
+
+  it('flags a 403 page as one a person must submit', async () => {
+    const out = await verifyOpportunity({ url: URL1, evidence: GOOD_EVIDENCE, claimedType: 'directory', company }, { read: reads({ [URL1]: { ok: false, status: 403, reason: 'The page is showing a CAPTCHA or security challenge.' } }), render: null });
+    expect(out.blocked).toMatch(/CAPTCHA/);
   });
 });

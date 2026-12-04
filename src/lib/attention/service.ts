@@ -115,5 +115,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   }
   const snoozes = await AttentionSnooze.find({ organizationId: viewer.organizationId, userId: viewer.userId, until: { $gt: new Date() } }).select('itemId').lean();
   const hidden = new Set(snoozes.map(s => s.itemId));
-  return items.filter(i => !hidden.has(i.id) && !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  return items.filter(i => {
+    if (hidden.has(i.id)) return false;
+    const state = attention.get(i.payload.jobId);
+    return !state?.attentionDismissed && !(state?.attentionDismissedAt && i.since < state.attentionDismissedAt);
+  }).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

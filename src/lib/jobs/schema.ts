@@ -177,7 +177,8 @@ export function checkRecords(fields: JobField[], output: JobRunOutput): RecordIs
   output.records.forEach((r, i) => {
     for (const f of fields) {
       const value = r.values[f.key];
-      const present = value !== null && value !== undefined && value !== '';
+      // An empty list means nothing was found, the same as leaving the field out.
+      const present = value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0);
       if (f.required && !present) issues.push({ record: i, field: f.key, problem: `${f.label} is missing.` });
       else if (present && !validValue(f.type, value)) issues.push({ record: i, field: f.key, problem: `${f.label} is not a valid ${f.type.replace('_', ' ')}.` });
     }

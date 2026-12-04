@@ -7,10 +7,13 @@ import { JobAttentionDismissal } from '@/lib/models/JobAttentionDismissal';
 export async function jobAttentionStates(viewer: CompanyViewer, jobs: { id: string; latestRunId?: string }[]) {
   const saved = jobs.length ? await JobAttentionDismissal.find({ organizationId: viewer.organizationId,
     userId: viewer.userId, jobId: { $in: jobs.map(j => new Types.ObjectId(j.id)) } }).lean() : [];
-  const byId = new Map(saved.map(d => [String(d.jobId), d.runToken]));
+  const byId = new Map(saved.map(d => [String(d.jobId), d]));
   return new Map(jobs.map(j => {
     const attentionRunToken = j.latestRunId ?? 'not-run';
-    return [j.id, { attentionRunToken, attentionDismissed: byId.get(j.id) === attentionRunToken }];
+    const dismissal = byId.get(j.id);
+    // After a new run, items that have not changed since the dismissal stay hidden; only newer ones come back.
+    const at = dismissal?.updatedAt ?? dismissal?.createdAt;
+    return [j.id, { attentionRunToken, attentionDismissed: dismissal?.runToken === attentionRunToken, ...(at ? { attentionDismissedAt: new Date(at).toISOString() } : {}) }];
   }));
 }
 

@@ -83,6 +83,8 @@ export interface JobRunView {
 export interface JobView {
   attentionDismissed?: boolean;
   attentionRunToken?: string;
+  /** When this person last dismissed the job; items unchanged since then stay hidden even after a new run. */
+  attentionDismissedAt?: string;
   responsibilityId?: string;
   assignedMemberId?: string;
   ownerName?: string;

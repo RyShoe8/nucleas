@@ -134,6 +134,9 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const uncertain = dispatched && !refused;
         receipt = { status: uncertain ? 'uncertain' : 'manual', url: row.opportunityUrl, message: uncertain ? 'The worker response was interrupted. Check the destination before resubmitting; no automatic retry will occur.' : refused && error.status === 404 ? 'Automatic submission needs a worker update. Nothing was sent. Use the prepared fields below to submit manually.' : error instanceof Error ? error.message.slice(0, 1000) : 'This opportunity needs manual submission.' };
     }
+    // A site that answered with a CAPTCHA or 403 will do it again: its other open listings for this company are labeled up front.
+    const blockedBy = receipt.status === 'manual' ? [receipt.message, ...(receipt.stop?.reasons ?? [])].find(reason => /captcha|security challenge|HTTP 403|returned 403/i.test(reason ?? '')) : undefined;
+    if (blockedBy) await markSiteManual(row.organizationId, row.companyId, row.opportunityUrl, blockedBy);
     const savedContact = submissionContactSchema.safeParse(row.submission?.contact);
     if (savedContact.success) receipt.submissionContact = savedContact.data;
     const submitted = receipt.status === 'submitted';
@@ -167,4 +170,13 @@ export async function processLinkSubmissions(limit = 2): Promise<number> {
     const failed = outcomes.find(outcome => outcome.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
     return pending.length;
+}
+
+/** Labels every open listing on this site for this company as needing a human step (CAPTCHA or access check). */
+async function markSiteManual(organizationId: Types.ObjectId, companyId: Types.ObjectId, url: string, reason: string): Promise<void> {
+    let host: string;
+    try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return; }
+    const sameSite = new RegExp(`^https?://(?:www\\.)?${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[:/]|$)`, 'i');
+    await LinkOpportunity.updateMany({ organizationId, companyId, opportunityUrl: sameSite, status: { $nin: ['submitted', 'live', 'rejected', 'nonexistent'] } },
+        { $set: { 'values.submission_mode': 'manual', 'values.submission_mode_reason': `Needs a human step: ${reason.slice(0, 300)}` } });
 }

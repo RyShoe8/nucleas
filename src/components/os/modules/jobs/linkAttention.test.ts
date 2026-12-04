@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { linkNeedsAction, opportunityEvidence, opportunityInView } from './linkAttention';
-import { queueFor } from './workQueue';
+import { attentionQueue, queueFor } from './workQueue';
 import type { JobView } from './JobPrimitives';
 import type { JobRunView, LinkOpportunityView } from './JobPrimitives';
 
@@ -38,4 +38,12 @@ it('offers one link action instead of a duplicate run approval, and clears defer
     expect(queueFor(job)).toEqual([]);
     job.opportunities = [];
     expect(queueFor(job)[0].target).toEqual({ kind: 'run', id: 'run' });
+});
+
+it('keeps dismissed link items hidden after a new run, showing only what changed since', () => {
+    const opportunity = (id: string, updatedAt: string) => ({ id, runId: 'r', status: 'recommended', values: {}, updatedAt }) as unknown as LinkOpportunityView;
+    const job = { id: 'j', status: 'active', runs: [], design: { skill: 'link_building' }, opportunities: [opportunity('old', '2026-12-01T10:00:00.000Z'), opportunity('new', '2026-12-02T10:00:00.000Z')] } as unknown as JobView;
+    expect(attentionQueue({ ...job, attentionDismissed: true })).toEqual([]);
+    expect(attentionQueue({ ...job, attentionDismissedAt: '2026-12-01T12:00:00.000Z' }).map(item => item.key)).toEqual(['j:link:new']);
+    expect(attentionQueue(job)).toHaveLength(queueFor(job).length);
 });
