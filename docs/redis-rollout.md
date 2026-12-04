@@ -12,6 +12,8 @@ MongoDB remains authoritative for work, approvals, evidence, budgets, notificati
 
 ## Research worker pilot
 
+The VPS container option is `deploy/vps/research-worker.compose.yml`; it bundles Node 22 without replacing the host runtime, has no inbound port, runs as an unprivileged user, and limits memory/CPU/logs. Build with `docker compose -f deploy/vps/research-worker.compose.yml build`, then start with `up -d` only after securely provisioning `/etc/nucleas/research-worker.env`. Use the existing production application's MongoDB URI and secret-encryption key (not a new key), Redis URL, and the research engine's existing provider/search/browser/callback configuration. Never commit the environment file or pull it to a developer workstation.
+
 1. Provision a persistent Node 22+ service from this checkout. Run `npm ci`, then `npm run research-worker:start`.
 2. Supply the existing application worker environment securely, including MongoDB and application secret-broker configuration, plus `NUCLEAS_REDIS_URL`. This worker runs the application research engine; the browser-only worker environment is insufficient. Set `NODE_ENV=production` so it uses the same namespace as Vercel production. Do not share production Redis dispatch with previews.
 3. Confirm Redis uses `maxmemory-policy=noeviction`; startup checks this and refuses readiness otherwise. The provider must permit reading this configuration.
