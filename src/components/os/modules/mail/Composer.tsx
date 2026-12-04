@@ -92,7 +92,7 @@ export default function Composer({
             <textarea value={state.text} onChange={(e) => patch({ text: e.target.value })} aria-label="Message" rows={reply ? 6 : 10} placeholder="Write your message…" className="w-full px-2 py-1.5 rounded border border-border bg-background-elevated text-[13px]" />
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex items-center gap-2">
-                <button type="button" disabled={busy || !state.to.trim() || !state.text.trim()} onClick={() => void send()} className="h-7 px-3 rounded bg-primary text-white text-[13px] disabled:opacity-50">
+                <button type="button" disabled={busy || !state.to.trim() || !state.text.trim()} onClick={() => void send()} className="h-7 px-3 rounded bg-primary text-[var(--nucleas-ink)] text-[13px] disabled:opacity-50">
                     {busy ? 'Sending…' : 'Send'}
                 </button>
                 <button type="button" onClick={onCancel} className="h-7 px-3 rounded border border-border text-[13px]">

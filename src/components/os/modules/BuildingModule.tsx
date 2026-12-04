@@ -69,12 +69,12 @@ export default function BuildingModule() {
     if (!builds) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
 
     return (
-        <div className="h-full flex flex-col text-text-primary">
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+        <div className="building-workspace h-full flex flex-col text-text-primary">
+            <header className="building-toolbar flex flex-wrap items-center gap-3 px-5 py-4 border-b border-border"><div className="mr-auto"><h2 className="text-xl font-semibold">Building</h2><p className="text-xs text-text-secondary mt-1">Approve plans. Review changes. Open a pull request.</p></div>
                 <select
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
-                    className="h-7 px-1 rounded border border-border bg-background-elevated text-xs"
+                    className="ui-control text-sm"
                     aria-label="Company"
                 >
                     <option value="all">All companies</option>
@@ -90,12 +90,12 @@ export default function BuildingModule() {
                 </label>
                 <span className="flex-1" />
                 {running ? <span className="text-[11px] text-sky-400">Building…</span> : null}
-                <button type="button" onClick={load} className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card">
+                <button type="button" onClick={load} className="ui-button">
                     Refresh
                 </button>
-            </div>
+            </header>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
                 {visible.length === 0 ? (
                     <p className="text-sm text-text-secondary">
                         Nothing in the queue. Ask Nucleas for a change to a company&apos;s site or app; approved plans build here.
@@ -123,7 +123,7 @@ export default function BuildingModule() {
                                             <button
                                                 type="button"
                                                 onClick={() => setOpen(b.id)}
-                                                className="w-full rounded-md border border-border px-3 py-2 flex items-center gap-2 text-left hover:bg-background-card"
+                                                className="build-queue-row w-full rounded-xl border border-border px-4 py-4 flex items-center gap-3 text-left hover:bg-background-card"
                                             >
                                                 <span className="min-w-0 flex-1">
                                                     <span className="block text-sm truncate">{b.title}</span>

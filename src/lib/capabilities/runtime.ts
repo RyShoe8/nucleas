@@ -142,10 +142,10 @@ async function resolveAccess(
       .select('status planLimited revision connectorConfig sites').lean<Connection>()
     : (
     (await IntegrationConnection.findOne({ organizationId: viewer.organizationId, companyId, provider: def.provider, status: { $ne: 'disabled' } })
-      .select('status planLimited sites')
+      .select('status planLimited revision sites')
       .lean<Connection>()) ??
     (await IntegrationConnection.findOne({ organizationId: viewer.organizationId, companyId: null, provider: def.provider, status: { $ne: 'disabled' } })
-      .select('status planLimited')
+      .select('status planLimited revision')
       .lean<Connection>()));
 
   if (explicitConnectionId && connection && (connection.status === 'disabled' || (connection.connectorConfig as { enabled?: boolean; disabled?: boolean } | undefined)?.enabled === false || (connection.connectorConfig as { disabled?: boolean } | undefined)?.disabled === true)) return { status: 'needs_setup', error: 'This connector configuration is disabled.' };
@@ -154,6 +154,7 @@ async function resolveAccess(
   if (connection.planLimited) return { status: 'plan_limited', error: `The current ${providerName} plan does not include this.` };
 
   let resource: ProviderAccess['resource'];
+  let resources: ProviderAccess['resources'];
   if (def.requiresResource) {
     const kinds = Array.isArray(def.requiresResource) ? def.requiresResource : [def.requiresResource];
     const found = await ExternalResource.find({
@@ -167,12 +168,13 @@ async function resolveAccess(
     const pinned = found.sort((a, b) => kinds.indexOf(a.resourceType) - kinds.indexOf(b.resourceType))[0];
     // Never fall back to "first"/"all" resources the credential can see.
     if (!pinned) return { status: 'needs_setup', error: `No ${providerName} ${kinds[0]} is chosen for ${profile.name}.` };
+    if (def.provider === 'ga4') resources = found;
     resource = { externalId: pinned.externalId, label: pinned.label, resourceType: pinned.resourceType };
   }
 
   const credential = await readConnectionCredential(viewer.organizationId, connection._id);
   if (!credential) return { status: 'needs_reauth', error: `Reconnect ${providerName}.` };
-  return { access: { provider: def.provider, connectionId: connection._id, credential, resource, sites: connection.sites ?? [], ...(explicitConnectionId ? { configuration: connection.connectorConfig } : {}) }, revision: connection.revision ?? 0 };
+  return { access: { provider: def.provider, connectionId: connection._id, credential, resource, resources, sites: connection.sites ?? [], ...(explicitConnectionId ? { configuration: connection.connectorConfig } : {}) }, revision: connection.revision ?? 0 };
 }
 
 async function execute(
@@ -216,6 +218,10 @@ async function execute(
 
   try {
     const result = await def.run(ctx, input);
+    if (def.provider === 'ga4' && binding) {
+      const current = await IntegrationConnection.findById(binding.connectionId).select('revision').lean<{ revision?: number }>();
+      if (!current || (current.revision ?? 0) !== binding.connectionRevision) return (await complete(invocationId, 'cancelled', { error: 'Analytics properties changed during the report. Sync again to read the new selection.' }))!;
+    }
     let verified: boolean | undefined;
     if (def.kind === 'write' && def.verify) verified = await def.verify(ctx, input, result);
 
@@ -291,11 +297,11 @@ export async function invokeCapability(
   const input = parsed.data;
   if (options.connectionId !== undefined && !Types.ObjectId.isValid(options.connectionId)) return { ok: false, status: 400, error: 'Invalid connection ID.' };
   if (options.idempotencyKey !== undefined && (def.kind !== 'write' || typeof options.idempotencyKey !== 'string' || !options.idempotencyKey.trim() || options.idempotencyKey.length > 200)) return { ok: false, status: 400, error: 'A nonempty idempotency key (at most 200 characters) is supported only for writes.' };
-  const optIn = options.connectionId !== undefined || options.idempotencyKey !== undefined;
+  const optIn = options.connectionId !== undefined || options.idempotencyKey !== undefined || def.provider === 'ga4';
   // Keyed calls without an explicit destination pin the legacy selection once.
   let selected = optIn ? await resolveAccess(viewer, profile, def, options.connectionId) : undefined;
   if (selected && 'access' in selected && !options.connectionId) selected = await resolveAccess(viewer, profile, def, String(selected.access.connectionId));
-  if (selected && !('access' in selected)) return { ok: false, status: 409, error: selected.error };
+  if (selected && !('access' in selected) && (options.connectionId !== undefined || options.idempotencyKey !== undefined)) return { ok: false, status: 409, error: selected.error };
   const binding = selected && 'access' in selected ? { connectionId: selected.access.connectionId, connectionRevision: selected.revision } : undefined;
   const payloadDigest = inputDigest(def.id, def.version, input);
   const digest = binding ? inputDigest(def.id, def.version, { input, provider: def.provider, ...binding, connectionId: String(binding.connectionId) }) : payloadDigest;

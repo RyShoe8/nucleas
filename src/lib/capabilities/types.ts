@@ -51,6 +51,7 @@ export interface ProviderAccess {
   /** The company's pinned resource (GA4 property, GSC site, ...), when the capability needs one. */
   resource?: { externalId: string; label?: string; resourceType?: string };
   /** The company websites this connection is assigned to (Setup), canonical hosts; empty when none are chosen. */
+  resources?: { externalId: string; label?: string; resourceType?: string }[];
   sites?: string[];
 }
 

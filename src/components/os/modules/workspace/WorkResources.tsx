@@ -24,12 +24,12 @@ export default function WorkResources({ companyId, ids, onChange, onBusy }: { co
             setAssets(a => [...a, { id: b._id, name: b.name, type: b.type }]); onChange([...ids, b._id]);
         } catch (e) { setError((e as Error).message); } finally { setBusy(false); onBusy(false); }
     };
-    return <fieldset className="space-y-2 rounded-xl border border-border p-3"><legend className="text-sm">Reference files</legend>
+    return <fieldset className="work-resources space-y-3 rounded-xl border border-border p-4"><legend className="text-sm">Reference files</legend>
         <p className="text-xs text-text-secondary">Saved in the company Library and retained with this work. Up to six files; PNG, JPEG, WebP, GIF, PDF or text, 3 MB each.</p>
         <input ref={input} type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain" onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
         <div className="flex flex-wrap gap-2"><button type="button" className="ui-button" disabled={!companyId || busy || ids.length >= 6} onClick={() => input.current?.click()}>{busy ? 'Uploading…' : 'Upload reference'}</button>
         <select aria-label="Attach a saved company file" className="ui-control min-w-0 flex-1" value="" disabled={!companyId || busy || ids.length >= 6} onChange={e => onChange([...ids, e.target.value])}><option value="">Choose a saved file…</option>{assets.filter(a => !ids.includes(a.id)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
-        {ids.map(id => <div key={id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{assets.find(a => a.id === id)?.name ?? 'Attached file'}</span><button type="button" disabled={busy} className="ui-button" onClick={() => onChange(ids.filter(i => i !== id))}>Remove</button></div>)}
+        {ids.map(id => <div key={id} className="resource-attachment flex items-center justify-between gap-2 text-sm"><span className="min-w-0 break-words">{assets.find(a => a.id === id)?.name ?? 'Attached file'}</span><button type="button" disabled={busy} className="ui-button" onClick={() => onChange(ids.filter(i => i !== id))}>Remove</button></div>)}
         {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
     </fieldset>;
 }

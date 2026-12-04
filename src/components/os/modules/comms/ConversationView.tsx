@@ -199,7 +199,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                         />
                         <div className="flex items-center justify-between">
                             <span className={`text-xs ${length > detail.replyLimit ? 'text-red-400' : 'text-text-secondary'}`}>{length}/{detail.replyLimit}{item.kind === 'dm' ? '' : ' · posts publicly as the company'}</span>
-                            <button type="button" disabled={sending || !text.trim() || length > detail.replyLimit} onClick={() => void send(false)} className="h-9 px-4 rounded-md bg-primary text-white text-sm font-medium disabled:opacity-50">
+                            <button type="button" disabled={sending || !text.trim() || length > detail.replyLimit} onClick={() => void send(false)} className="h-9 px-4 rounded-md bg-primary text-[var(--nucleas-ink)] text-sm font-medium disabled:opacity-50">
                                 {sending ? 'Sending…' : 'Send'}
                             </button>
                         </div>

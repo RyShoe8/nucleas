@@ -36,7 +36,7 @@ export function ChannelPicker({ channels, onChange, disabled = false }: { channe
                                         disabled={disabled || (mode === 'auto' && !c.canAuto)}
                                         title={mode === 'auto' && !c.canAuto ? c.note ?? undefined : undefined}
                                         onClick={() => set(c.platform, { mode })}
-                                        className={`px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40 ${c.mode === mode ? 'bg-primary text-white' : 'hover:bg-background-card'}`}
+                                        className={`px-2.5 py-1 disabled:cursor-not-allowed disabled:opacity-40 ${c.mode === mode ? 'bg-primary text-[var(--nucleas-ink)]' : 'hover:bg-background-card'}`}
                                     >
                                         {mode === 'auto' ? 'Auto' : 'Manual'}
                                     </button>

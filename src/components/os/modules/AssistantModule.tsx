@@ -360,8 +360,8 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         : ['Which business had the best week, and why?', 'Where are we losing momentum?', 'What should I focus on today?'];
 
     return (
-        <div className="h-full flex flex-col text-text-primary">
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+        <div className="ask-surface h-full flex flex-col text-text-primary">
+            <div className="ask-toolbar">
                 <ChatModeSwitch
                     mode={mode}
                     onChange={(m) => {
@@ -397,7 +397,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 )}
             </div>
 
-            <div onCopy={copyAskSelection} className="flex-1 overflow-y-auto px-3 py-3 space-y-3" style={{ overflowAnchor: 'none' }}>
+            <div onCopy={copyAskSelection} className="ask-transcript flex-1 overflow-y-auto" style={{ overflowAnchor: 'none' }}>
                 {turns === null ? <p className="text-sm text-text-secondary">Loading…</p> : null}
                 {turns?.length === 0 ? (
                     <div className="space-y-2">
@@ -424,10 +424,10 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                         <div
                             className={`rounded-xl px-4 py-3 text-sm max-w-[92%] shadow-sm ${
                                 t.role === 'user'
-                                    ? 'bg-primary/15 border border-primary/35'
+                                    ? 'ask-question'
                                     : t.role === 'status'
                                       ? 'border border-warning/40 bg-warning-light text-warning'
-                                      : 'ui-card'
+                                      : 'ask-answer'
                             } ${t.pending ? 'min-w-[260px]' : ''}`}
                         >
                             {t.pending ? (

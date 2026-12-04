@@ -83,8 +83,8 @@ export async function postBuildAction(id: string, action: BuildAction, extra: Re
     return res.ok ? body : { error: body.error ?? `Failed (${res.status})` };
 }
 
-const BUTTON = 'text-[11px] px-2 py-1 rounded border border-border hover:bg-background-card disabled:opacity-50';
-const PRIMARY = 'text-[11px] px-2 py-1 rounded bg-primary text-white hover:opacity-90 disabled:opacity-50';
+const BUTTON = 'ui-button';
+const PRIMARY = 'ui-button-primary';
 
 /**
  * One build: its plan, and the actions its state allows. `compact` (Ask) shows the plan collapsed
@@ -134,7 +134,7 @@ export default function BuildCard({
 
     const r = build.result;
     return (
-        <div className="rounded-md border border-border bg-background-card/40 p-3 space-y-2 text-sm">
+        <div className="build-review rounded-2xl border border-border bg-background-card p-5 space-y-4 text-sm">
             <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                     <p className="font-medium leading-snug">{build.title}</p>
@@ -148,61 +148,9 @@ export default function BuildCard({
             {build.summary && !editing ? <p className="text-xs text-text-secondary">{build.summary}</p> : null}
             {build.workAgreement && <WorkReferences companyId={build.companyId} agreement={build.workAgreement} />}
 
-            {editing ? (
-                <textarea
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    className="w-full h-64 rounded border border-border bg-background p-2 font-mono text-xs"
-                    aria-label="Plan"
-                />
-            ) : showPlan ? (
-                <div className="max-h-80 overflow-y-auto rounded border border-border bg-background p-2 text-xs">
-                    <IdeChatMarkdown text={build.planMarkdown} />
-                </div>
-            ) : null}
-            {!editing ? (
-                <button type="button" className="text-[11px] text-text-secondary underline" onClick={() => setShowPlan((v) => !v)}>
-                    {showPlan ? 'Hide plan' : `Show plan${build.steps.length ? ` (${build.steps.length} steps)` : ''}`}
-                </button>
-            ) : null}
-
-            {r && !compact ? (
-                <div className="space-y-1 text-xs">
-                    {r.summary ? <p>{r.summary}</p> : null}
-                    {r.changedFiles.length ? (
-                        <p className="text-text-secondary">
-                            Changed: {r.changedFiles.slice(0, 12).join(', ')}
-                            {r.changedFiles.length > 12 ? ` +${r.changedFiles.length - 12} more` : ''}
-                        </p>
-                    ) : null}
-                    {r.checks.length ? (
-                        <ul className="text-text-secondary">
-                            {r.checks.map((c, i) => (
-                                <li key={i} className={c.exitCode === 0 && !c.timedOut ? '' : 'text-amber-400'}>
-                                    <code>{c.command}</code> → {c.timedOut ? 'timed out' : `exit ${c.exitCode}`}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : null}
-                    {r.limitations.length ? <p className="text-text-secondary">Limitations: {r.limitations.join('; ')}</p> : null}
-                    {r.model ? (
-                        <p className="text-[10px] text-text-secondary">
-                            Built with {r.model}
-                            {r.engineModel ? ' (chosen by the AI engine)' : ' (build service default)'}
-                            {r.costMicros !== null ? ` · ${(r.costMicros / 1_000_000).toFixed(r.costMicros < 10_000 ? 4 : 2)}` : ''}
-                        </p>
-                    ) : null}
-                </div>
-            ) : null}
             {build.error ? <p className="text-xs text-red-400">{build.error}</p> : null}
-            {build.pullRequest ? (
-                <a href={build.pullRequest.url} target="_blank" rel="noreferrer" className="text-xs underline text-emerald-400">
-                    Pull request #{build.pullRequest.number} ↗
-                </a>
-            ) : null}
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
-
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="build-decisions flex flex-wrap items-center gap-2">
                 {build.canManage && build.status === 'proposed' ? (
                     editing ? (
                         <>
@@ -270,6 +218,60 @@ export default function BuildCard({
                     </button>
                 ) : null}
             </div>
+
+            {editing ? (
+                <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    className="w-full h-64 rounded border border-border bg-background p-2 font-mono text-xs"
+                    aria-label="Plan"
+                />
+            ) : showPlan ? (
+                <div className="max-h-80 overflow-y-auto rounded border border-border bg-background p-2 text-xs">
+                    <IdeChatMarkdown text={build.planMarkdown} />
+                </div>
+            ) : null}
+            {!editing ? (
+                <button type="button" className="text-[11px] text-text-secondary underline" onClick={() => setShowPlan((v) => !v)}>
+                    {showPlan ? 'Hide plan' : `Show plan${build.steps.length ? ` (${build.steps.length} steps)` : ''}`}
+                </button>
+            ) : null}
+
+            {r && !compact ? (
+                <div className="space-y-1 text-xs">
+                    {r.summary ? <p>{r.summary}</p> : null}
+                    {r.changedFiles.length ? (
+                        <p className="text-text-secondary">
+                            Changed: {r.changedFiles.slice(0, 12).join(', ')}
+                            {r.changedFiles.length > 12 ? ` +${r.changedFiles.length - 12} more` : ''}
+                        </p>
+                    ) : null}
+                    {r.checks.length ? (
+                        <ul className="text-text-secondary">
+                            {r.checks.map((c, i) => (
+                                <li key={i} className={c.exitCode === 0 && !c.timedOut ? '' : 'text-amber-400'}>
+                                    <code>{c.command}</code> → {c.timedOut ? 'timed out' : `exit ${c.exitCode}`}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : null}
+                    {r.limitations.length ? <p className="text-text-secondary">Limitations: {r.limitations.join('; ')}</p> : null}
+                    {r.model ? (
+                        <p className="text-[10px] text-text-secondary">
+                            Built with {r.model}
+                            {r.engineModel ? ' (chosen by the AI engine)' : ' (build service default)'}
+                            {r.costMicros !== null ? ` · ${(r.costMicros / 1_000_000).toFixed(r.costMicros < 10_000 ? 4 : 2)}` : ''}
+                        </p>
+                    ) : null}
+                </div>
+            ) : null}
+            {build.pullRequest ? (
+                <a href={build.pullRequest.url} target="_blank" rel="noreferrer" className="text-xs underline text-emerald-400">
+                    Pull request #{build.pullRequest.number} ↗
+                </a>
+            ) : null}
+
+
         </div>
     );
 }

@@ -314,6 +314,27 @@ describe('pinning resources', () => {
     return IntegrationSecret.create({ organizationId: orgId, provider: 'google', sealed: sealSecret('integration:google', 'refresh'), hint: 'ryan@example.com' });
   }
 
+  it('selects multiple GA properties atomically, preserves ownership, and replaces the selected set', async () => {
+    const secret = await seedGoogleSecret();
+    const { pinAnalyticsProperties, listPinOptions } = await import('./resourcePicker');
+    const input = { secretId: String(secret._id), externalIds: ['111','222','111'] };
+    expect(await pinAnalyticsProperties(member, ownedId, input, fakeGoogleListing())).toMatchObject({ok:false,status:403});
+    expect(await pinAnalyticsProperties(admin, clientId, {...input, externalIds:['111','999']}, fakeGoogleListing())).toMatchObject({ok:false,status:400});
+    expect(await ExternalResource.countDocuments({companyId:clientId,provider:'ga4'})).toBe(0);
+    expect(await pinAnalyticsProperties(admin, clientId, input, fakeGoogleListing())).toMatchObject({ok:true});
+    expect((await listPinOptions(admin, clientId, 'ga4', fakeGoogleListing()))?.selected?.map(p=>p.externalId).sort()).toEqual(['111','222']);
+    const { invokeCapability } = await import('@/lib/capabilities/runtime');
+    const firstReport = await invokeCapability(admin, clientId, 'analytics.traffic.read', {days:7}, {fetchImpl:fakeGoogleListing()});
+    expect(firstReport).toMatchObject({ok:true, invocation:{status:'succeeded',output:{propertyIds:['111','222']}}});
+    expect(await pinAnalyticsProperties(admin, ownedId, input, fakeGoogleListing())).toMatchObject({ok:false,status:409});
+    expect(await pinAnalyticsProperties(admin, clientId, {...input, externalIds:['222']}, fakeGoogleListing())).toMatchObject({ok:true});
+    const nextReport = await invokeCapability(admin, clientId, 'analytics.traffic.read', {days:7}, {fetchImpl:fakeGoogleListing()});
+    expect(nextReport).toMatchObject({ok:true, invocation:{status:'succeeded',output:{propertyIds:['222']}}});
+    expect(await ExternalResource.countDocuments({companyId:clientId,provider:'ga4'})).toBe(1);
+    expect(await pinAnalyticsProperties(admin, clientId, {...input, externalIds:[]}, fakeGoogleListing())).toMatchObject({ok:false,status:400});
+    expect(await ExternalResource.countDocuments({companyId:clientId,provider:'ga4'})).toBe(1);
+  });
+
   it('lists what the Google account can see and pins a choice, connecting the company', async () => {
     await applyDeclaredConnections(orgId);
     const secret = await seedGoogleSecret();

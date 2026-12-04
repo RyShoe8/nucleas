@@ -36,7 +36,7 @@ export default function LibraryRecords({ companyId }: { companyId: string }) {
         } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed.'); }
         finally { setBusy(false); }
     };
-    return <div className="space-y-6">
+    return <div className="company-library-records space-y-6">
         {error && <div  className="space-y-2 text-sm text-red-400"><ErrorMessage>{error}</ErrorMessage><button className="ui-button" onClick={() => refresh(n => n + 1)}>Reload files & research</button></div>}
         {!data ? !error && <p>Loading files & research…</p> : <>
             <section className="space-y-3">

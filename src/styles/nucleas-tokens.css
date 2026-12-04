@@ -83,31 +83,30 @@
 
 /* OS surfaces use the same office-green palette; only their geometry differs. */
 body.nucleas-os {
-  /* Neutral charcoal separates reading surfaces; green is reserved for action and selection. */
-  --background: #101819;
-  --background-card: #192527;
-  --background-elevated: #253437;
-  --text-primary: #f2f7f5;
-  --text-secondary: #c2d1cb;
-  --text-muted: #b0c3ba;
-  --border: #4b625c;
-  --border-dark: #78958a;
-  --primary: #8de3b5;
-  --primary-hover: #adf2cd;
-  --primary-dark: #39845d;
-  --primary-light: #8de3b51a;
+  --background: #121916;
+  --background-card: #1b2420;
+  --background-elevated: #26332c;
+  --text-primary: #edf4ef;
+  --text-secondary: #bdcec3;
+  --text-muted: #9fb3a6;
+  --border: #3d5145;
+  --border-dark: #698874;
+  --primary: #9dcdb6;
+  --primary-hover: #c2efd8;
+  --primary-dark: #527d64;
+  --primary-light: #9dcdb617;
   --nucleas-ink: #10251c;
   --error: #ffada5;
   --error-light: #ffada514;
   --warning: #f7cd80;
-  --success: #8de3b5;
-
-  --radius-control: 0.75rem;
+  --success: #9dcdb6;
+  --radius-control: .7rem;
   --radius-card: 1rem;
   --radius-panel: 1.25rem;
-
-  --shadow-card: inset 0 1px 0 #ffffff06;
-  --shadow-panel: 0 16px 48px #0004, inset 0 1px 0 #ffffff08;
-
+  --shadow-card: inset 0 1px 0 #ffffff08;
+  --shadow-panel: 0 16px 48px #0005, inset 0 1px 0 #ffffff12;
+  --surface-control: linear-gradient(180deg, #33443a, #26332c);
+  --surface-edge: #587461;
+  --surface-ease: cubic-bezier(.2,.8,.25,1);
   color-scheme: dark;
 }

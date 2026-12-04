@@ -50,7 +50,7 @@ export default function TodayModule() {
             <div className="p-4 space-y-3 text-sm text-text-secondary">
                 <h2 className="font-medium text-text-primary">Get started with your companies</h2>
                 <p>Open Companies to add a company, connect its sources, and sync your first metrics.</p>
-                <button type="button" onClick={() => wm.open('companies')} className="rounded-md border border-border px-3 py-2 text-text-primary hover:bg-background-card">
+                <button type="button" onClick={() => wm.open('companies')} className="ui-button-primary">
                     Open Companies
                 </button>
             </div>
@@ -60,11 +60,11 @@ export default function TodayModule() {
     const visible = COLUMNS.filter((c) => data.rows.some((r) => r.metrics[c.key]));
 
     return (
-        <div className="h-full overflow-auto p-4 space-y-4 text-text-primary">
+        <div className="today-workspace h-full overflow-auto p-4 space-y-4 text-text-primary">
             <p className="text-sm text-text-secondary">Last 7 days · Open a company to explore its metrics.</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 {visible.map((c) => (
-                    <div key={c.key} className="rounded-md border border-border p-2.5">
+                    <div key={c.key} className="spend-tile">
                         <div className="text-[11px] text-text-secondary">{c.label} · 7 days</div>
                         <div className="text-lg font-semibold tabular-nums">{formatMetric(c.unit, data.totals[c.key] ?? 0)}</div>
                         <div className="text-[10px] text-text-secondary">all businesses</div>

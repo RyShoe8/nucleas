@@ -12,29 +12,29 @@
 }
 .root :is(input, textarea)::placeholder { color: #b5c6bc; opacity: 1; }
 .root :is(button, a)[aria-current], .root button[aria-pressed="true"] {
-    background: #365942;
+    background: #2e4637;
     color: #ffffff;
-    box-shadow: inset 3px 0 #b8efca;
+    box-shadow: inset 0 0 0 1px #9dcdb64a;
 }
 .root button:disabled { opacity: .55; cursor: not-allowed; }
 .action {
-    background: #253936;
+    background: var(--surface-control);
     color: #f3f8f5;
     border: 1px solid var(--border-dark);
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 6px 10px;
     min-height: 34px;
     font-size: 14px;
     font-weight: 500;
 }
-.action:hover:not(:disabled) { background: #365942; border-color: #a4e2b9; }
+.action:hover:not(:disabled) { background: #2e4637; border-color: #a4e2b9; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.stat { border: 1px solid #526e60; background: #101917; border-radius: 8px; padding: 10px 12px; }
+.stat { border: 1px solid var(--border); background: var(--background-card); border-radius: 8px; padding: 10px 12px; }
 .statValue { display: block; color: #f3f8f5; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .statLabel { display: block; color: #c2d1c8; font-size: 13px; margin-top: 3px; }
-.post { background: #1b2a25; border: 1px solid #526e60; border-radius: 10px; }
+.post { background: #1b2a25; border: 1px solid var(--border); border-radius: 10px; }
 .postList { display: grid; gap: 16px; padding: 16px; align-content: start; }
-.sidebar { background: #17241e; }
+.sidebar { background: linear-gradient(180deg, #202d24, #171f1a); }
 .readerHeader { flex-wrap: wrap; }
 .readerHeader > :first-child { flex-basis: 180px; }
 @container (max-width: 1000px) {
@@ -70,3 +70,9 @@
 .columnDivider{flex:0 0 7px;cursor:col-resize;touch-action:none;user-select:none;background:var(--border);position:relative}
 .columnDivider:hover,.columnDivider:focus-visible{background:var(--primary)}
 @container (max-width:1000px){.columnDivider{display:none}}
+
+.sidebar button { transition: background 120ms, color 120ms; }
+.sidebar button[aria-current=page] { border-radius: 10px; color: var(--primary-hover); background: var(--surface-control); }
+.root :global(.ui-button-primary) { color: var(--nucleas-ink); }
+.root :global(.comms-empty) { display: flex; flex-direction: column; gap: 10px; text-align: center; padding: 24px; }
+@media(prefers-reduced-motion:reduce) { .sidebar button, .emailRow { transition: none; } }

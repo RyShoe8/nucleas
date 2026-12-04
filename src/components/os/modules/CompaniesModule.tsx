@@ -1,5 +1,7 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
+import SurfaceMenu from '../shell/SurfaceMenu';
+import SurfaceIcon from '../shell/SurfaceIcon';
 
 import { useCallback, useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -49,6 +51,7 @@ function CompanyList() {
     const wm = useWindowManager();
     const { companies, error } = useOsCompanies();
     const auth = useOsAuth();
+    const [search, setSearch] = useState('');
     const [adding, setAdding] = useState<'owned' | 'client' | null>(null);
 
     if (error) return <div className="p-4 text-sm text-red-400">Failed to load companies: {error}</div>;
@@ -56,13 +59,9 @@ function CompanyList() {
     const canAdd = auth.isManagerOrAdmin || auth.isAdmin;
 
     return (
-        <div className="touch-comfort h-full overflow-y-auto">
-            {canAdd ? (
-                <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-                    <button type="button" className={adding === 'owned' ? 'ui-button-primary' : 'ui-button'} onClick={() => setAdding(adding === 'owned' ? null : 'owned')}>Add company</button>
-                    <button type="button" className={adding === 'client' ? 'ui-button-primary' : 'ui-button'} onClick={() => setAdding(adding === 'client' ? null : 'client')}>Add client</button>
-                </div>
-            ) : null}
+        <div className="company-directory touch-comfort h-full overflow-y-auto">
+            <header className="directory-heading"><div><h2>Companies</h2><p>Choose a business to see its team, work, and performance.</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
+            <label className="directory-search"><SurfaceIcon name="search" width={18}/><input aria-label="Find a company" placeholder="Find a company or website…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
             {adding ? (
                 <AddCompanyForm
                     key={adding}
@@ -76,7 +75,8 @@ function CompanyList() {
             ) : null}
             {companies.length === 0 && !adding ? <div className="p-4 text-sm text-text-secondary">No companies yet.{canAdd ? ' Use Add company or Add client above.' : ''}</div> : null}
             {GROUP_ORDER.map((rel) => {
-                const group = companies.filter((c) => c.relationship === rel);
+                const query = search.trim().toLowerCase();
+                const group = companies.filter((c) => c.relationship === rel && (!query || [c.name,c.domain,c.devUrl,...(c.websites??[])].some(v=>v?.toLowerCase().includes(query))));
                 if (group.length === 0) return null;
                 return (
                     <section key={rel}>
@@ -96,7 +96,7 @@ function CompanyList() {
                                                 e.stopPropagation();
                                                 wm.open('company', { payload: { companyId: c.id, companyName: c.name } });
                                             }}
-                                            className="w-full px-4 py-3 hover:bg-background-card cursor-pointer flex items-center gap-3 text-left"
+                                            className="directory-row w-full px-4 py-3 hover:bg-background-card cursor-pointer flex items-center gap-3 text-left"
                                         >
                                             <span
                                                 aria-hidden
@@ -124,6 +124,7 @@ function CompanyList() {
                     </section>
                 );
             })}
+            {search.trim() && !companies.some(c=>[c.name,c.domain,c.devUrl,...(c.websites??[])].some(v=>v?.toLowerCase().includes(search.trim().toLowerCase()))) && <p className="p-5 text-sm text-text-secondary" role="status">No companies match this search.</p>}
             {auth.isAdmin ? <ArchivedCompanies /> : null}
         </div>
     );

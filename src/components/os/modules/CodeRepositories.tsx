@@ -197,7 +197,7 @@ export default function CodeRepositories({ companyId, compact = false }: { compa
                                             type="button"
                                             disabled={!choice || busy}
                                             onClick={() => void save(p.projectId)}
-                                            className="text-[11px] px-2 py-1 rounded bg-primary text-white disabled:opacity-50"
+                                            className="text-[11px] px-2 py-1 rounded bg-primary text-[var(--nucleas-ink)] disabled:opacity-50"
                                         >
                                             {busy ? 'Saving…' : 'Save'}
                                         </button>

@@ -201,7 +201,7 @@ export default function AskComposer({
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
-            className={`border-t ${dragging ? 'border-primary bg-primary/5' : 'border-border'}`}
+            className={`ask-composer border-t ${dragging ? 'border-primary bg-primary/5' : 'border-border'}`}
         >
             <div
                 role="separator"
@@ -282,7 +282,7 @@ export default function AskComposer({
                         style={{ height }}
                         className="flex-1 min-w-0 px-2 py-1.5 rounded border border-border bg-background-elevated text-sm resize-none"
                     />
-                    <button type="submit" disabled={!canSend} className="px-3 rounded bg-primary text-white text-sm disabled:opacity-50 self-end min-h-11 min-w-11 sm:min-h-8 sm:min-w-0">
+                    <button type="submit" disabled={!canSend} className="px-3 rounded bg-primary text-[var(--nucleas-ink)] text-sm disabled:opacity-50 self-end min-h-11 min-w-11 sm:min-h-8 sm:min-w-0">
                         {busy ? '…' : uploading ? 'Uploading…' : 'Ask'}
                     </button>
                 </div>

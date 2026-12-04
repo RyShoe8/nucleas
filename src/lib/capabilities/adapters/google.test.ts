@@ -59,3 +59,27 @@ describe('ga4Traffic', () => {
     expect(aiRequest.dimensionFilter.filter.inListFilter.values).toContain('chatgpt.com');
   });
 });
+
+it('sums selected properties by day, host and platform, and never returns partial totals', async () => {
+  vi.stubEnv('GOOGLE_CLIENT_ID','client'); vi.stubEnv('GOOGLE_CLIENT_SECRET','secret');
+  let fail = false;
+  const fetch = vi.fn(async (url:string, init?:RequestInit) => {
+    if(url.includes('oauth2')) return Response.json({access_token:'access'});
+    const second = url.includes('/222:');
+    if(second && fail) return Response.json({error:{message:'unavailable'}},{status:403});
+    const req = JSON.parse(String(init?.body));
+    const dims = req.dimensions.map((d:{name:string})=>d.name);
+    const values = dims.map((d:string)=>({value:d==='date'?'20261201':d==='hostName'?(second?'privateschoolreview.com':'boardingschoolreview.com'):d==='sessionSource'?'facebook':'Organic Search'}));
+    return Response.json({rows:[{dimensionValues:values,metricValues:req.metrics.map(()=>({value:second?'20':'10'}))}]});
+  });
+  const ctx = {access:{credential:'refresh',resource:{externalId:'111'},resources:[{externalId:'111'},{externalId:'222'},{externalId:'111'}]},fetch} as unknown as CapabilityRunContext;
+  const range={startDate:'2026-12-01',endDate:'2026-12-01'};
+  const result=await ga4Traffic(ctx,range);
+  expect(result.propertyIds).toEqual(['111','222']);
+  expect(result.days).toHaveLength(1);expect(result.days[0].sessions).toBe(30);
+  expect(result.siteDays?.map(d=>[d.site,d.sessions])).toEqual([['boardingschoolreview.com',10],['privateschoolreview.com',20]]);
+  expect(result.socialDays?.[0].sessions).toBe(30);
+  expect(result.aggregationNote).toContain('not deduplicated');
+  expect(fetch.mock.calls.filter(([url])=>url.includes('oauth2'))).toHaveLength(1);
+  fail=true; await expect(ga4Traffic(ctx,range)).rejects.toThrow();
+});

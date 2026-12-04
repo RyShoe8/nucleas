@@ -13,7 +13,7 @@ import CodeRepositories from './CodeRepositories';
 import AdminAccount from './AdminAccount';
 import ServiceDataPanel from './ServiceDataPanel';
 
-const PINNABLE_PROVIDERS: Record<string, string> = { googleads: 'Choose Ads account', ga4: 'Choose property', gsc: 'Choose site', ahrefs: 'Choose project', adsense: 'Choose site', admanager: 'Choose network' };
+const PINNABLE_PROVIDERS: Record<string, string> = { googleads: 'Choose Ads account', ga4: 'Choose properties', gsc: 'Choose site', ahrefs: 'Choose project', adsense: 'Choose site', admanager: 'Choose network' };
 
 const STATUS_STYLE: Record<string, string> = {
     connected: 'text-emerald-400 border-emerald-400/40',
@@ -248,7 +248,7 @@ function AdManagerWebsites({ companyId, websites, connection, canManage, onSaved
                 </div>
             ) : <p className="text-[11px] text-text-secondary">Add the company&apos;s websites in its About section first.</p>}
             {canManage && changed ? (
-                <button type="button" className="mt-2 h-7 rounded bg-primary px-3 text-white disabled:opacity-50" disabled={saving} onClick={() => void save()}>
+                <button type="button" className="mt-2 h-7 rounded bg-primary px-3 text-[var(--nucleas-ink)] disabled:opacity-50" disabled={saving} onClick={() => void save()}>
                     {saving ? 'Saving…' : 'Save websites'}
                 </button>
             ) : null}
@@ -353,8 +353,8 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
     ].filter(Boolean);
 
     return (
-        <li className="px-3 py-2">
-            <div className="flex items-center gap-2">
+        <li className="connection-card">
+            <div className="connection-card-heading flex flex-wrap items-center gap-2">
                 <span className="text-[11px] text-text-secondary w-20 flex-shrink-0">{DOMAIN_LABEL[c.domain] ?? c.domain}</span>
                 <span className="text-sm flex-1 min-w-0 truncate">{c.providerName}</span>
                 {c.planLimited ? (
@@ -430,11 +430,11 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
                     </button>
                 ) : null}
             </div>
-            {detail.length ? <p className="mt-0.5 ml-[5.5rem] text-[11px] text-text-secondary truncate">{detail.join(' · ')}</p> : null}
+            {detail.length ? <p className="mt-2 text-xs text-text-secondary break-words">{detail.join(' · ')}</p> : null}
             {repositoriesOpen && c.provider === 'github' ? <div className="mt-3 rounded-lg border border-border p-3"><CodeRepositories companyId={companyId} compact /></div> : null}
-            {c.lastError ? <p className="mt-0.5 ml-[5.5rem] text-[11px] text-red-400">{c.lastError}</p> : null}
+            {c.lastError ? <p className="mt-2 text-xs text-red-400">{c.lastError}</p> : null}
             {editing ? (
-                <form onSubmit={submit} className="mt-2 ml-[5.5rem] flex items-center gap-2">
+                <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-2">
                     <input
                         type="password"
                         autoComplete="off"
@@ -448,7 +448,7 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
                     <button
                         type="submit"
                         disabled={saving || !credential.trim()}
-                        className="h-8 px-3 rounded bg-primary text-white text-sm disabled:opacity-50"
+                        className="h-8 px-3 rounded bg-primary text-[var(--nucleas-ink)] text-sm disabled:opacity-50"
                     >
                         {saving ? 'Verifying…' : 'Verify & save'}
                     </button>

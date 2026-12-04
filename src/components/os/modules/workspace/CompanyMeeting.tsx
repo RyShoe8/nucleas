@@ -40,7 +40,7 @@ export default function CompanyMeeting({ companyId, companyName, members, canMan
 
     if (session) return <MeetingRoom key={session.id} companyId={companyId} companyName={companyName} session={session} onEnd={end} />;
 
-    return <div className="space-y-4 min-w-0">
+    return <div className="meeting-setup space-y-5 min-w-0">
         <button className="ui-button" onClick={onBack}>← Team</button>
         {outcome && <div role="status" className={`rounded-2xl border p-4 space-y-3 ${outcome.finalized ? 'border-emerald-500/40' : 'border-border'}`}>
             {outcome.finalized ? <>
@@ -49,9 +49,10 @@ export default function CompanyMeeting({ companyId, companyName, members, canMan
             </> : <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">Plan rejected. The meeting has ended and nothing was saved.</p><button className="ui-button" onClick={() => setOutcome(null)}>Close</button></div>}
         </div>}
         <header><h2 className="text-lg font-semibold">Plan with {companyName}’s team</h2><p className="mt-1 text-sm text-text-secondary">Invite employees and set the agenda. The team drafts a plan, you discuss and edit it together, then finalize or reject it.</p></header>
-        <form className="space-y-4" onSubmit={e => { e.preventDefault(); start(); }}>
-            <fieldset className="min-w-0"><legend className="mb-2 text-sm font-medium">Participants · {invited.length}/{MAX_MEETING_PARTICIPANTS}</legend><div className="grid gap-2 sm:grid-cols-2">{members.filter(m => m.id).map(m => <label key={m.id} className="flex items-center gap-3 rounded-xl border border-border p-3 text-sm cursor-pointer"><input type="checkbox" checked={invited.includes(m.id!)} disabled={!invited.includes(m.id!) && invited.length >= MAX_MEETING_PARTICIPANTS} onChange={e => setParticipants(e.target.checked ? [...invited, m.id!] : invited.filter(id => id !== m.id))} /><span className="min-w-0"><strong className="block break-words">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span></label>)}</div></fieldset>
+        <form className="meeting-brief space-y-5" onSubmit={e => { e.preventDefault(); start(); }}>
             <label className="block text-sm font-medium">What should we plan?<textarea className="ui-control block w-full mt-2 min-h-24" required maxLength={2000} value={agenda} onChange={e => setAgenda(e.target.value)} placeholder="A plan to grow our audience over the next quarter while keeping costs reasonable" /></label>
+            <fieldset className="meeting-participants min-w-0"><legend className="mb-2 text-sm font-medium">Participants · {invited.length}/{MAX_MEETING_PARTICIPANTS}</legend><div className="grid gap-2 sm:grid-cols-2">{members.filter(m => m.id).map(m => <label key={m.id} data-selected={invited.includes(m.id!)} className="meeting-invite flex items-center gap-3 rounded-xl border border-border p-3 text-sm cursor-pointer"><input type="checkbox" checked={invited.includes(m.id!)} disabled={!invited.includes(m.id!) && invited.length >= MAX_MEETING_PARTICIPANTS} onChange={e => setParticipants(e.target.checked ? [...invited, m.id!] : invited.filter(id => id !== m.id))} /><span className="min-w-0"><strong className="block break-words">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span></label>)}</div></fieldset>
+
             <button className="ui-button-primary" disabled={!invited.length || !agenda.trim()}>Start meeting</button>
             <p className="text-xs text-text-secondary">Private to you. Work starts only after you finalize a plan and confirm the work.</p>
         </form>

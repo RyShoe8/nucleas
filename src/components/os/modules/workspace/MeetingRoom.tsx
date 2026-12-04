@@ -82,7 +82,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
     }
 
     const stage = !plan.trim() ? 0 : 1;
-    return <div className="min-w-0 space-y-4">
+    return <div className="meeting-room-host min-w-0 space-y-4">
         <header className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0"><p className="text-[11px] uppercase tracking-wider text-text-secondary">Meeting · {companyName}</p><h2 className="text-lg font-semibold break-words">{session.topic}</h2></div>
@@ -91,8 +91,8 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
             <ul className="flex flex-wrap gap-1.5">{session.participants.map(p => <li key={p.id} className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs"><span className="grid h-4 w-4 place-items-center rounded-full bg-background-card text-[10px] font-semibold text-primary">{p.name.slice(0, 1)}</span>{p.name}<span className="text-text-secondary">· {p.specialty || TEAM[p.role].name}</span></li>)}</ul>
         </header>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-            <section className="min-w-0 rounded-2xl border border-border flex flex-col" aria-label="Plan">
+        <div className="meeting-room-columns grid gap-4 lg:grid-cols-2">
+            <section className="meeting-plan min-w-0 rounded-2xl border border-border flex flex-col" aria-label="Plan">
                 <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
                     <h3 className="text-sm font-semibold">Plan{edited ? <span className="ml-2 text-xs font-normal text-text-secondary">· edited by you</span> : null}</h3>
                     {plan.trim() || editing ? <button type="button" className="text-xs text-primary hover:underline" onClick={() => setEditing(e => !e)}>{editing ? 'Done editing' : 'Edit plan'}</button> : null}
@@ -111,7 +111,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                 </div>
             </section>
 
-            <section className="min-w-0 rounded-2xl border border-border flex flex-col max-h-[70vh]" aria-label="Discussion">
+            <section className="meeting-discussion min-w-0 rounded-2xl border border-border flex flex-col max-h-[70vh]" aria-label="Discussion">
                 <h3 className="border-b border-border px-4 py-2 text-sm font-semibold">Discussion</h3>
                 <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3" style={{ overflowAnchor: 'none' }}>
                     {turns.map(t => <div key={t.id} className="space-y-2">

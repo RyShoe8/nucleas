@@ -5,9 +5,9 @@ const AiRoutingModule = dynamic(() => import('./AiRoutingModule'));
 const AiBudgetsModule = dynamic(() => import('./AiBudgetsModule'));
 const AiSpendModule = dynamic(() => import('./AiSpendModule'));
 export default function SettingsModule() {
-    return <AppSections title="Settings" sections={[
-        { id: 'engine', label: 'AI Engine', render: () => <AiRoutingModule embedded /> },
-        { id: 'budgets', label: 'Budgets', render: () => <AiBudgetsModule /> },
-        { id: 'spend', label: 'Spend', render: () => <AiSpendModule embedded /> },
+    return <AppSections layout="settings" title="Settings" sections={[
+        { id: 'engine', label: 'AI Engine', icon: 'settings', detail: 'Models and routing', render: () => <AiRoutingModule embedded /> },
+        { id: 'budgets', label: 'Budgets', icon: 'work', detail: 'Limits and balances', render: () => <AiBudgetsModule /> },
+        { id: 'spend', label: 'Spend', icon: 'analytics', detail: 'Usage and daily costs', render: () => <AiSpendModule embedded /> },
     ]} />;
 }

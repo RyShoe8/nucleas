@@ -68,19 +68,28 @@ export default function AiBudgetsModule() {
         finally { setBusy(false); }
     };
 
-    return <div className="h-full overflow-y-auto p-4 space-y-4 text-sm text-text-primary">
-        <h2 className="font-semibold">AI budgets</h2>
-        <p>Two limits control all of your organization&rsquo;s AI spending. Nothing else sets a budget.</p>
+    return <div className="budget-workspace h-full overflow-y-auto p-5 space-y-5 text-sm text-text-primary">
+        <header className="directory-heading"><div><h2>AI budgets</h2><p>Set spending limits, check available credit, and manage balance alerts.</p></div></header>
         {error ? <div  className="space-y-2 text-red-400"><ErrorMessage>{error}</ErrorMessage><button type="button" className="ui-button" disabled={busy} onClick={() => void load()}>Reload budgets</button></div> : null}
         {message ? <p role="status" className="text-emerald-300">{message}</p> : null}
         {!view && !error ? <p>Loading budgets…</p> : null}
         {view ? <>
-            <div className="rounded-xl border border-border p-3">
+            <div className="budget-summary rounded-2xl border border-border p-5">
                 <p className="text-xs text-text-secondary">Spent in {view.usage.period}</p>
                 <p className="text-xl font-semibold tabular-nums">{usd(view.usage.spentMicros)} <span className="text-sm font-normal text-text-secondary">of {usd(view.effectiveLimitMicros)}</span></p>
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${usd(view.usage.spentMicros)} of ${usd(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
                 <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} held for work in progress` : ''}</p>
             </div>
+            <form onSubmit={save} className="budget-limits space-y-4"><h3 className="font-semibold">Spending limits</h3>
+                <fieldset disabled={busy} className="space-y-4">
+                    <label className="block space-y-1"><span>Monthly budget (USD)</span><span className="block text-xs text-text-secondary">All paid AI work for your organization stops when this is reached, until next month or until you raise it.</span>
+                        <input required inputMode="decimal" className="ui-control w-full" value={monthly} onChange={(e) => setMonthly(e.target.value)} /></label>
+                    <label className="block space-y-1"><span>Most any single piece of work may spend (USD)</span><span className="block text-xs text-text-secondary">One question, one run, one plan or one code change, including every team member, intern and review inside it. Once reached, no more paid calls start for that piece of work; free models can still finish it.</span>
+                        <input required inputMode="decimal" className="ui-control w-full" value={item} onChange={(e) => setItem(e.target.value)} /></label>
+                    <p className="text-xs text-text-secondary">Each cost level also has a price ceiling per 1M tokens, set in AI Engine, which decides which models may be chosen.</p>
+                    <button type="submit" className="ui-button-primary">{busy ? 'Saving…' : 'Save budgets'}</button>
+                </fieldset>
+            </form>
             {view.voice ? <section aria-label="Voice usage" className="rounded-xl border border-border bg-background-elevated p-4 space-y-2">
                 <h3 className="font-semibold">Voice · this month</h3>
                 <div className="flex flex-wrap gap-x-6 gap-y-2 tabular-nums">
@@ -92,16 +101,7 @@ export default function AiBudgetsModule() {
                 <p className="text-xs text-text-secondary">Whisper transcription estimate from provider-reported duration at $0.006/minute, rounded per request to seconds. Included in the monthly total above. Tracking starts with this update; earlier usage is unavailable.</p>
                 <p className="text-xs text-text-secondary">Local wake-word listening and system speech have no API charge. Browser recognition is not billed here. AI answers and follow-up work are recorded separately in AI Spend.</p>
             </section> : null}
-            <form onSubmit={save} className="space-y-4">
-                <fieldset disabled={busy} className="space-y-4">
-                    <label className="block space-y-1"><span>Monthly budget (USD)</span><span className="block text-xs text-text-secondary">All paid AI work for your organization stops when this is reached, until next month or until you raise it.</span>
-                        <input required inputMode="decimal" className="ui-control w-full" value={monthly} onChange={(e) => setMonthly(e.target.value)} /></label>
-                    <label className="block space-y-1"><span>Most any single piece of work may spend (USD)</span><span className="block text-xs text-text-secondary">One question, one run, one plan or one code change, including every team member, intern and review inside it. Once reached, no more paid calls start for that piece of work; free models can still finish it.</span>
-                        <input required inputMode="decimal" className="ui-control w-full" value={item} onChange={(e) => setItem(e.target.value)} /></label>
-                    <p className="text-xs text-text-secondary">Each cost level also has a price ceiling per 1M tokens, set in AI Engine, which decides which models may be chosen.</p>
-                    <button type="submit" className="ui-button-primary">{busy ? 'Saving…' : 'Save budgets'}</button>
-                </fieldset>
-            </form>
+
         </> : null}
         <ProviderBalances />
     </div>;

@@ -157,7 +157,7 @@ export default function AdminAccount({ companyId, defaultDomain }: { companyId: 
                         <p className="text-[11px] text-text-secondary">Enter the full admin or login address, including /admin, /login or another path. The login window opens directly there.</p>
                         {!login && !pasting ? (
                             <div className="flex gap-2 items-center">
-                                <button type="button" disabled={busy !== null || !baseUrl || !view.browserWorker} onClick={() => void startLogin()} className="text-[11px] px-2 py-1 rounded bg-primary text-white disabled:opacity-50">
+                                <button type="button" disabled={busy !== null || !baseUrl || !view.browserWorker} onClick={() => void startLogin()} className="text-[11px] px-2 py-1 rounded bg-primary text-[var(--nucleas-ink)] disabled:opacity-50">
                                     {busy === 'start' ? 'Opening…' : 'Log in here'}
                                 </button>
                                 <button type="button" onClick={() => setPasting(true)} className="text-[11px] underline text-text-secondary">
@@ -182,7 +182,7 @@ export default function AdminAccount({ companyId, defaultDomain }: { companyId: 
                                 <p className="text-[11px] text-text-secondary">Paste the cookies exported from a browser where you are logged in to this site (a Playwright storageState or a cookie-export extension&apos;s JSON). Cookies for other sites are discarded.</p>
                                 <textarea value={pasted} onChange={(e) => setPasted(e.target.value)} rows={5} aria-label="Session JSON" placeholder='{"cookies":[…]}' className="w-full px-2 py-1 rounded border border-border bg-background-elevated text-[11px] font-mono" />
                                 <div className="flex gap-2">
-                                    <button type="button" disabled={busy !== null || !baseUrl || !pasted.trim()} onClick={() => void savePasted()} className="text-[11px] px-2 py-1 rounded bg-primary text-white disabled:opacity-50">
+                                    <button type="button" disabled={busy !== null || !baseUrl || !pasted.trim()} onClick={() => void savePasted()} className="text-[11px] px-2 py-1 rounded bg-primary text-[var(--nucleas-ink)] disabled:opacity-50">
                                         {busy === 'paste' ? 'Saving…' : 'Save session'}
                                     </button>
                                     <button type="button" onClick={() => setPasting(false)} className="text-[11px] px-2 py-1 rounded border border-border">
@@ -325,7 +325,7 @@ function LoginWindow({ companyId, login, onDone, onCancel, onError }: { companyI
             </div>
             <p className="text-[10px] text-text-secondary">Click a field, then type. Log in as you normally would (2FA and SSO work). When you can see the signed-in site, press Save.</p>
             <div className="flex gap-2">
-                <button type="button" disabled={saving} onClick={() => void finish()} className="text-[11px] px-2 py-1 rounded bg-primary text-white disabled:opacity-50">
+                <button type="button" disabled={saving} onClick={() => void finish()} className="text-[11px] px-2 py-1 rounded bg-primary text-[var(--nucleas-ink)] disabled:opacity-50">
                     {saving ? 'Saving…' : 'I\u2019m logged in — save session'}
                 </button>
                 <button type="button" disabled={saving} onClick={() => void cancel()} className="text-[11px] px-2 py-1 rounded border border-border">

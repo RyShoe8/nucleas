@@ -2,6 +2,8 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import Modal from '@/components/ui/Modal';
+import EditorSections from '../workspace/EditorSections';
+import PriorityPagesEditor from './PriorityPagesEditor';
 import ArtifactHistory from './ArtifactHistory';
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';
@@ -100,24 +102,22 @@ export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = 
             </div></details>
         </div>
         {plan.revision > 1 && <ArtifactHistory key={plan.revision} companyId={companyId} kind="marketing_plan" />}
-        <Modal isOpen={editing} onClose={() => { if (!busy) setEditing(false); }} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme" footer={<div className="space-y-2">
+        <Modal isOpen={editing} onClose={() => { if (!busy) setEditing(false); }} title={`Marketing Plan · ${plan.companyName}`} maxWidth="5xl" appearance="theme" bodyPadding={false} footer={<div className="space-y-2">
             {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
             <div className="flex flex-wrap gap-2">
-                <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save(plan.status === 'approved' ? 'approved' : 'draft')}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
-                {plan.status === 'draft' && <button type="button" className={BUTTON} disabled={busy} onClick={() => void save('approved')}>Approve plan</button>}
+                <button type="button" className={plan.status === 'draft' ? BUTTON : PRIMARY} disabled={busy} onClick={() => void save(plan.status === 'approved' ? 'approved' : 'draft')}>{busy ? 'Saving…' : plan.status === 'approved' ? 'Save changes' : 'Save draft'}</button>
+                {plan.status === 'draft' && <button type="button" className={PRIMARY} disabled={busy} onClick={() => void save('approved')}>Approve plan</button>}
                 {plan.status === 'draft' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => void reject()}>Reject plan</button>}
                 <button type="button" className={BUTTON} disabled={busy} onClick={() => setEditing(false)}>Cancel</button>
             </div>
         </div>}>
-            <div className="space-y-5">
-                <p className="text-sm text-text-secondary">Save your strategy here. Existing responsibilities use the approved strategy on their next run; saving does not restart or recreate them.</p>
-                <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={proposeWork} disabled={busy} onChange={event => setProposeWork(event.target.checked)} /><span>Also propose any missing marketing work when approving or saving an approved plan<span className="block text-xs text-text-secondary">Link building, AI citations and social drafts. Each proposal still needs your approval.</span></span></label>
-                <section className="space-y-3"><h3 className="ui-kicker">Company strategy</h3>{textarea('summary', 'Company and offering', 4)}{textarea('audience', 'Target audience', 4)}<div className="grid gap-3 sm:grid-cols-2">{textarea('goals', 'Marketing goals (one per line)')}{textarea('messagingPillars', 'Messaging pillars (one per line)')}{textarea('positioning', 'Positioning', 4)}{textarea('kpis', 'KPIs (one per line)', 4)}</div></section>
-                <section className="space-y-3"><h3 className="ui-kicker">SEO</h3>{textarea('seoStrategy', 'SEO strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('primaryTopics', 'Primary topics (one per line)')}{textarea('competitors', 'Verified competitors (one per line)')}{textarea('excludedTopics', 'Excluded topics (one per line)')}{textarea('geographicTargets', 'Geographic targets (one per line)')}</div>{textarea('priorityPages', 'Priority pages (JSON: url, purpose, keywords[])', 8)}</section>
-                <section className="space-y-3"><h3 className="ui-kicker">AI citations</h3>{textarea('aiCitationStrategy', 'AI citation strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('aiTargetQuestions', 'Target questions (one per line)', 5)}{textarea('aiSourceTargets', 'Source targets (one per line)', 5)}</div></section>
-                <section className="space-y-3"><h3 className="ui-kicker">Social media</h3>{textarea('socialStrategy', 'Social strategy', 5)}<div className="grid gap-3 sm:grid-cols-2">{textarea('socialPlatforms', 'Platforms (one per line)')}{textarea('socialContentPillars', 'Content pillars (one per line)')}{textarea('socialCadence', 'Cadence and channel mix', 4)}</div></section>
-                {textarea('notes', 'Risks and evidence gaps', 4)}
-            </div>
+            <EditorSections disabled={busy} label="Marketing strategy sections" sections={[
+                {id:'strategy',label:'Strategy',description:'What you offer, who it is for, and what success looks like.',icon:'overview',content:<div className="space-y-4">{textarea('summary','Company and offering',4)}{textarea('audience','Target audience',4)}{textarea('positioning','Positioning',4)}<div className="grid gap-4 sm:grid-cols-2">{textarea('goals','Goals · one per line')}{textarea('messagingPillars','Messaging pillars · one per line')}</div>{textarea('kpis','Success measures · one per line')}</div>},
+                {id:'search',label:'Search',description:'Topics, verified competitors, and the pages worth improving.',icon:'search',content:<div className="space-y-4">{textarea('seoStrategy','SEO strategy',5)}<div className="grid gap-4 sm:grid-cols-2">{textarea('primaryTopics','Primary topics · one per line')}{textarea('competitors','Verified competitors · one per line')}{textarea('excludedTopics','Excluded topics · one per line')}{textarea('geographicTargets','Geographic targets · one per line')}</div><PriorityPagesEditor value={form.priorityPages ?? '[]'} onChange={value=>setForm(old=>({...old,priorityPages:value}))}/></div>},
+                {id:'citations',label:'AI citations',description:'Questions to answer and evidence sources to earn trust.',icon:'evidence',content:<div className="space-y-4">{textarea('aiCitationStrategy','AI citation strategy',6)}{textarea('aiTargetQuestions','Target questions · one per line',5)}{textarea('aiSourceTargets','Source targets · one per line',5)}</div>},
+                {id:'social',label:'Social',description:'Channel-specific ideas, publishing rhythm, and content pillars.',icon:'people',content:<div className="space-y-4">{textarea('socialStrategy','Social strategy',6)}{textarea('socialPlatforms','Platforms · one per line')}{textarea('socialContentPillars','Content pillars · one per line')}{textarea('socialCadence','Cadence and channel mix',4)}</div>},
+                {id:'activation',label:'Review & use',description:'Saving strategy does not restart or recreate existing responsibilities.',icon:'result',content:<div className="space-y-5">{textarea('notes','Risks and evidence gaps',6)}<label className="editor-field-group flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={proposeWork} disabled={busy} onChange={event=>setProposeWork(event.target.checked)}/><span>Also propose missing marketing work<span className="mt-1 block text-xs text-text-secondary">When approving or saving an approved plan, propose link building, AI citations and social drafts. Each proposal still needs approval.</span></span></label><p className="text-sm text-text-secondary">Save a draft to keep editing. Approve when this is ready to guide the team. Existing responsibilities use the approved strategy on their next run.</p></div>},
+            ]}/>
         </Modal>
     </>;
 }

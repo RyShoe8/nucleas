@@ -204,6 +204,20 @@ export async function completeGoogleConnection(
         .lean<{ _id: Types.ObjectId; status: string }>();
       if (!connection) continue;
 
+      if (target.provider === 'ga4') {
+        const pinned = await ExternalResource.find({ organizationId: viewer.organizationId, companyId: companyObjectId, provider: 'ga4', resourceType: 'property' }).select('externalId label').lean<{ externalId: string; label?: string }[]>();
+        if (pinned.length) {
+          if (pinned.every(p => properties.some(visible => visible.id === p.externalId))) {
+            await IntegrationConnection.updateOne({ _id: connection._id }, { $set: { status: 'connected', secretId: secret._id, credentialHint: accountEmail, accountLabel: pinned.map(p=>p.label ?? p.externalId).join(' · '), planLimited: false, grantedScopes: [...granted].filter(s=>s.startsWith('https://')), connectedByUserId: new Types.ObjectId(viewer.userId), lastVerifiedAt: new Date() }, $unset: { lastError: '', planLabel: '' }, $inc: { revision: 1 } });
+            target.bucket.connected.push(company.name);
+          } else {
+            target.bucket.unmatched.push(company.name);
+            await IntegrationConnection.updateOne({ _id: connection._id }, { $set: { lastError: 'This Google account cannot see every selected Analytics property. Choose properties to update the selection; the previous connection was kept.' } });
+          }
+          continue;
+        }
+      }
+
       const match =
         company.domain && target.provider === 'ga4'
           ? (() => {

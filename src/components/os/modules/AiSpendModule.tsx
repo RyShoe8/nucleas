@@ -51,7 +51,7 @@ function monthLabel(period: string): string {
 
 function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
     return (
-        <div className="rounded-md border border-border p-2.5 min-w-0">
+        <div className="spend-tile min-w-0">
             <div className="text-[11px] text-text-secondary truncate">{label}</div>
             <div className="text-lg font-semibold tabular-nums leading-tight">{value}</div>
             {hint ? <div className="text-[10px] text-text-secondary">{hint}</div> : null}
@@ -64,16 +64,18 @@ function DailyBars({ days, period }: { days: Spend['byDay']; period: string }) {
 }
 
 function Breakdown({ title, rows, total, noTokens = false }: { title: string; rows: Row[]; total: number; /** Rows priced from recorded costs, without token counts. */ noTokens?: boolean }) {
+    const [expanded, setExpanded] = useState(false);
     if (rows.length === 0) return null;
     return (
-        <section>
+        <section className="spend-breakdown">
             <h3 className="text-[11px] uppercase tracking-wider text-text-secondary mb-1">{title}</h3>
-            <div className="overflow-x-auto"><table className="w-full text-sm">
+            <div className="overflow-x-auto"><table className="w-full text-sm" aria-label={title}>
+                <thead className="sr-only"><tr><th scope="col">Name</th><th scope="col">Runs</th><th scope="col">Tokens</th><th scope="col">Cost</th><th scope="col">Share of cost</th></tr></thead>
                 <tbody>
-                    {rows.slice(0, 12).map((r) => (
+                    {(expanded ? rows : rows.slice(0, 5)).map((r) => (
                         <tr key={r.key} className="border-t border-border">
                             <td className="py-1.5 pr-2">
-                                <div className="truncate max-w-[260px]">{r.label}</div>
+                                <div className="break-words min-w-36">{r.label}</div>
                                 {r.detail ? <div className="text-[10px] text-text-secondary">{r.detail}</div> : null}
                             </td>
                             <td className="py-1.5 px-2 text-right tabular-nums text-text-secondary text-xs">{nf.format(r.runs)} runs</td>
@@ -88,6 +90,7 @@ function Breakdown({ title, rows, total, noTokens = false }: { title: string; ro
                     ))}
                 </tbody>
             </table></div>
+            {rows.length > 5 && <button type="button" className="ui-button mt-3" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show top 5' : `Show all ${rows.length}`}</button>}
         </section>
     );
 }
@@ -125,9 +128,9 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
     }, [period, reloadKey]);
 
     return (
-        <div className="h-full overflow-y-auto p-4 space-y-4 text-text-primary">
+        <div className="spend-workspace h-full overflow-y-auto p-4 space-y-4 text-text-primary">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">AI spend · whole organization</h2>
+                <h2 className="text-xl font-semibold">Organization spend</h2>
                     {!embedded && <button type="button" className="ui-button" onClick={() => wm.open('ai-budgets')}>Budgets</button>}
                 <button type="button" className="ui-button" onClick={() => { setData(null); setError(null); setReloadKey(n => n + 1); }}>Refresh</button>
                 <select value={period} onChange={(e) => { setData(null); setError(null); setPeriod(e.target.value); }} className="h-7 px-2 rounded border border-border bg-background-elevated text-xs" aria-label="Month">
@@ -170,7 +173,7 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                         {data.totals.runs ? <DailyBars days={data.byDay} period={data.period} /> : <p className="text-sm text-text-secondary">No AI usage this month.</p>}
                     </section>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="spend-breakdowns">
                         <Breakdown title="By provider" rows={data.byProvider ?? []} total={data.totals.costMicros} />
                         {data.byJob?.length ? <Breakdown title="By job" rows={data.byJob.map((row) => ({ ...row, inputTokens: 0, outputTokens: 0, unknownTokenRuns: 0 }))} total={data.totals.costMicros} noTokens /> : null}
                         <Breakdown title="By source" rows={data.bySource} total={data.totals.costMicros} />

@@ -36,6 +36,8 @@ export interface TrafficDay {
 }
 export interface TrafficOutput {
   propertyId: string;
+  propertyIds?: string[];
+  aggregationNote?: string;
   startDate: string;
   endDate: string;
   totals: Omit<TrafficDay, 'date'>;
@@ -60,8 +62,30 @@ export const AI_REFERRAL_SOURCES = [
 ] as const;
 
 export async function ga4Traffic(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<TrafficOutput> {
-  const propertyId = ctx.access.resource!.externalId;
+  const ids = [...new Set((ctx.access.resources?.length ? ctx.access.resources : [ctx.access.resource!]).map(r => r.externalId))].sort();
   const token = await googleAccessToken(ctx);
+  const reports: TrafficOutput[] = [];
+  // Bounded, sequential reads avoid bursts against one Google account. Any failed property fails the whole result.
+  for (const propertyId of ids) reports.push(await ga4PropertyTraffic(ctx, range, propertyId, token));
+  if (reports.length === 1) return { ...reports[0], propertyIds: ids };
+  const days = new Map<string, TrafficDay>();
+  const sites = new Map<string, TrafficDay & { site: string }>();
+  const social = new Map<string, { date: string; platform: string; sessions: number }>();
+  const channels = new Map<string, number>();
+  const add = (a: TrafficDay, b: TrafficDay) => ({ ...a, sessions: a.sessions+b.sessions, users: a.users+b.users, newUsers:a.newUsers+b.newUsers, pageViews:a.pageViews+b.pageViews, aiClicks:a.aiClicks+b.aiClicks });
+  for (const report of reports) {
+    for (const day of report.days) days.set(day.date, days.has(day.date) ? add(days.get(day.date)!, day) : day);
+    for (const day of report.siteDays ?? []) { const key = `${day.site}|${day.date}`; sites.set(key, sites.has(key) ? { ...add(sites.get(key)!, day), site: day.site } : day); }
+    for (const day of report.socialDays ?? []) { const key = `${day.platform}|${day.date}`; social.set(key, { ...day, sessions: day.sessions+(social.get(key)?.sessions ?? 0) }); }
+    for (const row of report.topChannels) channels.set(row.channel, row.sessions+(channels.get(row.channel) ?? 0));
+  }
+  const combined = [...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  const totals = combined.reduce((a,b)=>add(a,b), {date:'',sessions:0,users:0,newUsers:0,pageViews:0,aiClicks:0});
+  const {date: _date, ...counts} = totals;
+  return { propertyId: ids.join(','), propertyIds: ids, ...range, totals: counts, days: combined, siteDays: [...sites.values()], socialDays: [...social.values()], topChannels: [...channels].map(([channel,sessions])=>({channel,sessions})).sort((a,b)=>b.sessions-a.sessions).slice(0,8), aggregationNote: 'Counts are summed across selected properties and reporting dates; people tracked in multiple properties are not deduplicated.' };
+}
+
+async function ga4PropertyTraffic(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }, propertyId: string, token: string): Promise<TrafficOutput> {
   const url = `https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(propertyId)}:runReport`;
   const headers = { authorization: `Bearer ${token}` };
 
@@ -92,7 +116,7 @@ export async function ga4Traffic(ctx: CapabilityRunContext, range: { startDate: 
         dimensions: [{ name: 'sessionDefaultChannelGroup' }],
         metrics: [{ name: 'sessions' }],
         orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
-        limit: 8,
+        limit: 100,
       }),
     },
     'Google Analytics'
@@ -130,12 +154,12 @@ export async function ga4Traffic(ctx: CapabilityRunContext, range: { startDate: 
       }),
     },
     'Google Analytics'
-  ).catch(() => ({ rows: [] }));
+  );
 
   const byHost = await providerJson<RunReport>(ctx, url, {
     method: 'POST', headers,
     body: JSON.stringify({ dateRanges: [range], dimensions: [{ name: 'date' }, { name: 'hostName' }], metrics: [{ name: 'sessions' }, { name: 'totalUsers' }, { name: 'newUsers' }, { name: 'screenPageViews' }], limit: 25_000 }),
-  }, 'Google Analytics').catch(() => ({ rows: [] }));
+  }, 'Google Analytics');
   const siteRows = new Map<string, TrafficDay & { site: string }>();
   for (const row of byHost.rows ?? []) {
     const raw = row.dimensionValues[0]?.value ?? '';

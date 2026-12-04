@@ -6,8 +6,8 @@ import { jobScheduleSchema } from '@/lib/jobs/schema';
 
 function button(node: ReactNode, label: string): (() => void) | undefined {
   for (const item of Children.toArray(node)) {
-    if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(item)) continue;
-    if (item.type === 'button' && item.props.children === label) return item.props.onClick;
+    if (!isValidElement<{ children?: ReactNode; 'aria-label'?: string; onClick?: () => void }>(item)) continue;
+    if (item.type === 'button' && (item.props['aria-label'] ?? item.props.children) === label) return item.props.onClick;
     const nested = button(item.props.children, label); if (nested) return nested;
   }
 }

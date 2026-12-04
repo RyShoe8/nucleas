@@ -77,7 +77,7 @@ export default function PostsView({ userId, inboxId, tick, onOpenConversation }:
                     <div className={`${styles.post} w-full text-left px-5 py-4 space-y-3`}>
                         <span className="flex items-center gap-2 text-xs text-text-secondary">
                             <span>@{p.account} · {shortDate(p.publishedAt)}</span>
-                            {p.unread ? <span className="rounded-full bg-primary text-white px-2 h-5 leading-5 text-[11px] font-semibold">{p.unread} new</span> : null}
+                            {p.unread ? <span className="rounded-full bg-primary text-[var(--nucleas-ink)] px-2 h-5 leading-5 text-[11px] font-semibold">{p.unread} new</span> : null}
                             {p.open ? <span className="rounded-full border border-border px-2 h-5 leading-5 text-[11px]">{p.open} open</span> : null}
                         </span>
                         <PostBody text={p.text} embed={p.embed} compact />

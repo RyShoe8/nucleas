@@ -8,7 +8,8 @@ it('detects AdSense independently, retains known demand through quiet refreshes,
     const adx = observedGamDemand({ ...data, siteDays: [] }, now);
     const connections = [{ provider: 'admanager', status: 'connected', gamDemand: { adsense, adx } }];
     expect(revenueMetricVisible('gam_adsense_revenue', connections)).toBe(true);
-    expect(revenueMetricVisible('adx_revenue', connections)).toBe(false);
+    expect(revenueMetricVisible('adx_revenue', connections)).toBe(true);
+    expect(revenueMetricVisible('adx_impressions', connections)).toBe(false);
     expect(adsense.observedSites).toEqual(['school.test']);
     expect(observedGamDemand({ ...data, siteDays: [] }, now, adsense).status).toBe('observed');
     expect(observedGamDemand({ ...data, domains: ['another.test'], siteDays: [] }, now, adsense).status).toBe('no_activity');

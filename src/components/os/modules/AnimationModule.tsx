@@ -120,13 +120,13 @@ export default function AnimationModule({ payload }: { payload?: Record<string, 
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [ready, payload?.assetId, payload?.companyId, request]);
-  return <div className="flex h-full min-h-0 flex-col overflow-auto text-text-primary">
-    <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border p-3">
+  return <div className="studio-shell flex h-full min-h-0 flex-col overflow-auto text-text-primary">
+    <header className="studio-toolbar flex shrink-0 flex-wrap items-center gap-3 border-b border-border p-3">
       <div className="mr-auto"><h2 className="font-semibold">Animation Studio</h2><p className="text-xs text-text-secondary">Rigby2D · scenes, GIFs, video and editable animation</p></div>
       <label className="text-xs">Company<select aria-label="Animation company" disabled={busy} value={companyId} onChange={e => setCompanyId(e.target.value)} className="ui-control ml-2 max-w-48"><option value="">Local project</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <button disabled={!ready || busy || !companyId || !storageReady} className="ui-button" onClick={() => request('save')}>Save version</button>
     </header>
-    <nav aria-label="Animation tools" className="flex shrink-0 flex-wrap gap-2 border-b border-border p-3">{([['create', 'Create'], ['editor', 'Edit'], ['render', 'Export'], ['scene', 'Examples']] as const).map(([id, title]) => <button key={id} aria-pressed={view === id} className={view === id ? 'ui-button-primary' : 'ui-button'} onClick={() => { setView(id); if (ready) send({ type: 'describe' }); }}>{title}</button>)}</nav>
+    <nav aria-label="Animation tools" className="studio-steps surface-segments flex shrink-0 flex-wrap gap-2">{([['create', 'Create'], ['editor', 'Edit'], ['render', 'Export'], ['scene', 'Examples']] as const).map(([id, title]) => <button key={id} aria-pressed={view === id} className={view === id ? 'ui-button-primary' : 'ui-button'} onClick={() => { setView(id); if (ready) send({ type: 'describe' }); }}>{title}</button>)}</nav>
     <details className="shrink-0 border-b border-border p-3 text-xs"><summary className="w-fit cursor-pointer font-medium">Files & sources</summary><div className="mt-3 flex flex-wrap gap-2">
       <label className="ui-button cursor-pointer">Import .rigby<input type="file" accept=".rigby" className="sr-only" disabled={!ready || busy} onChange={async e => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; if (file.size > 64 * 1024 * 1024) { setError('Local projects support up to 64 MB.'); return; } try { request('open', { bytes: await file.arrayBuffer(), name: file.name }); } catch { setError('Could not read this project.'); } }} /></label>
       <label className="ui-button cursor-pointer">Import PNG layers<input type="file" accept="image/png,.png" multiple className="sr-only" disabled={!ready || busy} onChange={async e => {

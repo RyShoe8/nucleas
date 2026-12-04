@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import SurfaceIcon, { type SurfaceIconName } from '../shell/SurfaceIcon';
 import RecordingToolPanel from '@/components/shared/RecordingToolPanel';
 import ScreenshotToolPanel from '@/components/shared/ScreenshotToolPanel';
 import type { IProject } from '@/lib/models/Project';
@@ -13,10 +14,10 @@ import RecentCaptures from './workspace/RecentCaptures';
 
 type Tool = 'screenshot' | 'recording' | 'recent';
 
-const TOOLS: { id: Tool; label: string; icon: string; description: string }[] = [
-    { id: 'screenshot', label: 'Screenshot', icon: '📸', description: 'Capture a window, region, or full webpage.' },
-    { id: 'recording', label: 'Screen recorder', icon: '⏺️', description: 'Record your screen with system or microphone audio.' },
-    { id: 'recent', label: 'Recent captures', icon: '▧', description: 'Your saved screenshots and recordings.' },
+const TOOLS: { id: Tool; label: string; description: string }[] = [
+    { id: 'screenshot', label: 'Screenshot', description: 'Capture a window, region, or full webpage.' },
+    { id: 'recording', label: 'Screen recorder', description: 'Record your screen with system or microphone audio.' },
+    { id: 'recent', label: 'Recent captures', description: 'Your saved screenshots and recordings.' },
 ];
 
 /** Capture and animation tools share the same desktop/web entry point. */
@@ -26,11 +27,11 @@ export default function ToolsModule({ payload, windowId = 'tools' }: Partial<Mod
     const recordingActive = recording.isBusy || recording.isNaming;
     useEffect(() => { setActiveCapture(windowId, recordingActive); }, [windowId, recordingActive]);
     useEffect(() => () => setActiveCapture(windowId, false), [windowId]);
-    const requested:Tool=payload?.tool==='recording'||payload?.tool==='recent'?payload.tool:'screenshot';
-    const [choice,setChoice]=useState({requested,active:requested});
+    const requested: Tool | null = payload?.tool === 'recording' || payload?.tool === 'recent' || payload?.tool === 'screenshot' ? payload.tool : null;
+    const [choice,setChoice]=useState<{requested:Tool|null;active:Tool|null}>({requested,active:requested});
     if(choice.requested!==requested)setChoice({requested,active:requested});
     const active=choice.requested===requested?choice.active:requested;
-    const setActive=(active:Tool)=>setChoice({requested,active});
+    const setActive=(active:Tool|null)=>setChoice({requested,active});
     const [projects, setProjects] = useState<IProject[]>([]);
     const [projectError, setProjectError] = useState<string | null>(null);
 
@@ -48,74 +49,19 @@ export default function ToolsModule({ payload, windowId = 'tools' }: Partial<Mod
         return () => controller.abort();
     }, []);
 
-    return (
-        <div className="h-full overflow-y-auto p-4 text-text-primary">
-            <div className="mx-auto max-w-2xl space-y-4">
-                <div>
-                    <h2 className="text-base font-semibold">Tools</h2>
-                    <p className="mt-1 text-xs text-text-secondary">
-                        Open an editor directly, generate media, or capture your screen. No work assignment required.
-                    </p>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2" aria-label="Creative tools">
-                        {CREATIVE_TOOLS.map(tool=><button key={tool.id} type="button" onClick={()=>wm.open(tool.moduleId,{payload:{...tool.payload,...(payload?.companyId?{companyId:payload.companyId}:{})}})} className="rounded-xl border border-border bg-background-elevated p-4 text-left hover:border-primary focus-visible:outline-primary"><span className="block font-semibold">{tool.title}</span><span className="mt-1 block text-xs text-text-secondary">{tool.detail}</span></button>)}
-                    </div>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Animation shortcuts">
-                        {[
-                            { tool: 'gif', title: 'GIF & video', detail: 'Export animations with dimensions, timing and transparency controls.' },
-                            { tool: 'examples', title: 'Scene examples', detail: 'Explore Hyperdisc’s editable choreography and contact tools.' },
-                        ].map(({ tool, title, detail }) => <button key={tool} type="button" onClick={() => wm.open('animation', { payload: { tool, ...(payload?.companyId ? { companyId: payload.companyId } : {}) } })} className="rounded-xl border border-border bg-background-elevated p-3 text-left hover:border-primary"><span className="block text-sm font-medium">{title}</span><span className="mt-1 block text-xs text-text-secondary">{detail}</span></button>)}
-                    </div>
-                </div>
-
-                <div>{recordingActive && <button className="ui-button-primary" onClick={() => setActive('recording')}>● Recording · {recording.elapsedLabel} · Show controls</button>}</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="tablist" aria-label="Capture tools">
-                    {TOOLS.map((tool) => (
-                        <button
-                            key={tool.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active === tool.id}
-                            onClick={() => setActive(tool.id)}
-                            className={`rounded-lg border p-3 text-left transition-colors ${
-                                active === tool.id
-                                    ? 'border-primary bg-primary/10'
-                                    : 'border-border bg-background-elevated hover:bg-background-card'
-                            }`}
-                        >
-                            <span className="mr-2" aria-hidden>{tool.icon}</span>
-                            <span className="text-sm font-medium">{tool.label}</span>
-                            <span className="mt-1 block text-[11px] text-text-secondary">{tool.description}</span>
-                        </button>
-                    ))}
-                </div>
-
-                {projectError ? (
-                    <p className="rounded border border-warning/30 bg-warning/5 p-2 text-xs text-warning">
-                        Project links are temporarily unavailable: {projectError} You can still capture and download media.
-                    </p>
-                ) : null}
-
-                <section role="tabpanel" className="rounded-lg border border-border bg-background-elevated p-4">
-                    {active === 'recent' ? <RecentCaptures /> : active === 'screenshot' ? (
-                        <ScreenshotToolPanel
-                            key="screenshot"
-                            target={null}
-                            projects={projects}
-                            allowAssignment
-                            description="Choose a capture method, then save it to Nucleas, attach it to work, or download it."
-                        />
-                    ) : (
-                        <RecordingToolPanel
-                            key="recording"
-                            recordingControl={recording}
-                            target={null}
-                            projects={projects}
-                            allowAssignment
-                            description="Choose an audio source, share your screen, then save the recording to Nucleas or download it."
-                        />
-                    )}
-                </section>
-            </div>
-        </div>
-    );
+    return <div className="tools-home h-full overflow-y-auto p-4 sm:p-6 text-text-primary"><div className="mx-auto max-w-5xl">
+        {recordingActive && <button className="ui-button-primary mb-4" onClick={() => setActive('recording')}>● Recording · {recording.elapsedLabel} · Show controls</button>}
+        {active === null ? <>
+            <header className="tools-heading"><h2>What do you want to make?</h2><p>Capture something, create an asset, or pick up where you left off.</p></header>
+            <h3 className="tools-caption">Capture</h3><div className="tool-grid">{TOOLS.map(tool => <button key={tool.id} type="button" className="tool-card" onClick={() => setActive(tool.id)}><span className="surface-icon"><SurfaceIcon name={tool.id} /></span><span><strong>{tool.label}</strong><small>{tool.description}</small></span><SurfaceIcon name="chevron" width={16} /></button>)}</div>
+            <h3 className="tools-caption">Create</h3><div className="tool-grid">{CREATIVE_TOOLS.map(tool => <button key={tool.id} type="button" className="tool-card" style={{'--tool-accent': ({video:'#b4d9f2',motion:'#e8c995',audio:'#acd9c5',animation:'#f0baa4'} as Record<string,string>)[tool.id]} as CSSProperties} onClick={() => wm.open(tool.moduleId,{payload:{...tool.payload,...(payload?.companyId?{companyId:payload.companyId}:{})}})}><span className="surface-icon"><SurfaceIcon name={tool.id as SurfaceIconName} /></span><span><strong>{tool.title}</strong><small>{tool.detail}</small></span><SurfaceIcon name="chevron" width={16} /></button>)}</div>
+            <details className="mt-6 text-sm"><summary className="cursor-pointer text-text-secondary">Animation extras</summary><div className="mt-3 flex flex-wrap gap-2">{[{tool:'gif',label:'GIF & video export'},{tool:'examples',label:'Editable scene examples'}].map(tool=><button key={tool.tool} className="ui-button" onClick={()=>wm.open('animation',{payload:{tool:tool.tool,...(payload?.companyId?{companyId:payload.companyId}:{})}})}>{tool.label}</button>)}</div></details>
+        </> : <>
+            <header className="tools-heading flex flex-wrap items-center gap-4"><button className="ui-button" onClick={() => setActive(null)}>← Tools</button><div><h2>{TOOLS.find(t=>t.id===active)?.label}</h2><p>{TOOLS.find(t=>t.id===active)?.description}</p></div></header>
+            {projectError && <p className="mb-4 rounded-xl border border-warning/30 p-3 text-sm text-warning">Project links are temporarily unavailable: {projectError} You can still capture and download media.</p>}
+            <section aria-label={TOOLS.find(t=>t.id===active)?.label} className="rounded-2xl border border-border bg-background-card p-4 sm:p-6">
+                {active === 'recent' ? <RecentCaptures /> : active === 'screenshot' ? <ScreenshotToolPanel key="screenshot" target={null} projects={projects} allowAssignment description="Choose a capture method, then save, attach, or download." /> : <RecordingToolPanel key="recording" recordingControl={recording} target={null} projects={projects} allowAssignment description="Choose your audio, share a screen, then save the recording." />}
+            </section>
+        </>}
+    </div></div>;
 }

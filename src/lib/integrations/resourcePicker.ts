@@ -1,5 +1,7 @@
 import { listGoogleAdsAccounts } from '@/lib/capabilities/adapters/googleAds';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
+import { MetricSnapshot, MetricSiteSnapshot, MetricSyncState } from '@/lib/models/Metric';
+import { METRICS } from '@/lib/metrics/catalog';
 import { ExternalResource, IntegrationConnection, IntegrationSecret } from '@/lib/models/Integration';
 import { openSecret } from '@/lib/security/secretBox';
 import { getCompanyProfile, isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -54,6 +56,8 @@ export interface PinOptions {
   noun: string;
   pinned?: { externalId: string; label?: string };
   accounts: PinAccount[];
+  selected?: { externalId: string; label?: string }[];
+  secretId?: string;
 }
 
 async function candidatesFor(provider: string, credential: string, fetchImpl: FetchLike): Promise<Omit<PinCandidate, 'pinnedTo'>[]> {
@@ -129,7 +133,9 @@ export async function listPinOptions(viewer: CompanyViewer, companyId: string, p
     }
     accounts.push(account);
   }
-  return { provider, noun: spec.noun, pinned: pinned ?? undefined, accounts };
+  const selected = provider === 'ga4' ? await ExternalResource.find({ organizationId: viewer.organizationId, companyId, provider, resourceType: 'property' }).select('externalId label').lean<{ externalId: string; label?: string }[]>() : undefined;
+  const connection = provider === 'ga4' ? await IntegrationConnection.findOne({ organizationId: viewer.organizationId, companyId, provider }).select('secretId').lean<{ secretId?: Types.ObjectId }>() : undefined;
+  return { provider, noun: spec.noun, pinned: pinned ?? undefined, accounts, selected, secretId: connection?.secretId?.toString() };
 }
 
 export type PinResult = { ok: true; label: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
@@ -223,4 +229,42 @@ export async function pinResource(
     await refetchSiteHistory(viewer.organizationId, companyObjectId);
   }
   return { ok: true, label: candidate.label };
+}
+
+/** Atomic selection from one authorized account. Never silently takes another company's property. */
+export async function pinAnalyticsProperties(viewer: CompanyViewer, companyId: string, input: { secretId: string; externalIds: string[] }, fetchImpl: FetchLike = fetch): Promise<PinResult> {
+  if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers can change integrations.' };
+  const ids = [...new Set(input.externalIds)];
+  if (!ids.length || ids.length > 30 || ids.some(id => !/^\d+$/.test(id))) return { ok: false, status: 400, error: 'Choose between 1 and 30 Analytics properties.' };
+  const options = await listPinOptions(viewer, companyId, 'ga4', fetchImpl);
+  if (!options) return { ok: false, status: 404, error: 'Company not found.' };
+  const account = options.accounts.find(a => a.secretId === input.secretId);
+  const candidates = ids.map(id => account?.candidates.find(c => c.externalId === id));
+  if (!account || candidates.some(c => !c)) return { ok: false, status: 400, error: 'Every selected property must be visible to the selected Google account.' };
+  if (candidates.some(c => c?.pinnedTo)) return { ok: false, status: 409, error: 'A selected property belongs to another company. Remove that selection before saving.' };
+  const companyObjectId = new Types.ObjectId(companyId);
+  const label = candidates.map(c => c!.label).join(' · ');
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      // Serialize changes to the connection and recheck ownership inside the transaction.
+      await IntegrationConnection.updateOne({ organizationId: viewer.organizationId, companyId: companyObjectId, provider: 'ga4' }, {
+        $set: { status: 'connected', secretId: new Types.ObjectId(input.secretId), credentialHint: account.accountHint, accountLabel: label, planLimited: false, connectedByUserId: new Types.ObjectId(viewer.userId), lastVerifiedAt: new Date() },
+        $setOnInsert: { scope: 'company', source: 'manual', grantedScopes: [] }, $unset: { lastError: '' }, $inc: { revision: 1 },
+      }, { upsert: true, session });
+      const conflict = await ExternalResource.exists({ organizationId: viewer.organizationId, provider: 'ga4', resourceType: 'property', externalId: { $in: ids }, companyId: { $ne: companyObjectId } }).session(session);
+      if (conflict) throw new Error('Property ownership changed. Refresh the selection.');
+      for (const candidate of candidates) await ExternalResource.updateOne({ organizationId: viewer.organizationId, provider: 'ga4', resourceType: 'property', externalId: candidate!.externalId }, { $set: { companyId: companyObjectId, label: candidate!.label, canonicalType: 'Company', canonicalId: companyObjectId, lastSyncedAt: new Date() } }, { upsert: true, session });
+      await ExternalResource.deleteMany({ organizationId: viewer.organizationId, companyId: companyObjectId, provider: 'ga4', resourceType: 'property', externalId: { $nin: ids } }, { session });
+      // Old totals and host rows describe the old selection, not the new one.
+      const metricKey = { $in: METRICS.filter(m => m.provider === 'ga4').map(m => m.key) };
+      await MetricSnapshot.deleteMany({ organizationId: viewer.organizationId, companyId: companyObjectId, metricKey }, { session });
+      await MetricSiteSnapshot.deleteMany({ organizationId: viewer.organizationId, companyId: companyObjectId, metricKey }, { session });
+      await MetricSyncState.updateOne({ organizationId: viewer.organizationId, companyId: companyObjectId }, { $pull: { backfilledCapabilities: 'analytics.traffic.read' }, $unset: { lastRunAt: '' } }, { session });
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Property ownership changed. Refresh the selection.') return { ok: false, status: 409, error: error.message };
+    throw error;
+  } finally { await session.endSession(); }
+  return { ok: true, label };
 }

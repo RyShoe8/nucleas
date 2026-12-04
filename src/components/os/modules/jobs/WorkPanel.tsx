@@ -51,7 +51,7 @@ function Segmented<T extends string>({ value, options, onChange, disabled, label
         <div role="radiogroup" aria-label={label} className="flex w-full flex-wrap overflow-hidden rounded border border-border text-xs sm:inline-flex sm:w-auto">
             {options.map((option) => (
                 <button key={option.value} type="button" role="radio" aria-checked={value === option.value} title={option.title} disabled={disabled} onClick={() => value !== option.value && onChange(option.value)}
-                    className={`min-h-[36px] flex-1 px-2.5 py-1.5 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:flex-none sm:py-1 ${value === option.value ? 'bg-primary text-white' : 'hover:bg-background-card'}`}>
+                    className={`min-h-[36px] flex-1 px-2.5 py-1.5 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:flex-none sm:py-1 ${value === option.value ? 'bg-primary text-[var(--nucleas-ink)]' : 'hover:bg-background-card'}`}>
                     {option.label}
                 </button>
             ))}

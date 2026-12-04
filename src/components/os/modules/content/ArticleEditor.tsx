@@ -1,5 +1,7 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
+import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
+import SurfaceMenu from '../../shell/SurfaceMenu';
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useEffect, useRef, useState } from 'react';
@@ -13,6 +15,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
     const [title, setTitle] = useState('');
     const [body, setBody] = useState('');
     const [meta, setMeta] = useState('');
+    const [preview, setPreview] = useState(false);
     const [saved, setSavedState] = useState(true);
     // Mirrors `saved` for the fetch callback, so a poll never overwrites typing in progress.
     const savedRef = useRef(true);
@@ -85,7 +88,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
     if (!article) return <p className="p-4 text-sm text-text-secondary">{error ?? 'Loading…'}</p>;
     const field = 'ui-control w-full';
     return (
-        <div className="space-y-3 p-3">
+        <div className="article-editor mx-auto max-w-4xl space-y-4 p-5">
             <div className="flex items-center gap-2">
                 <button type="button" className="ui-button" onClick={onBack}>Back</button>
                 <h3 className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold">{article.title || article.topic}</h3>
@@ -125,14 +128,17 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
                         </ul>
                     ) : null}
                     <label className="block space-y-1"><span className="ui-kicker">Title</span><input className={field} value={title} onChange={(e) => { setTitle(e.target.value); setSaved(false); }} maxLength={300} /></label>
-                    <label className="block space-y-1"><span className="ui-kicker">Article (markdown)</span><textarea className={`${field} h-[55vh] min-h-64 resize-y font-mono text-xs leading-relaxed`} value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); }} /></label>
+                    <nav className="surface-segments w-fit" aria-label="Article view"><button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Write</button><button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button></nav>
+                    {preview ? <article className="article-preview ui-card p-6 min-h-64"><IdeChatMarkdown text={body} /></article> : <label className="block space-y-1"><span className="ui-kicker">Article (markdown)</span><textarea className={`${field} h-[55vh] min-h-64 resize-y text-sm leading-relaxed`} value={body} onChange={(e) => { setBody(e.target.value); setSaved(false); }} /></label>}
                     <label className="block space-y-1"><span className="ui-kicker">Meta description</span><input className={field} value={meta} onChange={(e) => { setMeta(e.target.value); setSaved(false); }} maxLength={400} /><span className="block text-[11px] text-text-secondary">{meta.length} characters</span></label>
                     <div className="flex flex-wrap gap-2">
                         <button type="button" className="ui-button-primary" disabled={saved} onClick={() => void save()}>{saved ? 'Saved' : 'Save changes'}</button>
                         <button type="button" className="ui-button" onClick={() => void copy('article', body)}>{copied === 'article' ? 'Copied' : 'Copy article'}</button>
-                        <button type="button" className="ui-button" onClick={() => void copy('meta', meta)}>{copied === 'meta' ? 'Copied' : 'Copy meta description'}</button>
-                        <button type="button" className="ui-button" onClick={() => window.confirm('Write this again from scratch? Your edits will be replaced.') && void post('restart')}>Write again</button>
-                        <button type="button" className="ui-button text-red-300" onClick={() => void remove()}>Delete</button>
+                        <SurfaceMenu label="More article actions" items={[
+                            { id: 'copy-meta', label: copied === 'meta' ? 'Copied' : 'Copy meta description', onSelect: () => { void copy('meta', meta); } },
+                            { id: 'rewrite', label: 'Write again', detail: 'Replace this draft after confirmation', onSelect: () => { if (window.confirm('Write this again from scratch? Your edits will be replaced.')) void post('restart'); } },
+                            { id: 'delete', label: 'Delete article', onSelect: () => { void remove(); } },
+                        ]}>More actions</SurfaceMenu>
                     </div>
                     {article.sources.length ? (
                         <details className="text-xs">

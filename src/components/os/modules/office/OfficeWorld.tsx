@@ -1,5 +1,7 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
+import SurfaceMenu from '../../shell/SurfaceMenu';
+import SurfaceIcon from '../../shell/SurfaceIcon';
 import {useRef,useState,useSyncExternalStore} from 'react';
 import {usePersonalAttention} from '@/hooks/os/usePersonalAttention';
 import OfficeRecreation from './OfficeRecreation';
@@ -41,7 +43,11 @@ export default function OfficeWorld({rooms,shared,onOpenRoom,onOpenDesk}:{rooms:
  return <div ref={root} className={styles.world}>
   <OfficeGameCanvas ref={game} world={world} frame={shared.frame} motion={motion} selection={selection} onSelect={select} onView={setView}/>
   <div className={styles.top}>
-   <select aria-label="Go to company" value={amenity?`amenity:${amenity}`:company?.companyId??''} onChange={e=>{if(e.target.value==='commons'){game.current?.focus({x:650,y:300},.8);setSelection(null);}else if(e.target.value.startsWith('amenity:')){const id=e.target.value.slice(8) as Amenity;game.current?.focus(AMENITY_POSITION[id],1);select({kind:'amenity',id});}else focus(e.target.value);}}><option value="">Explore the office</option><option value="commons">The commons</option>{rooms.some(r=>r.kind==='management')&&<option value="management">Management · human team</option>}<optgroup label="Our companies">{rooms.filter(r=>r.relationship!=='client'&&r.kind!=='management').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{personalCount(r.companyId)?` · ${personalCount(r.companyId)} need you`:''}</option>)}</optgroup><optgroup label="Client studios">{rooms.filter(r=>r.relationship==='client').map(r=><option key={r.companyId} value={r.companyId}>{r.name}{personalCount(r.companyId)?` · ${personalCount(r.companyId)} need you`:''}</option>)}</optgroup><optgroup label="Shared spaces">{Object.entries(AMENITIES).map(([id,a])=><option key={id} value={`amenity:${id}`}>{a.name}</option>)}</optgroup></select>
+   <SurfaceMenu label="Go to company or shared space" className={styles.locationMenu} selected={amenity?`amenity:${amenity}`:company?.companyId} items={[
+    {id:'commons',label:'The commons',detail:'Shared office spaces',icon:'overview',onSelect:()=>{game.current?.focus({x:650,y:300},.8);setSelection(null);}},
+    ...rooms.map(r=>({id:r.companyId,label:r.name,detail:r.kind==='management'?'Management · human team':`${r.relationship==='client'?'Client':'Our company'}${personalCount(r.companyId)?` · ${personalCount(r.companyId)} need you`:''}`,onSelect:()=>focus(r.companyId)})),
+    ...Object.entries(AMENITIES).map(([id,a])=>({id:`amenity:${id}`,label:a.name,detail:'Shared space',onSelect:()=>{game.current?.focus(AMENITY_POSITION[id as Amenity],1);select({kind:'amenity',id});}})),
+   ]}><SurfaceIcon name="search" width={16}/><span>{amenity?AMENITIES[amenity].name:company?.name??'Explore the office'}</span><SurfaceIcon name="down" width={12}/></SurfaceMenu>
   </div>
   {selection&&<aside className={styles.inspector} aria-label="Office selection">
    <button type="button" className={styles.close} onClick={()=>setSelection(null)} aria-label="Close selection">×</button>

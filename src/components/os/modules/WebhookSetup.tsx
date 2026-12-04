@@ -76,7 +76,7 @@ export async function reportSignup(userId) {
                     setResult(null);
                     onDone();
                 }}
-                className="text-[11px] px-2 py-0.5 rounded bg-primary text-white"
+                className="text-[11px] px-2 py-0.5 rounded bg-primary text-[var(--nucleas-ink)]"
             >
                 I&apos;ve saved it
             </button>

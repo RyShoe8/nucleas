@@ -23,7 +23,7 @@ function Row({ active, onClick, icon, label, hint, count, strong, indent, reorde
             {icon ? <span className="w-4 shrink-0 flex justify-center" aria-hidden>{icon}</span> : null}
             <span className="truncate flex-1">{label}</span>
             {count ? (
-                <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[11px] leading-5 text-center ${strong ? 'bg-primary text-white font-semibold' : 'bg-background-card text-text-secondary'}`}>{count > 99 ? '99+' : count}</span>
+                <span className={`shrink-0 min-w-5 h-5 px-1.5 rounded-full text-[11px] leading-5 text-center ${strong ? 'bg-primary text-[var(--nucleas-ink)] font-semibold' : 'bg-background-card text-text-secondary'}`}>{count > 99 ? '99+' : count}</span>
             ) : null}
         </button>
     );

@@ -514,7 +514,7 @@ function RedditPostPanel({ values, subreddit }: { values: Record<string, unknown
                 </p>
                 <button type="button" className={button} onClick={() => copy('title', post.title)}>{copied === 'title' ? 'Copied' : 'Copy title'}</button>
                 <button type="button" className={button} onClick={() => copy('body', post.body)} disabled={!post.body}>{copied === 'body' ? 'Copied' : 'Copy body'}</button>
-                <button type="button" className="rounded bg-primary px-2.5 py-1 text-xs text-white" onClick={() => copy('both', post.combined)}>{copied === 'both' ? 'Copied' : 'Copy for Reddit'}</button>
+                <button type="button" className="rounded bg-primary px-2.5 py-1 text-xs text-[var(--nucleas-ink)]" onClick={() => copy('both', post.combined)}>{copied === 'both' ? 'Copied' : 'Copy for Reddit'}</button>
                 {subreddit ? <a href={subredditSubmitUrl(subreddit)} target="_blank" rel="noreferrer" className={button}>Open submit page</a> : null}
             </div>
             {copied === 'failed' ? <p className="mt-1 text-[11px] text-red-400">Could not copy. Select the text and copy it by hand.</p> : null}

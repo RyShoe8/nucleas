@@ -368,7 +368,7 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
     const active = rows.some((r) => r.status === 'queued' || r.status === 'running');
     return (
         <section className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Free model checks</h2>
                 <div className="flex items-center gap-2">
                 {active ? (
@@ -381,7 +381,7 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
                             setBusy(false);
                         }}
                         title="Stops queued and running checks. A running one stops at its next step; earlier scores stay in use."
-                        className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card disabled:opacity-50"
+                        className="ui-button"
                     >
                         Cancel checks
                     </button>
@@ -394,7 +394,7 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
                         await onRun();
                         setBusy(false);
                     }}
-                    className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card disabled:opacity-50"
+                    className="ui-button"
                 >
                     {active ? 'Checking…' : busy ? 'Starting…' : 'Run checks'}
                 </button>
@@ -556,18 +556,17 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
     if (!data) return <div className="p-4 text-sm text-text-secondary">{error ?? 'Loading…'}</div>;
 
     return (
-        <div className="h-full overflow-y-auto p-4 space-y-4 text-text-primary">
-            <ContentEvaluations models={data.models} onReviewed={() => reload()} />
+        <div className="engine-workspace h-full overflow-y-auto p-4 space-y-4 text-text-primary">
             <section className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">Cost levels</h2>
                     {!embedded && <button type="button" className="ui-button" onClick={() => wm.open('ai-budgets')}>Budgets</button>}
-                    <button type="button" disabled={refreshingModels} onClick={() => reload(true)} className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card disabled:opacity-50">
+                    <button type="button" disabled={refreshingModels} onClick={() => reload(true)} className="ui-button">
                         {refreshingModels ? 'Refreshing models…' : 'Refresh model lists'}
                     </button>
                 </div>
                 {refreshResult ? <p role="status" className="text-[11px] text-emerald-400">{refreshResult}</p> : null}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <div className="engine-levels">
                     {LEVELS.map((l) => (
                         <div key={l.key} className={`rounded-md border p-2 ${data.defaultCostLevel === l.key ? 'border-primary bg-primary/10' : 'border-border'}`}>
                             <button type="button" onClick={() => void save({ defaultCostLevel: l.key })} className="w-full text-left" title="Make this the default level">
@@ -618,30 +617,6 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
                 </section>
             ) : null}
 
-            <FreeModelChecks rows={data.checks} onRun={runChecks} onCancel={cancelChecks} />
-
-            <section className="space-y-2">
-                <h2 className="text-sm font-semibold">Benchmark ranking</h2>
-                <BenchmarkKey status={data.benchmarks} onSave={(key) => save({ benchmarkApiKey: key })} />
-                <FindModel models={data.models} />
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Ranking title="Plan, review, write, research (intelligence index)" kind="intelligence" rows={data.rankings.plan} />
-                    <Ranking title="Code (coding index)" kind="coding" rows={data.rankings.code} />
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <MediaRanking title="Image generation (Elo)" ranking={data.mediaRankings.image} configured={data.benchmarks.configured} />
-                    <MediaRanking title="Video generation (Elo)" ranking={data.mediaRankings.video} configured={data.benchmarks.configured} />
-                </div>
-                {data.mediaRankings.error ? <p className="text-[11px] text-amber-400">Refresh failed: {data.mediaRankings.error} Affected leaderboards show their last saved scores, where available.</p> : null}
-                <p className="text-[11px] text-text-secondary">
-                    Benchmark data:{' '}
-                    <a href={data.benchmarks.source.url} target="_blank" rel="noreferrer" className="underline">
-                        {data.benchmarks.source.name}
-                    </a>
-                    . Models not on the leaderboard rank after scored ones, by price.
-                </p>
-            </section>
-
             <section>
                 <div className="flex items-center justify-between gap-2 mb-1">
                     <h2 className="text-sm font-semibold">What the engine picks</h2>
@@ -657,7 +632,7 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
                 </div>
                 <p className="text-[11px] text-text-secondary mb-2">
                     Chosen automatically from every enabled credential. Rogly uses its best-checked model for the job (by name until checks have run). Use Change to choose a provider and model for one task at one plan level; Auto returns it to the engine&apos;s pick.
-                    {' '}Completed human content evaluations take precedence for writing and review. Benchmark rankings below remain general comparisons.
+                    {' '}Completed human content evaluations take precedence for writing and review. Benchmark rankings in the catalog remain general comparisons.
                 </p>
                 <div className="overflow-x-auto"><table className="w-full text-sm">
                     <thead>
@@ -721,6 +696,33 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{LEVELS.map(l => <div className="min-w-0" key={l.key}><p className="text-xs text-text-secondary">{l.label}</p><PickCell pick={data.editorial![l.key]} /></div>)}</div>
                 </details>}
             </section>
+            <details className="surface-disclosure"><summary>Model quality & checks<span>Writing evaluations and free-model reliability</span></summary><div className="space-y-6">
+                <ContentEvaluations models={data.models} onReviewed={() => reload()} />
+                <FreeModelChecks rows={data.checks} onRun={runChecks} onCancel={cancelChecks} />
+            </div></details>
+            <details className="surface-disclosure"><summary>Benchmarks & model catalog<span>Scores, provider models and benchmark connection</span></summary><div>
+                <section className="space-y-2">
+                <h2 className="text-sm font-semibold">Benchmark ranking</h2>
+                <BenchmarkKey status={data.benchmarks} onSave={(key) => save({ benchmarkApiKey: key })} />
+                <FindModel models={data.models} />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Ranking title="Plan, review, write, research (intelligence index)" kind="intelligence" rows={data.rankings.plan} />
+                    <Ranking title="Code (coding index)" kind="coding" rows={data.rankings.code} />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <MediaRanking title="Image generation (Elo)" ranking={data.mediaRankings.image} configured={data.benchmarks.configured} />
+                    <MediaRanking title="Video generation (Elo)" ranking={data.mediaRankings.video} configured={data.benchmarks.configured} />
+                </div>
+                {data.mediaRankings.error ? <p className="text-[11px] text-amber-400">Refresh failed: {data.mediaRankings.error} Affected leaderboards show their last saved scores, where available.</p> : null}
+                <p className="text-[11px] text-text-secondary">
+                    Benchmark data:{' '}
+                    <a href={data.benchmarks.source.url} target="_blank" rel="noreferrer" className="underline">
+                        {data.benchmarks.source.name}
+                    </a>
+                    . Models not on the leaderboard rank after scored ones, by price.
+                </p>
+            </section>
+            </div></details>
         </div>
     );
 }

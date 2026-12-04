@@ -22,7 +22,7 @@ function requireDomain(domain: string | undefined): string {
 
 const analyticsTraffic: CapabilityDefinition<DaysInput, TrafficOutput> = {
   id: 'analytics.traffic.read',
-  version: 1,
+  version: 2,
   title: 'Website traffic',
   domain: 'analytics',
   kind: 'read',
@@ -30,6 +30,7 @@ const analyticsTraffic: CapabilityDefinition<DaysInput, TrafficOutput> = {
   approval: 'auto',
   provider: 'ga4',
   requiresResource: 'property',
+  maxOutputBytes: 2_000_000,
   input: daysInput,
   cacheSeconds: 600,
   async run(ctx, input) {

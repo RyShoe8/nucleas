@@ -333,7 +333,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                                     />
                                     {place.kind === 'feed' ? (
                                         <div className="flex flex-wrap gap-1.5" aria-label="Filters">
-                                            <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)} className={`h-7 px-2.5 rounded-full border text-xs ${unreadOnly ? 'border-primary bg-primary text-white' : 'border-border text-text-secondary hover:text-text-primary'}`}>Unread only</button>
+                                            <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)} className={`h-7 px-2.5 rounded-full border text-xs ${unreadOnly ? 'border-primary bg-primary text-[var(--nucleas-ink)]' : 'border-border text-text-secondary hover:text-text-primary'}`}>Unread only</button>
                                             {(mail ?? []).map((a) => chip(`e:${a.id}`, a.label || a.emailAddress, a.color || 'var(--primary)'))}
                                             {sources.map((s) => chip(`s:${s.id}`, sourceLabel(s), '#1185fe'))}
                                         </div>
@@ -350,7 +350,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                         ) : selected?.type === 'email' && mail ? (
                             <Reader key={selected.key} thread={selected.thread} accounts={mail} onChanged={() => refresh()} onClose={() => setSelected(null)} aiTools={(ctx) => <MailAiTools {...ctx} />} />
                         ) : plan ? (
-                            <div className="flex-1 hidden lg:flex items-center justify-center text-sm text-text-secondary">Select a conversation</div>
+                            <div className="comms-empty flex-1 hidden lg:flex items-center justify-center text-sm text-text-secondary"><strong className="text-lg font-medium text-text-primary">Room to focus</strong><span>Select a message to read, reply, or turn it into work.</span></div>
                         ) : null}
                     </div>
                 )}

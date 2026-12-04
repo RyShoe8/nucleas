@@ -1,4 +1,6 @@
 'use client';
+import SurfaceMenu from '../shell/SurfaceMenu';
+import SurfaceIcon, { type SurfaceIconName } from '../shell/SurfaceIcon';
 import ErrorMessage, {ErrorScopeProvider} from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -142,7 +144,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
 
             <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule embedded key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(workTarget?.navigationKey ? { navigationKey: workTarget.navigationKey } : {}), ...(workTarget?.view === 'history' || workTarget?.view === 'decisions' ? { view: 'history' } : {}), ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
             <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} canManage={detail.canManage} onWork={openWork} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} onWork={openWork} />} />} /></RetainedSection>
-            {section === 'settings' && <nav aria-label="Company settings sections" className="flex flex-wrap gap-2">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} className="ui-button" aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
+            {section === 'settings' && <nav aria-label="Company settings sections" className="surface-segments">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
             <RetainedSection key={company.id + 'basics'} active={section === 'settings' && settingsView === 'basics'}><section className="space-y-5"><h2 className="font-semibold">Company details</h2><button className="ui-button" onClick={openKnowledge}>Open company knowledge & brand</button>
 
                     <SubredditEditor
@@ -343,7 +345,7 @@ function WebsitesEditor({ companyId, websites, canManage, onSaved }: { companyId
             <textarea id={`websites-${companyId}`} value={value} onChange={(event) => setValue(event.target.value)} placeholder={'example.com\nshop.example.com'} autoFocus rows={4}
                 className="w-full rounded border border-border bg-background px-2 py-1 text-xs text-text-primary" />
             <div className="flex gap-2">
-                <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
+                <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-[var(--nucleas-ink)] disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); }}>Cancel</button>
             </div>
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
@@ -411,7 +413,7 @@ function SubredditEditor({ companyId, subreddit, canManage, onSaved }: { company
                     autoFocus
                     className="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-xs text-text-primary"
                 />
-                <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
+                <button type="submit" disabled={saving} className="rounded bg-primary px-2.5 py-1 text-xs text-[var(--nucleas-ink)] disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
                 <button type="button" disabled={saving} className="rounded border border-border px-2.5 py-1 text-xs hover:bg-background-card disabled:opacity-50" onClick={() => { setEditing(false); setError(null); setValue(subreddit ? `r/${subreddit}` : ''); }}>Cancel</button>
             </div>
             <p className="text-[11px] text-text-secondary">Reddit posts are made by hand, so there is no connection to set up. Nucleas uses this community when it plans posts and builds the company voice. Paste r/name or the subreddit link.</p>
@@ -558,32 +560,14 @@ function AccountWebsites({ companyId, websites, connections, canManage, onSaved 
 
 const COMPANY_SECTIONS: [string, string][] = [['overview', 'Overview'], ['analytics', 'Analytics'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']];
 
-/** The company's tabs as a menu beside the company name, styled like the company switcher. */
+/** Compact section navigation stays in the title bar, with a readable preview of each destination. */
 function CompanySectionMenu({ section, onChange, compact }: { section: string; onChange: (section: string) => void; compact: boolean }) {
-    const [open, setOpen] = useState(false);
-    const root = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (!open) return;
-        const away = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-        const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-        document.addEventListener('mousedown', away);
-        document.addEventListener('keydown', escape);
-        return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', escape); };
-    }, [open]);
+    const descriptions: Record<string, string> = { overview: 'Business health and what needs you', analytics: 'Explore performance, dates and sources', work: 'Review results and guide ongoing work', people: 'Your people and their responsibilities', library: 'Knowledge, brand voice and saved content', settings: 'Connections and company details' };
     const label = COMPANY_SECTIONS.find(([id]) => id === section)?.[1] ?? 'Overview';
-    return <div ref={root} className="relative flex min-w-0 items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-        <span aria-hidden className="mr-1 text-text-secondary">/</span>
-        <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Company section: ${label}`} onClick={() => setOpen(!open)}
-            className={`flex items-center gap-2 rounded-lg px-2 py-1 text-left font-medium hover:bg-background-card ${compact ? 'text-sm' : 'text-lg'}`} title="Change section">
-            <span>{label}</span><span aria-hidden className="text-text-secondary">▾</span>
-        </button>
-        {open ? <ul role="menu" aria-label="Company workspace" className="absolute left-0 top-full z-50 mt-1 w-48 rounded-xl border border-border bg-background p-2 text-sm shadow-2xl">
-            {COMPANY_SECTIONS.map(([id, name]) => <li key={id} role="none">
-                <button type="button" role="menuitemradio" aria-checked={section === id} aria-label={id === 'settings' ? 'Company settings' : undefined} onClick={() => { setOpen(false); onChange(id); }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-background-card ${section === id ? 'text-primary' : ''}`}>
-                    <span>{name}</span>{section === id ? <span aria-hidden className="text-xs">✓</span> : null}
-                </button>
-            </li>)}
-        </ul> : null}
+    return <div className="flex min-w-0 items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <span aria-hidden className="text-text-muted">/</span>
+        <SurfaceMenu label={`Company section: ${label}`} selected={section} className={compact ? 'surface-menu-compact' : ''} items={COMPANY_SECTIONS.map(([id, name]) => ({ id, label: name, detail: descriptions[id], icon: id as SurfaceIconName, onSelect: () => onChange(id) }))}>
+            <SurfaceIcon name={section as SurfaceIconName} width={17} /><span>{label}</span><SurfaceIcon name="down" width={14} />
+        </SurfaceMenu>
     </div>;
 }

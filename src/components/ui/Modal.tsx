@@ -2,7 +2,7 @@
 
 import { useClientReady } from '@/hooks/useClientReady';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { InspectorLightProvider } from '@/contexts/InspectorLightContext';
 import { lockPageScroll, unlockPageScroll } from '@/lib/ui/scrollLock';
@@ -82,6 +82,7 @@ export default function Modal({
   appearance,
 }: ModalProps) {
   const mounted = useClientReady();
+  const titleId = useId();
   const scrollLocked = useRef(false);
 
 
@@ -119,8 +120,8 @@ export default function Modal({
     `${themeClass} ${resolvedAppearance === 'theme' ? 'nucleas-workflow' : ''} ui-panel bg-background-card overflow-hidden flex flex-col animate-fade-in animate-in slide-in-from-bottom-2 duration-200 ease-out`;
 
   const header = title ? (
-    <div className="flex items-center justify-between p-4 sm:p-6 border-b border-border flex-shrink-0">
-      <h2 className="text-lg sm:text-xl font-semibold text-text-primary">{title}</h2>
+    <div className="modal-heading flex items-center justify-between p-4 sm:p-6 border-b border-border flex-shrink-0">
+      <h2 id={titleId} className="text-lg sm:text-xl font-semibold text-text-primary">{title}</h2>
       <div className="flex items-center gap-2">
         {headerActions}
         {!hideCloseButton && <CloseButton onClose={onClose} />}
@@ -142,12 +143,13 @@ export default function Modal({
         data-portal-overlay
       >
         <div
+          role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} data-nucleas-dialog={resolvedAppearance === 'theme' || undefined}
           className={`${panelClass} w-full h-full rounded-t-lg max-w-full`}
           onClick={(e) => e.stopPropagation()}
         >
           {header}
           <div className={`${themeClass} flex-1 min-h-0 overflow-hidden flex flex-col`}>{children}</div>
-          {footer && <div className="shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
+          {footer && <div className="modal-actions shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
         </div>
       </div>
     ) : (
@@ -158,12 +160,13 @@ export default function Modal({
         data-portal-overlay
       >
         <div
+          role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} data-nucleas-dialog={resolvedAppearance === 'theme' || undefined}
           className={`${panelClass} w-full mx-auto max-h-[90dvh] rounded-lg ${maxWidthClass(maxWidth)}`}
           onClick={(e) => e.stopPropagation()}
         >
           {header}
           <div className={`${themeClass} ${bodyClass}`}>{children}</div>
-          {footer && <div className="shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
+          {footer && <div className="modal-actions shrink-0 border-t border-border p-4 sm:px-6">{footer}</div>}
         </div>
       </div>
     );

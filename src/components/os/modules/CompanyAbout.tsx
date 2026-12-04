@@ -77,7 +77,7 @@ export default function CompanyAbout({ companyId, companyName, basics, overviewA
     const o = view.overview;
     const analysing = o && ['queued', 'dispatching', 'crawling'].includes(o.status);
 
-    return <section className="space-y-4">
+    return <section className="company-knowledge space-y-4">
         <header className="flex flex-wrap items-start justify-between gap-3">
             <div><h3 className="text-lg font-semibold">About {companyName}</h3><p className="text-sm text-text-secondary">What your team and Ask work from. The Company Overview drafts it from the live site; correct anything and your version stands.</p></div>
         </header>

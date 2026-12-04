@@ -53,18 +53,13 @@ export default function BrandVoicePanel({ companyId, onCreated }: { companyId: s
 
   if (!companyId) return <p className="text-sm text-text-secondary">Choose a company to build its Voice.</p>;
   if (loading) return <p className="text-sm text-text-secondary">Loading Voice…</p>;
-  return <div className="space-y-3">
-    <p className="text-xs text-text-secondary">Voice runs only when requested. Generate a new draft when the brand changes.</p>
-    <p className="text-xs text-text-secondary">Build a persona from the Company Overview, website, and writing samples. Accept the generated result, then edit and approve the persona here for content and social drafts.</p>
-    <label className="block space-y-1"><span className="ui-kicker">Brand writing samples</span><textarea aria-label="Brand writing samples" value={voice.examples} maxLength={16000} onChange={(e) => setVoice({ ...voice, examples: e.target.value })} placeholder="Paste your own articles or posts, including source URLs. Third-party emails are content sources, not your brand voice." className="ui-control w-full h-32 resize-y" /></label>
-    <label className="block space-y-1"><span className="ui-kicker">Persona · {voice.status} · revision {voice.revision}</span><textarea aria-label="Brand persona" value={voice.persona} maxLength={20000} onChange={(e) => setVoice({ ...voice, persona: e.target.value, status: 'draft' })} placeholder="Generate a persona or write your brand’s voice guidelines here." className="ui-control w-full h-64 resize-y" /></label>
-    {voice.sources.length ? <p className="text-xs text-text-secondary whitespace-pre-wrap">Sources: {voice.sources.join('\n')}</p> : null}
-    {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
-    {message ? <p role="status" className="text-xs text-emerald-400">{message}</p> : null}
-    <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} className="ui-button-primary" onClick={() => void save(voice.status, true)}>{busy ? 'Saving…' : 'Generate Voice'}</button>
-      <button type="button" disabled={busy} className="ui-button" onClick={() => void save(voice.status)}>Save changes</button>
-      <button type="button" disabled={busy || !hasReviewableVoice(voice.persona)} className="ui-button" onClick={() => void save('approved')}>Approve Voice</button>
-    </div>
+  return <div className="voice-workbench space-y-5">
+    <header className="editor-heading"><div><h2>Brand voice</h2><p>The voice your team uses for articles, reviews, and social posts.</p></div><span className="work-state">{voice.status === 'approved' ? 'Approved' : 'Draft'} · revision {voice.revision}</span></header>
+    <label className="block space-y-2"><span className="text-sm font-medium">Voice guidelines</span><textarea aria-label="Brand persona" value={voice.persona} maxLength={20000} onChange={e=>setVoice({...voice,persona:e.target.value,status:'draft'})} placeholder="Generate a persona or write your brand’s voice guidelines here." className="ui-control voice-manuscript w-full resize-y" /></label>
+    <details className="editor-disclosure" open={!voice.persona}><summary>Writing samples & generation</summary><div className="space-y-3 pt-4"><p className="text-sm text-text-secondary">Build from the company overview, website, and your own writing. Generation runs only when you request it.</p><label className="block space-y-2"><span className="text-sm font-medium">Brand writing samples</span><textarea aria-label="Brand writing samples" value={voice.examples} maxLength={16000} onChange={e=>setVoice({...voice,examples:e.target.value})} placeholder="Paste your own articles or posts, including source URLs. Third-party emails are sources, not your brand voice." className="ui-control w-full h-40 resize-y" /></label><button type="button" disabled={busy} className={voice.persona ? 'ui-button' : 'ui-button-primary'} onClick={()=>void save(voice.status,true)}>{busy ? 'Saving…' : voice.persona ? 'Generate an updated voice' : 'Generate Voice'}</button></div></details>
+    {voice.sources.length>0 && <details className="editor-disclosure"><summary>Sources · {voice.sources.length}</summary><ul className="mt-3 space-y-2 text-sm text-text-secondary">{voice.sources.map((source,i)=><li key={i} className="break-words">{source}</li>)}</ul></details>}
+    {error && <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
+    {message && <p role="status" className="text-sm text-primary">{message}</p>}
+    <footer className="editor-actions">{voice.status !== 'approved' && <button type="button" disabled={busy || !hasReviewableVoice(voice.persona)} className="ui-button-primary" onClick={()=>void save('approved')}>Approve voice for the team</button>}<button type="button" disabled={busy} className={voice.status === 'approved' ? 'ui-button-primary' : 'ui-button'} onClick={()=>void save(voice.status)}>Save changes</button></footer>
   </div>;
 }
