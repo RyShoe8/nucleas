@@ -1,4 +1,7 @@
 'use client';
+import dynamic from 'next/dynamic';
+const AiCredentialsPanel = dynamic(() => import('./AiCredentialsPanel'));
+
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -577,6 +580,7 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
 
     return (
         <div className="engine-workspace h-full overflow-y-auto p-4 space-y-4 text-text-primary">
+            <details className="surface-disclosure"><summary>Provider API keys<span>Connect accounts, enable credentials or replace keys</span></summary><div><AiCredentialsPanel /></div></details>
             <section className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">Cost levels</h2>
