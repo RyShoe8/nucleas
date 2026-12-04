@@ -112,7 +112,8 @@ export function evaluateQuality(raw: unknown, sources: SourcePassage[], coverage
   const now = options.now ?? new Date();
   const parsed = reviewSchema.safeParse(typeof raw === 'string' ? extractJson(raw) : raw);
   const base: ContentQuality = { version: 1, status: 'review_failed', checkedAt: now.toISOString(), claims: [], coverage: [], issues: [], notes: '' };
-  if (!parsed.success) return { ...base, issues: ['Evidence review did not complete. The draft is retained and is not verified.'] };
+  if (!parsed.success) return { ...base, issues: ['Evidence review did not complete. The draft is retained and is not verified.',
+    'Review format: ' + parsed.error.issues.slice(0, 6).map(issue => `${issue.path.join('.') || 'response'} (${issue.code})`).join('; ')] };
   const review = parsed.data;
   const issues: string[] = [];
   if (sources.length && !review.claims.length) issues.push('Source material was supplied, but no material claims were inventoried. Explain and review the factual assumptions.');

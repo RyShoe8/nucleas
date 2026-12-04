@@ -948,12 +948,16 @@ it('attaches real repair work against Nucleas after inspecting the exact failure
  const jobId=String(new Types.ObjectId()),runId=String(new Types.ObjectId());
  readJob.mockResolvedValue({id:jobId,companyId:company.id,companyName:company.name,request:'Find links',status:'active',opportunities:[],publishing:null,runs:[{id:runId,status:'failed',error:'Required assets is not a valid list.',progress:[],issues:[{problem:'No verified submission path.'}],output:null}]});
  propose.mockResolvedValue({ok:true,costMicros:0,build:{id:'repair',status:'planning',repository:{fullName:'RyShoe8/nucleas'}}});
- chat.mockImplementation(async input=>stageOf(input)==='plan'?reply('{"kind":"answer","scope":"company"}'):reply('The saved run failed.\n\n## Repair plan\nInvestigate the validation path; verify before changing it.'));
+ chat.mockImplementation(async input=>stageOf(input)==='plan'?reply('{"kind":"answer","scope":"company"}'):
+   stageOf(input)==='review'?reply(JSON.stringify({verdict:'fail',notes:'The proposed archive lookup assumes an archive exists.',allMaterialClaimsChecked:true,claims:[],coverage:[],editorial:{depth:true,originality:true,voice:true,honestExperience:true,notes:''}})):
+   reply('The saved run failed.\n\n## Repair plan\nInvestigate the validation path; verify before changing it.'));
  const text='Diagnose and fix this Nucleas work error. Inspect current work.'+'\n\nDiagnostic context (long fields may be shortened):\n'+JSON.stringify({company:{id:company.id},work:{id:jobId},target:{runId}});
  const out=await runAskOrchestrator(admin,{text,context,projectId:new Types.ObjectId(),history:[],level:'low'});
  expect(out.build?.id).toBe('repair');
  expect(out.text).toContain('proposed investigation steps, not completed repairs');
  expect(out.evidence?.quality?.claims).toEqual([]);
+ expect(out.evidence?.quality?.status).toBe('incomplete');
+ expect(out.evidence?.quality?.issues).toContain('The proposed archive lookup assumes an archive exists.');
  expect(propose).toHaveBeenCalledWith(admin,expect.objectContaining({companyId:String(own._id),repairKey:'work:'+jobId+':'+runId,request:expect.stringContaining('No verified submission path.')}));
  expect(out.text).toContain('No repair or external retry has been executed');
  expect(createJob).not.toHaveBeenCalled();
@@ -976,4 +980,28 @@ it('retries an unreadable evidence review against the same answer without rewrit
   expect(reviews).toBe(2);
   expect(writes).toBe(1);
   expect(out.evidence?.quality?.status).toBe('ready');
+});
+
+it('still edits and rechecks evidence gaps after a malformed review consumed its format retry', async () => {
+  let reviews = 0, writes = 0;
+  chat.mockImplementation(async input => {
+    if (stageOf(input) === 'plan') return reply('{"kind":"answer","fetch":[{"company":"Frugal Gambler","tool":"company_metrics"}],"review":true}');
+    if (stageOf(input) === 'review') {
+      reviews++;
+      if (reviews === 1) return reply('Incomplete review JSON');
+      const checked = JSON.parse(metricsReview(input));
+      if (reviews === 2) {
+        checked.verdict = 'fail';
+        checked.notes = 'Remove the unsupported assertion before delivering the answer.';
+      }
+      return reply(JSON.stringify(checked));
+    }
+    writes++;
+    return reply('Frugal Gambler had 2,100 sessions in the last 7 days, up 50% from 1,400.');
+  });
+  const out = await ask('How many sessions did frugal get this week?');
+  expect(reviews).toBe(3);
+  expect(writes).toBe(2);
+  expect(out.evidence?.quality?.status).toBe('ready');
+  expect(out.stages.some(stage => stage.note?.includes('Editorial repair'))).toBe(true);
 });

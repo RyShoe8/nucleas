@@ -35,6 +35,13 @@ describe('remote inference gateway', () => {
       expect(tally.calls?.[0].reportedModel).toBeUndefined();
     });
   });
+  it('records usage per request so loop totals and cached input can be audited', async () => {
+    await withCacheTally(async tally => {
+      for (const input of [1200, 1800]) await invokeModel(config, request, { fetcher: vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ...output, usage: { prompt_tokens: input, completion_tokens: 25, prompt_tokens_details: { cached_tokens: 1000 } } })) });
+      expect(tally.calls?.map(c => [c.inputTokens, c.outputTokens, c.cacheReadTokens])).toEqual([[1200, 25, 1000], [1800, 25, 1000]]);
+      expect(tally.readTokens).toBe(2000);
+    });
+  });
   it('distinguishes rejected HTTP calls, malformed replies and transport failures from validated responses', async () => {
     for (const [fetcher, state] of [
       [vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: 'No credits' }, { status: 402 })), 'http_error'],

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/middleware';
-import { isPlatformAdmin } from '@/lib/auth/platformAdmin';
 import connectDB from '@/lib/db/mongodb';
 import User from '@/lib/models/User';
 import { transcribeSpeech } from '@/lib/ai/transcribeAudio';
@@ -14,13 +13,13 @@ export const maxDuration = 60;
 /** A voice command is at most 30 seconds, which is far below this. */
 const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
-/** Transcribes a short voice command, for apps with no speech service of their own (the desktop app). Voice is admin-only. */
+/** Transcribes for authenticated organization members; command execution checks its own permissions. */
 export async function POST(request: NextRequest) {
     const session = await requireAuth(request);
     if (session instanceof NextResponse) return session;
     await connectDB();
     const user = await User.findById(session.userId).select('isAdmin email organizationId').lean<{ isAdmin?: boolean; email?: string; organizationId?: string }>();
-    if (!user || !isPlatformAdmin(user)) return NextResponse.json({ error: 'Voice commands are limited to administrators.' }, { status: 403 });
+    if (!user) return NextResponse.json({ error: 'User not found.' }, { status: 403 });
     if (!user.organizationId) return NextResponse.json({ error: 'Organization required to track voice usage.' }, { status: 403 });
     const limited = enforceRateLimit({ key: `voice-stt:${session.userId}`, limit: 20, windowMs: 60_000 });
     if (limited) return limited;

@@ -3,6 +3,8 @@ export function numericTokens(text: string): string[] {
   // Compare timestamps as UTC seconds, not accidental fragments of dates or milliseconds.
   const dates: string[] = [];
   const clean = text.replace(/https?:\/\/\S+/g, '')
+    // Array indexes in labelled diagnostic fields are identifiers, not measured claims.
+    .replace(/\bsaved(?:\.[a-zA-Z_][\w]*|\.\d+)+\s*:/g, '')
     .replace(/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\s+UTC|[+-]\d{2}:\d{2}))?/g, value => {
       const timestamp = value.replace(/ UTC$/, 'Z').replace(' ', 'T');
       const parsed = Date.parse(timestamp);

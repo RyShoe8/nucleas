@@ -53,6 +53,7 @@ const runSchema = new Schema({
   /** Actual transport receipts. Absent on historical runs; never infer them from model labels. */
   modelCalls: { type: [new Schema({ requestedModel: String, endpointHost: String, startedAt: String,
     httpStatus: Number, requestId: String, responseId: String, reportedModel: String,
+    inputTokens: Number, outputTokens: Number, cacheReadTokens: Number, cacheWriteTokens: Number,
     state: { type: String, enum: ['attempted', 'transport_error', 'http_error', 'response_received', 'validated'] },
   }, { _id: false })], default: undefined },
   policyDigest: { type: String, required: true },

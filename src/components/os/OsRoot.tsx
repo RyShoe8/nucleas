@@ -231,6 +231,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
         <IntentConfirmationProvider executeIntent={handleOsIntent} onExecuted={onPaletteExecuted}>
             <VoiceProvider
                 isPlatformAdmin={auth.isAdmin}
+                canUseVoice={Boolean(auth.userId)}
                 getWorkspaceContext={getOsVoiceContext}
                 allowWakeWord={!moduleContext || moduleContext.moduleId === 'assistant'}
                 runCommand={runCommand}

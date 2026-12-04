@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeAcrossCredentials, describeModel, type AvailableModel } from './catalog';
+import { dedupeAcrossCredentials, describeModel, findRegistryRow, type AvailableModel } from './catalog';
 import { DEFAULT_PRICE_CEILINGS, MAX_BACKUPS, backupsFrom, checkScore, mergeOverrides, selectFrom, selectEditorialFrom, selectModel, type CostLevel, type Need } from './select';
 import { buildModelMetaView } from '@/lib/ai/rolePipeline/modelMeta';
 
@@ -23,6 +23,18 @@ const PAID = [
   model('some-unpriced-model', false, null),
 ];
 const ALL = [...ROGLY, ...PAID];
+
+it('matches direct Claude pricing and prefers its credential across decimal and hyphen versions', () => {
+  const row = { id: 'claude-sonnet-4.5', provider: 'anthropic', mode: 'chat', input: 3, output: 15, cacheRead: 0.3, variable: false, supportsReasoning: true };
+  expect(findRegistryRow('claude-sonnet-4-5-20250929', 'anthropic', [row])).toEqual(row);
+  expect(findRegistryRow('claude-sonnet-4-6', 'anthropic', [row])).toBeNull();
+  expect(findRegistryRow('claude-sonnet-4-5:batch', 'anthropic', [row])).toBeNull();
+  const direct = { ...model('claude-sonnet-4-5', false, 6, 'direct'), provider: 'anthropic', benchmark: { intelligence: 60, coding: 60, math: null, source: 'test' } };
+  const routed = { ...direct, ...model('anthropic/claude-sonnet-4.5', false, 6, 'router'), provider: 'openrouter' };
+  const pool = dedupeAcrossCredentials([routed, direct]);
+  expect(pool[0].autoEligible).toBe(false);
+  expect(selectFrom(pool, 'plan', 'medium', { low: 1.5, medium: 8, high: null }).primary?.profileId).toBe('direct');
+});
 
 const pick = (need: Need, level: CostLevel, models = ALL) => {
   const s = selectFrom(models, need, level);

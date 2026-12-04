@@ -1062,7 +1062,11 @@ async function runAskOrchestratorUncapped(
   }
   if (needsReview && reviewRoute.primary) {
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      let formatRetries = 0;
+      let editorialRepairs = 0;
+      // A malformed review must not consume the writer's one evidence-correction pass.
+      // At most three reviews: initial, one format retry, and a fresh review after editing.
+      for (let attempt = 0; attempt < 3; attempt++) {
         const passages = [...sourcePassages([...pageChecks.values()], answer), ...(facts ? [{ id: 'company-data', text: facts, origin: 'connected_data' as const, checkedAt: new Date().toISOString() }] : [])];
         say(`Reviewing the answer with ${shortModel(reviewRoute.primary.model)}`);
         const reviewTurn = await call(reviewRoute.primary, {
@@ -1093,11 +1097,15 @@ async function runAskOrchestratorUncapped(
           stages[stages.length - 1].note = `${quality.status}: ${quality.issues.join('; ') || quality.notes}`;
         } else if (verdict.success && verdict.data.verdict === 'revise' && verdict.data.answer?.trim()) answer = verdict.data.answer.trim();
         else if (!verdict.success) answer = '**Review incomplete — this answer has not passed its requested review.**\n\n' + answer;
-        if (attempt === 0 && quality?.status === 'review_failed' && !input.signal?.aborted) continue;
-        if (attempt > 0 || quality?.status !== 'incomplete' || input.signal?.aborted) break;
+        if (quality?.status === 'review_failed' && formatRetries === 0 && !input.signal?.aborted) {
+          formatRetries++;
+          continue;
+        }
+        if (editorialRepairs > 0 || quality?.status !== 'incomplete' || input.signal?.aborted || attempt === 2) break;
         const editorRoute = await selectModel(org, 'write', input.level, { models, settings, editorial: true });
         const editor = editorRoute.primary;
         if (!editor) break;
+        editorialRepairs++;
         say(`Correcting the evidence gaps with ${shortModel(editor.model)}`);
         const repaired = await call(editor, {
           viewer, projectId: input.projectId, signal: input.signal, maxTokens: writeTokens, routing: { need: 'write', level: input.level },
@@ -1130,7 +1138,8 @@ async function runAskOrchestratorUncapped(
     const inspected = fetched.find(row => row.tool === 'nucleas_work_detail')?.result;
     if (inspected?.ok === true && inspected.requestedRunFound !== false) {
       answer = unverifiedRepairSummary(inspected.diagnostic);
-      quality = evaluateQuality(null, [], coverage);
+      const rejectedReview = quality;
+      quality = { ...evaluateQuality(null, [], coverage), status: rejectedReview.status, issues: rejectedReview.issues };
       quality.notes = 'The rejected model draft was withheld. This is a limited saved-record summary and a proposed read-only investigation, not a verified repair.';
     }
   }

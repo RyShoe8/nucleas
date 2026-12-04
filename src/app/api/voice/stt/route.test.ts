@@ -38,13 +38,20 @@ describe('transcribing a voice command', () => {
     expect(mocks.transcribe).toHaveBeenCalledWith(expect.any(Buffer), 'audio/webm', 'key');
   });
 
-  it('is for signed-in administrators only, and spends nothing on anyone else', async () => {
+  it('requires a signed-in organization member and spends nothing otherwise', async () => {
     mocks.session = NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     expect((await send(audio())).status).toBe(401);
     mocks.session = { userId: 'u1' };
     mocks.user = { isAdmin: false, email: 'b@example.com' };
     expect((await send(audio())).status).toBe(403);
     expect(mocks.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('allows a teammate without administrator privileges to speak', async () => {
+    mocks.user = { isAdmin: false, email: 'kelly@example.com', organizationId: 'org1' };
+    const res = await send(audio());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ text: 'open marketing' });
   });
 
   it('refuses missing, oversized and non-audio files before transcribing', async () => {

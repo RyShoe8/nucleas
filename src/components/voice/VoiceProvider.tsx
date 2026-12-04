@@ -90,15 +90,17 @@ interface VoiceProviderProps {
     getWorkspaceContext?: () => WorkspaceIntentContextPayload | null;
     /** Voice is enabled only when the feature flag is on and the user is a platform admin. */
     isPlatformAdmin?: boolean;
+    /** OS members can use voice; server-side actions retain their normal authorization. */
+    canUseVoice?: boolean;
     allowWakeWord?: boolean;
     /** Runs a spoken command end to end (screen context, AI step, confirmation). Without it, the older intent dialog is used. */
     runCommand?: (text: string, ui: VoiceCommandUi) => Promise<VoiceCommandOutcome>;
 }
 
-export default function VoiceProvider({ children, getWorkspaceContext, isPlatformAdmin = false, allowWakeWord = true, runCommand }: VoiceProviderProps) {
+export default function VoiceProvider({ children, getWorkspaceContext, isPlatformAdmin = false, canUseVoice = isPlatformAdmin, allowWakeWord = true, runCommand }: VoiceProviderProps) {
     const intentCtx = useIntentConfirmation();
     const pageActivity = usePageActivity();
-    const enabled = isFeatureEnabled('voiceEnabled') && isPlatformAdmin;
+    const enabled = isFeatureEnabled('voiceEnabled') && canUseVoice;
     const [state, setState] = useState<VoiceState>('idle');
     useEffect(() => {
         void window.nucleasDesktop?.voiceActivity?.(state !== 'idle', state).catch(() => {});
@@ -337,7 +339,11 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     }, [processTranscript, dedupeTrailingTranscript]);
 
     const startListening = useCallback(() => {
-        if (!enabled || stateRef.current !== 'idle') return;
+        if (!enabled) {
+            setError('Voice is unavailable. Sign in and check that voice is enabled for Nucleas.');
+            return;
+        }
+        if (stateRef.current !== 'idle') return;
         commandContext.current = getWorkspaceContext?.() ?? null;
         stateRef.current = 'listening';
         if (wakeRecognitionRef.current) {

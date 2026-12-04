@@ -12,6 +12,8 @@ export interface AnthropicCallUsage {
 export interface ModelCallReceipt {
   requestedModel: string; endpointHost: string; startedAt: string;
   httpStatus?: number; requestId?: string; responseId?: string; reportedModel?: string;
+  inputTokens?: number | null; outputTokens?: number | null;
+  cacheReadTokens?: number; cacheWriteTokens?: number;
   state: 'attempted' | 'transport_error' | 'http_error' | 'response_received' | 'validated';
 }
 export interface CacheTally { calls?: ModelCallReceipt[]; readTokens: number; writeTokens: number; anthropicCalls?: AnthropicCallUsage[] }
@@ -48,6 +50,7 @@ function recordResponseIdentity(response: Response, body: unknown): void {
   const object = body as Record<string, unknown>;
   receipt.reportedModel = receiptText(object.model);
   receipt.responseId = receiptText(object.id);
+  Object.assign(receipt, readTokenUsage(body), readCacheUsage(body));
 }
 function markValidated(response: Response): void {
   const receipt = responseReceipts.get(response);

@@ -12,3 +12,9 @@ it('compares ISO and prose UTC timestamps without losing changed dates or times'
     expect(numericTokens('2026-12-04T14:42:57Z')).not.toEqual(numericTokens('2026-12-04T14:42:58Z'));
     expect(numericTokens('2026-12-04')).not.toEqual(numericTokens('2026-12-05'));
 });
+it('ignores saved-record array indexes but retains numeric values and retry counts', () => {
+    expect(numericTokens('> saved.diagnostic.run.models.3.outcome: Returned a reply that failed format validation.')).toEqual([]);
+    expect(numericTokens('saved.diagnostic.run.gaps.4: Feed URL is null.')).toEqual([]);
+    expect(numericTokens('saved.diagnostic.run.models.3.cost: $0.32')).toEqual(['$0.32']);
+    expect(numericTokens('Prospect search retry 1 of 3')).toEqual(['1', '3']);
+});

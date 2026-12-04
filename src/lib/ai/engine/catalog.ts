@@ -81,6 +81,11 @@ export function normalizeModelId(id: string): string {
   return id.replace(/^models\//i, '').replace(/-(20\d{2})-?(\d{2})-?(\d{2})$/, '').trim();
 }
 
+/** Comparison only; preserve the credential's exact model ID on outbound requests. */
+function pricingIdentity(id: string): string {
+  return normalizeModelId(id).toLowerCase().replace(/(claude-(?:opus|sonnet|haiku|fable)-\d+)-(\d+)(?=$|[-:])/, '$1.$2');
+}
+
 /** Models that cannot hold a text conversation (speech, images, video, embeddings, realtime, etc.). */
 export function isTextChatModel(id: string): boolean {
   return !/(tts|transcribe|whisper|audio|image|imagen|dall-e|veo|lyria|embed|search-api|search-preview|realtime|[-_]live|robotics|computer-use|moderation|babbage|davinci|aqa|nano-banana|omni|translate|deep-research|sora|video|kling|hailuo|flux|stable-diffusion|sdxl|seedream|ideogram|recraft|midjourney)/i.test(id);
@@ -139,9 +144,9 @@ const REGISTRY_PROVIDER: Record<string, string[]> = {
 };
 
 export function findRegistryRow(id: string, provider: string | undefined, rows: PricingRow[]): PricingRow | null {
-  const key = normalizeModelId(id).toLowerCase();
+  const key = pricingIdentity(id);
   const matches = rows.filter((r) => {
-    const rid = r.id.toLowerCase();
+    const rid = pricingIdentity(r.id);
     return rid === key || rid.endsWith(`/${key}`) || key.endsWith(`/${rid}`);
   });
   if (matches.length === 0) return null;
@@ -328,7 +333,7 @@ const AGGREGATORS = new Set(['openrouter']);
  * OpenRouter) takes one rank: the direct credential when there is one, otherwise the cheapest.
  */
 export function dedupeAcrossCredentials(models: AvailableModel[]): AvailableModel[] {
-  const identity = (m: AvailableModel) => normalizeModelId(m.model).replace(/^.*\//, '').toLowerCase();
+  const identity = (m: AvailableModel) => pricingIdentity(m.model).replace(/^.*\//, '');
   const best = new Map<string, AvailableModel>();
   for (const m of models) {
     if (!m.autoEligible || m.free) continue;

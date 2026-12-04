@@ -233,6 +233,8 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                                                 {receipt.reportedModel && receipt.reportedModel !== receipt.requestedModel && <div className="text-amber-300">Reported name differs; may be an alias or different model.</div>}
                                                 {receipt.requestId && <div className="break-all">Request ID: {receipt.requestId}</div>}
                                                 {receipt.responseId && <div className="break-all">Response ID: {receipt.responseId}</div>}
+                                                <div>Tokens in / out: {receipt.inputTokens == null ? 'Unavailable' : nf.format(receipt.inputTokens)} / {receipt.outputTokens == null ? 'Unavailable' : nf.format(receipt.outputTokens)}</div>
+                                                {receipt.cacheReadTokens !== undefined && <div>Cached input: {nf.format(receipt.cacheReadTokens)} · Cache writes: {nf.format(receipt.cacheWriteTokens ?? 0)}</div>}
                                             </li>)}</ul>
                                         </details>}
                                 </td><td className="p-2 whitespace-nowrap">{call.inputTokens === null ? '—' : nf.format(call.inputTokens)} / {call.outputTokens === null ? '—' : nf.format(call.outputTokens)}</td>

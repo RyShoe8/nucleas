@@ -1,7 +1,7 @@
 import 'server-only';
 import { randomUUID } from 'crypto';
 import mongoose, { Types } from 'mongoose';
-import { invokeModel, type GatewayConfiguration } from '@nucleas/ai-core/gateway';
+import { invokeModel, withCacheTally, type GatewayConfiguration } from '@nucleas/ai-core/gateway';
 import type { ModelRequest } from '@nucleas/ai-contracts';
 import { gatewayFromModelProfile } from '@/lib/ai/rolePipeline/profiles';
 import { isFreeCredential } from '@/lib/ai/rolePipeline/modelMeta';
@@ -115,7 +115,8 @@ export async function routeDirectRequest(input: {
     await waitForDispatchLock({ signal: input.signal });
     await holdDispatchLock(token, 3 * 60 * 1000);
     const started = new Date();
-    const reply = await (input.invoke ?? ((g, r) => invokeModel(g, r, { signal: input.signal })))(gateway, {
+    const { reply, modelCalls } = await withCacheTally(async tally => {
+      const reply = await (input.invoke ?? ((g, r) => invokeModel(g, r, { signal: input.signal })))(gateway, {
       role: 'worker',
       messages: [
         { role: 'system', content: routerPrompt(input.companies, input.codeCompanies) },
@@ -123,6 +124,8 @@ export async function routeDirectRequest(input: {
       ],
       maxOutputTokens: 2048,
       responseFormat,
+      });
+      return { reply, modelCalls: tally.calls ?? [] };
     });
     if (input.ledger) {
       // This call only runs on free models, so it costs nothing, but its tokens are real usage.
@@ -133,6 +136,8 @@ export async function routeDirectRequest(input: {
         status: 'completed',
         model: input.model,
         provider: 'rogly',
+        ...(Types.ObjectId.isValid(input.modelProfileId) ? { modelProfileId: new Types.ObjectId(input.modelProfileId) } : {}),
+        modelCalls,
         inputDigest: `router:${token}`,
         policyDigest: 'direct-router',
         createdByUserId: new Types.ObjectId(input.ledger.userId),
