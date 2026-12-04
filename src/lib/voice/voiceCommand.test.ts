@@ -8,6 +8,10 @@ const request = {
 };
 
 describe('parseVoiceReply', () => {
+    it('validates an explicit navigation correction against known destinations', () => {
+        expect(parseVoiceReply('{"action":"remember_navigation","company":"Frugal Gambler","phrase":"subscribers","section":"analytics","metric":"contacts_total","say":"Saving your preference"}', request)).toMatchObject({ step: { action: 'remember_navigation', phrase: 'subscribers', metric: 'contacts_total' } });
+        expect(parseVoiceReply('{"action":"remember_navigation","phrase":"subscribers","section":"analytics","metric":"invented"}', request)).toContain('known company navigation');
+    });
     it('reads fenced JSON and keeps known targets', () => {
         expect(parseVoiceReply('```json\n{"action":"choose","target":"c2","option":"Needs me","say":"Showing what needs you.","done":true}\n```', request))
             .toEqual({ step: { action: 'choose', target: 'c2', option: 'Needs me' }, say: 'Showing what needs you.', done: true, risky: false });

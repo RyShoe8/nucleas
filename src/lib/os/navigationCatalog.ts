@@ -1,10 +1,11 @@
 import { METRICS } from '@/lib/metrics/catalog';
 export const NAVIGATION_METRICS = METRICS.filter(m => !m.sensitive).map(m => ({key:m.key,label:m.label,provider:m.provider}));
 /** Shared semantic destinations. No user records, credentials or model-specific rules. */
-export const COMPANY_SECTIONS = ['overview', 'work', 'people', 'library', 'about', 'settings', 'connections', 'activity'] as const;
+export const COMPANY_SECTIONS = ['overview', 'analytics', 'work', 'people', 'library', 'about', 'settings', 'connections', 'activity'] as const;
 export const NAVIGATION_CATALOG = [
     { id: 'company', title: 'Company', sections: {
-        overview: 'Live analytics and performance. Traffic, search impressions/clicks, revenue, email audience, leads, users, customers and bookings from connected sources. Date selection and deeper charts. Not strategy documents.',
+        overview: 'Company home, readiness and a short performance pulse.',
+        analytics: 'Live analytics and performance. Traffic, search impressions/clicks, revenue, email audience, leads, users, customers and bookings from connected sources. Actionable overview, date selection, searchable metrics and deeper charts. Not strategy documents.',
         work: 'Company responsibilities, schedules, active runs, results, approvals and blockers.',
         people: 'Virtual employees, assignments, human reviewers and guidance.',
         library: 'Saved marketing plans, brand Voice, content and research. Documents, not current performance.',
@@ -35,7 +36,7 @@ export function navigationContext(available?: readonly { id: string }[]): string
     const allowed = available && new Set(available.map(a => a.id));
     return 'Nucleas screen capabilities (not evidence of a connected account or a metric value):\n' + NAVIGATION_CATALOG.filter(d => !allowed || allowed.has(d.id)).map(d =>
         `${d.id} (${d.title}): ${'sections' in d ? Object.entries(d.sections).map(([key, meaning]) => `${key}: ${meaning}`).join('; ') : d.purpose}${'views' in d ? ` Views: ${d.views.join(', ')}.` : ''}`
-    ).join('\n') + ((!allowed || allowed.has('company')) ? '\nAnalytics metric targets (key: label, provider): ' + NAVIGATION_METRICS.map(m => `${m.key}: ${m.label} (${m.provider})`).join('; ') : '') + '\nData semantics: email contacts/audience come from the email provider; total contacts do not necessarily mean opted-in subscribers. Paying subscribers are recurring customers, not mailing-list contacts. Users may be free; customers can come from commerce or completed services. Use source labels, freshness and filters; never invent a count or treat missing data as zero. Knowledge documents do not establish current metrics.\nChoose the destination by the information or action needed, not matching words. For simple questions whose answer is displayed in an app, open the precise screen directly. For metrics use company section overview, view analytics, and the relevant metric key. Use Ask for explanation, analysis across sources, research or work that a screen cannot fulfill. Clarify ambiguous companies or meanings. Opening a screen is not proof the requested data exists.';
+    ).join('\n') + ((!allowed || allowed.has('company')) ? '\nAnalytics metric targets (key: label, provider): ' + NAVIGATION_METRICS.map(m => `${m.key}: ${m.label} (${m.provider})`).join('; ') : '') + '\nData semantics: email contacts/audience come from the email provider; total contacts do not necessarily mean opted-in subscribers. Paying subscribers are recurring customers, not mailing-list contacts. Users may be free; customers can come from commerce or completed services. Use source labels, freshness and filters; never invent a count or treat missing data as zero. Knowledge documents do not establish current metrics.\nChoose the destination by the information or action needed, not matching words. For simple questions whose answer is displayed in an app, open the precise screen directly. For metrics use company section analytics, view analytics, and the relevant metric key. If company availability is supplied, prefer observed relevant data; explain an alternative as an alternative, never relabel contacts as paying or opted-in subscribers. Ask what is meant when two tracked meanings remain plausible. Use Ask for explanation, analysis across sources, research or work that a screen cannot fulfill. Opening a screen is not proof the requested data exists.';
 }
 
 export function navigationTargetError(app: string, section?: string, view?: string): string | null {

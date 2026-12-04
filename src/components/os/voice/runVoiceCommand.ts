@@ -107,6 +107,8 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         if (step.action === 'reply') return { success: true, message: reply.say, speak: true };
         if (step.action === 'done') return { success: true, message: reply.say || history.at(-1)?.result || 'Done.' };
         const description = describeStep(step, screen);
+        // This action is saved by the authenticated command endpoint, never by arbitrary renderer IPC.
+        if (step.action === 'remember_navigation') return { success: false, message: 'This preference could not be confirmed. Save it in Analytics → Teach Nucleas.' };
         if (stepIsRisky(reply, screen)) {
             const yes = await ui.confirm(reply.say ? `${description}. ${reply.say}` : description);
             if (!yes || ui.cancelled()) return { success: false, message: 'Cancelled. Nothing was changed.' };

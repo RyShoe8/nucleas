@@ -7,7 +7,7 @@ import { NAVIGATION_CATALOG } from '@/lib/os/navigationCatalog';
 import type { VoiceCommandReply } from './voiceCommand';
 
 export type ParseIntentWithContextResult =
-  | { ok: true; intent: ParsedIntent | null; source: 'llm' | 'rules'; llmRaw?: unknown }
+  | { ok: true; intent: ParsedIntent | null; source: 'llm' | 'rules'; llmRaw?: unknown; message?: string }
   | { ok: false; status: number; error: string };
 
 function contextForApi(ctx: WorkspaceIntentContextPayload | undefined): Record<string, unknown> | undefined {
@@ -34,7 +34,7 @@ export async function parseIntentWithContext(
       });
       if (response.ok) {
         const { step, say } = await response.json() as VoiceCommandReply;
-        if (step.action === 'reply') return { ok: false, status: 422, error: say };
+        if (step.action === 'reply') return { ok: true, intent: null, source: 'llm', message: say };
         if (step.action === 'open_app' || step.action === 'ask_nucleas') {
           const company: Record<string, string> = step.company ? { companyQuery: step.company } : scope?.companyId ? { companyId: scope.companyId } : {};
           return { ok: true, source: 'llm', intent: { type: step.action === 'open_app' ? 'OS_NAVIGATE' : 'ASK_NUCLEAS', confidence: 1, rawTranscript: input,

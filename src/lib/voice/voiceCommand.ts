@@ -63,6 +63,7 @@ export type VoiceStep =
     | { action: 'type'; target: string; text: string; submit?: boolean }
     | { action: 'choose'; target: string; option: string }
     | { action: 'ask_nucleas'; request: string; company?: string }
+    | { action: 'remember_navigation'; phrase: string; section: string; metric?: string; company?: string }
     | { action: 'reply' }
     | { action: 'done' };
 
@@ -76,7 +77,7 @@ export interface VoiceCommandReply {
     risky: boolean;
 }
 
-export const VOICE_ACTIONS = ['open_app', 'click', 'type', 'choose', 'ask_nucleas', 'reply', 'done'] as const;
+export const VOICE_ACTIONS = ['open_app', 'click', 'type', 'choose', 'ask_nucleas', 'remember_navigation', 'reply', 'done'] as const;
 
 /** Most steps a single spoken request may take. */
 export const MAX_VOICE_STEPS = 4;
@@ -109,6 +110,12 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
     const needTarget = () => (target && ids.has(target) ? null : `Unknown target "${target ?? ''}".`);
     let step: VoiceStep;
     switch (action) {
+        case 'remember_navigation': {
+            const phrase = str(o.phrase, 300), section = str(o.section, 60), metric = str(o.metric, 80);
+            if (!phrase || !section || navigationTargetError('company', section) || metric && (section !== 'analytics' || !NAVIGATION_METRICS.some(m => m.key === metric))) return 'Choose a known company navigation destination for this correction.';
+            step = { action, phrase, section, ...(metric ? { metric } : {}), company: str(o.company, 200) };
+            break;
+        }
         case 'open_app': {
             const wanted = str(o.app)?.toLowerCase();
             const app = request.apps.find(a => a.id.toLowerCase() === wanted || a.title.toLowerCase() === wanted);
@@ -119,7 +126,7 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
             if (metric && (app.id !== 'company' || !NAVIGATION_METRICS.some(m => m.key === metric))) return 'Unknown analytics metric target.';
             const period = String(o.period ?? '').replace(/\D/g, '');
             step = { action, app: app.id, ...(metric ? { metric } : {}), company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase(), ...(['7', '14', '28', '90'].includes(period) ? { period } : {}) };
-            if (metric || (app.id === 'company' && step.view === 'analytics')) { step.section = 'overview'; step.view = 'analytics'; }
+            if (metric || (app.id === 'company' && step.view === 'analytics')) { step.section = 'analytics'; step.view = 'analytics'; }
             break;
         }
         case 'click': { const bad = needTarget(); if (bad) return bad; step = { action, target: target! }; break; }

@@ -31,7 +31,9 @@ import WorkModule from './WorkModule';
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
     // The screen can move to another company in place, keeping the tab you are on.
     const [companyId, setCompanyId] = useState(payload?.companyId);
-    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : companySection(payload?.section));
+    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : payload?.view === 'analytics' || payload?.metric ? 'analytics' : companySection(payload?.section));
+    const [analyticsMetric, setAnalyticsMetric] = useState(payload?.metric);
+    const openAnalytics = (metric?: string) => { setAnalyticsMetric(metric); setSection('analytics'); };
     const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
     const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
     const openWork = (jobId: string) => { setWorkTarget({ navigationKey: String(Date.now()) }); setFocusJobId(jobId); setSection('work'); };
@@ -179,14 +181,20 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 companyName={company.name}
                 site={site}
                 initialPeriod={Number(payload?.period)}
-                initialAnalytics={payload?.view === 'analytics'}
-                initialMetric={payload?.metric}
+                onOpenAnalytics={openAnalytics}
                 onAllSites={() => setSite(null)}
                 connections={connections.filter((c) => c.status === 'connected')}
                 aiCitations={detail.stats?.aiCitations ?? 0}
                 aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
                 onActivity={() => setActivityKey((k) => k + 1)}
             /></div></RetainedSection>
+            <RetainedSection key={company.id + 'analytics'} active={section === 'analytics'}><CompanySnapshot
+                key={`${company.id}:analytics:${analyticsMetric ?? 'overview'}`} companyId={company.id} companyName={company.name}
+                site={site} initialPeriod={Number(payload?.period)} analyticsWorkspace initialMetric={analyticsMetric}
+                onAllSites={() => setSite(null)} onSiteChange={setSite} connections={connections.filter(c => c.status === 'connected')}
+                aiCitations={detail.stats?.aiCitations ?? 0} aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
+                onActivity={() => setActivityKey(k => k + 1)} onConnections={() => { setSettingsView('connections'); setSection('settings'); }}
+            /></RetainedSection>
             <RetainedSection key={company.id + 'connections'} active={section === 'settings' && settingsView === 'connections'}><section className="ui-card p-3">
             <h3 className="text-sm font-medium">Connections and setup</h3>
             <div className="mt-3 space-y-4">
@@ -548,7 +556,7 @@ function AccountWebsites({ companyId, websites, connections, canManage, onSaved 
     );
 }
 
-const COMPANY_SECTIONS: [string, string][] = [['overview', 'Overview'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']];
+const COMPANY_SECTIONS: [string, string][] = [['overview', 'Overview'], ['analytics', 'Analytics'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']];
 
 /** The company's tabs as a menu beside the company name, styled like the company switcher. */
 function CompanySectionMenu({ section, onChange, compact }: { section: string; onChange: (section: string) => void; compact: boolean }) {

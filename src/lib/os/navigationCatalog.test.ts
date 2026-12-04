@@ -11,7 +11,7 @@ describe('shared navigation reasoning contract', () => {
         expect(context).toContain('email audience');
         expect(context).toContain('total contacts do not necessarily mean opted-in subscribers');
         expect(context).not.toContain('ai-budgets (');
-        expect(navigationTargetError('company', 'analytics')).toContain('Unknown section');
+        expect(navigationTargetError('company', 'analytics')).toBeNull();
         expect(navigationTargetError('company', 'overview')).toBeNull();
         expect(navigationTargetError('work', undefined, 'review')).toBeNull();
         expect(navigationTargetError('comms', 'overview')).toContain('Unknown section');
@@ -39,7 +39,7 @@ it.each(['contacts_total','sessions','adx_revenue','subscribers_active'])('prese
  const reply = parseVoiceReply(JSON.stringify({action:'open_app',app:'company',company:'Frugal Gambler',metric}),request);
  expect(typeof reply).not.toBe('string');
  if(typeof reply === 'string' || reply.step.action !== 'open_app') throw Error('Invalid fixture');
- expect(reply.step).toMatchObject({section:'overview',view:'analytics',metric});
+ expect(reply.step).toMatchObject({section:'analytics',view:'analytics',metric});
  const open=vi.fn();
  await executeOsVoiceIntent({type:'OS_NAVIGATE',confidence:1,rawTranscript:'Show the requested number',slots:{moduleId:'company',companyQuery:'Frugal Gambler',section:reply.step.section!,view:reply.step.view!,metric}}, {companies:async()=>[{id:'fg',name:'Frugal Gambler'}],open,ask:vi.fn()});
  expect(open).toHaveBeenCalledWith('company',expect.objectContaining({companyId:'fg',view:'analytics',metric}));

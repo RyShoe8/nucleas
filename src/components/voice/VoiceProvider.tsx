@@ -244,6 +244,12 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
             const wsCtx = commandContext.current ?? getWorkspaceContext?.() ?? null;
             const llmResult = await fetchLlmVoiceIntent(text, wsCtx);
             if (epoch !== requestEpoch.current) return;
+            if (llmResult.ok && llmResult.message) {
+                setResultMessage(llmResult.message);
+                setState('idle');
+                clearMessages();
+                return;
+            }
 
             let intent: ParsedIntent | null = null;
             let source: 'llm' | 'rules' = 'rules';

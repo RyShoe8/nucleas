@@ -28,7 +28,7 @@ describe('OS voice and palette share workspace routing', () => {
     it('uses an explicit company instead of the currently focused company and carries the reporting period', async () => {
         const d = deps();
         await executeOsVoiceIntent(parseOsVoiceIntent('open analytics for PlayBound over the last 28 days', context), d);
-        expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'overview', view: 'analytics', period: '28' });
+        expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'analytics', view: 'analytics', period: '28' });
     });
     it('lets the model reason about metric requests rather than matching a phrase', () => {
         expect(parseOsVoiceIntent('show me how many email subscribers we have for PlayBound', context).type).toBe('ASK_NUCLEAS');
@@ -57,6 +57,10 @@ describe('OS voice and palette share workspace routing', () => {
         const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
         const result = await parseIntentWithContext('open work', context);
         expect(result).toMatchObject({ ok: true, source: 'rules', intent: { type: 'OS_NAVIGATE' } }); expect(fetch).not.toHaveBeenCalled();
+    });
+    it('acknowledges a saved correction without reporting an error or executing it again', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ step: { action: 'reply' }, say: 'Saved your navigation preference.' }) }));
+        expect(await parseIntentWithContext('Remember subscribers means email contacts here', context)).toEqual({ ok: true, source: 'llm', intent: null, message: 'Saved your navigation preference.' });
     });
     it('global navigation remains usable when the previous company is unavailable', async () => {
         const d = deps(); d.companies.mockRejectedValue(Error('offline'));

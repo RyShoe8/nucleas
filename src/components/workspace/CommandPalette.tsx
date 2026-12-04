@@ -50,6 +50,7 @@ export default function CommandPalette({
     const [commands, setCommands] = useState<Command[]>([]);
     const [askBusy, setAskBusy] = useState(false);
     const [askParseError, setAskParseError] = useState<string | null>(null);
+    const [askReply, setAskReply] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
@@ -68,6 +69,7 @@ export default function CommandPalette({
             setSelectedIndex(0);
             setMode('commands');
             setAskParseError(null);
+            setAskReply(null);
             setTimeout(() => inputRef.current?.focus(), 50);
         }
     }, [isOpen]);
@@ -82,9 +84,14 @@ export default function CommandPalette({
             if (!trimmed) return;
             setAskBusy(true);
             setAskParseError(null);
+            setAskReply(null);
             try {
                 const context = getWorkspaceIntentContext?.() ?? workspaceIntentContext;
                 const llm = await parseIntentWithContext(trimmed, context);
+                if (llm.ok && llm.message) {
+                    setAskReply(llm.message);
+                    return;
+                }
 
                 let intent = llm.ok ? llm.intent : null;
                 let parseSource: 'llm' | 'rules' = llm.ok ? llm.source : 'rules';
@@ -222,6 +229,7 @@ export default function CommandPalette({
                         </button>
                     </div>
 
+                    {askReply && <div role="status" className="px-4 py-3 border-b border-border text-text-primary text-sm">{askReply}</div>}
                     {(nlError || askParseError) && (
                         <div className="px-4 py-2 bg-red-950/80 border-b border-red-900 text-red-200 text-sm">
                             {askParseError || nlError}

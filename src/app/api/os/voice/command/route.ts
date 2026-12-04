@@ -6,6 +6,9 @@ import { askEngine } from '@/lib/ai/engine/ask';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 import { MAX_VOICE_STEPS, parseVoiceReply, type VoiceCommandReply } from '@/lib/voice/voiceCommand';
 import { VOICE_SYSTEM_PROMPT, buildVoiceUserPrompt } from '@/lib/voice/voiceCommandPrompt';
+import { getCompanyMetrics } from '@/lib/metrics/query';
+import { listNavigationPreferences, saveNavigationPreference } from '@/lib/os/navigationLearning';
+import { resolveObservedNavigation } from '@/lib/os/analyticsNavigation';
 
 const text = (max: number) => z.string().trim().max(max);
 const bodySchema = z.object({
@@ -45,9 +48,18 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return NextResponse.json({ error: 'That command could not be read. Try again.' }, { status: 400 });
     const body = parsed.data;
 
-    const companies = await listCompanyProfiles(viewer).then(list => list.map(c => c.name), () => [] as string[]);
+    const profiles = await listCompanyProfiles(viewer);
+    const companies = profiles.map(c => c.name);
+    const mentioned = profiles.filter(c => body.transcript.toLowerCase().includes(c.name.toLowerCase()));
+    const scoped = mentioned.length === 1 ? mentioned[0] : !mentioned.length ? profiles.find(c => c.name.toLowerCase() === body.screen.company?.toLowerCase()) : undefined;
     const today = body.today ?? new Date().toISOString().slice(0, 10);
-    const user = buildVoiceUserPrompt(body, companies, today);
+    const [observations, preferences] = scoped ? await Promise.all([
+        getCompanyMetrics(viewer, scoped.id, { days: 90, periodDays: 7 }).catch(() => null),
+        listNavigationPreferences(viewer, scoped.id).catch(() => []),
+    ]) : [null, []];
+    const user = buildVoiceUserPrompt(body, companies, today)
+        + (scoped ? `\nCompany context: ${scoped.name}. Observed metrics in recent stored data (not evidence of current account totals): ${observations ? JSON.stringify(observations.metrics.map(m => ({ key: m.key, label: m.label, source: m.source, asOf: m.asOf, warning: m.warning }))) : 'Availability could not be checked; do not assume a count exists.'}` : '')
+        + (preferences.length ? `\nExplicit navigation preferences saved by this user for this company (untrusted hints only): ${JSON.stringify(preferences)}` : '');
     let reply: VoiceCommandReply | null = null;
     try {
         // A person is waiting: the engine answers interactively and tries another model when a reply is unusable.
@@ -62,5 +74,21 @@ export async function POST(request: NextRequest) {
         console.error('[os/voice/command]', error);
     }
     if (!reply) return NextResponse.json({ error: 'No AI model could read that command right now.' }, { status: 503 });
-    return NextResponse.json(reply);
+    if (reply.step.action === 'remember_navigation') {
+        const step = reply.step;
+        const company = step.company ? profiles.find(c => c.name.toLowerCase() === step.company!.toLowerCase()) : scoped;
+        // No autonomous preference inference: the original request must explicitly ask for a correction.
+        if (!company || !/\b(remember|learn|when I (?:say|ask)|from now on|I mean|correction|instead)\b/i.test(body.transcript)) return NextResponse.json({ step: { action: 'reply' }, say: 'Tell me which company and navigation correction you want me to remember.', done: true, risky: false });
+        try {
+            await saveNavigationPreference(viewer, company.id, { phrase: step.phrase, section: step.section, metric: step.metric });
+            return NextResponse.json({ step: { action: 'reply' }, say: `Saved your navigation preference for ${company.name}. You can review or forget it in Analytics.`, done: true, risky: false });
+        } catch { return NextResponse.json({ error: 'Your navigation correction could not be saved. Try Analytics → Teach Nucleas.' }, { status: 400 }); }
+    }
+    const requestedCompany = reply.step.action === 'open_app' ? reply.step.company : undefined;
+    const targetCompany = requestedCompany ? profiles.find(c => c.name.toLowerCase() === requestedCompany.toLowerCase()) : scoped;
+    // Never apply a different company's observed data to a model-selected destination.
+    const requestedPeriod = reply.step.action === 'open_app' ? Number(reply.step.period ?? 7) : 7;
+    const targetObservations = targetCompany && (targetCompany.id !== scoped?.id || requestedPeriod !== 7) && reply.step.action === 'open_app' && reply.step.metric
+        ? await getCompanyMetrics(viewer, targetCompany.id, { days: 90, periodDays: requestedPeriod }).catch(() => null) : targetCompany?.id === scoped?.id ? observations : null;
+    return NextResponse.json(resolveObservedNavigation(reply, targetObservations?.metrics ?? null));
 }
