@@ -12,6 +12,8 @@ function render(state) {
   }));
   if (!state.items.length) { const empty = document.createElement('p'); empty.textContent = 'Nothing needs you right now.'; $('items').append(empty); }
 }
+$('minimize').onclick = () => api.minimize();
+$('maximize').onclick = () => api.maximize();
 $('close').onclick = () => api.close();
 $('interval').onchange = async event => { const value = Number(event.target.value); $('interval').disabled = true; try { await api.interval(value); fail(''); } catch { await api.state().then(render).catch(()=>{}); fail('Could not save your email frequency. Try again.'); } finally { $('interval').disabled = false; } };
 api.onState(render); void api.state().then(render).catch(() => fail('Could not connect to Nucleas.'));

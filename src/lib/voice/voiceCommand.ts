@@ -1,4 +1,4 @@
-import { navigationTargetError } from '@/lib/os/navigationCatalog';
+import { navigationTargetError, NAVIGATION_METRICS } from '@/lib/os/navigationCatalog';
 /**
  * Context-aware voice commands. The client reads what is on screen (the focused window and the controls a
  * person could use there), the server asks the AI engine for the one next step, and the client runs it.
@@ -58,7 +58,7 @@ export interface VoiceCommandRequest {
 }
 
 export type VoiceStep =
-    | { action: 'open_app'; app: string; company?: string; section?: string; view?: string; period?: string }
+    | { action: 'open_app'; app: string; company?: string; section?: string; view?: string; period?: string; metric?: string }
     | { action: 'click'; target: string }
     | { action: 'type'; target: string; text: string; submit?: boolean }
     | { action: 'choose'; target: string; option: string }
@@ -115,8 +115,11 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
             if (!app) return `Unknown app "${wanted ?? ''}".`;
             const invalidTarget = navigationTargetError(app.id, str(o.section, 60)?.toLowerCase(), str(o.view, 60)?.toLowerCase());
             if (invalidTarget) return invalidTarget;
+            const metric = str(o.metric, 80);
+            if (metric && (app.id !== 'company' || !NAVIGATION_METRICS.some(m => m.key === metric))) return 'Unknown analytics metric target.';
             const period = String(o.period ?? '').replace(/\D/g, '');
-            step = { action, app: app.id, company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase(), ...(['7', '14', '28', '90'].includes(period) ? { period } : {}) };
+            step = { action, app: app.id, ...(metric ? { metric } : {}), company: str(o.company, 200), section: str(o.section, 60)?.toLowerCase(), view: str(o.view, 60)?.toLowerCase(), ...(['7', '14', '28', '90'].includes(period) ? { period } : {}) };
+            if (metric || (app.id === 'company' && step.view === 'analytics')) { step.section = 'overview'; step.view = 'analytics'; }
             break;
         }
         case 'click': { const bad = needTarget(); if (bad) return bad; step = { action, target: target! }; break; }

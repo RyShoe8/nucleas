@@ -225,6 +225,8 @@ export default function CompanySnapshot({
     onActivity,
     site = null,
     initialPeriod = 7,
+    initialAnalytics = false,
+    initialMetric,
     onAllSites = () => {},
 }: {
     companyId: string;
@@ -236,6 +238,8 @@ export default function CompanySnapshot({
     /** One website's numbers; null for every website together. */
     site?: string | null;
     initialPeriod?: number;
+    initialAnalytics?: boolean;
+    initialMetric?: string;
     onAllSites?: () => void;
 }) {
     const auth = useOsAuth();
@@ -244,7 +248,7 @@ export default function CompanySnapshot({
     type MetricsResponse = { lastSyncedAt: string | null; metrics: OsMetric[]; changes: string[]; site?: string | null; companyWideOnly?: string[] };
     const [result, setResult] = useState<{ key: string; data: MetricsResponse | null; error: string | null } | null>(null);
     const [period, setPeriod] = useState([7, 14, 28, 90].includes(initialPeriod) ? initialPeriod : 7);
-    const [exploring, setExploring] = useState(false), [selectedMetric, setSelectedMetric] = useState<string | null>(null), [category, setCategory] = useState('All');
+    const [exploring, setExploring] = useState(initialAnalytics || Boolean(initialMetric)), [selectedMetric, setSelectedMetric] = useState<string | null>(initialMetric ?? null), [category, setCategory] = useState('All');
     const [range, setRange] = useState<{ start: string; end: string } | null>(null);
     const explore = (key: string) => { setExploring(true); setSelectedMetric(key); };
     const [reloadKey, setReloadKey] = useState(0);
@@ -393,6 +397,7 @@ export default function CompanySnapshot({
 
             {!range && <ServiceDataPanel period={period} companyId={companyId} onEnabled={setServiceBusiness} />}
             {!exploring && <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">{(summaryMetrics.length ? summaryMetrics : [...metrics.values()].slice(0, 4)).map(m => <MetricCard key={m.key} m={m} slot={m} onExplore={explore} />)}</div>}
+            {exploring && selectedMetric && !selected && data && <div role="status" className="ui-card p-4"><p>No observed data is available for this metric in the selected period. This does not mean zero.</p><button className="ui-button mt-2" onClick={() => setSelectedMetric(null)}>Show all analytics</button></div>}
             {exploring && selected && <div><button className="ui-button mb-2" onClick={() => setSelectedMetric(null)}>← All metrics</button><MetricCard key={`${selected.key}:${period}:${range?.end}`} m={selected} slot={selected} expanded /></div>}
             {exploring && !selectedMetric && METRIC_GROUPS.map((group) => {
                 if (category !== 'All' && group.title !== category) return null;

@@ -13,7 +13,6 @@ import CompanySwitcher from './CompanySwitcher';
 import CompanyAbout from './CompanyAbout';
 import CompanySnapshot from './CompanySnapshot';
 import CompanyReadiness from './CompanyReadiness';
-import { setAssistantFocus } from '@/lib/os/assistantFocus';
 import CompanyTimeline from './CompanyTimeline';
 import CodeRepositories from './CodeRepositories';
 import WebsiteConnectionPanel from './WebsiteConnectionPanel';
@@ -101,12 +100,12 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const websites = company.websites?.length ? company.websites : company.domain ? [company.domain] : [];
     if (titleSlot && typeof document !== 'undefined') document.title = company.name;
     const sectionMenu = <CompanySectionMenu section={section} onChange={setSection} compact={!!titleSlot} />;
-    const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}{sectionMenu}<AskButton companyId={company.id} companyName={company.name} /></div>, titleSlot) : null;
+    const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}{sectionMenu}</div>, titleSlot) : null;
 
     return (
         <WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
             {titleBar}
-            {!titleSlot && <div className="flex flex-wrap items-center gap-2">{switcher(false)}{sectionMenu}<div className="ml-auto"><AskButton companyId={company.id} companyName={company.name} /></div></div>}
+            {!titleSlot && <div className="flex flex-wrap items-center gap-2">{switcher(false)}{sectionMenu}</div>}
             {/* The company's own details belong to Overview; every other tab gets the full height. */}
             {section === 'overview' && <header className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-3 sm:flex">
                 <button type="button" onClick={() => setSite(null)} title={websites.length > 1 ? 'Show every website together' : company.name} aria-label={websites.length > 1 ? 'Show every website together' : company.name} aria-pressed={websites.length > 1 && !site}
@@ -179,6 +178,8 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 companyName={company.name}
                 site={site}
                 initialPeriod={Number(payload?.period)}
+                initialAnalytics={payload?.view === 'analytics'}
+                initialMetric={payload?.metric}
                 onAllSites={() => setSite(null)}
                 connections={connections.filter((c) => c.status === 'connected')}
                 aiCitations={detail.stats?.aiCitations ?? 0}
@@ -410,22 +411,7 @@ function SubredditEditor({ companyId, subreddit, canManage, onSaved }: { company
     );
 }
 
-function AskButton({ companyId, companyName }: { companyId: string; companyName: string }) {
-    const wm = useWindowManager();
-    return (
-        <button
-            type="button"
-            onClick={(e) => {
-                e.stopPropagation();
-                setAssistantFocus({ companyId, companyName });
-                wm.open('assistant');
-            }}
-            className="ui-button-primary flex-shrink-0"
-        >
-            ✨ Ask Nucleas
-        </button>
-    );
-}
+
 
 /** One button per linked account; each goes straight to that page in a new tab. */
 function SocialLinks({ links }: { links: { network: string; url: string }[] }) {

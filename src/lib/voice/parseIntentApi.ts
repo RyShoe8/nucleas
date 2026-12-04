@@ -38,7 +38,7 @@ export async function parseIntentWithContext(
         if (step.action === 'open_app' || step.action === 'ask_nucleas') {
           const company: Record<string, string> = step.company ? { companyQuery: step.company } : scope?.companyId ? { companyId: scope.companyId } : {};
           return { ok: true, source: 'llm', intent: { type: step.action === 'open_app' ? 'OS_NAVIGATE' : 'ASK_NUCLEAS', confidence: 1, rawTranscript: input,
-            slots: step.action === 'open_app' ? { ...company, moduleId: step.app, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}), ...(step.period ? { period: step.period } : {}) } : { ...company, text: step.request } } };
+            slots: step.action === 'open_app' ? { ...company, moduleId: step.app, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}), ...(step.period ? { period: step.period } : {}), ...(step.metric ? { metric: step.metric } : {}) } : { ...company, text: step.request } } };
         }
       }
     } catch { /* Preserve the request in Ask when navigation reasoning is unavailable. */ }

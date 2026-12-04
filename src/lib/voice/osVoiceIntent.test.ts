@@ -28,7 +28,7 @@ describe('OS voice and palette share workspace routing', () => {
     it('uses an explicit company instead of the currently focused company and carries the reporting period', async () => {
         const d = deps();
         await executeOsVoiceIntent(parseOsVoiceIntent('open analytics for PlayBound over the last 28 days', context), d);
-        expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'overview', period: '28' });
+        expect(d.open).toHaveBeenCalledWith('company', { companyId: 'playbound', companyName: 'Playbound.club', section: 'overview', view: 'analytics', period: '28' });
     });
     it('lets the model reason about metric requests rather than matching a phrase', () => {
         expect(parseOsVoiceIntent('show me how many email subscribers we have for PlayBound', context).type).toBe('ASK_NUCLEAS');

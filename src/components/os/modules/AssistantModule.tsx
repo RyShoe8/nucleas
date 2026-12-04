@@ -1,4 +1,5 @@
 'use client';
+import { fixErrorPrompt } from '@/lib/os/fixError';
 import { controlWindows } from '@/lib/os/controlWindows';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 import type { AssistantFocus } from '@/lib/os/assistantFocus';
@@ -207,9 +208,10 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         endRef.current?.scrollIntoView({ block: 'end' });
     }, [turns]);
 
-    const send = async (message: string, attachments: AttachmentRef[] = [], taskbarQuestionId?: string, focusOverride?: AssistantFocus | null): Promise<boolean> => {
+    const send = async (message: string, attachments: AttachmentRef[] = [], taskbarQuestionId?: string, focusOverride?: AssistantFocus | null, repair = false): Promise<boolean> => {
+        const requestMode = repair ? 'orchestrated' : mode;
         const trimmed = message.trim();
-        if ((!trimmed && !attachments.length) || sending.current || busy || (mode === 'direct' && !selection)) return false;
+        if ((!trimmed && !attachments.length) || sending.current || busy || (requestMode === 'direct' && !selection)) return false;
         sending.current = true;
         setBusy(true);
         setError(null);
@@ -225,7 +227,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
             if (taskbarQuestionId && !(await window.nucleasDesktop?.acceptTaskbarAsk?.(taskbarQuestionId))) {
                 throw new Error('Question already accepted');
             }
-            const windowReply = !attachments.length ? await controlWindows(trimmed, wm) : null;
+            const windowReply = !repair && !attachments.length ? await controlWindows(trimmed, wm) : null;
             if (windowReply) {
                 setTurns(t => [...(t ?? []).filter(x => x.id !== 'pending'), {id:`window-${Date.now()}`,role:'assistant',text:windowReply,createdAt:new Date().toISOString()}]);
                 return true;
@@ -236,9 +238,9 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 body: JSON.stringify({
                     text: trimmed,
                     focusCompanyId: (focusOverride === undefined ? focus : focusOverride)?.companyId,
-                    mode,
-                    ...(mode === 'orchestrated' ? levelParam(cost) : {}),
-                    ...(mode === 'direct' && selection ? { modelProfileId: selection.profileId, model: selection.model } : {}),
+                    mode: requestMode,
+                    ...(requestMode === 'orchestrated' ? levelParam(cost) : {}),
+                    ...(requestMode === 'direct' && selection ? { modelProfileId: selection.profileId, model: selection.model } : {}),
                     ...(attachments.length ? { attachments } : {}),
                 }),
             });
@@ -318,6 +320,31 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
         setAssistantFocus(nextFocus);
         void sendLatest.current(handedQuestion, [], undefined, nextFocus);
     }, [taskbarReady, handedQuestion, handedId, handedCompanyId, handedCompanyName]);
+
+    const fixJobId = payload?.fixJobId, fixRunId = payload?.fixRunId, fixDeliveryId = payload?.fixDeliveryId, fixOpportunityId = payload?.fixOpportunityId, fixError = payload?.fixError;
+    useEffect(() => {
+        if (!taskbarReady || busy || !fixJobId || askedId.current === `fix:${handedId}`) return;
+        let cancelled = false;
+        const controller = new AbortController();
+        const query = new URLSearchParams();
+        if (fixRunId) query.set('runId',fixRunId);
+        if (fixDeliveryId) query.set('deliveryId',fixDeliveryId);
+        if (fixOpportunityId) query.set('opportunityId',fixOpportunityId);
+        void (async()=>{
+            try {
+                const response = await fetch(`/api/os/jobs/${encodeURIComponent(fixJobId)}?${query}`,{cache:'no-store',signal:controller.signal});
+                const data = await response.json();
+                if (!response.ok || !data.job) throw Error('Could not load the saved error context. Reopen Fix Error from the work to retry.');
+                if (cancelled || sending.current) return;
+                const job = data.job as JobView;
+                const nextFocus = {companyId:job.companyId,companyName:job.companyName};
+                askedId.current = `fix:${handedId}`;
+                setAssistantFocus(nextFocus); setMode('orchestrated');
+                await sendLatest.current(fixErrorPrompt(job,{runId:fixRunId,deliveryId:fixDeliveryId,opportunityId:fixOpportunityId,error:fixError}),[],undefined,nextFocus,true);
+            } catch(e) { if (!cancelled) { askedId.current = `fix:${handedId}`; setError(e instanceof Error?e.message:'Could not load error context.'); } }
+        })();
+        return ()=>{cancelled=true;controller.abort();};
+    },[taskbarReady,busy,fixJobId,fixRunId,fixDeliveryId,fixOpportunityId,fixError,handedId]);
 
     const suggestions = focus
         ? [`How is ${focus.companyName} doing this week?`, 'What changed recently, and what might explain it?', 'What should we focus on next to grow?']

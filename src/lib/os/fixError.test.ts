@@ -1,0 +1,29 @@
+import {describe,it,expect} from 'vitest';
+import {fixErrorPrompt,needsErrorHelp} from './fixError';
+import type {JobView,JobRunView} from '@/components/os/modules/jobs/JobPrimitives';
+const run = {id:'run-1',status:'failed',error:'Provider timeout',progress:['Researching'],issues:[],modelPath:[{stage:'work',model:'worker',error:'Timeout'}],output:null} as unknown as JobRunView;
+const job = {id:'job-1',companyId:'company-1',companyName:'Example',request:'Find opportunities',runs:[run],opportunities:[],publishing:null} as unknown as JobView;
+describe('Fix Error diagnostic handoff',()=>{
+ it('includes the exact work and run context, without inventing repair success',()=>{
+  const prompt=fixErrorPrompt(job,{runId:run.id});
+  expect(prompt).toContain('job-1');expect(prompt).toContain('run-1');expect(prompt).toContain('Provider timeout');expect(prompt).toContain('worker');expect(prompt).toContain('Never repeat');
+ });
+ it('does not replace a missing historical run with the latest run',()=>{
+  expect(fixErrorPrompt(job,{runId:'older'})).not.toContain('Provider timeout');
+ });
+ it('carries unconfirmed submission state and the exact stop reason',()=>{
+  const input={...job,opportunities:[{id:'opp',status:'approved',opportunityUrl:'https://example.org/submit',submission:{state:'uncertain',receipt:{stop:{step:2,title:'Confirmation',reasons:['Receipt not confirmed']}}}}]} as unknown as JobView;
+  const prompt=fixErrorPrompt(input,{opportunityId:'opp'});
+  expect(prompt).toContain('uncertain');expect(prompt).toContain('Receipt not confirmed');expect(prompt).toContain('Never repeat');
+ });
+ it('bounds requests to the assistant limit and removes credential-shaped error text',()=>{
+  const prompt=fixErrorPrompt({...job,request:'x'.repeat(30000)},{error:'Authorization: Bearer private-token api_key=secret-value'});
+  expect(prompt.length).toBeLessThanOrEqual(8000);expect(prompt).not.toContain('private-token');expect(prompt).not.toContain('secret-value');
+ });
+ it('offers help for failed or invalid results, not normal running work',()=>{
+  expect(needsErrorHelp(run)).toBe(true);
+  expect(needsErrorHelp({...run,status:'running'})).toBe(false);
+  expect(needsErrorHelp({...run,status:'completed',error:null,output:{records:[],summary:'No qualified result',gaps:[]}})).toBe(true);
+  expect(needsErrorHelp({...run,status:'rejected'})).toBe(false);
+ });
+});

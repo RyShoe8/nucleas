@@ -1,3 +1,5 @@
+import { METRICS } from '@/lib/metrics/catalog';
+export const NAVIGATION_METRICS = METRICS.filter(m => !m.sensitive).map(m => ({key:m.key,label:m.label,provider:m.provider}));
 /** Shared semantic destinations. No user records, credentials or model-specific rules. */
 export const COMPANY_SECTIONS = ['overview', 'work', 'people', 'library', 'about', 'settings', 'connections', 'activity'] as const;
 export const NAVIGATION_CATALOG = [
@@ -8,7 +10,7 @@ export const NAVIGATION_CATALOG = [
         library: 'Saved marketing plans, brand Voice, content and research. Documents, not current performance.',
         about: 'Company knowledge, positioning, offering, audience and source evidence. Not live audience counts.',
         settings: 'Company details and configuration.', connections: 'Connect or manage provider accounts and data sources.', activity: 'Action history and receipts.',
-    } },
+    }, views: ['analytics'] },
     { id: 'work', title: 'Work', purpose: 'Responsibilities across companies, schedules, results and history.', views: ['review', 'history'] },
     { id: 'comms', title: 'Comms', purpose: 'Read and respond to personal email and shared company social messages. Not audience analytics.', views: ['email', 'setup'] },
     { id: 'office', title: 'Office', purpose: 'Shared office scene and access to companies and staff.' },
@@ -33,7 +35,7 @@ export function navigationContext(available?: readonly { id: string }[]): string
     const allowed = available && new Set(available.map(a => a.id));
     return 'Nucleas screen capabilities (not evidence of a connected account or a metric value):\n' + NAVIGATION_CATALOG.filter(d => !allowed || allowed.has(d.id)).map(d =>
         `${d.id} (${d.title}): ${'sections' in d ? Object.entries(d.sections).map(([key, meaning]) => `${key}: ${meaning}`).join('; ') : d.purpose}${'views' in d ? ` Views: ${d.views.join(', ')}.` : ''}`
-    ).join('\n') + '\nData semantics: email contacts/audience come from the email provider; total contacts do not necessarily mean opted-in subscribers. Paying subscribers are recurring customers, not mailing-list contacts. Users may be free; customers can come from commerce or completed services. Use source labels, freshness and filters; never invent a count or treat missing data as zero. Knowledge documents do not establish current metrics.\nChoose the destination by the information or action needed, not matching words. If a screen shows it, open that screen. If explanation, cross-source calculation or research is needed, use Ask and its data tools. Clarify ambiguous companies or meanings. Opening a screen is not proof the requested data exists.';
+    ).join('\n') + ((!allowed || allowed.has('company')) ? '\nAnalytics metric targets (key: label, provider): ' + NAVIGATION_METRICS.map(m => `${m.key}: ${m.label} (${m.provider})`).join('; ') : '') + '\nData semantics: email contacts/audience come from the email provider; total contacts do not necessarily mean opted-in subscribers. Paying subscribers are recurring customers, not mailing-list contacts. Users may be free; customers can come from commerce or completed services. Use source labels, freshness and filters; never invent a count or treat missing data as zero. Knowledge documents do not establish current metrics.\nChoose the destination by the information or action needed, not matching words. For simple questions whose answer is displayed in an app, open the precise screen directly. For metrics use company section overview, view analytics, and the relevant metric key. Use Ask for explanation, analysis across sources, research or work that a screen cannot fulfill. Clarify ambiguous companies or meanings. Opening a screen is not proof the requested data exists.';
 }
 
 export function navigationTargetError(app: string, section?: string, view?: string): string | null {

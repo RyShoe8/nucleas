@@ -118,7 +118,7 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
             if (step.action === 'open_app' || step.action === 'ask_nucleas') {
                 const company: Record<string, string> = step.company ? { companyQuery: step.company } : current.companyId && mode !== 'background' ? { companyId: current.companyId, companyName: current.companyName ?? '' } : {};
                 const intent: ParsedIntent = step.action === 'open_app'
-                    ? { type: 'OS_NAVIGATE', confidence: 1, rawTranscript: text, slots: { moduleId: step.app, ...company, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}), ...(step.period ? { period: step.period } : {}) } }
+                    ? { type: 'OS_NAVIGATE', confidence: 1, rawTranscript: text, slots: { moduleId: step.app, ...company, ...(step.section ? { section: step.section } : {}), ...(step.view ? { view: step.view } : {}), ...(step.period ? { period: step.period } : {}), ...(step.metric ? { metric: step.metric } : {}) } }
                     : { type: 'ASK_NUCLEAS', confidence: 1, rawTranscript: text, slots: { text: step.request, ...company } };
                 const outcome = await deps.execute(intent);
                 if (!outcome.success) return outcome;

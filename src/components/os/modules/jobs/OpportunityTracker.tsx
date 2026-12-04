@@ -1,4 +1,5 @@
 'use client';
+import FixErrorButton from './FixErrorButton';
 import { useEffect, useState } from 'react';
 import { post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
@@ -67,6 +68,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {job.canManage && <button type="button" className="ui-button" aria-expanded={editingContact} onClick={() => setEditingContact(value => !value)}>{editingContact ? 'Close email settings' : job.submissionContact ? 'Change email' : 'Set submission email'}</button>}
         </div>
         {editingContact && <SubmissionContactEditor job={job} onChange={onChange} onSaved={() => setEditingContact(false)} />}
+        {(error || (o.submission?.receipt?.stop && ['manual','uncertain'].includes(o.submission.state))) && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error || undefined} />}
         {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
         {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
         {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}

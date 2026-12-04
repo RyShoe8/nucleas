@@ -4,3 +4,5 @@
 /* Frameless Needs You window: drag its heading, keep controls interactive. */
 header { -webkit-app-region: drag; cursor: move; user-select: none; }
 header button, header a, header input, header select { -webkit-app-region: no-drag; cursor: pointer; }
+
+header,.settings{flex-shrink:0}main{flex:1}.window-controls{display:flex;gap:4px}.window-controls button{border:0;font-size:18px;width:32px;height:30px;padding:0}#close:hover{background:#a83242;color:white}

@@ -1,4 +1,5 @@
 'use client';
+import FixErrorButton from './FixErrorButton';
 import DismissAttention from './DismissAttention';
 
 import { useEffect, useState } from 'react';
@@ -314,6 +315,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         result={<div className="space-y-4">
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
+            {(error || job.error || job.status === 'failed') && <FixErrorButton jobId={job.id} error={error || job.error || undefined} />}
             {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
         </div>}
         evidence={<div className="space-y-5">{job.design?.skill === 'marketing_plan' && <details><summary className="cursor-pointer font-medium">Saved company marketing plan</summary><p className="my-3 text-sm text-text-secondary">This is the company’s saved strategy, not the output of the run shown above. A new run only replaces it after its result is accepted.</p><MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} hideEmpty /></details>}{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
