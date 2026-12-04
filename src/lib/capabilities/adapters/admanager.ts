@@ -101,6 +101,29 @@ export function adxReportDefinition(domain: string | string[], range: { startDat
   };
 }
 
+/** AdSense can be attributed to inventory even when SITE is not populated. */
+export function adsenseInventoryDefinition(range: { startDate: string; endDate: string }, currency: string) {
+  const { filters: _filters, ...definition } = adxReportDefinition([], range, currency, 'adsense');
+  return { ...definition, dimensions: ['DATE', 'AD_UNIT_NAME_TOP_LEVEL'] };
+}
+
+/** Only unique, exact normalized inventory names are trusted. Never assign a whole network to one site. */
+export function adsenseInventoryRows(rows: AdxRow[], domains: string[]): AdxRow[] {
+  const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const out: AdxRow[] = [];
+  let activeUnmapped = false;
+  for (const row of rows) {
+    const name = normalize(row.dimensionValues?.[1]?.stringValue ?? '');
+    const matches = domains.filter(domain => name && [domain, `www.${domain}`, domain.replace(/\.[^.]+$/, '')].some(alias => normalize(alias) === name));
+    if (matches.length > 1) throw new CapabilityError('needs_setup', 'AdSense inventory matches more than one selected website. Use distinct top-level ad unit names matching the website domains.');
+    if (matches.length === 1) {
+      out.push({ ...row, dimensionValues: [row.dimensionValues![0], { stringValue: matches[0] }] });
+    } else if (row.metricValueGroups?.some(group => group.primaryValues?.some(value => Number(value.intValue ?? value.doubleValue ?? 0) !== 0))) activeUnmapped = true;
+  }
+  if (!out.length && activeUnmapped) throw new CapabilityError('needs_setup', 'GAM reports AdSense activity, but its top-level ad unit names could not be matched to the selected websites. Use top-level names matching each website domain or business name; network revenue has not been assigned to this company.');
+  return out;
+}
+
 /** Which field Google filled, never the amount: enough to diagnose a format problem without logging revenue. */
 function unsupported(metric: string, value: Value | undefined): CapabilityError {
   const fields = Object.keys(value ?? {}).join(', ') || 'no value';
@@ -311,11 +334,20 @@ export const admanagerAdsenseRevenue = (ctx: CapabilityRunContext, range: { star
 async function admanagerChannelRevenue(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }, channel: 'adx' | 'adsense'): Promise<AdxOutput> {
   const scope = await networkScope(ctx);
   const { site, domain, domains } = scope;
-  const rows = await runReport(ctx, scope, {
+  let rows = await runReport(ctx, scope, {
     resourceType: channel === 'adx' ? 'adx_report' : 'gam_adsense_report', label: channel === 'adx' ? 'AdX' : 'AdSense', key: [site, domains, range, ctx.access.connectionId],
     displayName: `Nucleas ${channel === 'adx' ? 'AdX' : 'AdSense'} · ${domains.length > 1 ? `${domain} +${domains.length - 1}` : domain} · ${range.startDate}–${range.endDate}`,
     definition: adxReportDefinition(domains, range, scope.currency, channel),
   });
+  if (channel === 'adsense' && !parseAdxRows(rows, domains, range).some(day => day.earnings !== 0 || day.impressions > 0 || day.clicks > 0)) {
+    const inventory = await readReportWindows(range, window => runReport(ctx, scope, {
+      resourceType: 'gam_adsense_inventory_report', label: 'AdSense inventory',
+      key: [site, domains, window, ctx.access.connectionId, 'inventory-v1'],
+      displayName: `Nucleas AdSense inventory · ${window.startDate}–${window.endDate}`,
+      definition: adsenseInventoryDefinition(window, scope.currency),
+    }));
+    rows = adsenseInventoryRows(inventory, domains);
+  }
   const first = rows[0]?.metricValueGroups?.[0]?.primaryValues?.[0];
   if (first) console.info(`[admanager] ${domain}: ${rows.length} report rows, revenue sent as ${Object.keys(first).join(', ') || 'no value'}`);
   const days = parseAdxRows(rows, domains, range);

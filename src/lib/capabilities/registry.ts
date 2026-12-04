@@ -189,7 +189,7 @@ const adxRevenue: CapabilityDefinition<DaysInput, AdxOutput> = {
 };
 
 const gamAdsenseRevenue: CapabilityDefinition<DaysInput, AdxOutput> = {
-  id: 'ads.gam.adsense.revenue.read', version: 1, title: 'AdSense revenue through Ad Manager',
+  id: 'ads.gam.adsense.revenue.read', version: 2, title: 'AdSense revenue through Ad Manager',
   domain: 'ads', kind: 'read', risk: 'read', approval: 'auto',
   provider: 'admanager', requiresResource: ['network', 'site'], input: daysInput, cacheSeconds: 600,
   async run(ctx, input) {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
-import { adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
+import { adsenseInventoryDefinition, adsenseInventoryRows, admanagerAdsenseRevenue, adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
 import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { ExternalResource } from '@/lib/models/Integration';
 import type { CapabilityRunContext } from '../types';
@@ -294,5 +294,42 @@ describe('Header bidding (Prebid and Amazon) reporting', () => {
       expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/networks/1/reports'))).toHaveLength(3);
       expect(fetcher.mock.calls.some(([url]) => url.includes('must-not-download'))).toBe(false);
     }
+  });
+});
+
+
+describe('AdSense inventory attribution', () => {
+  it('uses dated inventory metrics without the unsupported site filter', () => {
+    const definition = adsenseInventoryDefinition(range, 'USD');
+    expect(definition.dimensions).toEqual(['DATE', 'AD_UNIT_NAME_TOP_LEVEL']);
+    expect(definition.metrics).toEqual(['ADSENSE_REVENUE', 'ADSENSE_IMPRESSIONS', 'ADSENSE_CLICKS']);
+    expect(definition).not.toHaveProperty('filters');
+  });
+  it('maps exact site inventory without including unrelated network revenue', () => {
+    const rows = adsenseInventoryRows([row('Boarding School Review'), row('Private School Review'), row('Other Business')], ['boardingschoolreview.com','privateschoolreview.com']);
+    expect(parseAdxSiteRows(rows, ['boardingschoolreview.com','privateschoolreview.com'], range).map(day => day.site)).toEqual(['boardingschoolreview.com','privateschoolreview.com']);
+    expect(() => adsenseInventoryRows([row('Unassigned inventory')], ['boardingschoolreview.com'])).toThrow('could not be matched');
+    expect(() => adsenseInventoryRows([row('PlayBound')], ['playbound.club','playbound.com'])).toThrow('more than one');
+    expect(adsenseInventoryRows([], ['boardingschoolreview.com'])).toEqual([]);
+  });
+  it.each([false, true])('preserves daily revenue and only uses inventory when the site report is empty (site activity: %s)', async (siteActivity) => {
+    vi.stubEnv('GOOGLE_CLIENT_ID','test'); vi.stubEnv('GOOGLE_CLIENT_SECRET','test');
+    vi.mocked(ExternalResource.findOneAndUpdate).mockReturnValue({ lean: async () => ({ metadata: {} }) } as never);
+    let inventory = false;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('oauth2')) return json({ access_token: 'test' });
+      if (url.endsWith('/networks/1')) return json({ currencyCode:'USD',timeZone:'America/Chicago' });
+      if (url.endsWith('/reports')) { inventory = JSON.parse(String(init?.body)).reportDefinition.dimensions.includes('AD_UNIT_NAME_TOP_LEVEL'); return json({ name:'networks/1/reports/9' }); }
+      if (url.endsWith(':run')) return json({ name:'networks/1/operations/reports/runs/9' });
+      if (url.includes('/operations/')) return json({ done:true,response:{reportResult:'networks/1/reports/9/results/1'} });
+      if (url.includes('fetchRows')) return json({ rows:inventory ? [row('Boarding School Review','34737000')] : siteActivity ? [row('boardingschoolreview.com','34737000')] : [] });
+      throw Error('Unexpected request');
+    });
+    const companyId = new Types.ObjectId();
+    const ctx = { organizationId:new Types.ObjectId(),companyId,now:new Date(),fetch:fetcher,access:{connectionId:new Types.ObjectId(),credential:'refresh',sites:['boardingschoolreview.com'],resource:{externalId:`networks/1@${companyId}`}} } as unknown as CapabilityRunContext;
+    const result = await admanagerAdsenseRevenue(ctx,range);
+    expect(inventory).toBe(!siteActivity);
+    expect(result.totalEarnings).toBe(3474);
+    expect(result.siteDays).toEqual([{date:'2026-11-01',site:'boardingschoolreview.com',earnings:3474,impressions:120,clicks:3}]);
   });
 });
