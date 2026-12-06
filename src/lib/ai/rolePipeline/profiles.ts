@@ -4,6 +4,7 @@ import { GatewayError, validateGatewayConfiguration } from '@nucleas/ai-core/gat
 import { decryptModelSecret } from '@/lib/ai/modelSecrets';
 import { isFreeCredential } from '@/lib/ai/rolePipeline/modelMeta';
 import {
+  isOrcaRouterFreeModel,
   cleanedCompanyLabel,
   companyDisplayName,
   isModelAllowedForProvider,
@@ -83,6 +84,8 @@ export async function gatewayFromModelProfile(
   const model = (modelOverride?.trim() || row.model || '').trim();
   if (!model) throw new GatewayError('configuration');
   const provider = row.provider ?? 'custom';
+  // OrcaRouter keys are only ever used for its free models, so nothing is billed.
+  if (provider === 'orcarouter' && !isOrcaRouterFreeModel(model)) throw new GatewayError('configuration');
   // A model is callable when it is in the curated catalog or the provider currently lists it.
   if (!isModelAllowedForProvider(provider, model) && !(await isModelListedForProfile(String(row._id), model))) {
     throw new GatewayError('configuration');

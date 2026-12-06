@@ -9,6 +9,7 @@ export type ModelProviderId =
   | 'together'
   | 'fireworks'
   | 'openrouter'
+  | 'orcarouter'
   | 'custom';
 
 export type ModelStrength =
@@ -197,6 +198,21 @@ export const MODEL_PROVIDERS: ModelProviderOption[] = [
     ],
   },
   {
+    id: 'orcarouter',
+    label: 'OrcaRouter (free)',
+    endpoint: 'https://api.orcarouter.ai/v1/chat/completions',
+    defaultTier: 'local_remote',
+    hint: 'Paste your OrcaRouter API key. Only the free (-free) models are used, so this key never spends money. Free use is rate limited.',
+    models: [
+      m('orcarouter/free', 'OrcaRouter Free (auto)', 'Routes each request to a free model by difficulty', ['chat', 'reasoning', 'coding'], 1_000_000, true),
+      m('deepseek/deepseek-v4.1-flash-free', 'DeepSeek V4.1 Flash (Free)', 'Strong free coding and reasoning, reads images', ['coding', 'reasoning', 'vision', 'long_context'], 1_000_000),
+      m('deepseek/deepseek-v4-flash-free', 'DeepSeek V4 Flash (Free)', 'Free fast coding and reasoning', ['coding', 'reasoning', 'long_context'], 1_000_000),
+      m('z-ai/glm-5.3-flash-free', 'GLM 5.3 Flash (Free)', 'Free agent and coding model, reads images', ['coding', 'reasoning', 'vision', 'long_context'], 1_000_000),
+      m('tencent/hy4-preview-free', 'Tencent Hy4 preview (Free)', 'Free large model for coding agents and tool use', ['coding', 'reasoning', 'long_context'], 1_000_000),
+      m('tencent/hy3-free', 'Tencent Hy3 (Free)', 'Free reasoning and tool use', ['reasoning', 'coding'], 256_000),
+    ],
+  },
+  {
     id: 'custom',
     label: 'Custom / self-hosted',
     endpoint: '',
@@ -205,6 +221,12 @@ export const MODEL_PROVIDERS: ModelProviderOption[] = [
     models: [],
   },
 ];
+
+/** OrcaRouter credentials only ever call its free models (a "-free" id or the free router); dropping the suffix bills. */
+export function isOrcaRouterFreeModel(modelId: string): boolean {
+  const id = modelId.trim().toLowerCase();
+  return id === 'orcarouter/free' || id.endsWith('-free');
+}
 
 export function getModelProvider(id: string): ModelProviderOption | undefined {
   return MODEL_PROVIDERS.find((item) => item.id === id);
@@ -225,6 +247,7 @@ export function isModelAllowedForProvider(provider: string, model: string): bool
   const trimmed = model.trim();
   if (!trimmed) return false;
   if (provider === 'custom') return true;
+  if (provider === 'orcarouter') return isOrcaRouterFreeModel(trimmed);
   const catalog = getModelProvider(provider);
   if (!catalog) return false;
   return catalog.models.some((item) => item.id === trimmed);

@@ -5,7 +5,7 @@ import { mediaKindOf, type MediaModel } from '@/lib/ai/engine/mediaRankings';
 import { decryptModelSecret } from '@/lib/ai/modelSecrets';
 import { discoverOpenAiCompatibleModels } from '@/lib/ai/rolePipeline/discoverModels';
 import { buildModelMetaView, isFreeCredential } from '@/lib/ai/rolePipeline/modelMeta';
-import { findCatalogModel, type ModelStrength } from '@/lib/ai/rolePipeline/providerCatalog';
+import { findCatalogModel, getModelProvider, isOrcaRouterFreeModel, type ModelStrength } from '@/lib/ai/rolePipeline/providerCatalog';
 import { lookupModelTokenRate } from '@/lib/ai/pricing/modelRates';
 import { fetchPricingCatalog, type PricingRow } from '@/lib/ai/pricing/liveCatalog';
 import { benchmarkRows, matchBenchmark, type ModelBenchmark } from './benchmarks';
@@ -175,6 +175,11 @@ async function modelIdsFor(profile: ProfileRow, force: boolean): Promise<{ ids: 
     error = discovered.error ?? undefined;
   } catch (err) {
     error = err instanceof Error ? err.message.slice(0, 200) : 'discovery failed';
+  }
+  // OrcaRouter lists paid models too; only its free ones are ever offered.
+  if (profile.provider === 'orcarouter') {
+    ids = ids.filter(isOrcaRouterFreeModel);
+    if (ids.length === 0 && !error) ids = getModelProvider('orcarouter')?.models.map((m) => m.id) ?? [];
   }
   // Keep the last good list if discovery fails; fall back to the credential's default model.
   if (ids.length === 0) {
