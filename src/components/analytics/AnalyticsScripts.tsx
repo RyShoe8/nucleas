@@ -1,10 +1,9 @@
 import Script from 'next/script';
+import AhrefsAnalytics from './AhrefsAnalytics';
 import {
-  AHREFS_ANALYTICS_KEY,
   COOKIE_SCRIPT_SRC,
   GA_MEASUREMENT_ID,
 } from '@/lib/analytics/analyticsConfig';
-import { ANALYTICS_CONSENT_CATEGORY } from '@/lib/analytics/cookieScriptConsent';
 
 /**
  * Cookie-Script CMP + Advanced Consent Mode defaults + always-on gtag loader.
@@ -47,13 +46,7 @@ export default function AnalyticsScripts() {
         `}
       </Script>
 
-      <script
-        type="text/plain"
-        data-cookiescript="accepted"
-        data-cookiecategory={ANALYTICS_CONSENT_CATEGORY}
-        data-src="https://analytics.ahrefs.com/analytics.js"
-        data-key={AHREFS_ANALYTICS_KEY}
-      />
+      <AhrefsAnalytics />
     </>
   );
 }

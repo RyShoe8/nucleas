@@ -11,6 +11,7 @@ import PostHogProvider from "@/components/analytics/PostHogProvider";
 import AnalyticsScripts from "@/components/analytics/AnalyticsScripts";
 import GoogleAnalytics from "@/components/analytics/GoogleAnalytics";
 import RecaptchaScript from "@/components/recaptcha/RecaptchaScript";
+import DomMutationGuard from "@/components/system/DomMutationGuard";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -119,6 +120,7 @@ export default async function RootLayout({
             },
           }}
         />
+        <DomMutationGuard />
         <RecaptchaScript />
         {!isMinimalShell && (
           <>
