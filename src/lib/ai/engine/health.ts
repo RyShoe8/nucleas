@@ -57,11 +57,31 @@ export interface HealthIssue {
   category: string | null;
 }
 
-export type FailurePolicy = { scope: 'credential' | 'model'; threshold: number; baseCooldownMs: number; category: 'credentials' | 'rate_limit' | 'upstream' | 'invalid_response' };
+export type FailurePolicy = { scope: 'credential' | 'model'; threshold: number; baseCooldownMs: number; category: 'credentials' | 'rate_limit' | 'upstream' | 'invalid_response'; /** Wait exactly this long; no doubling. */ exact?: boolean };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * OrcaRouter free-tier rejections (error.metadata.reason). Free rate windows refill completely at
+ * their boundary, so wait exactly as long as told; limits are per model, so only that model sits out.
+ */
+function freeTierPolicy(reason: string | undefined, retryAfterSeconds: number | undefined): FailurePolicy | null | undefined {
+  if (reason === 'err_free_rate') {
+    return retryAfterSeconds !== undefined
+      ? { scope: 'model', threshold: 1, baseCooldownMs: Math.min(DAY_MS, Math.max(1, retryAfterSeconds) * 1000), category: 'rate_limit', exact: true }
+      : { scope: 'model', threshold: 1, baseCooldownMs: 60_000, category: 'rate_limit', exact: true };
+  }
+  // The request was too long for the free prompt cap; the model is fine, so nothing is benched.
+  if (reason === 'err_free_prompt_cap') return null;
+  if (reason === 'err_free_access_denied') return { scope: 'credential', threshold: 1, baseCooldownMs: MAX_CIRCUIT_MS, category: 'credentials' };
+  return undefined;
+}
 
 /** Authentication opens immediately; transient endpoint failures open only after repetition. */
-export function failurePolicy(input: { httpStatus?: number; code?: string; kind?: string; message?: string }): FailurePolicy | null {
+export function failurePolicy(input: { httpStatus?: number; code?: string; kind?: string; message?: string; reason?: string; retryAfterSeconds?: number }): FailurePolicy | null {
   const { httpStatus } = input;
+  const free = freeTierPolicy(input.reason, input.retryAfterSeconds);
+  if (free !== undefined) return free;
   if (isCreditExhausted(input)) return { scope: 'credential', threshold: 1, baseCooldownMs: CREDIT_COOLDOWN_MS, category: 'credentials' };
   if (httpStatus === 401 || httpStatus === 402) return { scope: 'credential', threshold: 1, baseCooldownMs: MAX_CIRCUIT_MS, category: 'credentials' };
   if (httpStatus === 403) return { scope: 'model', threshold: 1, baseCooldownMs: MAX_CIRCUIT_MS, category: 'credentials' };
@@ -87,7 +107,7 @@ function connected(): boolean {
   return mongoose.connection.readyState === 1;
 }
 
-export async function recordModelFailure(input: { organizationId?: string; profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string }): Promise<void> {
+export async function recordModelFailure(input: { organizationId?: string; profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string; reason?: string; retryAfterSeconds?: number }): Promise<void> {
   const policy = failurePolicy(input);
   if (!policy || !Types.ObjectId.isValid(input.profileId) || !connected()) return;
   const now = new Date();
@@ -117,7 +137,7 @@ export async function recordModelFailure(input: { organizationId?: string; profi
   const failureCount = counted?.failureCount ?? 1;
   const circuitOpen = failureCount >= policy.threshold;
   const exponent = Math.max(0, failureCount - policy.threshold);
-  const cooldownMs = Math.min(MAX_CIRCUIT_MS, policy.baseCooldownMs * 2 ** exponent);
+  const cooldownMs = policy.exact ? policy.baseCooldownMs : Math.min(MAX_CIRCUIT_MS, policy.baseCooldownMs * 2 ** exponent);
   if (circuitOpen) {
     await AiModelHealth.updateOne(key, { $set: { circuitOpen: true, until: new Date(now.getTime() + cooldownMs) } });
   }

@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { providerErrorMetadata } from '@nucleas/ai-core/gateway';
+import { failurePolicy } from './health';
+
+describe('OrcaRouter free-tier rejections', () => {
+  it('reads reason and wait time from the error body or header', () => {
+    const body = JSON.stringify({ error: { code: 'free_rate_limited', metadata: { reason: 'err_free_rate', retry_after_seconds: 37 } } });
+    expect(providerErrorMetadata(body)).toEqual({ providerReason: 'err_free_rate', retryAfterSeconds: 37 });
+    expect(providerErrorMetadata('not json', '12')).toEqual({ retryAfterSeconds: 12 });
+  });
+  it('benches only the model for exactly the time given', () => {
+    expect(failurePolicy({ httpStatus: 429, reason: 'err_free_rate', retryAfterSeconds: 37 })).toMatchObject({ scope: 'model', baseCooldownMs: 37_000, exact: true });
+    expect(failurePolicy({ httpStatus: 429, reason: 'err_free_rate' })).toMatchObject({ scope: 'model', baseCooldownMs: 60_000, exact: true });
+  });
+  it('does not bench on the prompt cap, and benches the key when access is denied', () => {
+    expect(failurePolicy({ httpStatus: 400, reason: 'err_free_prompt_cap' })).toBeNull();
+    expect(failurePolicy({ httpStatus: 429, reason: 'err_free_access_denied' })).toMatchObject({ scope: 'credential', category: 'credentials' });
+  });
+  it('leaves other 429s as before', () => {
+    expect(failurePolicy({ httpStatus: 429 })).toMatchObject({ scope: 'credential', baseCooldownMs: 120_000 });
+  });
+});

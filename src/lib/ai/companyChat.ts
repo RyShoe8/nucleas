@@ -1241,6 +1241,8 @@ async function chatUncapped(input: {
         message: error.details?.providerMessage,
         code: error.code,
         kind: error.details?.kind,
+        reason: error.details?.providerReason,
+        retryAfterSeconds: error.details?.retryAfterSeconds,
       }).catch(() => undefined);
       if (error.details?.httpStatus === 504) {
         return statusTurn(

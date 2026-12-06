@@ -96,6 +96,10 @@ export type GatewayErrorDetails = {
   hasReasoning?: boolean;
   /** The provider's own short error message (secrets stripped), e.g. "Insufficient credits". */
   providerMessage?: string;
+  /** The provider's machine-readable reason (error.metadata.reason), e.g. OrcaRouter's "err_free_rate". */
+  providerReason?: string;
+  /** Seconds the provider says to wait (error.metadata.retry_after_seconds or the Retry-After header). */
+  retryAfterSeconds?: number;
   /** Schema locations/codes only; never includes response values or source text. */
   validationIssues?: string;
 };
@@ -552,10 +556,25 @@ export function sanitizeProviderMessage(raw: string, secrets: string[] = []): st
   return clean ? clean.slice(0, 200) : undefined;
 }
 
+/** Reason and wait time from an error body such as OrcaRouter's {"error":{"metadata":{"reason","retry_after_seconds"}}}. */
+export function providerErrorMetadata(raw: string, retryAfterHeader?: string | null): { providerReason?: string; retryAfterSeconds?: number } {
+  const out: { providerReason?: string; retryAfterSeconds?: number } = {};
+  try {
+    const meta = (JSON.parse(raw) as { error?: { metadata?: { reason?: unknown; retry_after_seconds?: unknown } } })?.error?.metadata;
+    if (typeof meta?.reason === 'string' && /^[a-z0-9_]{1,64}$/i.test(meta.reason)) out.providerReason = meta.reason;
+    if (typeof meta?.retry_after_seconds === 'number' && meta.retry_after_seconds >= 0) out.retryAfterSeconds = meta.retry_after_seconds;
+  } catch {
+    // Not JSON.
+  }
+  if (out.retryAfterSeconds === undefined && retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())) out.retryAfterSeconds = Number(retryAfterHeader.trim());
+  return out;
+}
+
 async function httpGatewayError(response: Response, bearerToken: string): Promise<GatewayError> {
   const status = response.status;
-  const providerMessage = sanitizeProviderMessage(await response.text().then((t) => t.slice(0, 4000)).catch(() => ''), [bearerToken]);
-  const details = { kind: 'http', httpStatus: status, ...(providerMessage ? { providerMessage } : {}) };
+  const raw = await response.text().then((t) => t.slice(0, 4000)).catch(() => '');
+  const providerMessage = sanitizeProviderMessage(raw, [bearerToken]);
+  const details = { kind: 'http', httpStatus: status, ...(providerMessage ? { providerMessage } : {}), ...providerErrorMetadata(raw, response.headers.get('retry-after')) };
   if (status === 401 || status === 403) return new GatewayError('credentials', details);
   if (status === 429) return new GatewayError('rate_limit', details);
   return new GatewayError('unavailable', details);
