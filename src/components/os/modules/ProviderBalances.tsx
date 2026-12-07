@@ -5,6 +5,14 @@ type Account = { _id: string; name: string; provider: string; currency: 'USD' | 
 type Profile = { _id: string; label: string; provider: string };
 const empty = { name: '', provider: 'openrouter', currency: 'USD' as 'USD' | 'CNY', source: 'api' as Account['source'], profileIds: [] as string[], threshold: '', manualBalance: '', managementKey: '' };
 
+/** Providers whose credentials only reach free models: there is no wallet to watch. */
+const FREE_PROVIDERS = ['orcarouter', 'custom'];
+function unlinkedHint(provider: string) {
+  if (provider === 'deepseek') return 'live balance available from your existing key';
+  if (provider === 'openrouter') return 'live balance needs an OpenRouter management key';
+  return 'no balance API · enter your balance manually to get alerts';
+}
+
 export default function ProviderBalances() {
   const [accounts, setAccounts] = useState<Account[]>([]), [profiles, setProfiles] = useState<Profile[]>([]);
   const [loaded, setLoaded] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -31,7 +39,9 @@ export default function ProviderBalances() {
       <div><h4 className="font-semibold">{a.name} <span className="text-xs text-text-secondary">{a.provider}</span></h4><p className="text-xl font-semibold tabular-nums">{available ? fmt(a.balanceMicros!) : 'Unavailable'}</p><p className="text-xs text-text-secondary">{a.source === 'api' ? 'Provider reported' : a.source === 'manual' ? 'Manually entered · not a live balance' : 'No balance source'}{a.checkedAt ? ` · checked ${new Date(a.checkedAt).toLocaleString()}` : ''}</p>{!available && a.balanceMicros != null && <p className="text-xs">Last known: {fmt(a.balanceMicros)}; not used for alerts.</p>}<p className="text-xs">{a.profileIds.length} linked keys · {a.thresholdMicros == null ? 'Low-balance alerts off' : `Notify admins at ${fmt(a.thresholdMicros)} or below`}</p>{a.error && <p className="text-xs text-amber-300">{a.error}</p>}</div>
       <button className="ui-button" onClick={() => { setEditing(a._id); setForm({ name: a.name, provider: a.provider, currency: a.currency, source: a.source, profileIds: a.profileIds, threshold: a.thresholdMicros == null ? '' : String(a.thresholdMicros / 1e6), manualBalance: '', managementKey: '' }); }}>Edit balance & alerts</button>
     </div>; })}
-    {loaded && profiles.filter(p => !linked.has(p._id)).map(p => <div key={p._id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><div><strong>{p.label}</strong><p className="text-text-secondary">Unavailable · balance not connected</p></div><button className="ui-button" onClick={() => { setEditing('new'); setForm({ ...empty, name: p.label, provider: p.provider, profileIds: [p._id], source: ['openrouter','deepseek'].includes(p.provider) ? 'api' : 'manual' }); }}>Set up balance & alerts</button></div>)}
+    {loaded && profiles.filter(p => !linked.has(p._id)).map(p => FREE_PROVIDERS.includes(p.provider)
+      ? <div key={p._id} className="rounded-lg border border-border p-3 text-sm"><strong>{p.label}</strong><p className="text-text-secondary">Free · no balance to track</p></div>
+      : <div key={p._id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm"><div><strong>{p.label}</strong><p className="text-text-secondary">Unavailable · {unlinkedHint(p.provider)}</p></div><div className="flex gap-2">{p.provider === 'deepseek' && <button className="ui-button-primary" disabled={busy} onClick={() => void send({ name: p.label, provider: 'deepseek', currency: 'USD', source: 'api', profileIds: [p._id], threshold: null })}>Connect live balance</button>}<button className="ui-button" onClick={() => { setEditing('new'); setForm({ ...empty, name: p.label, provider: p.provider, profileIds: [p._id], source: ['openrouter','deepseek'].includes(p.provider) ? 'api' : 'manual' }); }}>Set up balance & alerts</button></div></div>)}
     {editing && <form className="ui-card space-y-3 p-3" onSubmit={e => { e.preventDefault(); void send({ ...(editing !== 'new' ? { id: editing } : {}), ...form, threshold: form.threshold.trim() === '' ? null : Number(form.threshold), manualBalance: form.manualBalance.trim() === '' ? null : Number(form.manualBalance), managementKey: form.managementKey || undefined }); }}>
       <h4 className="font-semibold">{editing === 'new' ? 'Add provider' : 'Edit provider balance'}</h4>
       <label className="block">Account name<input required className="ui-control w-full" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></label>
