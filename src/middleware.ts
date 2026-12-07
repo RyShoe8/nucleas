@@ -142,7 +142,7 @@ export function middleware(request: NextRequest) {
   }
 
   // The VPS worker authenticates these long-running crawl callbacks with its dedicated bearer token.
-  if (isPropertyWorkerCallback || isCreativeWorkerCallback) {
+  if (isPropertyWorkerCallback || isCreativeWorkerCallback || pathname === '/api/internal/signature-screenshot') {
     return NextResponse.next();
   }
 

@@ -2,6 +2,23 @@ import { put } from '@vercel/blob';
 import { browserNavigate, browserWorkerCall } from '@/lib/ai/tools/browserClient';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { conceptProblem, officialPublishingHosts } from './signatureQualification';
+import { getAppBaseUrl } from '@/lib/utils/appBaseUrl';
+
+export const SIGNATURE_SCREENSHOT_PATH = /^signature-concepts\/[\w-]+\/[\w-]+\/[a-f\d]{24}\.jpg$/;
+export const isSignatureScreenshot = (bytes: Buffer) => bytes.length > 2 && bytes.length <= 2_000_000 && bytes[0] === 255 && bytes[1] === 216;
+
+/** Vercel stores directly; the VPS research worker has no Blob token, so it asks the app to store the file. */
+async function storeScreenshot(path: string, bytes: Buffer): Promise<string> {
+  if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) return (await put(path, bytes, { access: 'public', contentType: 'image/jpeg', addRandomSuffix: true })).url;
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) throw new Error('Screenshot storage is not configured.');
+  const response = await fetch(`${getAppBaseUrl()}/api/internal/signature-screenshot?path=${encodeURIComponent(path)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'image/jpeg' }, body: new Uint8Array(bytes), signal: AbortSignal.timeout(30_000),
+  });
+  const body = await response.json().catch(() => ({})) as { url?: string };
+  if (!response.ok || !body.url) throw new Error(`The signature screenshot could not be stored (HTTP ${response.status}).`);
+  return body.url;
+}
 
 export async function captureOutreach(values: Record<string, unknown>, sources: string[], path: string) {
   const read = (key: string) => String(values[key] ?? '').trim();
@@ -33,6 +50,6 @@ export async function captureOutreach(values: Record<string, unknown>, sources: 
   const { jpeg, headline } = await browserWorkerCall<{ jpeg: string; headline: string }>('/signature/capture', concept, { timeoutMs: 55000 });
   values.latest_article = headline;
   const bytes = Buffer.from(jpeg, 'base64');
-  if (bytes.length > 2_000_000 || bytes[0] !== 255 || bytes[1] !== 216) throw new Error('The worker did not return a signature screenshot.');
-  return (await put(path, bytes, { access: 'public', contentType: 'image/jpeg', addRandomSuffix: true })).url;
+  if (!isSignatureScreenshot(bytes)) throw new Error('The worker did not return a signature screenshot.');
+  return storeScreenshot(path, bytes);
 }
