@@ -1068,6 +1068,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge })));
       const settledReasons = new Map<number, string>();
       for (const [index, result] of found.entries()) {
+        // A site that blocks automated readers will block the automated submitter too, so it is a manual listing from the start.
+        if ('blocked' in result && result.blocked) Object.assign(output.records[index].values, { submission_mode: 'manual', submission_mode_reason: `Needs a human step: ${result.blocked}` });
         result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
         // A paid-only listing never becomes free on the next run, so it leaves this company's queue like any other ineligible lead.
         const rejected = result.hard.filter(problem => /Independent page check failed|allows free listings only/.test(problem));

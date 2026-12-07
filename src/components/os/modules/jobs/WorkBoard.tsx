@@ -6,7 +6,7 @@ import type { ActivityItem } from '@/lib/activity/types-client';
 import { TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { jobIsBusy, scheduleLabel, type JobView } from './JobPrimitives';
-import { jobLine, memberName, memberOf, queueFor, type QueueItem } from './workQueue';
+import { attentionQueue, jobLine, memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 
 /**
  * The Work window: what needs you first, as one list across every job, then each company's team members
@@ -73,7 +73,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
     const open = useOpen();
     const [focus, setFocus] = useState<{ jobId: string; target: QueueItem['target']; at: number } | null>(null);
 
-    const queue = useMemo(() => jobs.flatMap((job) => (job.attentionDismissed ? [] : queueFor(job)).map((item) => ({ item, job }))).sort((a, b) => a.item.since.localeCompare(b.item.since)), [jobs]);
+    const queue = useMemo(() => jobs.flatMap((job) => attentionQueue(job).map((item) => ({ item, job }))).sort((a, b) => a.item.since.localeCompare(b.item.since)), [jobs]);
     const waitingActivity = activity.filter((item) => item.group === 'you' || item.group === 'failed');
 
     const companies = useMemo(() => {
@@ -85,7 +85,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
         for (const job of jobs) get(job.companyId, job.companyName).jobs.push(job);
         for (const item of activity) get(item.companyId || 'organization', item.companyName).activity.push(item);
         if (selected !== 'all') get(selected);
-        const waiting = (c: Company) => c.jobs.reduce((n, j) => n + (j.attentionDismissed ? [] : queueFor(j)).length, 0) + c.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
+        const waiting = (c: Company) => c.jobs.reduce((n, j) => n + attentionQueue(j).length, 0) + c.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
         return [...map.values()].map((c) => ({ ...c, waiting: waiting(c) })).sort((a, b) => Number(b.waiting > 0) - Number(a.waiting > 0) || a.name.localeCompare(b.name));
     }, [jobs, activity, names, selected]);
 
@@ -161,7 +161,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                         {companyOpen ? (
                             <ul className="divide-y divide-border">
                                 {order.map(([role, group]) => {
-                                    const waiting = group.jobs.reduce((n, j) => n + (j.attentionDismissed ? [] : queueFor(j)).length, 0) + group.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
+                                    const waiting = group.jobs.reduce((n, j) => n + attentionQueue(j).length, 0) + group.activity.filter((a) => a.group === 'you' || a.group === 'failed').length;
                                     const title = role === 'other' ? 'Other work' : memberName(role);
                                     return (
                                         <li key={role}>
@@ -173,7 +173,7 @@ export default function WorkBoard({ jobs, activity, names, selected, createdId, 
                                                         const rows = items.map((job) => {
                                                         const jobKey = `j:${job.id}`;
                                                         const jobOpen = open.is(jobKey, job.id === createdId);
-                                                        const count = (job.attentionDismissed ? [] : queueFor(job)).length;
+                                                        const count = attentionQueue(job).length;
                                                         return (
                                                             <li key={job.id} id={`work-job-${job.id}`} className="scroll-mt-2">
                                                                 <button type="button" aria-expanded={jobOpen} onClick={() => open.set(jobKey, !jobOpen)} className="flex w-full items-center gap-2 py-2.5 pl-4 pr-3 text-left hover:bg-background-elevated/40 sm:pl-9">
