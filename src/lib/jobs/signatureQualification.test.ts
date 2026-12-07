@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 const worker = vi.hoisted(() => ({ navigate: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserNavigate: worker.navigate, browserFetch: worker.fetch }));
-import { feedEntries, withoutColorGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, teamEvidenceProblem, tidyPost } from './signatureQualification';
+import { feedEntries, withoutColorGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, settledRole, teamEvidenceProblem, tidyPost } from './signatureQualification';
 describe('signature prospect qualification', () => {
   const candidate = {
     website: 'https://smallcompany.com', social: 'https://bsky.app/profile/smallcompany.com', team_size: 10,
@@ -164,7 +164,6 @@ describe('signature prospect qualification', () => {
       ['social link', { social: 'https://bsky.app/profile/other.com', post: '@other.com hi' }, 'homepage must link'],
       ['tag', { post: 'Nice launch, how did it go?' }, 'must tag the verified company profile: @co.com'],
       ['length', { post: `@co.com ${'x'.repeat(300)}` }, 'over 300'],
-      ['missing role', { role: '' }, 'Missing role.'],
     ])('names the problem with the %s', (_name, change, message) => {
       expect(conceptProblem({ ...record, ...change }, pages)).toContain(message);
     });
@@ -210,5 +209,16 @@ describe('what Nucleas settles itself', () => {
     expect(feedEntries('<feed xmlns="x"><entry></entry></feed>')).toBe(1);
     expect(feedEntries('<rss><channel></channel></rss>')).toBe(0);
     expect(feedEntries('<html><body>Our blog</body></html>')).toBeNull();
+  });
+  it('settles a role in the page\'s own words, or leaves it blank', () => {
+    const brand = 'Brand assets. Buttondown is run by Justin Duke, alongside a small remote team. Download the logo.';
+    expect(settledRole(brand, 'Justin', 'Duke', 'runs Buttondown')).toBe('');
+    expect(settledRole('Meet Jane Roe, co-founder and CEO of Acme. Bob is our designer.', 'Jane', 'Roe', 'Chief')).toBe('Co-founder and CEO');
+    expect(settledRole('Founder Jane Roe started Acme in 2020.', 'Jane', 'Roe', '')).toBe('Founder');
+    expect(settledRole('Jane Roe, Head of Design', 'Jane', 'Roe', 'head of design')).toBe('head of design');
+    expect(settledRole('Jane Roe writes here. Sam is the owner.', 'Jane', 'Roe', 'Boss')).toBe('');
+    const pages = { home: { links: ['https://bsky.app/profile/co.com'], whole: '' }, person: { whole: brand }, contact: { whole: 'hi@co.com' } };
+    const record = { first_name: 'Justin', last_name: 'Duke', role: '', email: 'hi@co.com', social: 'https://bsky.app/profile/co.com', post: 'Hello @co.com', person_source: 'https://co.com/brand' };
+    expect(conceptProblem(record, pages)).toBeNull();
   });
 });

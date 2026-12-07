@@ -46,6 +46,29 @@ export function quoteOnPage(pageText: string, quote: string): boolean {
     return wanted.trim().length > 0 && words(pageText).includes(wanted);
 }
 
+const TITLE = /\b(?:co-?founder(?:\s*(?:&|and)\s*(?:CEO|CTO|COO|president))?|founder(?:\s*(?:&|and)\s*(?:CEO|CTO|COO|president))?|chief [a-z]+ officer|CEO|CTO|COO|CFO|CMO|president|owner|managing director|(?:creative |design |art |technical )?director|head of [a-z]+|editor(?:-in-chief)?|publisher|managing partner|partner|creator|maintainer)\b/i;
+
+/**
+ * The role to print in the signature, in the page's own words. A role the page shows verbatim is kept. Otherwise a job
+ * title written within a sentence of the person's name is used, and when the page gives none the role is left blank:
+ * a signature without a title is better than a run that fails over a paraphrase like "runs Buttondown".
+ */
+export function settledRole(pageText: string, firstName: string, lastName: string, role: string): string {
+    if (role.trim() && quoteOnPage(pageText, role)) return role.trim();
+    const text = pageText.replace(/\s+/g, ' ');
+    const name = `${firstName} ${lastName}`.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+    if (!firstName.trim() || !lastName.trim()) return '';
+    for (const match of text.matchAll(new RegExp(name, 'gi'))) {
+        const start = match.index ?? 0;
+        // Stay within the sentence: a title in the next one may belong to someone else.
+        const before = text.slice(Math.max(0, start - 60), start).split(/[.!?]\s/).pop() ?? '';
+        const after = text.slice(start + match[0].length, start + match[0].length + 100).split(/[.!?](?:\s|$)/)[0];
+        const found = TITLE.exec(after) ?? TITLE.exec(before);
+        if (found) return found[0].charAt(0).toUpperCase() + found[0].slice(1);
+    }
+    return '';
+}
+
 const NOT_A_LOGO = /hero|illustration|banner|background|screenshot|photo|avatar|cover|og[-_]?image|twitter|social|thumb/i;
 const LOGO_WORDS = /logo|brand|wordmark|symbol|mark\b|mark[-_.]|icon/i;
 
@@ -131,14 +154,14 @@ type ConceptPage = { links?: string[]; whole: string };
  */
 export function conceptProblem(values: Record<string, unknown>, pages: { home: ConceptPage; person: ConceptPage; contact: ConceptPage }): string | null {
     const read = (key: string) => String(values[key] ?? '').trim();
-    for (const key of ['first_name', 'last_name', 'role', 'email', 'social', 'post']) {
+    for (const key of ['first_name', 'last_name', 'email', 'social', 'post']) {
         if (!read(key)) return `Missing ${key}.`;
     }
     const personPage = read('person_source');
     for (const key of ['first_name', 'last_name']) {
         if (!quoteOnPage(pages.person.whole, read(key))) return `The name "${read('first_name')} ${read('last_name')}" is not on ${personPage}. Cite the page that names this person.`;
     }
-    if (!quoteOnPage(pages.person.whole, read('role'))) return `The role "${read('role')}" is not on ${personPage}. It appears in the signature, so use the words the page itself uses for this person's role.`;
+    if (read('role') && !quoteOnPage(pages.person.whole, read('role'))) return `The role "${read('role')}" is not on ${personPage}. It appears in the signature, so use the words the page itself uses for this person's role.`;
     if (!pages.contact.whole.toLowerCase().includes(read('email').toLowerCase())) return `${read('email')} is not listed on ${read('contact_source')}. Cite the page that lists it, because work email must be publicly listed.`;
     const social = read('social').replace(/\/$/, '').toLowerCase();
     if (!(pages.home.links ?? []).some(link => link.replace(/\/$/, '').toLowerCase() === social)) return `The official homepage must link to this social profile: ${read('social')}.`;
@@ -207,6 +230,8 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
         throw new Error(`The growth date ${candidate.growth_date} was not found on ${candidate.growth_source}. Use the announcement's published date, never today's date as a substitute.`);
     }
     const pageAt = (url: string) => pages.find(page => page.url === url) ?? { whole: '', links: [] as string[] };
+    // The role is settled here, in the page's own words or blank, so a paraphrased title never fails the run.
+    values.role = settledRole(pageAt(String(values.person_source)).whole, String(values.first_name ?? ''), String(values.last_name ?? ''), String(values.role ?? ''));
     const problem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) });
     if (problem) throw new Error(problem);
     const feed = String(values.feed ?? '').trim();

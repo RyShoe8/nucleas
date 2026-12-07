@@ -1187,6 +1187,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     let signatureQueued = false;
     if (activeDesign.skill === 'signature_outreach') {
       const previousSearches: string[] = [];
+      const ruledOutProspects: string[] = [];
+      let prospectFreshSearchUsed = false;
       for (let attempt = 0; attempt <= MAX_PROSPECT_RETRIES; attempt++) {
         try {
           if (output.records.length !== 1) throw new Error('Research one qualified prospect from a shortlist of small businesses.');
@@ -1256,8 +1258,26 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
             issues = checkRecords(activeDesign.fields, output);
             continue;
           }
+          // A lead that still cannot qualify goes on the do-not-use list, and the run looks for another one once instead of failing.
+          const lead = output.records.length === 1 ? output.records[0] : null;
+          const leadDomain = (() => { try { return new URL(String(lead?.values.website ?? '')).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } })();
+          if (lead && leadDomain && !prospectFreshSearchUsed) {
+            prospectFreshSearchUsed = true;
+            await rememberQualificationGap(researchScope, lead.values, lead.sources, problem, excludedDomains, String(run._id), true)
+              .catch((saveError: unknown) => console.error(`[research] run ${run._id} could not rule out ${leadDomain}`, saveError instanceof Error ? saveError.message : 'unknown'));
+            excludedDomains.add(leadDomain);
+            screenedThisRun.add(leadDomain);
+            ruledOutProspects.push(`${leadDomain} (${problem.slice(0, 160)})`);
+            previousSearches.push(`Ruled out ${leadDomain}: ${problem}`.slice(0, 900));
+            output = { ...output, records: [] };
+            paidRecord = false;
+            issues = checkRecords(activeDesign.fields, output);
+            maxWorkCalls = Math.max(maxWorkCalls, workCalls + 1);
+            attempt = MAX_PROSPECT_RETRIES - 2;
+            continue;
+          }
           await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues } });
-          await fail('Prospect qualification failed: ' + problem, { costMicros: cost, models: usedModels });
+          await fail('Prospect qualification failed: ' + problem + (ruledOutProspects.length ? ` Ruled out and added to the do-not-use list: ${ruledOutProspects.join('; ')}.` : ''), { costMicros: cost, models: usedModels });
           return;
         }
       }
