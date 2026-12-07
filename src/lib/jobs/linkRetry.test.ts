@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { evidenceOnlyLinkFailure, linkRetryBrief } from './linkRetry';
+import { evidenceOnlyLinkFailure, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 
 it.each([
   'The curated portal shows no free submission path for external listings.',
@@ -70,4 +70,31 @@ it('investigates missing submission evidence on the same site before replacing a
   expect(brief).toContain('Follow actual site links');
   expect(brief).toContain('listing_cost_source');
   expect(evidenceOnlyLinkFailure([...issues, { problem: 'Independent page check failed: this category only accepts local licensed services.' }])).toBe(false);
+});
+
+// 12/4 PlayBound run: a tech news site kept being "repaired" for 8 calls after the reviewer found no submission path.
+it.each([
+  'The Web Tools section shows editorial articles, and the only visible form is site search, so the page does not establish a free way for PlayBound to submit a listing with a link.',
+  'The Web Tools section shows editorial articles, and the only visible form is for search, so the page does not establish a free way for PlayBound to submit a listing with a link.',
+])('rules out a candidate whose review found no placement path: %s', reason => {
+  const problem = `Eligibility is unverified for https://www.whatsnewonthenet.com/: ${reason}`;
+  expect(evidenceOnlyLinkFailure([{ problem }])).toBe(false);
+  expect(ruledOutReason([problem], false)).toBe(problem);
+});
+it('rules out a candidate whose review is still unverified after a repair, but not the first time', () => {
+  const problem = 'Eligibility is unverified for https://example.com/: pricing for the free tier is not shown.';
+  expect(ruledOutReason([problem], false)).toBeNull();
+  expect(ruledOutReason([problem], true)).toBe(problem);
+});
+it('rules out failed, excluded and repeated candidates, but not evidence gaps', () => {
+  expect(ruledOutReason(['Independent page check failed for https://a.com/: news site.'], false)).toMatch(/failed/);
+  expect(ruledOutReason(['https://a.com/ is excluded for this company: paid only'], false)).toMatch(/excluded/);
+  expect(ruledOutReason(['https://a.com/ repeats a submitted placement for this company.'], false)).toMatch(/repeats/);
+  expect(ruledOutReason(['The relevance evidence quotes nothing from the opportunity page.'], true)).toBeNull();
+});
+it('tells the next attempt which sites are on the do-not-use list', () => {
+  expect(ruledOutBrief([])).toBe('');
+  const brief = ruledOutBrief([{ url: 'https://www.whatsnewonthenet.com/', reason: 'Independent page check failed: news site, no form.' }]);
+  expect(brief).toContain('https://www.whatsnewonthenet.com/');
+  expect(brief).toContain('next directory-queue lead');
 });

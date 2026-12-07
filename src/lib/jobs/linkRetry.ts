@@ -3,7 +3,27 @@ const NO_PAGE = /^opportunity is missing\.$|no opportunity page address/i;
 const NO_SOURCE = /no source link for this record/i;
 const REVIEW_INTERRUPTED = /eligibility review did not complete|eligibility is unverified/i;
 // A completed review that found no usable placement path is not a JSON/quotation repair.
-const NO_PLACEMENT_PATH = /(?:shows?|offers?|provides?|has) no (?:free |public |self-service )*(?:submission (?:form|path)|form or instructions)|no (?:free |public |self-service )*submission (?:path|form).*(?:found|verified|established)|outreach.only|requires? (?:manual |email )?outreach/i;
+const NO_PLACEMENT_PATH = /(?:shows?|offers?|provides?|has) no (?:free |public |self-service )*(?:submission (?:form|path)|form or instructions)|no (?:free |public |self-service )*submission (?:path|form).*(?:found|verified|established)|outreach.only|requires? (?:manual |email )?outreach|does not (?:establish|show|offer|provide|document) (?:a |any )?(?:free |public |self-service )*(?:way|path|form|mechanism|option) (?:to|for)|only (?:visible )?form(?: control)? is (?:a |the |for )?(?:site )?search|\bnot a directory\b/i;
+/** Problems that settle a candidate for good: no repair of the same page can fix them. */
+const RULED_OUT = /Independent page check failed|allows free listings only|is excluded for this company|repeats an? \w+ placement|does not exist|permanently excluded/i;
+const UNVERIFIED = /eligibility is unverified/i;
+
+/**
+ * Why a candidate is ruled out for the rest of the run, or null while it can still be repaired.
+ * A reviewer that finds no placement path, or still cannot confirm one after a repair, has answered;
+ * asking the same model to repair the same page again only spends calls.
+ */
+export function ruledOutReason(problems: string[], unverifiedBefore: boolean): string | null {
+  return problems.find(problem => RULED_OUT.test(problem))
+    ?? problems.find(problem => UNVERIFIED.test(problem) && (unverifiedBefore || NO_PLACEMENT_PATH.test(problem)))
+    ?? null;
+}
+
+/** Tells the next attempt which candidates this run already ruled out, so it searches elsewhere. */
+export function ruledOutBrief(ruledOut: { url: string; reason: string }[]): string {
+  if (!ruledOut.length) return '';
+  return `\nRuled out in this run and added to this company's do-not-use list. Never return these sites or other pages on them; work through the next directory-queue lead or search for a different directory or forum:\n${ruledOut.map(({ url, reason }) => `- ${url}: ${reason.slice(0, 240)}`).join('\n')}`;
+}
 
 /** Missing record fields and evidence formatting failures do not establish that a placement is unsuitable. */
 export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean {

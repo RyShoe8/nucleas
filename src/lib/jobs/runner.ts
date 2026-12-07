@@ -26,8 +26,8 @@ import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { discoveryMemory, saveCandidates } from '@/lib/casinoDiscovery/service';
 import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
-import { evidenceOnlyLinkFailure, linkRetryBrief } from './linkRetry';
-import { affordableLinkReview, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
+import { evidenceOnlyLinkFailure, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { VOICE_TRAIT_GUIDANCE } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
@@ -1017,6 +1017,11 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       }
     }
     if (activeDesign.skill === 'link_building') {
+      const linkDomain = (url: unknown) => { try { return new URL(String(url ?? '')).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+      // Candidates settled in this run (by domain), and domains whose eligibility review already came back unverified once.
+      const ruledOut = new Map<string, { url: string; reason: string }>();
+      const unverifiedThisRun = new Set<string>();
+      let newlyRuledOut = 0;
       const runLinkChecks = recheckLinks = async (): Promise<boolean> => {
       issues.push(...await priorPlacementProblems(job, output.records));
       output.records.forEach((record, index) => {
@@ -1058,11 +1063,18 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
         : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge })));
+      const settledReasons = new Map<number, string>();
       for (const [index, result] of found.entries()) {
         result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
         // A paid-only listing never becomes free on the next run, so it leaves this company's queue like any other ineligible lead.
         const rejected = result.hard.filter(problem => /Independent page check failed|allows free listings only/.test(problem));
-        if (rejected.length && /directory|profile/i.test(String(output.records[index].values.opportunity_type ?? ''))) await rememberProspectOutcome(job, String(output.records[index].values.opportunity_url ?? ''), rejected.join(' '), 'ineligible');
+        // A reviewer that found no placement path, or could not confirm one after a repair, rules the lead out too.
+        const domain = linkDomain(output.records[index].values.opportunity_url);
+        const unverified = ruledOutReason(result.soft, unverifiedThisRun.has(domain));
+        if (unverified && !rejected.length) rejected.push(unverified);
+        if (result.soft.some(problem => /Eligibility is unverified/.test(problem)) && domain) unverifiedThisRun.add(domain);
+        if (rejected.length) settledReasons.set(index, rejected[0]);
+        if (rejected.length && /directory|profile|listing|resource/i.test(String(output.records[index].values.opportunity_type ?? ''))) await rememberProspectOutcome(job, String(output.records[index].values.opportunity_url ?? ''), rejected.join(' '), 'ineligible');
         if (result.missing && !excluded.has(normalizeUrl(output.records[index].values.opportunity_url) ?? '')) {
           await rememberMissingLinkOpportunity({ organizationId: job.organizationId, companyId: job.companyId, projectId: job.projectId,
             jobId: job._id, runId: run._id, record: output.records[index], reason: result.hard.join(' ') });
@@ -1072,9 +1084,19 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         for (const problem of result.hard) issues.push({ record: index, field: 'opportunity_url', problem });
         for (const problem of result.soft) issues.push({ record: index, field: 'opportunity_url', problem });
       });
+      // Remember which candidates are settled, so the next attempt replaces them instead of repairing them again.
+      newlyRuledOut = 0;
+      output.records.forEach((record, index) => {
+        const url = String(record.values.opportunity_url ?? '');
+        const domain = linkDomain(url);
+        if (!domain || ruledOut.has(domain)) return;
+        const reason = settledReasons.get(index) ?? ruledOutReason(issues.filter(issue => issue.record === index).map(issue => issue.problem), false);
+        if (reason) { ruledOut.set(domain, { url, reason }); newlyRuledOut += 1; }
+      });
       return issues.length > 0 || output.records.length === 0;
       };
       let rounds = 0;
+      let freshSearches = 0;
       let failedCheck = await runLinkChecks();
       // Free models try first. If they end with nothing, a paid model gets a real attempt before the run gives up.
       const paidRescueWithheld = level !== 'free' && await repeatedPaidLinkFailures(job._id, run._id, run.trigger);
@@ -1082,20 +1104,29 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let formatRepairUsed = false;
       let rescued = false;
       let executionBlock: string | null = null;
-      while (failedCheck && (workCalls < maxWorkCalls || (rescuer && !rescued))) {
+      // A ruled-out candidate earns a bounded fresh search on the free worker, so one bad lead does not end the run.
+      const freshSearchReady = () => newlyRuledOut > 0 && freshSearches < LINK_FRESH_SEARCHES && ruledOut.size < LINK_MAX_CANDIDATES
+        && worker.free && !exhaustedProfiles.has(worker.profileId) && Date.now() < runStarted + RESEARCH_METHOD.researchWindowMs;
+      while (failedCheck && (workCalls < maxWorkCalls || freshSearchReady() || (rescuer && !rescued))) {
         // A model outage alone is not a reason to rerun research or discard the candidate.
         if (issues.length && issues.every(issue => /Eligibility review did not complete/.test(issue.problem))) break;
-        if (workCalls >= maxWorkCalls && rescuer) {
+        if (ruledOut.size >= LINK_MAX_CANDIDATES) break;
+        if (workCalls >= maxWorkCalls && freshSearchReady()) {
+          freshSearches += 1;
+          maxWorkCalls += 1;
+          activeWorker = worker;
+        } else if (workCalls >= maxWorkCalls && rescuer) {
           rescued = true;
           maxWorkCalls += RESEARCH_METHOD.rescueWorkCalls;
           activeWorker = rescuer;
         }
         rounds += 1;
-        const evidenceOnly = evidenceOnlyLinkFailure(issues);
+        const settled = output.records.some(record => ruledOut.has(linkDomain(record.values.opportunity_url)));
+        const evidenceOnly = !settled && evidenceOnlyLinkFailure(issues);
         if (!evidenceOnly) prospectContext = await linkProspectContext(job).catch(() => prospectContext);
         await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : `A recommendation failed validation; researching a verified replacement (attempt ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
-        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
+        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${ruledOutBrief([...ruledOut.values()])}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
         if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
           // A different paid model or repeated request cannot fix admission. Keep the
           // evidence issues, but surface the actionable blocker instead of claiming research found nothing.
@@ -1142,7 +1173,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           ? `Link-building research stopped at the budget check. ${executionBlock} The candidate still needs verification; nothing was recommended.`
           : issues.some(issue => /Eligibility review did not complete/.test(issue.problem))
           ? 'The candidate was retained, but its eligibility review could not complete. Nothing was recommended or submitted. See Models used for the reviewer failure; retry verification when a model is available.'
-          : `No verified link-building opportunity found. Invalid candidates were excluded; no recommendation was delivered.${paidRescueWithheld ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
+          : `No verified link-building opportunity found${ruledOut.size ? ` after ${ruledOut.size} candidate${ruledOut.size === 1 ? '' : 's'}` : ''}. Invalid candidates were excluded; no recommendation was delivered.${ruledOut.size ? ` Ruled out and added to the do-not-use list: ${[...ruledOut.values()].map(({ url, reason }) => `${url} (${reason.replace(/^.*?: /, '').slice(0, 160)})`).join('; ')}.` : ''}${paidRescueWithheld ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }

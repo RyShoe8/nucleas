@@ -2,6 +2,10 @@ import type { Types } from 'mongoose';
 import type { AvailableModel } from '@/lib/ai/engine/catalog';
 import { JobRun } from '@/lib/models/Job';
 export const LINK_WORK_CALLS = 2;
+/** Extra free searches a run gets after a candidate is ruled out, so one bad lead does not end it. */
+export const LINK_FRESH_SEARCHES = 2;
+/** Distinct candidates one run may rule out before it reports what it rejected. */
+export const LINK_MAX_CANDIDATES = 4;
 export const LINK_REVIEW_TOKENS = 600;
 export const LINK_PAID_REVIEW_MICROS = 20000;
 /** Conservative plain-text token bound; unknown prices never qualify for paid review. */
