@@ -72,7 +72,32 @@ export interface AvailableModel {
   checks?: ModelCheckSummary | null;
 }
 
-type ProfileRow = { _id: Types.ObjectId; label: string; provider?: string; tier: string; endpoint: string; secretCiphertext: string; model?: string };
+type RemovedModel = { model: string; removedAt: Date; hostListed?: boolean };
+type ProfileRow = { _id: Types.ObjectId; label: string; provider?: string; tier: string; endpoint: string; secretCiphertext: string; model?: string; removedModels?: RemovedModel[] };
+const PROFILE_FIELDS = 'label provider tier endpoint secretCiphertext model removedModels';
+
+/** Models an administrator removed stay out of the list (see AiModelProfile.removedModels). */
+function withoutRemoved(profile: ProfileRow, ids: string[]): string[] {
+  const removed = new Set((profile.removedModels ?? []).map((r) => r.model));
+  return removed.size ? ids.filter((id) => !removed.has(id)) : ids;
+}
+
+/**
+ * After a successful read of the host's list: a removed model the host had stopped listing and now lists
+ * again comes back; otherwise remember whether the host lists it, so a later return can be told apart.
+ */
+export function reconcileRemovedModels(removed: RemovedModel[], listed: string[]): { keep: RemovedModel[]; restored: string[] } {
+  const ids = new Set(listed);
+  const keep: RemovedModel[] = [];
+  const restored: string[] = [];
+  for (const r of removed) {
+    const now = ids.has(r.model);
+    if (now && r.hostListed === false) restored.push(r.model);
+    else keep.push({ model: r.model, removedAt: r.removedAt, hostListed: now });
+  }
+  return { keep, restored };
+}
+
 
 // ---------- Normalisation and filters ----------
 
@@ -181,6 +206,14 @@ async function modelIdsFor(profile: ProfileRow, force: boolean): Promise<{ ids: 
     ids = ids.filter(isOrcaRouterFreeModel);
     if (ids.length === 0 && !error) ids = getModelProvider('orcarouter')?.models.map((m) => m.id) ?? [];
   }
+  if (!error && ids.length && profile.removedModels?.length) {
+    const { keep, restored } = reconcileRemovedModels(profile.removedModels, ids);
+    const changed = restored.length > 0 || keep.some((r, i) => r.hostListed !== profile.removedModels![i]?.hostListed);
+    if (changed) {
+      await AiModelProfile.updateOne({ _id: profile._id }, { $set: { removedModels: keep } });
+      profile.removedModels = keep;
+    }
+  }
   // Keep the last good list if discovery fails; fall back to the credential's default model.
   if (ids.length === 0) {
     ids = cached?.modelIds?.length ? cached.modelIds : profile.model ? [profile.model] : [];
@@ -287,11 +320,11 @@ export async function isModelListedForProfile(profileId: string, model: string):
 
 /** Image and video generation models the enabled credentials list (they are not chat models, so listAvailableModels leaves them out). */
 export async function listMediaModels(options: { force?: boolean } = {}): Promise<MediaModel[]> {
-  const profiles = await AiModelProfile.find({ enabled: true }).select('label provider tier endpoint secretCiphertext model').lean<ProfileRow[]>();
+  const profiles = await AiModelProfile.find({ enabled: true }).select(PROFILE_FIELDS).lean<ProfileRow[]>();
   const out: MediaModel[] = [];
   for (const profile of profiles) {
     const { ids } = await modelIdsFor(profile, Boolean(options.force));
-    for (const id of ids) {
+    for (const id of withoutRemoved(profile, ids)) {
       const kind = mediaKindOf(id);
       if (kind) out.push({ profileId: String(profile._id), profileLabel: profile.label, model: id, kind });
     }
@@ -301,7 +334,7 @@ export async function listMediaModels(options: { force?: boolean } = {}): Promis
 
 export async function listAvailableModels(options: { force?: boolean } = {}): Promise<AvailableModel[]> {
   const profiles = await AiModelProfile.find({ enabled: true })
-    .select('label provider tier endpoint secretCiphertext model')
+    .select(PROFILE_FIELDS)
     .lean<ProfileRow[]>();
   const anyPaid = profiles.some((p) => !isFreeCredential({ provider: p.provider, tier: p.tier }));
   const rows = anyPaid ? await registryRows(Boolean(options.force)) : [];
@@ -311,7 +344,7 @@ export async function listAvailableModels(options: { force?: boolean } = {}): Pr
   for (const profile of profiles) {
     const free = isFreeCredential({ provider: profile.provider, tier: profile.tier });
     const { ids, contexts, infos } = await modelIdsFor(profile, Boolean(options.force));
-    for (const id of ids) {
+    for (const id of withoutRemoved(profile, ids)) {
       const described = describeModel(id, profile.provider, free, rows, infos[id]);
       if (!isTextChatModel(normalizeModelId(id))) continue;
       // What the provider says it serves beats any listed or guessed window.
@@ -464,4 +497,20 @@ export function contextBudgetChars(contextTokens: number, maxOutputTokens: numbe
   const overheadTokens = Math.max(1_024, Math.ceil(contextTokens * 0.1));
   const inputTokens = Math.max(512, contextTokens - maxOutputTokens - overheadTokens);
   return Math.max(1_280, Math.min(Math.floor(inputTokens * 2.5), 1_200_000));
+}
+
+/**
+ * Takes a model off a credential's list (e.g. the host still lists it but no longer serves it).
+ * A refresh keeps it off until the host stops listing it and later lists it again.
+ */
+export async function removeModelFromList(profileId: string, model: string): Promise<boolean> {
+  if (!Types.ObjectId.isValid(profileId)) return false;
+  const id = new Types.ObjectId(profileId);
+  const listed = await isModelListedForProfile(profileId, model);
+  const res = await AiModelProfile.updateOne(
+    { _id: id, 'removedModels.model': { $ne: model } },
+    { $push: { removedModels: { model, removedAt: new Date(), hostListed: listed } } }
+  );
+  if (res.matchedCount === 0) return Boolean(await AiModelProfile.exists({ _id: id }));
+  return true;
 }

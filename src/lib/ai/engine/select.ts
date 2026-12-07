@@ -425,3 +425,27 @@ export async function saveEngineSettings(
 export function rankPaid(models: AvailableModel[], need: Need): AvailableModel[] {
   return rankByPower(paidFor(models, need), need);
 }
+
+/**
+ * A removed model can't stay chosen: every level/need that picks it (in any organization) goes back
+ * to automatic. Returns which choices were cleared, for the administrator.
+ */
+export async function clearOverridesForModel(profileId: string, model: string): Promise<{ organizationId: string; level: CostLevel; need: Need }[]> {
+  const docs = await AiEngineSettings.find({}).select('organizationId pins overrides').lean<{ organizationId: string; pins?: Pins; overrides?: Overrides }[]>();
+  const cleared: { organizationId: string; level: CostLevel; need: Need }[] = [];
+  for (const doc of docs) {
+    const merged = mergeOverrides(doc);
+    const set: Record<string, null> = {};
+    for (const level of COST_LEVELS) {
+      for (const need of NEEDS) {
+        const pick = merged[level]?.[need];
+        if (pick && pick.profileId === profileId && pick.model === model) {
+          set[`overrides.${level}.${need}`] = null;
+          cleared.push({ organizationId: doc.organizationId, level, need });
+        }
+      }
+    }
+    if (Object.keys(set).length) await AiEngineSettings.updateOne({ organizationId: doc.organizationId }, { $set: set });
+  }
+  return cleared;
+}

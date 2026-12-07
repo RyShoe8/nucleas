@@ -6,13 +6,14 @@ import { AiRun } from '@/lib/models/AiControl';
 import { enforceRateLimit } from '@/lib/security/rateLimit';
 import User from '@/lib/models/User';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
-import { listAvailableModels, listMediaModels } from '@/lib/ai/engine/catalog';
+import { listAvailableModels, listMediaModels, removeModelFromList } from '@/lib/ai/engine/catalog';
+import { AiModelCheck } from '@/lib/ai/engine/checkResults';
 import { activeHealthIssues } from '@/lib/ai/engine/health';
 import { cancelModelChecks, listModelChecks, queueModelChecks, runQueuedModelChecks } from '@/lib/ai/engine/modelChecks';
 import { BENCHMARK_SOURCE, benchmarkRows, benchmarkStatus, mediaLeaderboards, saveBenchmarkKey } from '@/lib/ai/engine/benchmarks';
 import { buildMediaRanking } from '@/lib/ai/engine/mediaRankings';
 import { buildRanking } from '@/lib/ai/engine/rankings';
-import { COST_LEVELS, NEED_LABELS, NEEDS, isCostLevel, isPriceCeiling, rankPaid, readEngineSettings, saveEngineSettings, selectModel, type CostLevel, type Need } from '@/lib/ai/engine/select';
+import { COST_LEVELS, NEED_LABELS, clearOverridesForModel, NEEDS, isCostLevel, isPriceCeiling, rankPaid, readEngineSettings, saveEngineSettings, selectModel, type CostLevel, type Need } from '@/lib/ai/engine/select';
 
 export const dynamic = 'force-dynamic';
 /** Model checks run after the response; each free model takes a minute or two. */
@@ -69,7 +70,8 @@ export async function GET(request: NextRequest) {
       })),
       needs,
       editorial: Object.fromEntries(await Promise.all(COST_LEVELS.map(async level => [level, await selectModel(org, 'write', level, { models, settings, editorial: true })]))),
-      checks: (await listModelChecks()).map((c) => ({ ...c, profileLabel: models.find((m) => m.profileId === c.profileId)?.profileLabel ?? 'Credential' })),
+      // Checks for models no longer on any list (removed, or dropped by the host) are left out.
+      checks: (await listModelChecks()).filter((c) => models.some((m) => m.profileId === c.profileId && m.model === c.model)).map((c) => ({ ...c, profileLabel: models.find((m) => m.profileId === c.profileId)?.profileLabel ?? 'Credential' })),
       rankings,
       mediaRankings: {
         image: buildMediaRanking({ rows: media.image, available: mediaModels.filter((m) => m.kind === 'image') }),
@@ -144,7 +146,7 @@ export async function PUT(request: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-/** Measure every free model now (Nucleas's own checks). Runs in the background; unfinished ones continue on the next cron pass. */
+/** Measure every free model now (Nucleas's own checks; runs in the background), test one model, or remove a model from the list. */
 export async function POST(request: NextRequest) {
   const viewer = await requireAdmin(request);
   if (viewer instanceof NextResponse) return viewer;
@@ -166,6 +168,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: turn.role === 'assistant' && receipts.some(r => r.state === 'validated'),
       message: turn.role === 'assistant' ? 'Model answered. Inspect the actual destination and reported model below.' : turn.text,
       modelCalls: receipts, costMicros: turn.costMicros ?? null, runId: turn.runId ?? null });
+  }
+  if (body.action === 'remove_model') {
+    if (typeof body.profileId !== 'string' || !Types.ObjectId.isValid(body.profileId) || typeof body.model !== 'string' || !body.model || body.model.length > 200) return NextResponse.json({ error: 'Select a valid credential and model.' }, { status: 400 });
+    if (!(await removeModelFromList(body.profileId, body.model))) return NextResponse.json({ error: 'That credential no longer exists.' }, { status: 404 });
+    await AiModelCheck.deleteMany({ profileId: new Types.ObjectId(body.profileId), model: body.model });
+    const cleared = await clearOverridesForModel(body.profileId, body.model);
+    const mine = cleared.filter((c) => c.organizationId === String(viewer.organizationId));
+    return NextResponse.json({ ok: true, clearedChoices: mine.map((c) => `${NEED_LABELS[c.need].label} (${c.level})`) });
   }
   if (body.action === 'cancel_checks') return NextResponse.json({ ok: true, cancelled: await cancelModelChecks() });
   if (body.action !== 'run_checks') return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });

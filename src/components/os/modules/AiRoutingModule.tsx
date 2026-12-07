@@ -388,7 +388,7 @@ const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v * 100)}%
 const yesNo = (v: boolean | null) => (v === null ? '?' : v ? 'yes' : 'no');
 
 /** Nucleas measures its free models by running them; selection ranks Rogly models by these scores. */
-function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: () => Promise<void>; onCancel: () => Promise<void> }) {
+function FreeModelChecks({ rows, onRun, onCancel, onRemove }: { rows: CheckRow[]; onRun: () => Promise<void>; onCancel: () => Promise<void>; onRemove: (row: CheckRow) => Promise<void> }) {
     const [busy, setBusy] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
     const active = rows.some((r) => r.status === 'queued' || r.status === 'running');
@@ -458,6 +458,18 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
                                         <div className="text-[10px] text-text-secondary">
                                             {r.status === 'queued' && r.retryAt ? `rate limited by the provider · ${r.stagesDone} of 5 parts done · retries ${new Date(r.retryAt).toLocaleString()}` : r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <span className="text-amber-400">failed: {r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</span> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
                                         </div>
+                                        {r.status === 'failed' ? (
+                                            <button type="button" disabled={busy} className="text-[10px] underline text-text-secondary hover:text-text-primary"
+                                                title="Takes this model off the list. Refreshing keeps it off until the host stops listing it and lists it again."
+                                                onClick={async () => {
+                                                    if (!window.confirm(`Remove ${short(r.model)} from the ${r.profileLabel} model list?`)) return;
+                                                    setBusy(true);
+                                                    await onRemove(r);
+                                                    setBusy(false);
+                                                }}>
+                                                Remove from list
+                                            </button>
+                                        ) : null}
                                         {open === key && r.notes.length ? (
                                             <ul className="mt-1 text-[10px] text-text-secondary list-disc pl-4">
                                                 {r.notes.map((n) => (
@@ -569,6 +581,14 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) setError(body.error ?? `Failed (${res.status})`);
         else setError(null);
+        reload();
+    };
+
+    const removeModel = async (row: CheckRow) => {
+        const res = await fetch('/api/os/ai-engine', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'remove_model', profileId: row.profileId, model: row.model }) });
+        const body = (await res.json().catch(() => ({}))) as { error?: string; clearedChoices?: string[] };
+        setError(res.ok ? null : body.error ?? `Failed (${res.status})`);
+        if (res.ok) setRefreshResult(`Removed ${short(row.model)}.${body.clearedChoices?.length ? ` These choices used it and are back to automatic: ${body.clearedChoices.join(', ')}.` : ''}`);
         reload();
     };
 
@@ -725,7 +745,7 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
             </section>
             <details className="surface-disclosure"><summary>Model quality & checks<span>Writing evaluations and free-model reliability</span></summary><div className="space-y-6">
                 <ContentEvaluations models={data.models} onReviewed={() => reload()} />
-                <FreeModelChecks rows={data.checks} onRun={runChecks} onCancel={cancelChecks} />
+                <FreeModelChecks rows={data.checks} onRun={runChecks} onCancel={cancelChecks} onRemove={removeModel} />
             </div></details>
             <details className="surface-disclosure"><summary>Benchmarks & model catalog<span>Scores, provider models and benchmark connection</span></summary><div>
                 <section className="space-y-2">

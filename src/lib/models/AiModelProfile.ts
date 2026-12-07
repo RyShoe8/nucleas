@@ -37,6 +37,14 @@ const profileSchema = new Schema(
     manualBalanceMicros: { type: Number, required: false, min: 0, default: null },
     manualBalanceUpdatedAt: { type: Date, required: false, default: null },
     enabled: { type: Boolean, required: true, default: true },
+    /**
+     * Models an administrator removed from this credential's list. One stays removed while the host
+     * keeps listing it, and comes back only once a refresh sees the host stop listing it and list it again.
+     */
+    removedModels: {
+      type: [{ _id: false, model: { type: String, required: true, maxlength: 200 }, removedAt: { type: Date, required: true }, hostListed: { type: Boolean, default: true } }],
+      default: [],
+    },
     updatedByUserId: { type: Schema.Types.ObjectId },
   },
   { timestamps: true }
