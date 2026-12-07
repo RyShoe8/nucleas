@@ -23,6 +23,20 @@ it('tells the worker the plan, without the planner limits', async () => {
 });
 
 const usable = { source: 'Bluesky profiles', discovery: 'Find company profiles', verification: 'Open their sites', pivot: 'Try company sites' };
+it('accepts a complete final strategy after reasoning and an unrelated JSON object', async () => {
+  const ask = vi.fn().mockResolvedValue('<think>{"source":"not evidence"}</think> Example: {"note":"ignored"}\n```json\n' + JSON.stringify(usable) + '\n```');
+  expect(await planResearch('Scout', '', ask)).toMatchObject(usable);
+  expect(ask).toHaveBeenCalledTimes(1);
+});
+it('identifies recovery attempts and supplies the failed reply to the next planner', async () => {
+  const ask = vi.fn().mockResolvedValueOnce('Truncated {"source":"Bluesky"').mockResolvedValueOnce(JSON.stringify(usable));
+  expect(await planResearch('Scout', '', ask)).toMatchObject(usable);
+  expect(ask.mock.calls.map(call => call[2])).toEqual([0, 1]);
+  expect(ask.mock.calls[1][1]).toContain('Truncated');
+});
+it('does not treat reasoning-only JSON as a final strategy', async () => {
+  await expect(planResearch('Scout', '', async () => '<think>' + JSON.stringify(usable) + '</think>')).rejects.toThrow('No complete strategy JSON');
+});
 
 it('keeps a plan whose text runs long, ending at a sentence', async () => {
   const ask = vi.fn().mockResolvedValue({ ...usable, discovery: 'Find company profiles on Bluesky. '.repeat(100) });
