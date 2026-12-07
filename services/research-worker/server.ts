@@ -9,6 +9,7 @@ import { JOB_QUEUE, workerReadyKey } from '../../src/lib/redis/jobQueue';
 import { redisPrefix } from '../../src/lib/redis/client';
 import { missingWorkerConfiguration } from './config';
 import { queueEvictionPolicy } from '../../src/lib/redis/queuePolicy';
+import { AssistantRequest, assistantReadyKey, processAssistantRequest } from '../../src/lib/ai/company/assistantQueue';
 
 async function start() {
   const missing = missingWorkerConfiguration(process.env);
@@ -17,6 +18,7 @@ async function start() {
   const url = process.env.NUCLEAS_REDIS_URL;
   if (!url) throw Error('NUCLEAS_REDIS_URL is required.');
   await connectDB();
+  await AssistantRequest.init();
   const connection = new Redis(url, { maxRetriesPerRequest: null });
   connection.on('error', () => console.error('[research-worker] Redis connection unavailable'));
   if (await queueEvictionPolicy(connection) !== 'noeviction') { connection.disconnect(); throw Error('Research queues require maxmemory-policy=noeviction.'); }
@@ -37,8 +39,13 @@ async function start() {
   // One consumer for the pilot; Mongo's existing resource guard remains authoritative across deployments.
   const token = randomUUID();
   let lastHeartbeat = 0, stopping = false;
+  let assistantWork: Promise<void> | undefined;
+  const assistantTimer = setInterval(() => {
+    if (stopping || assistantWork) return;
+    assistantWork = processAssistantRequest().catch(() => console.error('[assistant-worker] Check saved request state')).finally(() => { assistantWork = undefined; });
+  }, 2000);
   const heartbeat = async () => {
-    try { await connection.set(workerReadyKey(), token, 'EX', 30); lastHeartbeat = Date.now(); }
+    try { await connection.set(workerReadyKey(), token, 'EX', 30); await connection.set(assistantReadyKey(), token, 'EX', 30); lastHeartbeat = Date.now(); }
     catch { lastHeartbeat = 0; }
   };
   await heartbeat();
@@ -53,10 +60,11 @@ async function start() {
   health.on('error', () => { console.error('[research-worker] Health listener unavailable'); void stop(1); });
   const stop = async (exitCode = 0) => {
     if (stopping) return;
-    stopping = true; clearInterval(timer); health.close();
+    stopping = true; clearInterval(timer); clearInterval(assistantTimer); health.close();
+    await connection.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0", 1, assistantReadyKey(), token).catch(() => undefined);
     await connection.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0", 1, workerReadyKey(), token).catch(() => undefined);
     // A forced service stop is recovered by BullMQ's stalled-job handling and Mongo leases.
-    await worker.close(); await queue.close(); await connection.quit(); process.exit(exitCode);
+    await assistantWork; await worker.close(); await queue.close(); await connection.quit(); process.exit(exitCode);
   };
   process.once('SIGTERM', () => void stop()); process.once('SIGINT', () => void stop());
   console.info('[research-worker] Ready');

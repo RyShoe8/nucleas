@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const state = vi.hoisted(() => ({ role: 'Administrator', fail: false, hang: false }));
+const queued = vi.hoisted(() => vi.fn(async (_viewer: unknown, _input: unknown, _key: string) => 'a'.repeat(24)));
+vi.mock('@/lib/ai/company/assistantQueue', () => ({ enqueueAssistant: queued, assistantRequest: async () => null }));
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/security/rateLimit', () => ({ enforceRateLimit: () => null, rateLimitKey: () => 'k' }));
@@ -21,6 +23,17 @@ vi.mock('@/lib/ai/company/companyAssistant', () => ({
 }));
 
 import { GET, POST } from './route';
+
+it('acknowledges durable work without waiting for inference or carrying the request abort signal', async () => {
+  const req = new NextRequest('https://os.nucleas.test/api/os/assistant', { method: 'POST',
+    headers: { 'content-type': 'application/json', prefer: 'respond-async', 'idempotency-key': '12345678-1234-1234-1234-123456789012' },
+    body: JSON.stringify({ text: 'Diagnose this failure' }),
+  });
+  const response = await POST(req);
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({ requestId: 'a'.repeat(24) });
+  expect(queued.mock.calls.at(-1)?.[1]).not.toHaveProperty('signal');
+});
 
 it('never permits shared caching of private history', async () => {
   const response = await GET(new NextRequest('https://os.nucleas.test/api/os/assistant?userId=someone-else'));

@@ -71,9 +71,39 @@ function readMode(): ChatMode {
 
 
 type AnswerBody = { turn?: Turn; actions?: Turn['actions']; error?: string };
+const PENDING_REQUEST_KEY = 'nucleas.assistant.pending-request';
+async function waitForAssistant(id: string, onProgress: (text: string) => void, signal?: AbortSignal): Promise<AnswerBody> {
+    for (;;) {
+        if (signal?.aborted) throw new Error('Window closed');
+        try {
+            const res = await fetch(`/api/os/assistant?requestId=${encodeURIComponent(id)}`, { cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
+            if ([401, 403, 404].includes(res.status)) {
+                localStorage.removeItem(PENDING_REQUEST_KEY);
+                return { error: 'This request is unavailable in your current account.' };
+            }
+            if (!res.ok) throw new Error('Temporarily unavailable');
+            const data = await res.json();
+            if (data.status === 'completed' || data.status === 'failed') {
+                localStorage.removeItem(PENDING_REQUEST_KEY);
+                return data.status === 'completed' ? data.result : { error: data.error };
+            }
+            onProgress(data.progress ?? 'Working in the background…');
+        } catch (error) {
+            if (signal?.aborted) throw error;
+            onProgress('Reconnecting to saved progress. The background request is not being restarted.');
+        }
+        await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+}
 
 /** Reads the NDJSON answer stream (progress lines, then the reply); falls back to plain JSON. */
 async function readAnswerStream(res: Response, onProgress: (text: string) => void): Promise<AnswerBody> {
+    if (res.status === 202) {
+        const data = await res.json();
+        if (typeof data.requestId !== 'string') return { error: 'Missing saved request identifier.' };
+        localStorage.setItem(PENDING_REQUEST_KEY, data.requestId);
+        return waitForAssistant(data.requestId, onProgress);
+    }
     if (!(res.headers.get('content-type') ?? '').includes('ndjson') || !res.body) {
         return (await res.json().catch(() => ({}))) as AnswerBody;
     }
@@ -186,6 +216,17 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 if (!historyRes.ok) throw new Error('History unavailable');
                 const history = await historyRes.json() as { turns?: Turn[] };
                 if (!cancelled) setTurns(current => current ?? history.turns ?? []);
+                clearTimeout(timeout);
+                const pendingId = localStorage.getItem(PENDING_REQUEST_KEY);
+                if (!cancelled && pendingId) {
+                    setBusy(true);
+                    const result = await waitForAssistant(pendingId, text => { if (!cancelled) setTurns(t => [...(t ?? []).filter(x => x.id !== 'pending'), { id: 'pending', role: 'assistant', text, createdAt: '', pending: true }]); }, controller.signal);
+                    if (!cancelled) {
+                        setTurns(t => [...(t ?? []).filter(x => x.id !== 'pending' && x.id !== result.turn?.id), ...(result.turn ? [{ ...result.turn, actions: result.actions }] : [])]);
+                        if (result.error) setError(result.error);
+                        setBusy(false);
+                    }
+                }
             } catch {
                 if (!cancelled) {
                     setTurns(current => current ?? []);
@@ -235,7 +276,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
             }
             const res = await fetch('/api/os/assistant', {
                 method: 'POST',
-                headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+                headers: { 'content-type': 'application/json', accept: 'application/x-ndjson', prefer: 'respond-async', 'idempotency-key': crypto.randomUUID() },
                 body: JSON.stringify({
                     text: trimmed,
                     focusCompanyId: (focusOverride === undefined ? focus : focusOverride)?.companyId,

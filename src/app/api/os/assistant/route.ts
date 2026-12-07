@@ -5,6 +5,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 import { parseAttachmentRefs } from '@/lib/ai/attachments/uploads';
 import { meetingRequestSchema } from '@/lib/companies/teamMeeting';
+import { assistantRequest, enqueueAssistant } from '@/lib/ai/company/assistantQueue';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 800; // Vercel Pro with Fluid Compute allows up to 800 s; the plan budgets below are sized to it.
@@ -16,6 +17,11 @@ const LAST_RESORT_MS = 785_000;
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
+  const requestId = request.nextUrl.searchParams.get('requestId');
+  if (requestId) {
+    const row = await assistantRequest(viewer, requestId);
+    return NextResponse.json(row ?? { error: 'Request not found.' }, { status: row ? 200 : 404, headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } });
+  }
   return NextResponse.json({ turns: await listAssistantTurns(viewer) }, { headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie' } });
 }
 
@@ -52,6 +58,18 @@ export async function POST(request: NextRequest) {
     meeting: meeting?.success ? meeting.data : undefined,
     signal: request.signal,
   };
+
+  if (request.headers.get('prefer') === 'respond-async') {
+    const requestId = request.headers.get('idempotency-key');
+    if (!requestId || !/^[a-z\d-]{16,80}$/i.test(requestId)) return NextResponse.json({ error: 'A request identifier is required.' }, { status: 400 });
+    if ((!input.text.trim() && !attachments.length) || input.text.length > 8000) return NextResponse.json({ error: 'Message must be 1–8000 characters.' }, { status: 400 });
+    try {
+      const { signal: _signal, ...savedInput } = input;
+      return NextResponse.json({ requestId: await enqueueAssistant(viewer, savedInput, requestId) }, { status: 202, headers: { 'Cache-Control': 'private, no-store' } });
+    } catch {
+      return NextResponse.json({ error: 'The background assistant worker is unavailable. Your request has not started. Try again once the worker is online.' }, { status: 503 });
+    }
+  }
 
   // Streaming: progress lines while it works, then the reply (NDJSON, one event per line).
   if ((request.headers.get('accept') ?? '').includes('application/x-ndjson')) {
