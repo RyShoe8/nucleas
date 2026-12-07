@@ -116,6 +116,14 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRate> = {
   'google/gemini-2.5-flash': rate('0.3', '2.5', 'openrouter-via-google-2026-09'),
   'deepseek/deepseek-r1': rate('3', '7', 'openrouter-via-deepseek-2026-09'),
   'meta-llama/llama-4-maverick': rate('0.27', '0.85', 'openrouter-via-meta-2026-09'),
+
+  // OrcaRouter paid slugs not covered above — orcarouter.ai/pricing and model pages, 2026-12-07.
+  // OrcaRouter adds no markup. Where a page shows two prices, the higher one is kept (peak hours, stale copy).
+  'claude-fable-5-2': rate('8', '40', 'orcarouter-pricing-2026-12'),
+  'gemini-4-carbon': rate('4', '20', 'orcarouter-pricing-2026-12'),
+  'grok/grok-4.3': rate('1.25', '2.5', 'orcarouter-pricing-2026-12'),
+  'deepseek-v4.1-flash': rate('0.3', '1.2', 'orcarouter-model-page-2026-12-peak'),
+  'z-ai/glm-5.3': rate('1.4', '4.4', 'orcarouter-model-page-2026-12'),
 };
 
 const PROVIDER_PREFIXES = [

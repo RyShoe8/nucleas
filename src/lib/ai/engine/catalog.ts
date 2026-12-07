@@ -206,6 +206,11 @@ async function modelIdsFor(profile: ProfileRow, force: boolean): Promise<{ ids: 
     ids = ids.filter(isOrcaRouterFreeModel);
     if (ids.length === 0 && !error) ids = getModelProvider('orcarouter')?.models.map((m) => m.id) ?? [];
   }
+  // The paid entry is the other half: everything except the free ids.
+  if (profile.provider === 'orcarouter_paid') {
+    ids = ids.filter((id) => !isOrcaRouterFreeModel(id));
+    if (ids.length === 0 && !error) ids = getModelProvider('orcarouter_paid')?.models.map((m) => m.id) ?? [];
+  }
   if (!error && ids.length && profile.removedModels?.length) {
     const { keep, restored } = reconcileRemovedModels(profile.removedModels, ids);
     const changed = restored.length > 0 || keep.some((r, i) => r.hostListed !== profile.removedModels![i]?.hostListed);
@@ -364,7 +369,7 @@ export async function listAvailableModels(options: { force?: boolean } = {}): Pr
 }
 
 /** Aggregators resell other providers' models; a direct credential for the same model wins. */
-const AGGREGATORS = new Set(['openrouter']);
+const AGGREGATORS = new Set(['openrouter', 'orcarouter_paid']);
 
 /**
  * The same model reachable through two credentials (gpt-6-astra direct and openai/gpt-6-astra via

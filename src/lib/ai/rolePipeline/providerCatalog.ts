@@ -10,6 +10,7 @@ export type ModelProviderId =
   | 'fireworks'
   | 'openrouter'
   | 'orcarouter'
+  | 'orcarouter_paid'
   | 'custom';
 
 export type ModelStrength =
@@ -213,6 +214,26 @@ export const MODEL_PROVIDERS: ModelProviderOption[] = [
     ],
   },
   {
+    id: 'orcarouter_paid',
+    label: 'OrcaRouter (paid)',
+    endpoint: 'https://api.orcarouter.ai/v1/chat/completions',
+    defaultTier: 'commercial',
+    hint: 'Paste your OrcaRouter API key (the same key as the free entry works). Uses your OrcaRouter credit at provider list prices, with Nucleas budgets. Free (-free) models stay on the OrcaRouter (free) entry.',
+    models: [
+      m('anthropic/claude-opus-5.5', 'Claude Opus 5.5', 'Top reasoning and coding via OrcaRouter', ['reasoning', 'coding', 'chat', 'long_context'], 1_000_000, true),
+      m('anthropic/claude-sonnet-5.5', 'Claude Sonnet 5.5', 'Strong everyday coding and writing via OrcaRouter', ['coding', 'chat', 'reasoning'], 1_000_000),
+      m('anthropic/claude-fable-5.2', 'Claude Fable 5.2', 'Hardest long agentic work via OrcaRouter', ['reasoning', 'coding', 'long_context'], 1_000_000),
+      m('openai/gpt-6-astra', 'GPT-6 Astra', 'OpenAI flagship reasoning via OrcaRouter', ['reasoning', 'coding', 'long_context'], 1_000_000),
+      m('openai/gpt-5.6-sol', 'GPT-5.6 Sol', 'Balanced OpenAI coding and analysis via OrcaRouter', ['coding', 'reasoning', 'chat'], 256_000),
+      m('openai/gpt-5.6-luna', 'GPT-5.6 Luna', 'Cheap fast OpenAI drafts via OrcaRouter', ['chat', 'speed'], 128_000),
+      m('google/gemini-4-carbon', 'Gemini 4 Carbon', 'Google flagship via OrcaRouter', ['reasoning', 'vision', 'long_context'], 1_000_000),
+      m('google/gemini-3.8-flash', 'Gemini 3.8 Flash', 'Fast Gemini via OrcaRouter', ['chat', 'vision', 'speed'], 1_000_000),
+      m('deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', 'Very cheap coding and reasoning via OrcaRouter', ['coding', 'reasoning', 'long_context'], 1_000_000),
+      m('z-ai/glm-5.3', 'GLM 5.3', 'Agent and coding model via OrcaRouter', ['coding', 'reasoning', 'long_context'], 1_000_000),
+      m('grok/grok-4.3', 'Grok 4.3', 'Cheap xAI model via OrcaRouter', ['chat', 'reasoning'], null),
+    ],
+  },
+  {
     id: 'custom',
     label: 'Custom / self-hosted',
     endpoint: '',
@@ -248,6 +269,8 @@ export function isModelAllowedForProvider(provider: string, model: string): bool
   if (!trimmed) return false;
   if (provider === 'custom') return true;
   if (provider === 'orcarouter') return isOrcaRouterFreeModel(trimmed);
+  // The paid entry never takes free ids, so free use keeps its own credential and limits.
+  if (provider === 'orcarouter_paid' && isOrcaRouterFreeModel(trimmed)) return false;
   const catalog = getModelProvider(provider);
   if (!catalog) return false;
   return catalog.models.some((item) => item.id === trimmed);

@@ -28,6 +28,7 @@ export const modelProviderSchema = z.enum([
   'fireworks',
   'openrouter',
   'orcarouter',
+  'orcarouter_paid',
   'custom',
 ]);
 export const modelProfileCreateSchema = z

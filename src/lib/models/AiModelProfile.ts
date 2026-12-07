@@ -22,6 +22,7 @@ const profileSchema = new Schema(
         'fireworks',
         'openrouter',
         'orcarouter',
+        'orcarouter_paid',
         'custom',
       ] as const,
       default: 'custom',

@@ -11,7 +11,7 @@ import { isLowBalance } from '@/lib/ai/billing/balanceApi';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 const id = z.string().regex(/^[a-f\d]{24}$/i);
-const input = z.object({ id: id.optional(), name: z.string().trim().min(1).max(100), provider: z.enum(['openai','google','anthropic','openrouter','deepseek','groq','together','fireworks','custom']), profileIds: z.array(id).max(100), currency: z.enum(['USD','CNY']), source: z.enum(['api','manual','unavailable']), manualBalance: z.number().finite().min(-1e6).max(1e9).nullable().optional(), threshold: z.number().finite().min(0).max(1e9).nullable(), managementKey: z.string().trim().min(8).max(16000).regex(/^[^\r\n]+$/).optional() }).strict();
+const input = z.object({ id: id.optional(), name: z.string().trim().min(1).max(100), provider: z.enum(['openai','google','anthropic','openrouter','deepseek','groq','together','fireworks','orcarouter_paid','custom']), profileIds: z.array(id).max(100), currency: z.enum(['USD','CNY']), source: z.enum(['api','manual','unavailable']), manualBalance: z.number().finite().min(-1e6).max(1e9).nullable().optional(), threshold: z.number().finite().min(0).max(1e9).nullable(), managementKey: z.string().trim().min(8).max(16000).regex(/^[^\r\n]+$/).optional() }).strict();
 
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);

@@ -86,6 +86,8 @@ export async function gatewayFromModelProfile(
   const provider = row.provider ?? 'custom';
   // OrcaRouter keys are only ever used for its free models, so nothing is billed.
   if (provider === 'orcarouter' && !isOrcaRouterFreeModel(model)) throw new GatewayError('configuration');
+  // The paid OrcaRouter entry never calls free ids; those belong to the free entry and its limits.
+  if (provider === 'orcarouter_paid' && isOrcaRouterFreeModel(model)) throw new GatewayError('configuration');
   // A model is callable when it is in the curated catalog or the provider currently lists it.
   if (!isModelAllowedForProvider(provider, model) && !(await isModelListedForProfile(String(row._id), model))) {
     throw new GatewayError('configuration');
