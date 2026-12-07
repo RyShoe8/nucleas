@@ -33,6 +33,10 @@ Completed/failed history is bounded to 100/200 entries with age limits; event hi
 
 ## Updates
 
+Automatic: the `Research worker` GitHub Action runs on every push to main that changes code the worker runs. It type checks, then pipes `git archive` of the commit over SSH to `/usr/local/bin/nucleas-research-deploy` (`deploy/vps/deploy-research-worker.sh`). Its key in root's `authorized_keys` is `restrict,command="/usr/local/bin/nucleas-research-deploy"`, so it can only run that script. The script builds the new image while the old worker runs, waits up to 45 minutes for active runs to finish, swaps `/opt/nucleas-research` (old copy kept at `/opt/nucleas-research.prev`), starts it, and rolls back if it is not healthy within about 3 minutes. Secrets: `VPS_DEPLOY_KEY`, `VPS_HOST`, `VPS_KNOWN_HOSTS`. Rerun from the Actions tab (workflow_dispatch) if a deploy was deferred by active work.
+
+By hand:
+
 ```bash
 cd /opt/nucleas-research
 docker compose -f deploy/vps/research-worker.compose.yml build
