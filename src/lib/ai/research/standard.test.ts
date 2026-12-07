@@ -61,6 +61,19 @@ describe('following up on gaps', () => {
   });
 });
 
+describe('stopping at the limit', () => {
+  it('says what was still missing instead of a bare limit', async () => {
+    let spent = 0;
+    const result = await followUpRounds({ check: async () => ({ readable: true, tasks: ['One'], note: 'About page quote' }), follow: async () => { spent += 1; }, stop: () => spent >= 1 });
+    expect(result.status).toBe('incomplete');
+    expect(result.reason).toContain('Still missing: About page quote');
+  });
+
+  it('tells the gap check that archive history and login-walled posts are optional', () => {
+    expect(gapCheckPrompt('2026-12-07')).toContain('Wayback Machine');
+  });
+});
+
 describe('links in job records', () => {
   const output = {
     records: [{ values: { site: 'https://real.com/', note: 'See [this](https://gone.com/page)', count: 3 }, sources: ['https://real.com/', 'https://gone.com/source', 'https://blocked.com/'] }],

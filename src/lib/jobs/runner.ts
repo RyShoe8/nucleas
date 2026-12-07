@@ -28,7 +28,7 @@ import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
 import { evidenceOnlyLinkFailure, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
-import { VOICE_TRAIT_GUIDANCE } from './templates/brandVoice';
+import { voiceInstructions } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
 import { manualArtifact, replyProblem, parseJobOutput } from './output';
@@ -165,7 +165,7 @@ function currentDesign(rawDesign: JobDesign): JobDesign {
 }
 
 function upgradedDesign(design: JobDesign): JobDesign {
-  if (manualArtifact(design.skill)) return { ...design, instructions: design.skill === 'brand_voice' && !design.instructions.includes(VOICE_TRAIT_GUIDANCE) ? `${design.instructions}\n\n${VOICE_TRAIT_GUIDANCE}` : design.instructions, schedule: { kind: 'once' }, recommendedCompletion: 'review' };
+  if (manualArtifact(design.skill)) return { ...design, instructions: design.skill === 'brand_voice' ? voiceInstructions(design.instructions) : design.instructions, schedule: { kind: 'once' }, recommendedCompletion: 'review' };
   if (design.skill === 'seo_brief' && !design.instructions.includes('archived Company Overview pages')) {
     return {
       ...design,
@@ -337,6 +337,9 @@ type SeoOverview = {
   analysisSources?: string[];
 };
 
+/** Channels Nucleas could not read are worth a line in the summary, but never a gap to chase or a failed check. */
+const SOCIAL_NOTE_HEADING = '# Social channels Nucleas could not read (mention briefly in the summary; not a gap, and do not try to open them logged out)';
+
 async function seoOverviewGrounding(organizationId: Types.ObjectId, companyId: Types.ObjectId): Promise<{ context: string; urls: Set<string>; offeringEvidence: string }> {
   const overview = await PropertyOverview.findOne({ organizationId, companyId, status: 'complete' })
     .sort({ completedAt: -1, createdAt: -1 })
@@ -371,7 +374,7 @@ async function seoOverviewGrounding(organizationId: Types.ObjectId, companyId: T
     context: [
       '# Completed Company Overview (first-party crawl evidence)',
       `Root: ${overview.rootUrl}`,
-      `Archived indexable pages: ${pages.length}`,
+      `Indexable pages in Nucleas's own crawl: ${pages.length}`,
       `Description: ${overview.propertyDescription || 'Not established'}`,
       `Primary keywords: ${overview.primaryKeywords?.join(', ') || 'Not established'}`,
       `Demographic target: ${overview.demographicTarget || 'Not established'}`,
@@ -590,11 +593,11 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       return null;
     });
     if (!social) {
-      priorityFacts.push('# Social channels not read (report these as gaps)\n- Social posts could not be collected because of an internal error.');
+      priorityFacts.push(`${SOCIAL_NOTE_HEADING}\n- Social posts could not be collected because of an internal error.`);
       await progress(run._id, owner, 'Social posts could not be read for the voice (internal error)', { stage: 'preparing', percent: 9 });
     } else {
       if (social.block) priorityFacts.push(`${social.block}\nCite these profile URLs as sources when you use these posts: ${social.sources.join(', ') || 'none'}.`);
-      if (social.gaps.length) priorityFacts.push(`# Social channels not read (report these as gaps)\n${social.gaps.map((gap) => `- ${gap}`).join('\n')}`);
+      if (social.gaps.length) priorityFacts.push(`${SOCIAL_NOTE_HEADING}\n${social.gaps.map((gap) => `- ${gap}`).join('\n')}`);
       const read = [social.counts.bluesky ? `${social.counts.bluesky} Bluesky` : '', social.counts.facebook ? `${social.counts.facebook} Facebook` : ''].filter(Boolean);
       await progress(run._id, owner, read.length ? `Read ${read.join(' and ')} posts for the voice` : `No social posts were read for the voice${social.gaps.length ? `: ${social.gaps.join(' ')}` : ' (no social channels are set up)'}`.slice(0, 300), { stage: 'preparing', percent: 9 });
     }
@@ -1289,6 +1292,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const followUpWorker = level !== 'free' && review.primary && !exhaustedProfiles.has(review.primary.profileId) ? review.primary : activeWorker;
       const researchEnds = runStarted + RESEARCH_METHOD.researchWindowMs;
       workDeadlineAt = researchEnds;
+      // The follow-up allowance is for follow-ups: a paid run that spent it on its first pass still gets them.
+      const costBeforeFollowUps = cost;
       const result = await runJobMethod({
         output: () => output,
         setOutput: (next) => { output = next; },
@@ -1299,7 +1304,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           await recheckLinks();
           return issues;
         },
-        stop: () => !planner || Date.now() >= researchEnds || cost >= RESEARCH_METHOD.followUpSpendLimitMicros,
+        stop: () => !planner || Date.now() >= researchEnds || cost - costBeforeFollowUps >= RESEARCH_METHOD.followUpSpendLimitMicros,
         openPages: async (urls) => {
           await progress(run._id, owner, `Opening ${urls.length} page${urls.length === 1 ? '' : 's'} the research named`, { stage: 'validating', percent: 70 });
           const found = await checkPages(urls, { signal: AbortSignal.timeout(RESEARCH_METHOD.linkOpeningMs) });
