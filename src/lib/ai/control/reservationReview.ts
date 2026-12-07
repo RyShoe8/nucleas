@@ -5,8 +5,11 @@ import { aiTransaction } from './transaction';
 import { releaseRunBudgetWithoutCost, settleRunBudget } from './budgets';
 import { AiHttpError } from './access';
 
+/** Runs in these states never execute again (chat and planning only start runs from queued; blocked is final). */
+export const FINISHED_RUN_STATUSES = ['completed', 'blocked', 'failed', 'cancelled'];
+
 export function reservationCost(run: { status: string; costMicros?: number | null }) {
-  if (!['completed', 'failed', 'cancelled'].includes(run.status)) return null;
+  if (!FINISHED_RUN_STATUSES.includes(run.status)) return null;
   return Number.isSafeInteger(run.costMicros) && run.costMicros! >= 0 ? run.costMicros! : null;
 }
 
@@ -26,7 +29,7 @@ export async function listReservations(organizationId: string) {
     return { runId: String(hold.runId), reservedMicros: hold.amountMicros,
       createdAt: hold.createdAt, status: run?.status ?? 'unavailable', model: run?.model ?? 'Unknown model',
       provider: run?.provider ?? 'Unavailable', costMicros: run ? reservationCost(run) : null,
-      terminal: !!run && ['completed', 'failed', 'cancelled'].includes(run.status),
+      terminal: !!run && FINISHED_RUN_STATUSES.includes(run.status),
       receipts: (run?.modelCalls ?? []).map(c => ({ host: c.endpointHost, status: c.httpStatus, state: c.state, requestId: c.requestId })),
     };
   }) };
@@ -37,7 +40,7 @@ export async function reconcileReservation(organizationId: string, actor: string
   return aiTransaction(async session => {
     const run = await AiRun.findOne({ _id: new Types.ObjectId(runId), organizationId }).session(session);
     if (!run) throw new AiHttpError(404, 'Run unavailable.');
-    if (!['completed', 'failed', 'cancelled'].includes(run.status)) throw new AiHttpError(409, 'This run can still execute. Its reservation cannot be reconciled yet.');
+    if (!FINISHED_RUN_STATUSES.includes(run.status)) throw new AiHttpError(409, 'This run can still execute. Its reservation cannot be reconciled yet.');
     const holds = await AiBudgetReservation.find({ organizationId, runId: run._id }).session(session);
     if (!holds.length) throw new AiHttpError(404, 'Reservation unavailable.');
     if (holds.every(h => h.state === 'settled')) return { alreadySettled: true };
@@ -62,15 +65,13 @@ export async function reconcileReservation(organizationId: string, actor: string
 export const STALE_HOLD_DEFAULT_HOURS = 24;
 export const STALE_HOLD_MAX_HOURS = 24 * 90;
 const STALE_BATCH_LIMIT = 500;
-/** Runs in these states never execute again (chat and planning only start runs from queued). */
-const FINISHED = ['completed', 'blocked', 'failed', 'cancelled'];
 type StaleRun = { status: string; costMicros?: number | null; modelCalls?: unknown[] | null } | null | undefined;
 export type StaleBlocker = 'missing' | 'active' | 'recent' | 'receipts' | 'recorded_cost';
 
 /** Why a hold cannot be released without a cost, or null when it can. */
 export function staleHoldBlocker(run: StaleRun, holdCreatedAt: Date, cutoff: Date): StaleBlocker | null {
   if (!run) return 'missing';
-  if (!FINISHED.includes(run.status)) return 'active';
+  if (!FINISHED_RUN_STATUSES.includes(run.status)) return 'active';
   if (!(holdCreatedAt.getTime() <= cutoff.getTime())) return 'recent';
   if (run.modelCalls?.length) return 'receipts';
   // A run with a recorded cost should be reconciled at that cost, not released.

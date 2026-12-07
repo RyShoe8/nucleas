@@ -43,7 +43,13 @@ it('does not expose or settle another organization’s reservations', async () =
   expect((await listReservations('other')).total).toBe(0);
   await expect(reconcileReservation('other', 'admin', id)).rejects.toThrow('Run unavailable');
 });
-it.each(['queued', 'running', 'blocked', 'review_required'])('protects %s runs even with a supplied cost', async status => {
+it('lets a blocked run, which never executes again, be reconciled with a verified cost', async () => {
+  const id = await fixture('blocked');
+  expect((await listReservations('org')).rows[0].terminal).toBe(true);
+  await reconcileReservation('org', 'admin', id, { actualMicros: 1200, evidence: 'Provider usage record request-456 confirms this cost.' });
+  expect((await AiRun.findById(id))?.costMicros).toBe(1200);
+});
+it.each(['queued', 'running', 'review_required'])('protects %s runs even with a supplied cost', async status => {
   const id = await fixture(status, 10);
   await expect(reconcileReservation('org', 'admin', id, { actualMicros: 0, evidence: 'Administrator checked usage.' })).rejects.toThrow('can still execute');
 });

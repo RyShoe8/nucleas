@@ -11,7 +11,7 @@ import {
 } from '@nucleas/ai-core/gateway';
 import { digestValue } from '@nucleas/ai-core/planning';
 import { getPipelineInferencePolicy } from '@/lib/ai/control/config';
-import { reserveRunBudget, settleRunBudget } from '@/lib/ai/control/budgets';
+import { releaseRunBudgetWithoutCost, reserveRunBudget, settleRunBudget } from '@/lib/ai/control/budgets';
 import { decrementFreePoolRemaining } from '@/lib/ai/control/freePool';
 import {
   assertDispatchLockClaimable,
@@ -464,6 +464,10 @@ async function chatUncapped(input: {
     try {
       await aiTransaction(async (session) => {
         await settleRunBudget(input.organizationId, runId, args.actualMicros, session);
+        // A blocked run that never sent a provider request cannot have been billed: free its hold now.
+        // The cost stays unknown (not zero); a confirmed cost can still be settled later.
+        const releaseUnsent = args.status === 'blocked' && args.actualMicros === null && !tally.calls?.length;
+        if (releaseUnsent) await releaseRunBudgetWithoutCost(input.organizationId, runId, session);
         if (noProviderFee && reservationMicros > 0) {
           await decrementFreePoolRemaining(reservationMicros, session);
         }
@@ -495,7 +499,7 @@ async function chatUncapped(input: {
                 runId: run._id,
                 sequence: run.revision,
                 type: `run.${args.status}`,
-                summary: args.summary.slice(0, 2000),
+                summary: `${args.summary}${releaseUnsent ? ' No provider request was sent, so the hold was released without recording a cost.' : ''}`.slice(0, 2000),
               },
             ],
             { session }
