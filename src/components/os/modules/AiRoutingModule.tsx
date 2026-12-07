@@ -101,6 +101,7 @@ interface CheckRow {
     toolMode: 'native' | 'prompted' | null;
     stagesDone: number;
     stepDetail: string | null;
+    retryAt?: string | null;
     error: string | null;
 }
 
@@ -154,7 +155,9 @@ function CeilingInput({ level, value, onSave }: { level: PaidLevel; value: numbe
 }
 
 function short(model?: string): string {
-    return (model ?? '').split('/').pop() ?? '';
+    const last = (model ?? '').split('/').pop() ?? '';
+    // A bare "free" (OrcaRouter's free router) says nothing on its own.
+    return last === 'free' ? (model ?? '') : last;
 }
 
 function PickCell({ pick }: { pick: Pick }) {
@@ -453,7 +456,7 @@ function FreeModelChecks({ rows, onRun, onCancel }: { rows: CheckRow[]; onRun: (
                                             {short(r.model)}
                                         </button>
                                         <div className="text-[10px] text-text-secondary">
-                                            {r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <span className="text-amber-400">failed: {r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</span> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
+                                            {r.status === 'queued' && r.retryAt ? `rate limited by the provider · ${r.stagesDone} of 5 parts done · retries ${new Date(r.retryAt).toLocaleString()}` : r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <span className="text-amber-400">failed: {r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</span> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
                                         </div>
                                         {open === key && r.notes.length ? (
                                             <ul className="mt-1 text-[10px] text-text-secondary list-disc pl-4">

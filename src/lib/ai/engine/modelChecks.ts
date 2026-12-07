@@ -43,6 +43,8 @@ export type JsonMode = 'json_schema' | 'json_object' | 'prompt';
 export interface CheckCaller {
   plain(messages: Message[], format?: ResponseFormat): Promise<{ text: string; latencyMs: number }>;
   tools(messages: ToolMessages, tools: ToolDefinition[], mode: ToolMode): Promise<{ text: string; toolCalls: { name: string; arguments: string }[]; latencyMs: number }>;
+  /** Least time between two calls (rate-limited free hosts); the caller waits it out itself. */
+  minGapMs?: number;
 }
 
 export type ToolMode = 'native' | 'prompted';
@@ -375,28 +377,56 @@ export async function checkModel(caller: CheckCaller, onProgress?: (text: string
 async function gatewayCaller(profileId: string, model: string): Promise<CheckCaller> {
   // Stream every check call: a reasoning model can think for over a minute before its first token,
   // and a reverse proxy in front of the host (nginx) answers 504 after 60s without bytes.
-  const { gateway: base } = await gatewayFromModelProfile(profileId, model);
+  const { gateway: base, profile } = await gatewayFromModelProfile(profileId, model);
   const gateway = { ...base, stream: true };
+  // OrcaRouter's free tier allows about 10 requests a minute per model: space the calls out.
+  const minGapMs = profile.provider === 'orcarouter' ? ORCAROUTER_FREE_GAP_MS : 0;
+  let lastCallAt = 0;
+  const pace = async () => {
+    const wait = lastCallAt + minGapMs - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    lastCallAt = Date.now();
+  };
   return {
+    minGapMs,
     async plain(messages, format) {
+      await pace();
       const r = await invokeModel(gateway, { role: 'worker', messages, maxOutputTokens: 4096, ...(format ? { responseFormat: format } : {}) });
       return { text: r.content, latencyMs: r.latencyMs };
     },
     async tools(messages, tools, mode) {
+      await pace();
       const r = await invokeModelWithTools({ ...gateway, toolMode: mode }, { role: 'worker', messages, maxOutputTokens: 4096, tools });
       return { text: r.content, toolCalls: r.toolCalls.map((c) => ({ name: c.function.name, arguments: c.function.arguments })), latencyMs: r.latencyMs };
     },
   };
 }
 
-/** Queues every free model the engine can see; earlier results stay in use until the new ones land. */
+const ORCAROUTER_FREE_GAP_MS = 7_000;
+/** A full check uses most of a free OrcaRouter model's daily allowance, so a recent result is kept. */
+const ORCAROUTER_RECHECK_MS = 7 * 24 * 60 * 60 * 1000;
+/** Wait after a rate limit that gave no time (free capacity saturated). */
+const RATE_LIMIT_DEFAULT_WAIT_MS = 5 * 60 * 1000;
+
+/**
+ * Queues every free model the engine can see; earlier results stay in use until the new ones land.
+ * OrcaRouter models already being checked (or waiting out a rate limit) keep their progress, and
+ * ones checked in the last week are skipped, so repeated refreshes don't spend the daily quota.
+ */
 export async function queueModelChecks(): Promise<number> {
   const free = (await listAvailableModels()).filter((m) => m.free && !m.benched);
   const now = new Date();
+  const existing = await AiModelCheck.find({}).select('profileId model status checkedAt').lean<{ profileId: Types.ObjectId; model: string; status: string; checkedAt?: Date | null }[]>();
+  const byKey = new Map(existing.map((row) => [`${String(row.profileId)}:${row.model}`, row]));
   for (const m of free) {
+    if (m.provider === 'orcarouter') {
+      const row = byKey.get(`${m.profileId}:${m.model}`);
+      if (row && (row.status === 'queued' || row.status === 'running')) continue;
+      if (row?.status === 'done' && row.checkedAt && now.getTime() - new Date(row.checkedAt).getTime() < ORCAROUTER_RECHECK_MS) continue;
+    }
     await AiModelCheck.updateOne(
       { profileId: new Types.ObjectId(m.profileId), model: m.model, status: { $ne: 'running' } },
-      { $set: { status: 'queued', queuedAt: now }, $unset: { error: '', progress: '' } },
+      { $set: { status: 'queued', queuedAt: now }, $unset: { error: '', progress: '', retryAt: '' } },
       { upsert: true }
     ).catch((error: { code?: number }) => {
       // The row is running (the filter missed and the upsert hit the unique index): leave it.
@@ -451,8 +481,8 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
   while (Date.now() < deadline) {
     const now = new Date();
     const claimed = await AiModelCheck.findOneAndUpdate(
-      { $or: [{ status: 'queued' }, { status: 'running', startedAt: { $lt: new Date(now.getTime() - STALE_RUNNING_MS) } }] },
-      { $set: { status: 'running', startedAt: now } },
+      { $or: [{ status: 'queued', $or: [{ retryAt: null }, { retryAt: { $lte: now } }] }, { status: 'running', startedAt: { $lt: new Date(now.getTime() - STALE_RUNNING_MS) } }] },
+      { $set: { status: 'running', startedAt: now }, $unset: { retryAt: '' } },
       { sort: { queuedAt: 1 }, new: true }
     ).lean<{ _id: Types.ObjectId; profileId: Types.ObjectId; model: string; progress?: CheckProgress | null }>();
     if (!claimed) break;
@@ -468,6 +498,7 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
 
     let stopped = false;
     let failed = false;
+    let rateLimited = false;
     for (const stage of CHECK_STAGES.filter((st) => !progress.done.includes(st))) {
       const token = randomUUID();
       try {
@@ -492,7 +523,7 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
           // One call may start only if it should finish inside the run's budget (the first call of a
           // run always may, so every run makes progress).
           canCall: () => {
-            const perCall = progress.latencies.length ? mean(progress.latencies) : DEFAULT_CALL_MS;
+            const perCall = Math.max(progress.latencies.length ? mean(progress.latencies) : DEFAULT_CALL_MS, caller.minGapMs ?? 0);
             const ok = callsThisRun === 0 || Date.now() + perCall * 1.2 <= deadline;
             if (ok) callsThisRun += 1;
             return ok;
@@ -510,6 +541,16 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
           // Cancelled: leave the row as the cancel left it, and end this run.
           stopped = true;
           failed = true;
+          break;
+        }
+        if (error instanceof GatewayError && error.code === 'rate_limit' && error.details?.providerReason !== 'err_free_access_denied') {
+          // Rate limited: keep what finished and wait as long as the provider said (a free window
+          // refills fully at its boundary), then carry on. Other models keep going meanwhile.
+          const restored = stage === 'json' ? before : progress;
+          const waitMs = error.details?.retryAfterSeconds !== undefined ? Math.max(1, error.details.retryAfterSeconds) * 1000 : RATE_LIMIT_DEFAULT_WAIT_MS;
+          await AiModelCheck.updateOne({ _id: claimed._id, status: 'running' }, { $set: { status: 'queued', progress: restored, retryAt: new Date(Date.now() + waitMs) } });
+          stopped = true;
+          rateLimited = true;
           break;
         }
         const retries = progress.transientRetries ?? 0;
@@ -552,6 +593,9 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
         }
       );
       checked += 1;
+    } else if (rateLimited) {
+      // Waiting out a rate limit: move on to the next model.
+      continue;
     } else if (stopped && !failed) {
       // Out of time or the model is busy: keep the progress and continue on the next run.
       await AiModelCheck.updateOne({ _id: claimed._id, status: 'running' }, { $set: { status: 'queued' } });

@@ -49,6 +49,8 @@ const checkSchema = new Schema(
     error: { type: String, maxlength: 300 },
     /** Partial results while a check runs across several passes (see runQueuedModelChecks). */
     progress: { type: Schema.Types.Mixed },
+    /** Queued but waiting out a provider rate limit until this time. */
+    retryAt: { type: Date },
   },
   { timestamps: false }
 );
@@ -88,6 +90,8 @@ export interface ModelCheckRow extends ModelCheckSummary {
   stagesDone: number;
   /** Where it is inside the current part, e.g. "routing 7 of 12"; null between parts. */
   stepDetail: string | null;
+  /** Rate limited: the check continues after this time. */
+  retryAt: string | null;
 }
 
 type LeanCheck = {
@@ -102,6 +106,7 @@ type LeanCheck = {
   notes?: string[];
   toolMode?: 'native' | 'prompted' | null;
   error?: string | null;
+  retryAt?: Date | null;
   progress?: { done?: string[]; cursor?: { stage: string; index: number } | null; toolRun?: { mode: string; seed?: { results?: unknown[] } } | null } | null;
 };
 
@@ -130,6 +135,7 @@ export function toCheckRow(doc: LeanCheck): ModelCheckRow {
     toolMode: doc.toolMode ?? null,
     stagesDone: doc.progress?.done?.length ?? 0,
     stepDetail: stepDetailFor(doc.progress),
+    retryAt: doc.retryAt && doc.status === 'queued' ? doc.retryAt.toISOString() : null,
     error: doc.error ?? null,
   };
 }
