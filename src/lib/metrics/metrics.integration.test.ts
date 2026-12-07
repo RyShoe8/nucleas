@@ -185,20 +185,22 @@ describe('fetch window = write window', () => {
           ranges.push({ startDate: body.startDate, endDate: body.endDate });
           const rows = windowDates('search.performance.read', 3, NOW)
             .filter((d) => d >= body.startDate && d <= body.endDate)
-            .map((d) => ({ keys: [d], clicks: 7, impressions: 70, ctr: 0.1, position: 5 }));
+            .map((d) => ({ keys: body.dimensions.includes('page') ? [d, 'https://www.frugalgambler.club/article'] : [d], clicks: 7, impressions: 70, ctr: 0.1, position: 5 }));
           return json({ rows });
         }
         return json({ rows: [] });
       }
       return base(url, init);
     });
-    await MetricSyncState.create({ organizationId: orgId, companyId, backfilledCapabilities: ['search.performance.read', 'analytics.traffic.read', 'payments.revenue.read'] });
+    await MetricSyncState.create({ organizationId: orgId, companyId, backfilledCapabilities: ['search.performance.read', 'analytics.traffic.read', 'payments.revenue.read'], backfilledSiteCapabilities: ['search.performance.read', 'analytics.traffic.read'] });
     await runCompanySync({ _id: companyId, organizationId: orgId }, { now: NOW, force: true, fetchImpl: f });
 
     const expected = windowDates('search.performance.read', 3, NOW);
     expect(ranges[0]).toEqual({ startDate: expected[0], endDate: expected[2] });
     const clicks = await MetricSnapshot.find({ companyId, metricKey: 'search_clicks' }).sort({ date: 1 }).lean();
     expect(clicks.map((c) => [c.date, c.value])).toEqual(expected.map((d) => [d, 7]));
+    const siteClicks = await MetricSiteSnapshot.find({ companyId, site: 'frugalgambler.club', metricKey: 'search_clicks' }).sort({ date: 1 }).lean();
+    expect(siteClicks.map(c => [c.date, c.value])).toEqual(expected.map(d => [d, 7]));
   });
 });
 
@@ -244,11 +246,29 @@ function fakeSiteProviders() {
 }
 
 describe('per-website numbers', () => {
-  it('stays off for a company with one website', async () => {
+  it('stores isolated website rows for a single-site company while keeping its dashboard unchanged', async () => {
     await runCompanySync({ _id: companyId, organizationId: orgId }, { now: NOW, fetchImpl: fakeSiteProviders() });
-    expect(await MetricSiteSnapshot.countDocuments({ companyId })).toBe(0);
+    const rows = await MetricSiteSnapshot.find({ companyId, metricKey: 'sessions' }).lean();
+    expect(rows).toHaveLength(90);
+    expect(rows.every(row => row.site === 'frugalgambler.club' && row.value === 5)).toBe(true);
+    expect(await MetricSiteSnapshot.countDocuments({ companyId, site: 'casinoreviews.example' })).toBe(0);
     const view = await getCompanyMetrics(admin, String(companyId), { now: NOW, site: 'frugalgambler.club' });
     expect(view).toMatchObject({ sites: [], site: null });
+  });
+
+  it('backfills website history for an already-synced company, then resumes incremental refresh', async () => {
+    await runCompanySync({ _id: companyId, organizationId: orgId }, { now: NOW, fetchImpl: fakeSiteProviders() });
+    await MetricSiteSnapshot.deleteMany({ companyId });
+    await MetricSyncState.updateOne({ companyId }, { $unset: { backfilledSiteCapabilities: '' } });
+    const later = new Date(NOW.getTime() + 2 * 60 * 60 * 1000);
+    await runCompanySync({ _id: companyId, organizationId: orgId }, { now: later, fetchImpl: fakeSiteProviders() });
+    expect(await MetricSiteSnapshot.countDocuments({ companyId, metricKey: 'sessions' })).toBe(90);
+    expect((await MetricSyncState.findOne({ companyId }).lean())?.backfilledSiteCapabilities).toContain('analytics.traffic.read');
+    const incremental = fakeSiteProviders();
+    await runCompanySync({ _id: companyId, organizationId: orgId }, { now: new Date(later.getTime() + 2 * 60 * 60 * 1000), fetchImpl: incremental });
+    const reports = incremental.mock.calls.filter(([url]) => url.includes(':runReport')).map(([, init]) => JSON.parse(String(init?.body)));
+    expect(reports.length).toBeGreaterThan(0);
+    for (const report of reports) expect((Date.parse(report.dateRanges[0].endDate) - Date.parse(report.dateRanges[0].startDate)) / 86400000).toBe(2);
   });
 
   it('splits by website without touching company totals, merging www. and leaving uncovered sites empty', async () => {

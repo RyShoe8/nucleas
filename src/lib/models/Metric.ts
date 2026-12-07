@@ -20,7 +20,7 @@ snapshotSchema.index({ companyId: 1, metricKey: 1, date: 1 }, { unique: true });
 snapshotSchema.index({ organizationId: 1, metricKey: 1, date: -1 });
 
 /**
- * The same daily numbers split by website, for companies with several sites. A breakdown kept apart from
+ * The same daily numbers scoped to a website, including single-site companies. A breakdown kept apart from
  * the company totals above, so a total is never stored twice or summed from these rows. `site` is the
  * canonical host (siteKey: no www., lowercase), so www.example.com and example.com are one site.
  */
@@ -49,6 +49,8 @@ const syncStateSchema = new Schema(
     lastSuccessAt: { type: Date },
     /** Capabilities whose initial history backfill has completed (sources connected later backfill on their own). */
     backfilledCapabilities: { type: [String], default: [] },
+    /** Google sources with website-scoped history backfilled for external reporting. */
+    backfilledSiteCapabilities: { type: [String], default: [] },
     leaseUntil: { type: Date },
     leaseToken: { type: String },
     lastSummary: { type: String, maxlength: 500 },

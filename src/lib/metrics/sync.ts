@@ -77,8 +77,8 @@ export async function syncCompanyMetrics(
   const providers = await connectedProviders(organizationId, companyId);
   const result: CompanySyncResult = { written: 0, results: [] };
   const daysFor = (id: string) => (typeof options.days === 'function' ? options.days(id) : options.days);
-  // Per-website rows are kept only for a company with several websites, and only for its own sites:
-  // with one website they would just repeat the totals, and other hosts (previews, translators) are noise.
+  // Reporting credentials always read website-scoped rows, even for single-site companies.
+  // Keep only owned hosts; never substitute company totals for a website report.
   const company = await Client.findById(companyId).select('domain websites').lean<{ domain?: string; websites?: string[] }>();
   const ownSites = new Set([company?.domain, ...(company?.websites ?? [])].map((site) => siteKey(site)).filter(Boolean));
   const splitBySite = ownSites.size > 1;
@@ -145,7 +145,7 @@ export async function syncCompanyMetrics(
       await MetricSnapshot.bulkWrite(ops, { ordered: false });
       result.written += ops.length;
     }
-    if (splitBySite) {
+    if (splitBySite || (ownSites.size === 1 && ['analytics.traffic.read', 'search.performance.read'].includes(cap.capabilityId))) {
       const siteOps = [];
       const accountSites = (assigned.get(cap.provider) ?? []).filter((site) => ownSites.has(site));
       for (const metric of METRICS.filter((m) => m.capabilityId === cap.capabilityId && (m.extractSites || accountSites.length))) {
@@ -225,13 +225,17 @@ export async function runCompanySync(
 
   try {
     const done = new Set(claimed.backfilledCapabilities ?? []);
+    const siteDone = new Set(claimed.backfilledSiteCapabilities ?? []);
+    // Existing single-site companies already have totals but no website rows. Fetch
+    // their full Google history once, rather than only the usual three recent days.
+    const siteCapabilities = new Set(['analytics.traffic.read', 'search.performance.read']);
     const gam = await IntegrationConnection.findOne({ organizationId: company.organizationId, companyId: company._id, provider: 'admanager', status: 'connected' }).select('gamDemand sites').lean();
     const gamSites = gam?.sites?.length ? gam.sites : gam ? [(await Client.findById(company._id).select('domain').lean())?.domain ?? ''].filter(Boolean) : [];
     for (const [channel, capability] of [['adx', 'ads.adx.revenue.read'], ['adsense', 'ads.gam.adsense.revenue.read']] as const) {
       if (gam && needsGamProbe((gam.gamDemand as GamDemand | undefined)?.[channel], gamSites, options.recheckGam)) done.delete(capability);
     }
     const result = await syncCompanyMetrics(company.organizationId, company._id, {
-      days: (id) => (done.has(id) ? REFRESH_DAYS : BACKFILL_DAYS),
+      days: (id) => (done.has(id) && (!siteCapabilities.has(id) || siteDone.has(id)) ? REFRESH_DAYS : BACKFILL_DAYS),
       now,
       fetchImpl: options.fetchImpl,
     });
@@ -245,6 +249,7 @@ export async function runCompanySync(
     }
     const ok = result.results.every((r) => r.status === 'succeeded');
     const newlyBackfilled = result.results.filter((r) => r.status === 'succeeded' && !done.has(r.capabilityId)).map((r) => r.capabilityId);
+    const newlySiteBackfilled = result.results.filter((r) => r.status === 'succeeded' && siteCapabilities.has(r.capabilityId) && !siteDone.has(r.capabilityId)).map((r) => r.capabilityId);
     await MetricSyncState.updateOne(
       { companyId: company._id, leaseToken: token },
       {
@@ -254,7 +259,7 @@ export async function runCompanySync(
           lastSummary: result.results.map((r) => `${r.capabilityId}:${r.status}`).join(' ').slice(0, 500),
         },
         $unset: { leaseUntil: '', leaseToken: '' },
-        ...(newlyBackfilled.length ? { $addToSet: { backfilledCapabilities: { $each: newlyBackfilled } } } : {}),
+        ...((newlyBackfilled.length || newlySiteBackfilled.length) ? { $addToSet: { ...(newlyBackfilled.length ? { backfilledCapabilities: { $each: newlyBackfilled } } : {}), ...(newlySiteBackfilled.length ? { backfilledSiteCapabilities: { $each: newlySiteBackfilled } } : {}) } } : {}),
       }
     );
     return { status: 'synced', result };
