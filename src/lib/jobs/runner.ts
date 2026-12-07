@@ -31,8 +31,9 @@ import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_RE
 import { voiceInstructions } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
-import { manualArtifact, replyProblem, parseJobOutput, recoverJobOutput } from './output';
+import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput } from './output';
 import { canCallWorker, MAX_FORMAT_CALLS } from './workCallBudget';
+import { formatRecoveryChoice, formatRecoveryLevel } from './formatRecoveryPolicy';
 import { preserveCandidateEvidence } from './researchRecovery';
 import { BRAND_VOICE_GUARD, MISSING_BRAND_VOICE } from '@/lib/brandVoice/guard';
 import { brandVoiceContext, generatedVoice } from '@/lib/brandVoice/service';
@@ -709,7 +710,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       priorTurns: [],
       modelProfileId: choice.profileId,
       model: choice.model,
-      standIn: { need: workNeed, level },
+      standIn: { need: formatting ? 'write' : workNeed, level: formatting ? formatRecoveryLevel(level) : level },
       projectName: profile.name,
       includeRepoTools: !scouting && activeDesign.skill !== 'signature_outreach' && activeDesign.skill !== 'link_building' && !compact && Boolean(repo) && (!correction || researchRetry),
       includeImageTool: false,
@@ -722,7 +723,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       extraTools: scouting || spotlight || compact || (correction && !researchRetry) ? undefined : tools.toolSet,
       stopOnUpstreamFailure: true,
       dispatchWaitMs: 5 * 60_000,
-      maxOutputTokensOverride: recoveryTokens ?? (compact ? COMPACT_RUN_MAX_TOKENS : workOutputBudget(choice)),
+      maxOutputTokensOverride: recoveryTokens ?? (compact ? COMPACT_RUN_MAX_TOKENS : formatting ? 6000 : workOutputBudget(choice)),
       onProgress,
     });
     cost += turn.costMicros ?? 0;
@@ -735,6 +736,10 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     else if (turn.role === 'assistant') {
       const parsed = parseJobOutput(turn.text, activeDesign.skill, activeDesign.fields);
       step.outcome = parsed.success ? stepText(parsed.data.records.length + ' records. ' + parsed.data.summary) : 'Returned a reply that failed format validation.';
+      if (!parsed.success) {
+        step.error = outputDiagnostics(turn.text, activeDesign);
+        step.outcome = stepText('Unverified draft retained for diagnosis; not approved evidence or a deliverable.\n' + turn.text);
+      }
       if (strategic && !openedPages(turn.toolsUsed)) step.outcome = stepText('Opened no pages, so this attempt adds no evidence. ' + step.outcome);
       // What this call found is kept whether or not the run returns a record. A call that opened nothing is only repeating what it was told.
       if (strategic && parsed.success && parsed.data.screened?.length && openedPages(turn.toolsUsed)) {
@@ -943,26 +948,24 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     // A free worker that fails may retry on the level's paid model, as elsewhere in the engine.
     if (!freeResearch && turn.role !== 'assistant' && !admissionBlocked && work.fallback && !exhaustedProfiles.has(work.fallback.profileId) && work.fallback.profileId !== activeWorker.profileId) { activeWorker = work.fallback; turn = await doWork(activeWorker); }
     if (turn.role !== 'assistant') return void (await fail([turn.text, ...modelPath.filter((step) => step.error && step.error !== turn.text).slice(-1).map((step) => `${step.model}: ${step.error}`)].join(' '), { costMicros: cost, models: usedModels }));
+    const formattersTried = new Set<string>();
     const formatResearch = async (text: string) => recoverJobOutput(text, activeDesign, {
-      onInvalid: reply => {
-        const step = modelPath.at(-1);
-        if (step && !step.error) step.error = replyProblem(reply);
-      },
+      // doWork records each reply against its own call. Never attribute an earlier
+      // malformed draft to a later provider/admission failure.
+      onInvalid: () => {},
       repair: async (prompt, attempt) => {
         if (formatCalls >= MAX_FORMAT_CALLS) return null;
-        let choice = activeWorker;
-        if (attempt > 0) {
-          const different = (candidate: typeof worker) => candidate.profileId !== activeWorker.profileId || candidate.model !== activeWorker.model;
-          const freeOnly = freeResearch || level === 'free';
-          const fallback = work.fallback;
-          if (fallback && different(fallback) && !exhaustedProfiles.has(fallback.profileId) && (!freeOnly || fallback.free)) choice = fallback;
-          else {
-            const candidates = models.filter(model => different(model) && !exhaustedProfiles.has(model.profileId) && (!freeOnly || model.free));
-            const alternate = (await selectModel(org, 'write', freeOnly ? 'free' : level, { models: candidates, settings })).primary;
-            if (!alternate || !different(alternate) || exhaustedProfiles.has(alternate.profileId) || (freeOnly && !alternate.free)) return null;
-            choice = alternate;
-          }
-        }
+        // Formatting is independent of the free research route. Paid recovery still
+        // obeys the selected level's ceiling and the run's monetary admission.
+        const recoveryLevel = formatRecoveryLevel(level);
+        const freeOnly = recoveryLevel === 'free';
+        const candidates = models.filter(model => !exhaustedProfiles.has(model.profileId)
+          && (!freeOnly || model.free)
+          && (attempt === 0 || !formattersTried.has(`${model.profileId}:${model.model}`)));
+        const route = await selectModel(org, 'write', recoveryLevel, { models: candidates, settings });
+        const choice = formatRecoveryChoice(route, attempt);
+        if (!choice) return null;
+        formattersTried.add(`${choice.profileId}:${choice.model}`);
         const reply = await doWork(choice, prompt);
         // Do not burn another call when admission itself is blocked.
         if (reply.role !== 'assistant' && /AI budget cannot reserve|AI admission failed|AI budget scope is unavailable/.test(reply.text)) return null;
@@ -970,7 +973,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       },
     });
     const parsed = await formatResearch(turn.text);
-    if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} No result was saved; retry the run.`, { costMicros: cost, models: usedModels }));
+    if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} The unverified draft and validation diagnostics are retained in the model history. No result was approved.`, { costMicros: cost, models: usedModels }));
     async function readResearchRetry(retry: Awaited<ReturnType<typeof doWork>>) {
       if (retry.role !== 'assistant') throw new Error(retry.text);
       const result = await formatResearch(retry.text);
@@ -1113,7 +1116,6 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       // Free models try first. If they end with nothing, a paid model gets a real attempt before the run gives up.
       const paidRescueWithheld = level !== 'free' && await repeatedPaidLinkFailures(job._id, run._id, run.trigger);
       const rescuer = level !== 'free' && !paidRescueWithheld && review.primary && !review.primary.free ? review.primary : null;
-      let formatRepairUsed = false;
       let rescued = false;
       let executionBlock: string | null = null;
       // A ruled-out candidate earns a bounded fresh search on the free worker, so one bad lead does not end the run.
@@ -1164,17 +1166,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           issues = [...wrong, { record: -1, field: 'execution', problem: outOfSpace ? `${shortModel(activeWorker.model)} ran out of answer space before replying, and this run had no calls left to retry with more.` : retry.text }];
           continue;
         }
-        let corrected = parseJobOutput(retry.text, activeDesign.skill, activeDesign.fields);
-        // A reply that only needs reformatting is reformatted once by a free model with no tools, instead of paying for new research.
-        if (!corrected.success && !formatRepairUsed) {
-          formatRepairUsed = true;
-          const formatter = (await selectModel(org, workNeed, 'free', { models: models.filter(model => model.free && !exhaustedProfiles.has(model.profileId)), settings })).primary;
-          if (formatter?.free) {
-            maxWorkCalls += 1;
-            const reformatted = await doWork(formatter, `Format the previous reply as the required JSON envelope. Preserve evidence, URLs and unknowns; add nothing. Put the opportunity page address in "opportunity_url" and in "sources". Previous reply:\n${retry.text.length > 12000 ? retry.text.slice(0, 6000) + '\n…\n' + retry.text.slice(-6000) : retry.text}`);
-            if (reformatted.role === 'assistant') corrected = parseJobOutput(reformatted.text, activeDesign.skill, activeDesign.fields);
-          }
-        }
+        const corrected = await formatResearch(retry.text);
         if (!corrected?.success) {
           issues = [...wrong, { record: 0, field: 'format', problem: 'The replacement was not valid result JSON. Return the complete records, sources, summary and gaps object.' }];
           continue;

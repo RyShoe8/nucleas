@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseJobOutput, replyProblem, recoverJobOutput } from './output';
+import { parseJobOutput, replyProblem, recoverJobOutput, outputDiagnostics } from './output';
 
 const profile = { positioning: { primary: 'Practical game discovery' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Concrete recommendations'] };
 const record = { values: { brand_profile: profile }, sources: ['https://playbound.club/'] };
@@ -103,3 +103,18 @@ describe('job output recovery', () => {
   });
 });
 
+
+describe('cross-job structural recovery', () => {
+  it.each(['link_building', 'signature_outreach', 'brand_voice'] as const)('extracts a complete %s result amongst tool fragments', skill => {
+    const text = 'Tool {"query":"example"} Final ' + JSON.stringify({ records: [record] }) + ' Trace {"done":true}';
+    expect(parseJobOutput(text, skill)).toMatchObject({ success: true, data: { records: [record] } });
+  });
+  it('retains exact field errors even when unrelated objects follow the draft', () => {
+    const text = JSON.stringify({ records: [record], gaps: ['x'.repeat(501)] }) + ' Trace {"done":true}';
+    expect(outputDiagnostics(text, { fields: [] })).toContain('gaps.0');
+    expect(parseJobOutput(text).success).toBe(false);
+  });
+  it('does not accept tool traces or truncated records as a successful empty result', () => {
+    expect(parseJobOutput('{"tool":"search"} {"records":[').success).toBe(false);
+  });
+});
