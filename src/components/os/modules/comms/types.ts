@@ -120,7 +120,7 @@ export function newSendKey(): string {
 export type Place =
     | { kind: 'needs' }
     | { kind: 'feed' }
-    | { kind: 'email'; accountId?: string; folder?: 'spam' }
+    | { kind: 'email'; accountId?: string; folder?: 'all' | 'sent' | 'spam' }
     | { kind: 'social'; sourceId?: string }
     | { kind: 'posts' }
     | { kind: 'setup' };

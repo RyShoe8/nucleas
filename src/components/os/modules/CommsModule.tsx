@@ -170,10 +170,10 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
             case 'email': {
                 const account = place.accountId ? mail?.find((a) => a.id === place.accountId) : null;
                 return {
-                    title: (place.folder === 'spam' ? 'Spam · ' : '') + (account ? account.label || account.emailAddress : 'All email'),
+                    title: (place.folder ? `${{ all: 'All', sent: 'Sent', spam: 'Spam' }[place.folder]} · ` : '') + (account ? account.label || account.emailAddress : 'All email'),
                     subtitle: account ? account.emailAddress : 'Every mailbox together.',
                     social: null,
-                    email: base({ view: place.folder === 'spam' ? 'spam' : 'inbox', ...(place.accountId ? { accountId: place.accountId } : {}) }),
+                    email: base({ view: place.folder ?? 'inbox', ...(place.accountId ? { accountId: place.accountId } : {}) }),
                     emailKeep: keepAll,
                     empty: q ? 'No email matches that search.' : 'No email in this inbox.',
                 };
@@ -282,7 +282,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         { label: `Needs You${data.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
         { label: 'Feed', place: { kind: 'feed' } },
         ...(mail ? [{ label: 'All email', place: { kind: 'email' } as Place }, ...mail.map((a) => ({ label: `  ${a.label || a.emailAddress}`, place: { kind: 'email', accountId: a.id } as Place }))] : []),
-        ...(mail ?? []).map(a => ({label: `Spam · ${a.label || a.emailAddress}`, place: {kind: 'email', accountId: a.id, folder: 'spam'} as Place})),
+        ...(mail ?? []).flatMap(a => (['all', 'sent', 'spam'] as const).map(folder => ({label: `${{all: 'All', sent: 'Sent', spam: 'Spam'}[folder]} · ${a.label || a.emailAddress}`, place: {kind: 'email', accountId: a.id, folder} as Place}))),
         { label: 'All social', place: { kind: 'social' } },
         ...sources.map((s) => ({ label: `  ${sourceLabel(s)}`, place: { kind: 'social', sourceId: s.id } as Place })),
         { label: 'Our posts', place: { kind: 'posts' } },

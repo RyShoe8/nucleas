@@ -3,7 +3,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
 
-import { Fragment, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
 
 export const samePlace = (a: Place, b: Place) =>
@@ -59,6 +59,19 @@ export default function Sidebar({
     error: string | null;
 }) {
     const storageKey = `nucleas.comms.order:${data.me}`;
+    const folderStorageKey = `nucleas.comms.folders:${data.me}`;
+    const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+    useEffect(() => {
+        try {
+            const saved = JSON.parse(localStorage.getItem(folderStorageKey) || '{}');
+            setExpanded(Object.fromEntries(Object.entries(saved).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean>);
+        } catch { setExpanded({}); }
+    }, [folderStorageKey]);
+    const toggleFolders = (id: string, open: boolean) => {
+        const next = { ...expanded, [id]: !open };
+        setExpanded(next);
+        try { localStorage.setItem(folderStorageKey, JSON.stringify(next)); } catch { /* Still works for this session. */ }
+    };
     const [order,setOrder] = useState<Record<string,string[]>>(() => {
         try { const v=JSON.parse(localStorage.getItem(storageKey)||'{}'); return Object.fromEntries(['email','social'].map(k=>[k,Array.isArray(v?.[k])?v[k].filter((x:unknown)=>typeof x==='string'):[]])); } catch { return {}; }
     });
@@ -100,11 +113,21 @@ export default function Sidebar({
                     <>
                         <Heading>Email</Heading>
                         <Row active={at({ kind: 'email' })} onClick={go({ kind: 'email' })} icon="✉" label="All email" count={mailUnread} />
-                        {orderedMail.map((a) => (
-                            <Fragment key={a.id}><Row reorder={reorder('email',a.id,orderedMail.map(a=>a.id))} indent active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} />
-                            <Row indent active={at({kind: 'email', accountId: a.id, folder: 'spam'})} onClick={go({kind: 'email', accountId: a.id, folder: 'spam'})} label="Spam" hint={a.emailAddress} />
-                            </Fragment>
-                        ))}
+                        {orderedMail.map((a) => {
+                            const open = expanded[a.id] ?? (place.kind === 'email' && place.accountId === a.id && Boolean(place.folder));
+                            const foldersId = `comms-folders-${a.id}`;
+                            return <div key={a.id}>
+                                <div className="flex items-center min-w-0">
+                                    <button type="button" aria-expanded={open} aria-controls={foldersId} aria-label={`${open ? 'Collapse' : 'Expand'} folders for ${a.label || a.emailAddress}`} onClick={() => toggleFolders(a.id, open)} className="shrink-0 w-6 h-9 rounded text-text-secondary hover:text-text-primary hover:bg-background-card focus-visible:outline focus-visible:outline-primary">
+                                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className={`mx-auto transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                                    </button>
+                                    <div className="min-w-0 flex-1"><Row reorder={reorder('email',a.id,orderedMail.map(a=>a.id))} active={at({ kind: 'email', accountId: a.id })} onClick={go({ kind: 'email', accountId: a.id })} icon={<Dot color={a.color || 'var(--primary)'} />} label={a.label || a.emailAddress} hint={a.emailAddress} count={a.unread} /></div>
+                                </div>
+                                <div id={foldersId} hidden={!open} className="ml-5 border-l border-border pl-1">
+                                    {(['all', 'sent', 'spam'] as const).map(folder => <Row key={folder} indent active={at({ kind: 'email', accountId: a.id, folder })} onClick={go({ kind: 'email', accountId: a.id, folder })} label={{ all: 'All', sent: 'Sent', spam: 'Spam' }[folder]} hint={folder === 'all' ? `${a.emailAddress} · Includes archived mail, updates and promotions; excludes spam and trash` : a.emailAddress} />)}
+                                </div>
+                            </div>;
+                        })}
                         {!mail.length ? <button type="button" onClick={go({ kind: 'setup' })} className={styles.action}>Connect Gmail</button> : null}
                     </>
                 ) : null}
