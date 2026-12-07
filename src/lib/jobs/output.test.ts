@@ -1,8 +1,39 @@
-import { describe, expect, it } from 'vitest';
-import { parseJobOutput, replyProblem } from './output';
+import { describe, expect, it, vi } from 'vitest';
+import { parseJobOutput, replyProblem, recoverJobOutput } from './output';
 
 const profile = { positioning: { primary: 'Practical game discovery' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Concrete recommendations'] };
 const record = { values: { brand_profile: profile }, sources: ['https://playbound.club/'] };
+describe('shared format retry', () => {
+  const design = { skill: 'signature_outreach' as const, fields: [] };
+  const valid = JSON.stringify({ records: [{ values: { company: 'Example' }, sources: ['https://example.com/'] }], summary: 'Checked', gaps: [] });
+  it('uses the second formatter after invalid JSON and retains the original research', async () => {
+    const repair = vi.fn(async (_prompt: string, attempt: number) => ({ ok: true, text: attempt ? valid : '{broken' }));
+    const result = await recoverJobOutput('Evidence at https://example.com/ — team unknown', design, { repair, onInvalid: vi.fn() });
+    expect(result.success).toBe(true);
+    expect(repair).toHaveBeenCalledTimes(2);
+    expect(repair.mock.calls[1][0]).toContain('team unknown');
+    expect(repair.mock.calls[1][0]).toContain('{broken');
+  });
+  it('continues to the alternate when the first formatter cannot respond', async () => {
+    const repair = vi.fn(async (_prompt: string, attempt: number) => ({ ok: !!attempt, text: attempt ? valid : 'Provider unavailable' }));
+    expect((await recoverJobOutput('Research', design, { repair, onInvalid: vi.fn() })).success).toBe(true);
+  });
+  it('does not call a formatter for valid results', async () => {
+    const repair = vi.fn();
+    expect((await recoverJobOutput(valid, design, { repair, onInvalid: vi.fn() })).success).toBe(true);
+    expect(repair).not.toHaveBeenCalled();
+  });
+  it('stops when the caller refuses more calls and never manufactures a result', async () => {
+    const repair = vi.fn(async () => null);
+    expect((await recoverJobOutput('{broken', design, { repair, onInvalid: vi.fn() })).success).toBe(false);
+    expect(repair).toHaveBeenCalledTimes(1);
+  });
+  it('bounds repeated malformed replies to two repairs', async () => {
+    const repair = vi.fn(async () => ({ ok: true, text: 'still not JSON' }));
+    expect((await recoverJobOutput('{broken', design, { repair, onInvalid: vi.fn() })).success).toBe(false);
+    expect(repair).toHaveBeenCalledTimes(2);
+  });
+});
 describe('job output recovery', () => {
   it('recovers the Spotlight flat record and named citations without a model rewriting the evidence', () => {
     const values = { name: 'Plausible Analytics', website: 'https://plausible.io/', team_size: 11,

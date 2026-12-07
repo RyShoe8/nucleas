@@ -31,7 +31,7 @@ import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_RE
 import { voiceInstructions } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
-import { manualArtifact, replyProblem, parseJobOutput } from './output';
+import { manualArtifact, replyProblem, parseJobOutput, recoverJobOutput } from './output';
 import { preserveCandidateEvidence } from './researchRecovery';
 import { BRAND_VOICE_GUARD, MISSING_BRAND_VOICE } from '@/lib/brandVoice/guard';
 import { brandVoiceContext, generatedVoice } from '@/lib/brandVoice/service';
@@ -932,39 +932,37 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     // A free worker that fails may retry on the level's paid model, as elsewhere in the engine.
     if (!freeResearch && turn.role !== 'assistant' && !admissionBlocked && work.fallback && !exhaustedProfiles.has(work.fallback.profileId) && work.fallback.profileId !== activeWorker.profileId) { activeWorker = work.fallback; turn = await doWork(activeWorker); }
     if (turn.role !== 'assistant') return void (await fail([turn.text, ...modelPath.filter((step) => step.error && step.error !== turn.text).slice(-1).map((step) => `${step.model}: ${step.error}`)].join(' '), { costMicros: cost, models: usedModels }));
-    let parsed = parseJobOutput(turn.text, activeDesign.skill, activeDesign.fields);
-    if (!parsed.success) {
-      const errors = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'response'}: ${issue.message}`).join('; ');
-      const firstProblem = replyProblem(turn.text);
-      const firstStep = modelPath.at(-1);
-      if (firstStep) firstStep.error = firstProblem;
-      const repairPrompt = `Format the previous research as the required JSON envelope. Do not add research or invent evidence. Return JSON only, using short concrete entries for each field. Validation: ${errors}\nUse {"records":[{"values":{${activeDesign.fields.map((field) => `"${field.key}": ${field.key === 'brand_profile' ? '{"positioning":{"primary":"..."},"audienceRelationship":{"style":"..."},"rhetoricalPatterns":["..."]}' : field.type === 'list' ? '["..."]' : field.type === 'number' ? '0' : '"..."'}`).join(',')}},"sources":[]}],"summary":"...","gaps":[]}. Fill values and sources from the research below; placeholders are not answers.\nPrevious reply:\n${turn.text.length > 12000 ? turn.text.slice(0, 6000) + '\n…\n' + turn.text.slice(-6000) : turn.text}`;
-      const again = await doWork(activeWorker, repairPrompt);
-      if (again.role !== 'assistant') return void (await fail(again.text, { costMicros: cost, models: usedModels }));
-      parsed = parseJobOutput(again.text, activeDesign.skill, activeDesign.fields);
-      if (!parsed.success) {
+    const formatResearch = async (text: string) => recoverJobOutput(text, activeDesign, {
+      onInvalid: reply => {
         const step = modelPath.at(-1);
-        if (step) step.error = replyProblem(again.text);
-        const fallback = work.fallback;
-        if (activeDesign.skill === 'marketing_plan' && fallback && workCalls < maxWorkCalls &&
-            !exhaustedProfiles.has(fallback.profileId) && (fallback.model !== activeWorker.model || fallback.profileId !== activeWorker.profileId)) {
-          const recovery = await doWork(fallback, repairPrompt);
-          if (recovery.role !== 'assistant') return void (await fail(recovery.text, { costMicros: cost, models: usedModels }));
-          parsed = parseJobOutput(recovery.text, activeDesign.skill, activeDesign.fields);
-          const last = modelPath.at(-1);
-          if (!parsed.success && last) last.error = replyProblem(recovery.text);
+        if (step && !step.error) step.error = replyProblem(reply);
+      },
+      repair: async (prompt, attempt) => {
+        if (workCalls >= maxWorkCalls) return null;
+        let choice = activeWorker;
+        if (attempt > 0) {
+          const different = (candidate: typeof worker) => candidate.profileId !== activeWorker.profileId || candidate.model !== activeWorker.model;
+          const freeOnly = freeResearch || level === 'free';
+          const fallback = work.fallback;
+          if (fallback && different(fallback) && !exhaustedProfiles.has(fallback.profileId) && (!freeOnly || fallback.free)) choice = fallback;
+          else {
+            const candidates = models.filter(model => different(model) && !exhaustedProfiles.has(model.profileId) && (!freeOnly || model.free));
+            const alternate = (await selectModel(org, workNeed, freeOnly ? 'free' : level, { models: candidates, settings })).primary;
+            if (!alternate || !different(alternate) || exhaustedProfiles.has(alternate.profileId) || (freeOnly && !alternate.free)) return null;
+            choice = alternate;
+          }
         }
-      }
-    }
+        const reply = await doWork(choice, prompt);
+        // Do not burn another call when admission itself is blocked.
+        if (reply.role !== 'assistant' && /AI budget cannot reserve|AI admission failed|AI budget scope is unavailable/.test(reply.text)) return null;
+        return { ok: reply.role === 'assistant', text: reply.text };
+      },
+    });
+    const parsed = await formatResearch(turn.text);
     if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} No result was saved; retry the run.`, { costMicros: cost, models: usedModels }));
     async function readResearchRetry(retry: Awaited<ReturnType<typeof doWork>>) {
       if (retry.role !== 'assistant') throw new Error(retry.text);
-      let result = parseJobOutput(retry.text, activeDesign.skill, activeDesign.fields);
-      if (!result.success && workCalls < maxWorkCalls) {
-        const repair = await doWork(activeWorker, 'Format the previous reply as the required JSON envelope. Preserve evidence and unknowns. Previous reply: ' + retry.text.slice(0, 8000));
-        if (repair.role !== 'assistant') throw new Error(repair.text);
-        result = parseJobOutput(repair.text, activeDesign.skill, activeDesign.fields);
-      }
+      const result = await formatResearch(retry.text);
       if (!result.success) throw new Error('Research reply failed output validation. ' + result.error.issues.map(issue => issue.path.join('.') + ': ' + issue.message).join('; ').slice(0, 500));
       return result.data;
     }
