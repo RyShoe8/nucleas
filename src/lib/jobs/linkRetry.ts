@@ -8,6 +8,12 @@ const NO_PLACEMENT_PATH = /(?:shows?|offers?|provides?|has) no (?:free |public |
 const RULED_OUT = /Independent page check failed|allows free listings only|is excluded for this company|repeats an? \w+ placement|does not exist|permanently excluded/i;
 const UNVERIFIED = /eligibility is unverified/i;
 
+/** Confirmed exclusions are useful research, not failed execution or successful placements. */
+export function isLinkResearchProgress(input: { excluded: number; unresolvedCandidates: number; executionBlock: string | null; issues: { field?: string; problem: string }[] }) {
+  return input.excluded > 0 && input.unresolvedCandidates === 0 && !input.executionBlock
+    && !input.issues.some(issue => ['execution', 'format'].includes(issue.field ?? '') || /Eligibility review did not complete/i.test(issue.problem));
+}
+
 /**
  * Why a candidate is ruled out for the rest of the run, or null while it can still be repaired.
  * A reviewer that finds no placement path, or still cannot confirm one after a repair, has answered;

@@ -1,5 +1,19 @@
 import { expect, it } from 'vitest';
-import { evidenceOnlyLinkFailure, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+
+it('treats a paid-only directory exclusion as completed research, not a failed job', () => {
+  expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field: 'opportunity_url', problem: 'Independent page check failed: free listings are suspended.' }] })).toBe(true);
+});
+it.each(['format', 'execution'])('does not hide a %s failure behind an earlier exclusion', field => {
+  expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field, problem: 'Could not finish' }] })).toBe(false);
+});
+it('preserves real provider failures, unresolved candidates and incomplete reviews', () => {
+  const base = { excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [] };
+  expect(isLinkResearchProgress({ ...base, executionBlock: 'Provider unavailable' })).toBe(false);
+  expect(isLinkResearchProgress({ ...base, unresolvedCandidates: 1 })).toBe(false);
+  expect(isLinkResearchProgress({ ...base, issues: [{ problem: 'Eligibility review did not complete' }] })).toBe(false);
+  expect(isLinkResearchProgress({ ...base, excluded: 0 })).toBe(false);
+});
 
 it.each([
   'The curated portal shows no free submission path for external listings.',

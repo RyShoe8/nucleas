@@ -26,7 +26,7 @@ import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { discoveryMemory, saveCandidates } from '@/lib/casinoDiscovery/service';
 import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
-import { evidenceOnlyLinkFailure, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { voiceInstructions } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
@@ -62,7 +62,7 @@ import Project from '@/lib/models/Project';
 import { getRepoSnapshot } from '@/lib/ai/repo/snapshot';
 import { projectGuide } from '@/lib/ai/repo/projectGuide';
 import { webFetch } from '@/lib/ai/tools/webFetch';
-import { nextScheduledAt } from './schedule';
+import { insideWorkWindow, nextScheduledAt } from './schedule';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { listCompanyConnections } from '@/lib/integrations/connections';
 import type { TeamChatTurn } from '@/lib/ai/teamChat';
@@ -1118,8 +1118,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let executionBlock: string | null = null;
       // A ruled-out candidate earns a bounded fresh search on the free worker, so one bad lead does not end the run.
       const freshSearchReady = () => newlyRuledOut > 0 && freshSearches < LINK_FRESH_SEARCHES && ruledOut.size < LINK_MAX_CANDIDATES
-        && worker.free && !exhaustedProfiles.has(worker.profileId) && Date.now() < runStarted + RESEARCH_METHOD.researchWindowMs;
+        && worker.free && !exhaustedProfiles.has(worker.profileId);
       while (failedCheck && (workCalls < maxWorkCalls || freshSearchReady() || (rescuer && !rescued))) {
+        if (run.trigger === 'scheduled' && !insideWorkWindow(activeDesign.schedule, new Date())) break;
         // A model outage alone is not a reason to rerun research or discard the candidate.
         if (issues.length && issues.every(issue => /Eligibility review did not complete/.test(issue.problem))) break;
         if (ruledOut.size >= LINK_MAX_CANDIDATES) break;
@@ -1136,7 +1137,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         const settled = output.records.some(record => ruledOut.has(linkDomain(record.values.opportunity_url)));
         const evidenceOnly = !settled && evidenceOnlyLinkFailure(issues);
         if (!evidenceOnly) prospectContext = await linkProspectContext(job).catch(() => prospectContext);
-        await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : `A recommendation failed validation; researching a verified replacement (attempt ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
+        await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : settled ? `Candidate ruled out and saved; finding the next opportunity (search ${rounds})` : `Researching another opportunity (search ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
         const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${ruledOutBrief([...ruledOut.values()])}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
         if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
@@ -1147,6 +1148,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           break;
         }
         if (retryableProviderFailure(retry)) {
+          executionBlock = retry.text;
           exhaustedProfiles.add(activeWorker.profileId);
           const candidates = models.filter((model) => !exhaustedProfiles.has(model.profileId));
           const direct = freeResearch ? [] : candidates.filter((model) => model.provider === 'openai');
@@ -1156,6 +1158,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           continue;
         }
         if (retry.role !== 'assistant') {
+          executionBlock = retry.text;
           // The chat layer promises a bigger-budget retry, but this run may have no calls left to make one.
           const outOfSpace = /output token limit/i.test(retry.text) && workCalls >= maxWorkCalls;
           issues = [...wrong, { record: -1, field: 'execution', problem: outOfSpace ? `${shortModel(activeWorker.model)} ran out of answer space before replying, and this run had no calls left to retry with more.` : retry.text }];
@@ -1177,12 +1180,28 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           continue;
         }
         output = corrected.data;
+        executionBlock = null;
         issues = checkRecords(activeDesign.fields, output);
         failedCheck = await runLinkChecks();
       }
       if (failedCheck) {
+        if (isLinkResearchProgress({ excluded: ruledOut.size, unresolvedCandidates: output.records.filter(record => !ruledOut.has(linkDomain(record.values.opportunity_url))).length, executionBlock, issues })) {
+          const now = new Date();
+          const nextRunAt = !run.dryRun ? nextScheduledAt(activeDesign.schedule, now) : null;
+          const summary = `Checked and ruled out ${ruledOut.size} unsuitable site${ruledOut.size === 1 ? '' : 's'}; saved to the do-not-use list. No link was submitted or counted toward the goal.${nextRunAt ? ' Research continues at the next scheduled check.' : run.dryRun ? 'Sample research is ready to review.' : 'Research pass complete.'}`;
+          const saved = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
+            $set: { status: run.dryRun ? 'needs_review' : 'completed', output: { records: [], summary, gaps: [...ruledOut.values()].map(({ url, reason }) => `${url}: ${reason}`) }, issues: [], finishedAt: now, costMicros: cost, models: usedModels, modelPath, costUnknown,
+              progressState: { stage: 'complete', label: nextRunAt ? 'Research continues' : 'Research pass complete', percent: 100, updatedAt: now } },
+            $unset: { error: '', review: '', leaseExpiresAt: '' },
+          });
+          if (saved.modifiedCount) await Job.updateOne({ _id: job._id, status: { $in: ['active', 'ready', ...(run.dryRun ? ['testing'] : [])] } }, {
+            ...(nextRunAt ? { $set: { nextRunAt } } : {}),
+            $push: { events: { at: now, action: 'link_research_progress', note: summary } },
+          });
+          return;
+        }
         const error = executionBlock
-          ? `Link-building research stopped at the budget check. ${executionBlock} The candidate still needs verification; nothing was recommended.`
+          ? `Link-building research could not continue. ${executionBlock} Nothing was recommended.`
           : issues.some(issue => /Eligibility review did not complete/.test(issue.problem))
           ? 'The candidate was retained, but its eligibility review could not complete. Nothing was recommended or submitted. See Models used for the reviewer failure; retry verification when a model is available.'
           : `No verified link-building opportunity found${ruledOut.size ? ` after ${ruledOut.size} candidate${ruledOut.size === 1 ? '' : 's'}` : ''}. Invalid candidates were excluded; no recommendation was delivered.${ruledOut.size ? ` Ruled out and added to the do-not-use list: ${[...ruledOut.values()].map(({ url, reason }) => `${url} (${reason.replace(/^.*?: /, '').slice(0, 160)})`).join('; ')}.` : ''}${paidRescueWithheld ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
