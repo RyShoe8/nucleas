@@ -1,5 +1,23 @@
 /** Framework flash banners frequently live outside <main> and the form. */
 const NOTICE_SELECTOR = '[role="alert"],.alert-danger,.alert-error,.alert-warning,.flash-alert,.flash-error,.flash-warning,.error-message,.invalid-feedback,.field-error,#error_explanation,.notice,.flash,.flash-message';
+/** Inspect human-completed challenge state only; never read or return response tokens. */
+const CHALLENGE_PENDING = String.raw`(() => {
+  const visible = el => [...el.getClientRects()].some(r=>r.width>1&&r.height>1) && getComputedStyle(el).visibility!=='hidden';
+  const widgets=[...document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile')].filter(visible);
+  const completed = el => {
+    const form=el.closest('form');
+    const scope=form || (widgets.length===1?document:el);
+    if(form && widgets.filter(w=>w.closest('form')===form).length>1)return false;
+    return [...scope.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')].some(field=>!!field.value?.trim());
+  };
+  if(widgets.some(widget=>!completed(widget)))return true;
+  return [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"]')].some(frame=>{
+    if(!visible(frame)||frame.closest('.grecaptcha-badge'))return false;
+    // An open challenge remains a blocker even if an earlier response exists.
+    if(/bframe|challenge/i.test(frame.getAttribute('src')||''))return true;
+    return !completed(frame);
+  });
+})()`;
 /** Bounded public DOM evidence. Never returns cookies, hidden values or typed passwords. */
 export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
   const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
@@ -8,7 +26,7 @@ export const PAGE_EVIDENCE_SCRIPT = String.raw`(() => {
   const alerts = [...new Set([...document.querySelectorAll(${JSON.stringify(NOTICE_SELECTOR)})].filter(visible).map(el => clean(el.innerText).slice(0,300)).filter(Boolean))].slice(0,6);
   const blockers = [];
   if ([...document.querySelectorAll('input[type="password"]')].some(visible) || headings.some(t => /^(?:sign in|log in|create (?:an? )?account)/i.test(t))) blockers.push('The page requires sign-in or account creation.');
-  if ([...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha,.cf-turnstile')].some(visible) || /just a moment|security verification|verify you are human/i.test([document.title,...headings].join(' '))) blockers.push('The page is showing a CAPTCHA or security challenge.');
+  if (${CHALLENGE_PENDING} || /just a moment|security verification|verify you are human/i.test([document.title,...headings].join(' '))) blockers.push('The page is showing a CAPTCHA or security challenge.');
   return {title:clean(document.title).slice(0,200),headings,alerts,blockers};
 })()`;
 
@@ -31,7 +49,7 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
  document.querySelectorAll('[data-nucleas-public-option]').forEach(el=>el.removeAttribute('data-nucleas-public-option'));
  const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' '));
- const captcha = !!document.querySelector('[name*="captcha"],[class*="captcha"],iframe[src*="captcha"],[class*="turnstile"],[name="cf-turnstile-response"]');
+ const captcha = ${CHALLENGE_PENDING};
  const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
  const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
  // Picker accessibility logs announce focus/selection. Preserve raw text for policy checks,

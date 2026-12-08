@@ -7,7 +7,6 @@ import type { LinkSubmissionSupport } from '@/lib/jobs/linkSubmissionSupport';
 import { linkSubmissionPacket } from '@/lib/jobs/linkSubmission';
 import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
-import SubmissionContactEditor from './SubmissionContactEditor';
 import RemoveWorkResult from './RemoveWorkResult';
 import SubmissionBrowser from './SubmissionBrowser';
 
@@ -22,7 +21,6 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     useEffect(() => { if (o.submission?.state === 'manual') setPrepared(true); }, [o.submission?.state]);
     const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
     const [pageUrl, setPageUrl] = useState(o.liveLinkUrl ?? '');
-    const [editingContact, setEditingContact] = useState(false);
     const inflight = ['queued', 'submitting'].includes(o.submission?.state ?? '');
     const uncertain = o.submission?.state === 'uncertain';
     const retained = !!o.submission?.receipt?.handoff && new Date(o.submission.receipt.handoff.expiresAt).getTime() > Date.now();
@@ -63,13 +61,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {canAct && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>}
             {job.canManage && !inflight && ['saved', 'rejected'].includes(o.status) && <RemoveWorkResult jobId={job.id} id={o.id} kind="opportunity" label={host} onChange={onChange} />}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-            <span className="break-all">{historical ? 'Submission email' : 'Submit using'}: {submissionEmail ?? (historical ? 'Not recorded for this attempt' : 'Not configured')}</span>
-            {job.canManage && <button type="button" className="ui-button" aria-expanded={editingContact} onClick={() => setEditingContact(value => !value)}>{editingContact ? 'Close email settings' : job.submissionContact ? 'Change email' : 'Set submission email'}</button>}
-        </div>
-        {editingContact && <SubmissionContactEditor job={job} onChange={onChange} onSaved={() => setEditingContact(false)} />}
-        {(error || (o.submission?.receipt?.stop && ['manual','uncertain'].includes(o.submission.state))) && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error || undefined} />}
-        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} /></div>}
         {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
         {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
         {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
@@ -81,6 +73,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         {o.submission?.receipt?.stop && ['manual','uncertain'].includes(o.submission.state) && <section className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm" aria-label="Why submission stopped">
             <h4 className="font-semibold">Stopped at step {o.submission.receipt.stop.step}{o.submission.receipt.stop.title ? ` · ${o.submission.receipt.stop.title}` : ''}</h4>
             <ul className="list-disc space-y-1 pl-5">{o.submission.receipt.stop.reasons.map((reason,i)=><li key={i}>{reason}</li>)}</ul>
+            {!error && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} />}
             {o.submission.receipt.stop.alerts.length > 0 && <p><strong>The site says:</strong> {o.submission.receipt.stop.alerts.join(' ')}</p>}
             <p className="text-text-secondary">{o.submission.state === 'uncertain' ? 'The site may have received data. Check it before resubmitting.' : 'Continue manually with the prepared entry below, then mark it submitted after the site confirms receipt.'}</p>
             {!prepared && <button type="button" className="ui-button" onClick={() => setPrepared(true)}>Show prepared entry</button>}

@@ -1,10 +1,11 @@
 // Isolated React/retained-page regression. No accounts or external websites are used.
 const {app,BrowserWindow}=require('electron');
-const {build}=require('esbuild');
+const {build,transformSync}=require('esbuild');
+const fs=require('node:fs');
 const http=require('node:http'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');
 app.setPath('userData',path.join(root,'tmp/submission-browser-smoke-profile'));
-let server,ui,remote;
+let server,ui,remote,holdFrame=false,releaseFrame;let terminalRequests=0;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn){for(let n=0;n<100;n++){if(await fn())return;await delay(50);}throw Error('Fixture timed out');}
 async function main(){
@@ -18,6 +19,8 @@ async function main(){
     if(req.url==='/api/os/link-submission/handoff'){
       try{
         const parts=[];for await(const chunk of req)parts.push(chunk);const body=JSON.parse(Buffer.concat(parts));
+        if(body.action==='frame'&&holdFrame)await new Promise(resolve=>{releaseFrame=resolve;});
+        if(body.action==='resume')terminalRequests++;
         const input=body.input;
         if(input?.type==='click'){for(const type of ['mouseDown','mouseUp'])remote.webContents.sendInputEvent({type,x:Math.round(input.x),y:Math.round(input.y),button:'left',clickCount:1});}
         if(input?.type==='text')await remote.webContents.insertText(input.text);
@@ -48,7 +51,31 @@ async function main(){
   await until(()=>remote.webContents.executeJavaScript("document.getElementById('field').value==='Hello'"));
   await evalUI("(()=>{const data=new DataTransfer();data.setData('text/plain',' world 😀');document.querySelector('img').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()");
   await until(()=>remote.webContents.executeJavaScript("document.getElementById('field').value==='Hello world 😀'"));
+  const inspectionModule={exports:{}};
+  new Function('module',transformSync(fs.readFileSync(path.join(root,'services/ai-runtime/publicFormInspection.ts'),'utf8'),{loader:'ts',format:'cjs'}).code)(inspectionModule);
+  const inspection=inspectionModule.exports;
+  async function checkChallenge(html,blocked){
+    await remote.webContents.executeJavaScript(`document.body.innerHTML=${JSON.stringify(html)}`);
+    const evidence=await remote.webContents.executeJavaScript(inspection.PAGE_EVIDENCE_SCRIPT);
+    const forms=await remote.webContents.executeJavaScript(inspection.PUBLIC_FORMS_SCRIPT);
+    assert.equal(evidence.blockers.some(b=>b.includes('CAPTCHA')),blocked);
+    for(const form of forms)assert.equal(form.blocked.some(b=>b.includes('CAPTCHA')),blocked);
+    assert.ok(!JSON.stringify({evidence,forms}).includes('synthetic-response-token'));
+  }
+  const formStart='<h1>Submit listing</h1><form method="post"><label>Website<input type="url" name="website"></label><button>Submit listing</button>';
+  await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div></form>',true);
+  await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form>',false);
+  await checkChallenge(formStart+'<input type="hidden" name="g-recaptcha-response"></form><div class="grecaptcha-badge"><iframe src="about:blank#captcha"></iframe></div>',false);
+  await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form><iframe src="about:blank#captcha-bframe"></iframe>',true);
+  holdFrame=true;
+  await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Refresh browser').click()");
+  await until(()=>!!releaseFrame);
+  assert.equal(await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Continue automation').disabled"),false);
+  await evalUI("(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='Continue automation');b.click();b.click();})()");
+  holdFrame=false;releaseFrame();
+  await until(()=>terminalRequests===1);
+  await delay(400);assert.equal(terminalRequests,1);
   assert.deepEqual(errors,[]);
-  console.log('PASS: StrictMode mount, retained second page, field click, typing during screenshot, Unicode paste');
+  console.log('PASS: StrictMode mount, retained second page, field click, typing during screenshot, Unicode paste, challenge-state inspection, stable controls during refresh, single resume');
 }
 main().then(()=>app.exit(0)).catch(e=>{console.error(e);app.exit(1);}).finally(()=>server?.close());

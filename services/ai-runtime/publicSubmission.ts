@@ -520,6 +520,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
                 deadline = Date.now() + FORM_TIMING.sessionMs;
                 const fresh = await stepSnapshot(page, 'button'); currentUrl = page.url();
+                // Never reuse the stop reason from before the person took control.
+                observation = { step: steps.length + 1, url: currentUrl, title: fresh.title, forms: fresh.forms, headings: fresh.headings, alerts: fresh.alerts, blockers: fresh.blockers };
+                stop = undefined;
                 const authentication = humanAccountWrote ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
                 if (authentication && input.contactEmail) {
                     account = { email: input.contactEmail, origin: new URL(input.url).origin, passwordManaged: false,
@@ -530,7 +533,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
-                    if (!candidates.length) return { ...error.receipt, status: 'uncertain', handoff: undefined, message: 'Your interaction may have sent data. No new continuation form or receipt was confirmed; no automatic repeat was attempted.' };
+                    if (!candidates.length) return handoff('Your interaction sent data, but the current page does not confirm a listing receipt or show a new continuation form. No submission was repeated.', fresh.blockers.length ? fresh.blockers : ['The current page does not confirm whether the listing was received. Check your account for an existing or pending listing before retrying.']);
                 }
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
