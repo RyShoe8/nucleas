@@ -6,7 +6,7 @@ import { submitPublicListing, type FormPage } from './publicSubmission';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { accountSecretSchema, type AccountSecret } from '../../src/lib/submissions/accountFlow';
 
-type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout>; human?: { page: FormPage; finish: (resume: boolean) => void }; handoffs?: number; inputBusy?: boolean };
+type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout>; human?: { page: FormPage; finish: (resume: boolean) => void; since: number }; handoffs?: number; inputBusy?: boolean };
 const sessions = new Map<string, Session>();
 function notify(session: Session) { for (const wake of session.wake) wake(); session.wake.clear(); }
 function pause(session: Session, observation: FormObservation): Promise<FormDecision> {
@@ -41,9 +41,10 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
         session.expiresAt = Date.now() + 15 * 60_000;
         session.reply = { state: 'finished', result: { ...receipt, handoff: { sessionId: id, revision: ++session.revision, expiresAt: new Date(session.expiresAt).toISOString() }, ...(receipt.stop ? { stop: { ...receipt.stop, browserSession: 'paused', nextAction: 'Open the retained browser, complete the required step, then Continue automation.' } } : {}) } };
         return new Promise<boolean>(resolve => {
-            const timer = setTimeout(() => finish(false), 15 * 60_000); timer.unref();
-            const finish = (resume: boolean) => { clearTimeout(timer); session.human = undefined; resolve(resume); };
-            session.human = { page, finish }; notify(session);
+            // Expiry moves forward while a person is actively driving the live view (see touchHumanSession).
+            const timer = setInterval(() => { if (session.expiresAt <= Date.now()) finish(false); }, 5_000); timer.unref();
+            const finish = (resume: boolean) => { clearInterval(timer); session.human = undefined; resolve(resume); };
+            session.human = { page, finish, since: Date.now() }; notify(session);
         });
     } })
         .catch(() => ({ status: 'uncertain' as const, url: input.url, message: 'The browser session ended unexpectedly. Check the destination before retrying.' }))
@@ -117,4 +118,20 @@ export async function interactFormSession(id: string, revision: number, input?: 
         }
         return { image: image.toString('base64'), mimeType, ...viewport, title: (await page.title()).slice(0,200), expiresAt: new Date(session.expiresAt).toISOString() };
     } finally { session.inputBusy = false; }
+}
+
+/** A person may keep a retained browser alive while using it, up to this long in total. */
+export const HUMAN_SESSION_MAX_MS = 60 * 60_000;
+const IDLE_MS = 15 * 60_000;
+/** Push expiry to 15 minutes from now (capped at an hour since the handoff). Returns the new expiry, or null if the session is gone. */
+export function touchHumanSession(id: string, revision: number): number | null {
+    const session = sessions.get(id);
+    if (!session?.human || revision !== session.revision || session.expiresAt <= Date.now()) return null;
+    session.expiresAt = Math.max(session.expiresAt, Math.min(Date.now() + IDLE_MS, session.human.since + HUMAN_SESSION_MAX_MS));
+    return session.expiresAt;
+}
+/** The retained page for the live view, while that exact handoff is still waiting for a person. */
+export function humanSessionPage(id: string, revision: number): FormPage | null {
+    const session = sessions.get(id);
+    return session?.human && revision === session.revision && session.expiresAt > Date.now() ? session.human.page : null;
 }

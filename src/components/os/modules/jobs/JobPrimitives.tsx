@@ -70,6 +70,7 @@ export interface LinkOpportunityView {
     lastVerifiedAt: string | null;
     nextVerificationAt: string | null;
     verificationMessage: string | null;
+    indexedAt?: string | null;
     updatedAt: string;
 }
 

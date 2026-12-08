@@ -18,6 +18,8 @@ import { FORM_TIMING } from '@/lib/submissions/timing';
 import { withWorkBudget } from '@/lib/work/budgets';
 import { validateSubmissionContact } from '@/lib/submissions/inboxes';
 import { submissionContactSchema } from '@/lib/submissions/contact';
+import { directoryHold, recordDirectoryOutcome } from './directoryTracking';
+import { isChallengeStop } from './directoryScore';
 
 type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
@@ -56,7 +58,13 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };
     if (row.submission?.receipt?.handoff && new Date(row.submission.receipt.handoff.expiresAt).getTime() > Date.now()) return { ok: false, status: 409, error: 'Continue the retained browser instead of starting another submission.' };
-    if (row.submission && (automatic || row.submission.state !== 'manual')) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
+    if (row.submission && (automatic || !['manual', 'needs_human'].includes(row.submission.state))) return { ok: false, status: 409, error: 'A submission is already queued, sent, or awaiting confirmation. Check its receipt before taking another action.' };
+    const hold = automatic ? await directoryHold({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl) : null;
+    if (hold && !hold.until) {
+        // Retired: leave the automatic pool so it does not take a queue slot every pass.
+        await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: { submission: { state: 'manual', message: hold.reason, requestedAt: new Date(), finishedAt: new Date() } } });
+        return { ok: false, status: 409, error: hold.reason };
+    }
     const job = await Job.findOne({_id:jobId,organizationId:row.organizationId,companyId:row.companyId}).select('submissionContact').lean();
     const identity=await validateSubmissionContact(row.organizationId,row.companyId,job?.submissionContact);
     if(!identity.ok) {
@@ -68,8 +76,8 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const destination = new URL(page);
     const key = createHash('sha256').update(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`).digest('hex');
     try {
-        const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual'] } }, {
-            $set: { status: 'approved', submission: { state: 'queued', attemptId: randomUUID(), key, automatic, contact:identity.contact, requestedAt: new Date(), message: 'Waiting to inspect the destination form.', ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
+        const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual', 'needs_human'] } }, {
+            $set: { status: 'approved', submission: { state: 'queued', attemptId: randomUUID(), key, automatic, contact:identity.contact, requestedAt: new Date(), message: hold?.reason ?? 'Waiting to inspect the destination form.', ...(hold?.until ? { notBefore: hold.until } : {}), ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },
             $push: { history: { at: new Date(), status: 'approved', note: automatic ? 'Queued under automatic submission policy.' : 'Submission authorized and requested by a manager.', ...(userId ? { userId: new Types.ObjectId(userId) } : {}) } },
         });
         if (changed.modifiedCount && userId) await settleLinkRunReview(row.organizationId, row.jobId, row.runId, userId);
@@ -100,6 +108,15 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
             await LinkOpportunity.updateOne({_id:row._id,'submission.state':'submitting','submission.attemptId':row.submission.attemptId},{$set:{'submission.state':'queued','submission.message':'Waiting for the allowed working hours.'},$unset:{'submission.startedAt':''}});
             return;
         }
+        const scope = { organizationId: row.organizationId, companyId: row.companyId };
+        // A person's Continue on a retained browser is never held back; the bot's own attempts are paced per directory.
+        const hold = row.submission?.automatic && !row.submission?.receipt?.handoff ? await directoryHold(scope, row.opportunityUrl) : null;
+        if (hold) {
+            await LinkOpportunity.updateOne({_id:row._id,'submission.state':'submitting','submission.attemptId':row.submission?.attemptId},hold.until
+                ? {$set:{'submission.state':'queued','submission.message':hold.reason,'submission.notBefore':hold.until},$unset:{'submission.startedAt':''}}
+                : {$set:{'submission.state':'manual','submission.message':hold.reason,'submission.finishedAt':new Date()},$unset:{'submission.startedAt':'','submission.key':''}});
+            return;
+        }
         if (!job || !run || !['approved', 'submission_rejected'].includes(row.status) || ['archived', 'rejected'].includes(job.status)) throw Error('The responsibility or opportunity is no longer eligible to submit.');
         if (row.submission?.automatic && (job.linkBuilding?.submission !== 'automatic' || !job.linkBuilding.enabledAt || run.startedAt < job.linkBuilding.enabledAt || !['active', 'ready'].includes(job.status) || run.dryRun || run.status !== 'completed' || run.review?.verdict !== 'pass' || (Array.isArray(run.issues) && run.issues.length > 0))) throw Error('Automatic submission is no longer enabled or this run still needs review.');
         const values = row.values as Record<string, unknown>;
@@ -118,6 +135,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description, fields: packet.fields.filter(field => field.value) });
+        if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
             companyId: String(row.companyId), submissionContact: identity.contact,
@@ -137,12 +155,19 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
     const savedContact = submissionContactSchema.safeParse(row.submission?.contact);
     if (savedContact.success) receipt.submissionContact = savedContact.data;
     const submitted = receipt.status === 'submitted';
+    // A CAPTCHA or bot wall parks this directory for a person; the queue moves on to the others.
+    const needsHuman = receipt.status === 'manual' && isChallengeStop(receipt);
+    const state = needsHuman ? 'needs_human' : receipt.status;
+    if (needsHuman) receipt.message = `Needs you: the directory showed a CAPTCHA or bot check. Finish it in your own browser with the prepared details${receipt.handoff ? ', or take over the retained browser' : ''}. The bot will skip this directory for 30 days. ${receipt.message}`.slice(0, 1000);
     const now = new Date();
     await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.attemptId': row.submission?.attemptId ?? { $exists: false }, 'submission.startedAt': row.submission?.startedAt }, {
-        $set: { 'submission.state': receipt.status, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
+        $set: { 'submission.state': state, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
         ...(receipt.status === 'manual' && !receipt.handoff ? { $unset: { 'submission.key': '' } } : {}),
         $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },
     });
+    const scope = { organizationId: row.organizationId, companyId: row.companyId };
+    if (needsHuman) await recordDirectoryOutcome(scope, row.opportunityUrl, 'human');
+    if (submitted) await recordDirectoryOutcome(scope, row.opportunityUrl, 'submitted');
 }
 
 /** Cron safety net: future clean runs only. Turning auto on never publishes an old backlog. */
@@ -161,7 +186,8 @@ export async function processLinkSubmissions(limit = 2): Promise<number> {
         const rows = await LinkOpportunity.find({ jobId: job._id, organizationId: job.organizationId, companyId: job.companyId, runId: { $in: runs.map(run => run._id) }, status: 'approved', 'submission.state': { $exists: false } }).select('_id').limit(limit - queued).lean();
         for (const row of rows) { if ((await queueSubmission(String(job._id), String(row._id), true)).ok) queued++; }
     }
-    const pending = await LinkOpportunity.find({ 'submission.state': 'queued' }).sort({ 'submission.requestedAt': 1 }).select('_id').limit(limit).lean();
+    // Paced rows wait their turn without blocking the rest of the queue.
+    const pending = await LinkOpportunity.find({ 'submission.state': 'queued', $or: [{ 'submission.notBefore': { $exists: false } }, { 'submission.notBefore': { $lte: new Date() } }] }).sort({ 'submission.requestedAt': 1 }).select('_id').limit(limit).lean();
     // Keep time for the cron's other work, and await both sessions even if one encounters a DB error.
     const outcomes = await Promise.allSettled(pending.map(row => executeLinkSubmission(String(row._id))));
     const failed = outcomes.find(outcome => outcome.status === 'rejected');

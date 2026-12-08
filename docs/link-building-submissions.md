@@ -84,3 +84,21 @@ Work settings → Timing & outcome goal supports a calendar-week or calendar-mon
 Link goals credit confirmed directory submissions, including human-marked submissions, and verified live links from other sources. Rechecking a link does not count it again. Duplicate directory URLs on the same hostname share a credit; non-directory URLs use their normalized page path. Pending candidates and reviews reserve capacity without being counted as successes. Unsuitable or failed research never counts toward a goal.
 
 Deploy the browser worker together with the web changes to enable retained handoff controls. The worker advertises retained_submission_handoff in its health response.
+
+## Directory scoring, the "Needs you" queue and live takeover (2026-12-08)
+
+**Scoring and retiring.** Each company's `LinkProspect` (one per directory domain) now counts submission outcomes in `stats` (attempts, humanNeeded, submitted, approved, declined), keeps the research `relevance` (0–100) and a `score` (`src/lib/jobs/directoryScore.ts`). A directory is retired (status `retired`, removed from research leads and the bot's queue) when its relevance is under 60, when it needed a person on 3+ attempts (two thirds or more) without ever approving a listing, or after 2 declines with no approval. A directory that approved a listing is never retired by these rules.
+
+**Statuses.** A CAPTCHA or bot wall now ends an attempt with submission state `needs_human` instead of a generic manual stop. Directory approval shows as **Approved · live** (the existing `live` status, set by link verification) and **Approved · indexed** once a search engine returns the listing page (`indexedAt`). Retired is a directory status.
+
+**Queue instead of blocking.** The bot parks a challenged directory as `needs_human` and moves on. The work view gets a **Needs you** tab with a data card (name, URL, description, category, email, each with Copy) and **Open directory** to finish in your own browser; then Mark as submitted. After a challenge the bot skips that domain for 30 days across the organization, and paces itself to one automated attempt per domain every 15 minutes (`submission.notBefore`, `directoryHold`). Manual Submit and Continue automation are never held back.
+
+**Re-checks.** Verification of a submitted/live page now runs 7 and 30 days after submission, then monthly. When the target link is found it also checks indexing with a lite web search.
+
+**Live takeover.** When a retained browser is waiting, **Take over browser** opens a live view streamed from the worker: Chromium screencast frames (JPEG, quality 92 Sharp / 70 Fast, up to ~30 fps, only when the page repaints) over a WebSocket, with mouse move/click/drag/right-click, wheel, full keyboard (including shortcuts), paste from your clipboard and copy back to it sent as native CDP input. The remote viewport matches your panel (at least 1024×640), so expanded view is 1:1. Using it keeps the session alive (15 idle minutes, at most an hour) and Continue automation hands the same page back to the bot. If the stream cannot connect, the old snapshot view is used.
+
+Access: the web app asks the worker (bearer secret) for a single-use 60-second ticket for that exact session and revision (`mode: 'human_stream'`), and the browser connects to `wss://<worker>/human/stream?ticket=…`. At most two live streams run at once. No cookies or CDP endpoint leave the worker.
+
+**Deploy (browser worker):** add `services/ai-runtime/liveHandoff.ts` to the deployed file set, install `ws` (^8.18) next to Playwright/tsx/zod, and restart `browser-worker.service`. Health should list `live_handoff_stream`. If Caddy for the worker uses a path allowlist, allow `/human/stream` (Caddy proxies WebSockets without extra config). The web app needs a normal deploy (CSP now allows `wss:`).
+
+**Capacity:** a still form page costs nothing between repaints. A fully animated page costs about 0.7–0.8 of one core and 7–11 MB/s while someone watches, measured in a 4-core container; typical directory forms only send frames while you type or scroll. One or two concurrent takeovers fit on the shared 4-core/8 GB VPS; the two-stream cap protects it.

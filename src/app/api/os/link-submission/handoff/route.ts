@@ -10,7 +10,7 @@ import { executeLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 
 export const maxDuration = 800;
-const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','resume','close']), input: humanInputSchema.optional() }).strict();
+const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close']), input: humanInputSchema.optional() }).strict();
 export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ key: rateLimitKey(request, 'submission-handoff'), limit: 120, windowMs: 60_000 });
     if (limited) return limited;
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     if (!row || !await getCompanyProfile(viewer, String(row.companyId))) return NextResponse.json({ error: 'Submission not found.' }, { status: 404 });
     const handoff = row.submission?.receipt?.handoff;
     if (!['recommended','approved','saved'].includes(row.status) && body.data.action !== 'close') return NextResponse.json({ error:'This opportunity is no longer actionable.' }, { status:409 });
-    if (!handoff || !['manual','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
+    if (!handoff || !['manual','needs_human','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
     if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, status: { $nin: ['archived','rejected'] } })) return NextResponse.json({ error: 'This work is no longer active.' }, { status: 409 });
     const filter = { _id: row._id, organizationId: viewer.organizationId, 'submission.state': row.submission!.state, 'submission.receipt.handoff.revision': handoff.revision, 'submission.receipt.handoff.sessionId': handoff.sessionId };
     try {
@@ -37,6 +37,14 @@ export async function POST(request: NextRequest) {
             await browserWorkerCall('/submissions/listing', { mode: 'guided_step', sessionId: handoff.sessionId, cancel: true }, { timeoutMs: 30000 });
             await LinkOpportunity.updateOne(filter, { $unset: { 'submission.receipt.handoff': '' }, $set: { 'submission.receipt.stop.browserSession': 'closed', 'submission.message': 'Retained browser closed. Check the destination before another attempt.' } });
             return NextResponse.json({ ok: true });
+        }
+        if (body.data.action === 'stream') {
+            // A single-use ticket for the worker's live view; asking again also keeps the browser alive while in use.
+            const live = await browserWorkerCall<{ ticket: string; expiresAt: string }>('/submissions/listing', { mode: 'human_stream', sessionId: handoff.sessionId, revision: handoff.revision }, { timeoutMs: 15000 });
+            const base = new URL(process.env.NUCLEAS_BROWSER_WORKER_URL!.replace(/\/+$/, ''));
+            base.protocol = 'wss:'; base.pathname = `${base.pathname.replace(/\/+$/, '')}/human/stream`; base.search = new URLSearchParams({ ticket: live.ticket }).toString();
+            await LinkOpportunity.updateOne(filter, { $set: { 'submission.receipt.handoff.expiresAt': live.expiresAt } });
+            return NextResponse.json({ url: base.href, expiresAt: live.expiresAt }, { headers: { 'Cache-Control': 'no-store' } });
         }
         const frame = await browserWorkerCall('/submissions/listing', { mode: body.data.action === 'input' ? 'human_input' : 'human_frame', sessionId: handoff.sessionId, revision: handoff.revision, ...(body.data.action === 'input' ? { input: body.data.input } : {}) }, { timeoutMs: 30000 });
         return NextResponse.json(frame, { headers: { 'Cache-Control': 'no-store' } });

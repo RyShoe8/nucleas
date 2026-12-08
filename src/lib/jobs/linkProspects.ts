@@ -21,7 +21,7 @@ export async function linkProspectContext({ organizationId, companyId, linkBuild
   const prior = await LinkOpportunity.find({ ...scope, status: { $ne: 'nonexistent' } }).select('opportunityUrl').lean();
   const used = [...new Set(prior.map(row => domainOf(row.opportunityUrl)).filter(Boolean))];
   const now = new Date();
-  const candidates = await LinkProspect.find({ ...scope, domain: { $nin: used }, status: { $nin: ['ineligible', 'used'] }, $or: [{ nextCheckAt: { $exists: false } }, { nextCheckAt: { $lte: now } }] }).sort({ checkedAt: 1, priority: 1 }).limit(6).lean();
+  const candidates = await LinkProspect.find({ ...scope, domain: { $nin: used }, status: { $nin: ['ineligible', 'used', 'retired'] }, $or: [{ nextCheckAt: { $exists: false } }, { nextCheckAt: { $lte: now } }] }).sort({ checkedAt: 1, priority: 1 }).limit(6).lean();
   const readings = await Promise.all(candidates.map(async candidate => {
     const result = await read(candidate.url!);
     const failures = result.ok ? 0 : (candidate.failures ?? 0) + 1;
@@ -46,7 +46,7 @@ export async function rememberProspectOutcome({ organizationId, companyId }: Sco
 
 export async function priorPlacementProblems({ organizationId, companyId }: Scope, records: { values: Record<string, unknown> }[]): Promise<{ record: number; field: string; problem: string }[]> {
   const scope = { organizationId, companyId };
-  const [prior, excluded] = await Promise.all([LinkOpportunity.find({ ...scope, status: { $ne: 'nonexistent' } }).select('opportunityUrl status values.opportunity_type').lean(), LinkProspect.find({ ...scope, status: 'ineligible' }).select('domain reason').lean()]);
+  const [prior, excluded] = await Promise.all([LinkOpportunity.find({ ...scope, status: { $ne: 'nonexistent' } }).select('opportunityUrl status values.opportunity_type').lean(), LinkProspect.find({ ...scope, status: { $in: ['ineligible', 'retired'] } }).select('domain reason').lean()]);
   return records.flatMap((record, index) => {
     const url = String(record.values.opportunity_url ?? '');
     const domain = domainOf(url);

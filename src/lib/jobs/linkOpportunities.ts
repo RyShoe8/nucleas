@@ -10,6 +10,9 @@ import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus 
 import { jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
 import { nextScheduledAt } from './schedule';
 import type { LinkSubmissionView, PreviousLinkSubmissionView } from './linkSettings';
+import { webSearch } from '@/lib/ai/tools/webSearch';
+import { nextRecheckAt } from './directoryScore';
+import { recordDirectoryOutcome, type DirectoryOutcome } from './directoryTracking';
 
 const VERIFY_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -29,6 +32,8 @@ export interface LinkOpportunityView {
   lastVerifiedAt: string | null;
   nextVerificationAt: string | null;
   verificationMessage: string | null;
+  /** When a search engine was seen returning the listing page. */
+  indexedAt: string | null;
   updatedAt: string;
 }
 
@@ -48,6 +53,7 @@ type OpportunityLean = {
   lastVerifiedAt?: Date;
   nextVerificationAt?: Date;
   verificationMessage?: string;
+  indexedAt?: Date;
   updatedAt: Date;
 };
 
@@ -69,6 +75,7 @@ function view(row: OpportunityLean): LinkOpportunityView {
     lastVerifiedAt: row.lastVerifiedAt?.toISOString() ?? null,
     nextVerificationAt: row.nextVerificationAt?.toISOString() ?? null,
     verificationMessage: row.verificationMessage ?? null,
+    indexedAt: row.indexedAt?.toISOString() ?? null,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -260,6 +267,8 @@ export async function updateLinkOpportunity(
         ...(!row.submission?.contact && job.submissionContact ? { 'submission.contact': job.submissionContact } : {}) } : {}) },
   });
   if (!changed.modifiedCount) return { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
+  const outcome: DirectoryOutcome | null = status === previousStatus ? null : status === 'submitted' ? 'submitted' : status === 'live' ? 'approved' : status === 'submission_rejected' ? 'declined' : null;
+  if (outcome) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, outcome, row.values?.relevance_score);
   await settleLinkRunReview(row.organizationId, row.jobId, row.runId, viewer.userId);
   return { ok: true };
 }
@@ -318,11 +327,23 @@ export async function verifyLinkOpportunity(opportunityId: string, now = new Dat
   const next: LinkOpportunityStatus = found ? 'live' : previous === 'live' ? 'removed' : previous;
   row.status = next;
   row.lastVerifiedAt = now;
-  row.nextVerificationAt = new Date(now.getTime() + VERIFY_AGAIN_MS);
+  // Re-check approval and indexing 7 and 30 days after submission, then monthly.
+  row.nextVerificationAt = row.submittedAt ? nextRecheckAt(row.submittedAt, now) : new Date(now.getTime() + VERIFY_AGAIN_MS);
+  if (found && !row.indexedAt && await listingIndexed(row.liveLinkUrl)) row.indexedAt = now;
+  if (found && previous !== 'live') await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'approved', row.values?.relevance_score);
   row.verificationMessage = unavailable ? 'The page could not be checked.' : found ? 'The target link was found on the submitted page.' : 'The target link was not found on the submitted page.';
   row.history.push({ at: now, status: next, verification, note: row.verificationMessage });
   await row.save();
   return verification;
+}
+
+/** Best effort: does a search engine return the listing page? Never throws; unknown counts as not yet. */
+async function listingIndexed(url: string): Promise<boolean> {
+  try {
+    const want = normalizeUrl(url);
+    const result = await webSearch(`"${url}"`, { depth: 'lite', limit: 10, signal: AbortSignal.timeout(20_000) });
+    return result.hits.some(hit => normalizeUrl(hit.url) === want);
+  } catch { return false; }
 }
 
 export async function verifyDueLinkOpportunities(now = new Date(), limit = 10): Promise<number> {

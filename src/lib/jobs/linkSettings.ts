@@ -2,7 +2,7 @@ import type { JobDesign } from './schema';
 import type { PublicSubmissionResult } from '@/lib/submissions/publicForm';
 
 export interface LinkSubmissionView {
-    state: 'queued' | 'submitting' | 'manual' | 'uncertain' | 'submitted';
+    state: 'queued' | 'submitting' | 'manual' | 'needs_human' | 'uncertain' | 'submitted';
     message?: string;
     receipt?: PublicSubmissionResult;
     contact?: import('@/lib/submissions/contact').SubmissionContact;

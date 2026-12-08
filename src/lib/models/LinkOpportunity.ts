@@ -15,11 +15,13 @@ export const LINK_OPPORTUNITY_STATUSES = [
 export type LinkOpportunityStatus = (typeof LINK_OPPORTUNITY_STATUSES)[number];
 
 const submissionSchema = new Schema({
-  state: { type: String, enum: ['queued', 'submitting', 'manual', 'uncertain', 'submitted'], required: true },
+  state: { type: String, enum: ['queued', 'submitting', 'manual', 'needs_human', 'uncertain', 'submitted'], required: true },
   attemptId: String,
   key: String,
   automatic: Boolean,
   requestedAt: Date,
+  /** Pacing: the bot will not start this attempt before this time. */
+  notBefore: Date,
   startedAt: Date,
   finishedAt: Date,
   message: { type: String, maxlength: 1000 },
@@ -61,6 +63,7 @@ const linkOpportunitySchema = new Schema(
     lastVerifiedAt: { type: Date },
     nextVerificationAt: { type: Date },
     verificationMessage: { type: String, maxlength: 500 },
+    indexedAt: Date,
     submission: { type: submissionSchema, default: undefined },
     history: { type: [historySchema], default: [] },
   },

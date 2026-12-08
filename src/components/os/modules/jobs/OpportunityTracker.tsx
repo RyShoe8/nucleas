@@ -9,14 +9,17 @@ import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import RemoveWorkResult from './RemoveWorkResult';
 import SubmissionBrowser from './SubmissionBrowser';
+import NeedsYouCard from './NeedsYouCard';
 
-const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
+const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Approved · live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
 
 function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChange }: {
     job: JobView; opportunity: LinkOpportunityView; support: LinkSubmissionSupport | null;
     onCheckSupport: () => void; onChange: (job: JobView) => void;
 }) {
+    const needsHuman = o.submission?.state === 'needs_human';
+    const manualState = o.submission?.state === 'manual' || needsHuman;
     const [prepared, setPrepared] = useState(o.submission?.state === 'manual');
     useEffect(() => { if (o.submission?.state === 'manual') setPrepared(true); }, [o.submission?.state]);
     const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
@@ -26,7 +29,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const retained = !!o.submission?.receipt?.handoff && new Date(o.submission.receipt.handoff.expiresAt).getTime() > Date.now();
     const pendingStep = uncertain && o.submission?.receipt?.stop?.pendingStep;
     const canAct = job.canManage && ACTIONABLE.includes(o.status) && !inflight;
-    const canSend = canAct && !retained && !uncertain && (!o.submission || o.submission.state === 'manual') && o.values.listing_cost !== 'paid';
+    const canSend = canAct && !retained && !uncertain && (!o.submission || manualState) && o.values.listing_cost !== 'paid';
     const canAllowRetry = canAct && !retained && uncertain && o.values.listing_cost !== 'paid';
     const historical = inflight || uncertain || ['submitted', 'live'].includes(o.status);
     const submissionEmail = historical ? o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email : job.submissionContact?.email;
@@ -51,7 +54,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     let host = o.opportunityUrl;
     try { host = new URL(o.opportunityUrl).hostname.replace(/^www\./, ''); } catch { /* Keep saved destination. */ }
     return <article data-opportunity-id={o.id} className="space-y-4 rounded-xl border border-border p-3 sm:p-5">
-        <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className="rounded-full border border-border px-2 py-1 text-xs">{inflight ? 'Submitting' : uncertain && !['submitted', 'live'].includes(o.status) ? pendingStep ? 'Needs completion' : 'Completion unconfirmed' : LABEL[o.status]}</span></header>
+        <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className={`rounded-full border px-2 py-1 text-xs ${needsHuman ? 'border-sky-400/60 text-sky-300' : 'border-border'}`}>{needsHuman && ACTIONABLE.includes(o.status) ? 'Needs you' : o.status === 'live' && o.indexedAt ? 'Approved · indexed' : inflight ? 'Submitting' : uncertain && !['submitted', 'live'].includes(o.status) ? pendingStep ? 'Needs completion' : 'Completion unconfirmed' : LABEL[o.status]}</span></header>
         <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-border bg-background py-2" aria-label={`Actions for ${host}`}>
             {canAllowRetry && <button type="button" className="ui-button-primary whitespace-normal text-left" disabled={!!busy} title="After checking the destination, allow a new attempt. This restores Submit without sending anything." onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing another attempt…' : 'I checked—allow another attempt'}</button>}
             {o.status !== 'nonexistent' && <button type="button" className="ui-button-primary" aria-expanded={prepared} onClick={() => setPrepared(p => !p)}>{prepared ? 'Hide prepared entry' : 'Prepare'}</button>}
@@ -62,15 +65,16 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {job.canManage && !inflight && ['saved', 'rejected'].includes(o.status) && <RemoveWorkResult jobId={job.id} id={o.id} kind="opportunity" label={host} onChange={onChange} />}
         </div>
         {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} /></div>}
+        {needsHuman && canAct && <NeedsYouCard companyName={job.companyName} opportunity={o} submissionEmail={submissionEmail} observedUrl={o.submission?.receipt?.stop?.url} />}
         {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
         {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
         {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
             : uncertain ? <p role="status" className="text-sm text-amber-300">{pendingStep ? 'The site opened another form; completion was not confirmed. Earlier steps may have saved details.' : 'Completion was not confirmed. The site may have saved details from this attempt.'} {canAllowRetry ? 'Check the destination for an existing or pending listing before allowing another attempt. This restores Submit and keeps the previous receipt; nothing is sent until you choose Submit.' : 'Check the existing entry before starting again; automatic retries are blocked.'}</p>
             : o.status === 'submitted' || o.status === 'live' ? <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified.' : 'Submission recorded. No further submission is needed.'}</p>
             : o.submission?.state === 'manual' && !o.submission.receipt?.stop ? <p role="status" className="text-sm text-amber-300">{manualMessage}{canSend && !support?.available && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p> : null}
-        {canSend && !support?.available && o.submission?.state !== 'manual' && <p className="text-xs text-text-secondary">{support?.message ?? 'Checking whether automatic submission is available…'}{support && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>}
+        {canSend && !support?.available && !manualState && <p className="text-xs text-text-secondary">{support?.message ?? 'Checking whether automatic submission is available…'}{support && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>}
         {canAct && o.values.listing_cost === 'paid' && <p className="text-xs text-text-secondary">Paid listing: prepare the entry here and complete payment on the destination site.</p>}
-        {o.submission?.receipt?.stop && ['manual','uncertain'].includes(o.submission.state) && <section className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm" aria-label="Why submission stopped">
+        {o.submission?.receipt?.stop && ['manual','needs_human','uncertain'].includes(o.submission.state) && <section className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm" aria-label="Why submission stopped">
             <h4 className="font-semibold">Stopped at step {o.submission.receipt.stop.step}{o.submission.receipt.stop.title ? ` · ${o.submission.receipt.stop.title}` : ''}</h4>
             <ul className="list-disc space-y-1 pl-5">{o.submission.receipt.stop.reasons.map((reason,i)=><li key={i}>{reason}</li>)}</ul>
             {!error && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} />}
@@ -111,17 +115,18 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
 
 export default function OpportunityTracker({ job, onChange, focusId, runId }: { job: JobView; onChange: (job: JobView) => void; focusId?: string; runId?: string }) {
     const [support, setSupport] = useState<LinkSubmissionSupport | null>(null), [check, setCheck] = useState(0);
-    const [filter, setFilter] = useState<'current' | 'saved' | 'history'>('current');
+    const needsYou = job.opportunities.filter(o => o.submission?.state === 'needs_human' && ACTIONABLE.includes(o.status)).length;
+    const [filter, setFilter] = useState<'needs' | 'current' | 'saved' | 'history'>(needsYou ? 'needs' : 'current');
     useEffect(() => {
         const controller = new AbortController();
         void fetch('/api/os/link-submission', { signal: controller.signal, cache: 'no-store' }).then(async response => { if (!response.ok) throw Error(); return response.json(); }).then(data => { if (!controller.signal.aborted) setSupport(data); }).catch(() => { if (!controller.signal.aborted) setSupport({ available: false, message: 'Automatic submission is unavailable. You can prepare the entry manually.' }); });
         return () => controller.abort();
     }, [check]);
-    const current = job.opportunities.filter(o => opportunityInView(o, filter, { runId, focusId }));
+    const current = job.opportunities.filter(o => filter === 'needs' ? o.id === focusId || o.submission?.state === 'needs_human' && ACTIONABLE.includes(o.status) : opportunityInView(o, filter, { runId, focusId }));
     current.sort((a, b) => Number(b.id === focusId) - Number(a.id === focusId));
     return <section className="space-y-3" aria-label="Link opportunities">
-        {job.opportunities.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Opportunity filter">{(['current', 'saved', 'history'] as const).map(value => <button key={value} type="button" className="ui-button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'current' ? 'Current' : value === 'saved' ? 'Saved for later' : 'History'}</button>)}</div>}
-        {!current.length && <p className="text-sm text-text-secondary">{filter === 'current' ? 'No verified opportunity is ready to submit. Excluded candidates remain in History.' : 'No opportunities in this view.'}</p>}
+        {job.opportunities.length > 0 && <div className="flex flex-wrap gap-2" aria-label="Opportunity filter">{(['needs', 'current', 'saved', 'history'] as const).filter(value => value !== 'needs' || needsYou > 0).map(value => <button key={value} type="button" className="ui-button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{value === 'needs' ? `Needs you (${needsYou})` : value === 'current' ? 'Current' : value === 'saved' ? 'Saved for later' : 'History'}</button>)}</div>}
+        {!current.length && <p className="text-sm text-text-secondary">{filter === 'needs' ? 'Nothing needs you right now.' : filter === 'current' ? 'No verified opportunity is ready to submit. Excluded candidates remain in History.' : 'No opportunities in this view.'}</p>}
         {current.map(o => <OpportunityCard key={o.id} job={job} opportunity={o} support={support} onCheckSupport={() => setCheck(n => n + 1)} onChange={onChange} />)}
     </section>;
 }

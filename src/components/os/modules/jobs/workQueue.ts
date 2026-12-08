@@ -53,6 +53,7 @@ export function queueFor(job: JobView): QueueItem[] {
         const what = String(opportunity.values.opportunity_type ?? '').trim();
         const label = opportunity.status === 'recommended' ? `Prepare, submit or skip a link opportunity${what ? `: ${what}` : ''}`
             : opportunity.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'
+            : opportunity.submission?.state === 'needs_human' ? 'Needs you: finish a directory listing that hit a CAPTCHA'
             : opportunity.submission?.state === 'manual' ? 'Complete the listing with its prepared submission package'
             : opportunity.status === 'approved' ? 'Submit an approved link or use its prepared package'
                 : 'Update a link opportunity';
