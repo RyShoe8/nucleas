@@ -5,7 +5,7 @@
   "scripts": {
     "animation:build": "npm --prefix vendor/rigby ci --omit=dev --ignore-scripts --no-audit --no-fund && vite build --config scripts/rigby-vite.config.mjs",
     "animation:cli": "node vendor/rigby/bin/rigby.js",
-    "prebuild": "node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare",
+    "prebuild": "node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare && npm run three-d:prepare",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -23,7 +23,8 @@
     "desktop:dev": "npm --prefix desktop start",
     "desktop:build": "npm --prefix desktop run dist",
     "desktop:test": "npm --prefix desktop test",
-    "video:prepare": "node scripts/prepare-video-engines.mjs && node scripts/build-video-host.mjs"
+    "video:prepare": "node scripts/prepare-video-engines.mjs && node scripts/build-video-host.mjs",
+    "three-d:prepare": "node scripts/prepare-three-d.mjs"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",

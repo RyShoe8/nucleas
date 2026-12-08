@@ -26,6 +26,7 @@ export const NAVIGATION_CATALOG = [
     { id: 'video', title: 'Video Studio', purpose: 'Video creation and editing.' },
     { id: 'audio', title: 'Audio Studio', purpose: 'Narration, music and sound.' },
     { id: 'animation', title: 'Animation Studio', purpose: 'Animated assets and GIFs.' },
+    { id: 'three-d', title: '3D Studio', purpose: 'Import, inspect, transform, animate and export 3D models.' },
     { id: 'ai-spend', title: 'AI Spend', purpose: 'Recorded model usage and costs.' },
     { id: 'ai-budgets', title: 'AI Budgets', purpose: 'Spending limits, provider balances and alerts.' },
     { id: 'ai-routing', title: 'AI Engine', purpose: 'Model selection, credentials and benchmarks.' },

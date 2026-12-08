@@ -159,6 +159,14 @@ export async function buildAssistantTools(
     },
     {
       type: 'function', function: {
+        name: 'company_three_d',
+        description: 'Inspect company 3D projects or save requested node edits as a new draft version. Omit projectId to list; inspect the project before editing and pass its exact revision. operations is a JSON array of up to 32 edits: {op:"rename",node:index,name:string} or {op:"transform",node:index,translation:[x,y,z],scale:[x,y,z],rotation:[x,y,z,w]}. Rotation is a normalized quaternion. Use only observed node indices. Cannot generate, approve, publish, run scripts or modify the office. Review drafts in Tools → 3D Studio.',
+        parameters: {type:'object',properties:{company:companyParam,projectId:{type:'string'},revision:{type:'number'},operations:{type:'string'}},required:['company']},
+      },
+    },
+    {
+      type: 'function', function:
+      {
         name: 'company_animation',
         description: 'Rigby2D animation projects in Nucleas. List company animation assets, or inspect an asset by assetId. Only when the user requests animation edits, provide operations to save a NEW draft version for review in Creative → Animation Studio. Never publishes. Operations is a JSON array of Rigby edits: add_animation {name}; add_bone {name,parent,x,y}; set_bone_setup {bone,x,y,rotation}; set_bone_key {animation,bone,channel:rotate|translate|scale,time,value (rotate) or x/y (translate/scale),curve}; set_attachment_key {animation,slot,time,attachment}; set_event_key {animation,event,time}. Inspect first for exact bone/slot/animation names. No filesystem paths or scripts.',
         parameters: { type:'object',properties:{company:companyParam,assetId:{type:'string',description:'Saved animation Asset ID; omit to list.'},operations:{type:'string',description:'JSON array of up to 64 requested animation edits; omit for inspection.'}},required:['company'] },
@@ -346,6 +354,12 @@ export async function buildAssistantTools(
       }catch(error){return JSON.stringify({ok:false,error:error instanceof Error?error.message:'Video operation failed.'});}
     }
 
+    if (name === 'company_three_d') {
+      try {
+        const {companyThreeD}=await import('@/lib/threeD/companyThreeD');
+        return JSON.stringify({ok:true,result:await companyThreeD(viewer,company.id,{projectId:typeof args.projectId==='string'?args.projectId:undefined,revision:typeof args.revision==='number'?args.revision:undefined,operations:typeof args.operations==='string'?args.operations:undefined})}).slice(0,MAX_SEO_OUTPUT);
+      }catch(error){return JSON.stringify({ok:false,error:error instanceof Error?error.message:'3D operation failed.'});}
+    }
     if (name === 'company_animation') {
       try {
         const { companyAnimation } = await import('@/lib/animation/companyAnimation');

@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
     '/*': [
       './public/video-studio/**/*',
       './public/animation-studio/**/*',
+      './public/three-d/js/**/*',
+      './public/three-d/vendor/**/*',
       './public/ffmpeg/**/*',
     ],
   },
@@ -33,6 +35,13 @@ const nextConfig: NextConfig = {
             value:
               "default-src 'self'; img-src 'self' data: https: blob:; media-src 'self' data: https: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.cookie-script.com https://www.googletagmanager.com https://www.google-analytics.com https://analytics.ahrefs.com https://www.google.com https://www.gstatic.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https:; frame-src 'self' https://www.google.com https://www.gstatic.com; frame-ancestors 'none'; base-uri 'self';",
           },
+        ],
+      },
+      {
+        source: '/three-d/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self'; connect-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; object-src 'none'" },
         ],
       },
       {

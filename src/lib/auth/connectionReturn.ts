@@ -3,6 +3,7 @@ export function connectionReturnPath(value: string | undefined): string | null {
     if (!value) return null;
     try {
         const url = new URL(value, 'https://nucleas.app');
+        if(url.origin==='https://nucleas.app'&&url.pathname==='/api/os/three-d/tripo/start')return url.pathname;
         if (url.origin === 'https://nucleas.app' && url.pathname === '/api/os/content/gmail/start') {
             const email = url.searchParams.get('email');
             const kept = new URLSearchParams();

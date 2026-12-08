@@ -1,0 +1,33 @@
+{
+  "files": [
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
+    "studio/js/creature.js",
+    "studio/js/fbx-export.js",
+    "studio/js/motioncheck.js",
+    "studio/js/retarget.js",
+    "studio/js/viewer.js",
+    "studio/vendor/meshopt/LICENSE",
+    "studio/vendor/meshopt/meshopt_decoder.module.js",
+    "studio/vendor/meshopt/meshopt_simplifier.module.js",
+    "studio/vendor/three/LICENSE",
+    "studio/vendor/three/build/three.module.js",
+    "studio/vendor/three/examples/jsm/controls/OrbitControls.js",
+    "studio/vendor/three/examples/jsm/controls/TransformControls.js",
+    "studio/vendor/three/examples/jsm/curves/NURBSCurve.js",
+    "studio/vendor/three/examples/jsm/curves/NURBSUtils.js",
+    "studio/vendor/three/examples/jsm/exporters/GLTFExporter.js",
+    "studio/vendor/three/examples/jsm/exporters/USDZExporter.js",
+    "studio/vendor/three/examples/jsm/helpers/ViewHelper.js",
+    "studio/vendor/three/examples/jsm/libs/fflate.LICENSE",
+    "studio/vendor/three/examples/jsm/libs/fflate.module.js",
+    "studio/vendor/three/examples/jsm/loaders/BVHLoader.js",
+    "studio/vendor/three/examples/jsm/loaders/FBXLoader.js",
+    "studio/vendor/three/examples/jsm/loaders/GLTFLoader.js",
+    "studio/vendor/three/examples/jsm/loaders/OBJLoader.js",
+    "studio/vendor/three/examples/jsm/utils/BufferGeometryUtils.js",
+    "studio/vendor/three/examples/jsm/utils/SkeletonUtils.js"
+  ],
+  "repository": "https://github.com/lurkar/just-add-z",
+  "revision": "0154d8a266b4a3c4205bf038748c0c5f14434d82d17a2f0d9f3b030258471f68"
+}

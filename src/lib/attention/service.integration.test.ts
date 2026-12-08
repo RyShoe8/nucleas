@@ -21,6 +21,7 @@ import {PublishDelivery} from '@/lib/models/Publishing';
 import Employee from '@/lib/models/Employee';
 import {VideoProject,VideoRender,VideoFile} from '@/lib/models/VideoStudio';
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
+import {ThreeDProject} from '@/lib/models/ThreeDProject';
 import {companyAssignments,availableReviewers,ensureEmployeeIdentity} from '@/lib/companies/teamAssignments';
 import type {CompanyProfile,CompanyViewer} from '@/lib/companies/companyProfile';
 import {buildOffice} from '@/components/os/modules/office/officeState';
@@ -64,6 +65,13 @@ it('routes audio review to the assigned human and requester, resolves it without
  expect((await attentionFor(owner)).some(i=>i.id===`audio:${run._id}`)).toBe(true);
  await AudioGeneration.updateOne({_id:run._id},{$set:{status:'accepted'}});
  expect((await attentionFor(colleague)).some(i=>i.id===`audio:${run._id}`)).toBe(false);
+});
+it('routes a saved 3D review to the creative reviewer and clears it on approval',async()=>{
+ await CompanyTeam.create({organizationId:org,companyId:company,role:'creative',active:true,remit:'Create assets',reviewerEmployeeId:employee,updatedBy:org});
+ const project=await ThreeDProject.create({organizationId:org,companyId:company,userId:String(org),title:'Product model',revision:2,sourceId:new Types.ObjectId(),review:'ready'});
+ expect(await attentionFor(colleague)).toMatchObject([{moduleId:'three-d',title:'Product model',payload:{projectId:String(project._id)}}]);
+ expect(await attentionFor({...owner,userId:String(foreign),role:'User'})).toEqual([]);
+ await ThreeDProject.updateOne({_id:project._id},{$set:{review:'approved'}});expect(await attentionFor(colleague)).toEqual([]);
 });
 it('routes a background video preview through the assigned reviewer and removes it after approval',async()=>{
  const projectId=new Types.ObjectId(),sourceId=new Types.ObjectId(),renderId=new Types.ObjectId(),outputId=new Types.ObjectId();

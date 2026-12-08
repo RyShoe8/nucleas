@@ -24,6 +24,7 @@ const CommsModule = dynamic(() => import('./CommsModule'));
 const BrandVoiceModule = dynamic(() => import('./BrandVoiceModule'));
 const ContentModule = dynamic(() => import('./ContentModule'));
 const AnimationModule = dynamic(() => import('./AnimationModule'));
+const ThreeDModule = dynamic(() => import('./ThreeDModule'));
 const AudioModule = dynamic(() => import('./AudioModule'));
 const VideoModule = dynamic(() => import('./VideoModule'));
 
@@ -244,6 +245,12 @@ export function registerOsModules(): void {
             permissions: 'member',
             launcherHidden: true,
             render: (ctx) => createElement(ContentModule, { key:[ctx.payload?.tab,ctx.payload?.companyId,ctx.payload?.articleId].join(':'), initialTab: ctx.payload?.tab, initialCompanyId: ctx.payload?.companyId, initialArticleId:ctx.payload?.articleId }),
+        },
+        {
+            id: 'three-d', title: '3D Studio', icon: '🧊',
+            defaultSize: { width: 1200, height: 820 }, minSize: { width: 360, height: 480 },
+            canPopout: true, permissions: 'member', launcherHidden: true,
+            render: (ctx) => createElement(ThreeDModule, {payload:ctx.payload}),
         },
         {
             id: 'animation', title: 'Animation Studio', icon: '🎞️',

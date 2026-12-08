@@ -1,4 +1,4 @@
-export const ATTENTION_CHANGE_EVENTS = ['nucleas:jobs-changed', 'nucleas:voice-changed', 'nucleas:voice-generated', 'nucleas:marketing-plan-changed', 'nucleas:attention-snoozed'] as const;
+export const ATTENTION_CHANGE_EVENTS = ['nucleas:jobs-changed', 'nucleas:voice-changed', 'nucleas:voice-generated', 'nucleas:marketing-plan-changed', 'nucleas:attention-snoozed', 'nucleas:three-d-changed'] as const;
 export const DIGEST_MINUTES = [0, 30, 60, 120, 180, 360, 720, 1440] as const;
 export type DigestMinutes = typeof DIGEST_MINUTES[number];
 export const DIGEST_LABELS: Record<DigestMinutes, string> = { 0: 'Email off', 30: 'Every 30 minutes', 60: 'Every hour', 120: 'Every 2 hours', 180: 'Every 3 hours', 360: 'Every 6 hours', 720: 'Every 12 hours', 1440: 'Every 24 hours' };

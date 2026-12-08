@@ -54,6 +54,11 @@ next-env.d.ts
 
 # Rigby build output and upstream demo artwork (not redistributed)
 /public/animation-studio/
+/public/three-d/js/
+/public/three-d/vendor/
+/public/three-d/LICENSE
+/public/three-d/THIRD-PARTY-NOTICES.md
+/public/three-d/UPSTREAM.json
 /public/video-studio/engines/
 /public/video-studio/render-host.js
 /public/ffmpeg/ffmpeg-core-esm.js

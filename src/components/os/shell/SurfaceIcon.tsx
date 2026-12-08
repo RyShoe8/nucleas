@@ -2,6 +2,7 @@ import type { SVGProps } from 'react';
 
 /** Small, consistent line icons. No image requests or animation loop. */
 const paths = {
+    'three-d': 'm12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10M7 5l9 5',
     overview: 'M3 10 12 3l9 7M5 9v12h14V9M9 21v-7h6v7',
     analytics: 'M4 3v18h17M8 16v-5m5 5V7m5 9V4',
     work: 'M8 6V4h8v2M3 7h18v14H3ZM3 12c6 3 12 3 18 0M10 13h4',

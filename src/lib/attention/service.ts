@@ -18,6 +18,7 @@ import { MarketingPlan } from '@/lib/models/MarketingPlan';
 import { CapabilityApproval } from '@/lib/models/Capability';
 import { WorkResponsibility } from '@/lib/models/WorkResponsibility';
 import {VideoProject,VideoRender,VideoFile} from '@/lib/models/VideoStudio';
+import {ThreeDProject} from '@/lib/models/ThreeDProject';
 import { workAgreementSchema } from '@/lib/work/agreements';
 import { listActivity } from '@/lib/activity/activity';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
@@ -94,6 +95,8 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const parsed = workAgreementSchema.safeParse(r.agreement); if (!parsed.success) continue;
     add(`responsibility:${r._id}`, String(r.companyId), parsed.data.role, parsed.data.outcome, r.error || (r.status === 'proposed' ? 'Review the ongoing agreement, quality standard, and budget' : 'Assess target quality or resolve blocked work'), r.updatedAt, 'work', { responsibilityId: String(r._id), ...(parsed.data.assignedMemberId ? { assignedMemberId: parsed.data.assignedMemberId } : {}) });
   }
+  const threeDProjects=await ThreeDProject.find({...scope,review:'ready',sourceId:{$exists:true}}).select('title revision companyId userId updatedAt').lean();
+  for(const project of threeDProjects)add(`three-d:${project._id}:${project.revision}`,String(project.companyId),'creative',project.title,`Review saved 3D version ${project.revision}`,project.updatedAt,'three-d',{projectId:String(project._id)},[String(project.userId)]);
   const videoProjects=await VideoProject.find({...scope,latestRenderId:{$exists:true}}).select('title sourceId latestRenderId companyId').lean();
   const videoRuns=await VideoRender.find({...scope,_id:{$in:videoProjects.map(p=>p.latestRenderId)},status:{$in:['failed','completed']}}).select('projectId companyId sourceId status error outputFileId userId updatedAt').lean();
   const pendingVideos=new Set((await VideoFile.find({...scope,_id:{$in:videoRuns.map(r=>r.outputFileId).filter(Boolean)},state:'complete',approvedAt:{$exists:false}}).select('_id').lean()).map(f=>String(f._id)));

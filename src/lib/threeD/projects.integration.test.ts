@@ -1,0 +1,83 @@
+import {beforeAll,afterAll,beforeEach,afterEach,it,expect,vi} from 'vitest';
+import mongoose,{Types} from 'mongoose';
+import {MongoMemoryServer} from 'mongodb-memory-server-core';
+import {createHash} from 'node:crypto';
+const mocks=vi.hoisted(()=>({company:vi.fn(),request:vi.fn()}));
+vi.mock('@/lib/companies/companyProfile',()=>({getCompanyProfile:mocks.company}));
+vi.mock('@/lib/storage/roglyCreative',async original=>({...await original<typeof import('@/lib/storage/roglyCreative')>(),openCreativeStorage:async(org:Types.ObjectId)=>({organizationId:String(org),request:mocks.request,destroy(){}})}));
+import {ThreeDProject,ThreeDFile} from '@/lib/models/ThreeDProject';
+import Asset from '@/lib/models/Asset';
+import {createThreeDProject,startThreeDUpload,completeThreeDUpload,readThreeDProject,reviewThreeDProject} from './projects';
+import {editorForAsset} from '@/lib/creative/editors';
+import {cleanupThreeDStorage} from './cleanup';
+const viewer={organizationId:new Types.ObjectId(),userId:'a'.repeat(24),employeeId:null,role:'Administrator' as const},company='b'.repeat(24);
+const raw=JSON.stringify({asset:{version:'2.0'}}),json=Buffer.from(raw.padEnd(Math.ceil(raw.length/4)*4,' ')),bytes=Buffer.alloc(20+json.length);
+bytes.writeUInt32LE(0x46546c67,0);bytes.writeUInt32LE(2,4);bytes.writeUInt32LE(bytes.length,8);bytes.writeUInt32LE(json.length,12);bytes.writeUInt32LE(0x4e4f534a,16);json.copy(bytes,20);
+const sha256=createHash('sha256').update(bytes).digest('hex');let db:MongoMemoryServer;
+beforeAll(async()=>{db=await MongoMemoryServer.create();await mongoose.connect(db.getUri());});
+afterAll(async()=>{await mongoose.disconnect();await db.stop();});
+afterEach(()=>vi.unstubAllGlobals());
+beforeEach(async()=>{await Promise.all([ThreeDProject.deleteMany({}),ThreeDFile.deleteMany({}),Asset.deleteMany({})]);vi.clearAllMocks();mocks.company.mockResolvedValue({id:company});
+    mocks.request.mockImplementation(async(action:string,i:Record<string,unknown>)=>({completed:true,url:`https://s3.rogly.net/playbound/nucleas/creative/${action==='upload'||i.staging?`staging/${viewer.organizationId}/${i.companyId}/${i.assetId}.glb`:`organizations/${viewer.organizationId}/companies/${i.companyId}/three-d/${i.assetId}/source.glb`}`}));
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(bytes,{headers:{etag:'"'+'d'.repeat(32)+'"'}})));
+});
+const upload=(id:string,revision=0)=>startThreeDUpload(viewer,company,{projectId:id,revision,size:bytes.length,sha256});
+it('creates a canonical company asset and immutable idempotent versions',async()=>{
+    const p=await createThreeDProject(viewer,company,'Test model'),u=await upload(p.id);
+    expect(await completeThreeDUpload(viewer,company,u.id)).toMatchObject({revision:1});
+    expect(await completeThreeDUpload(viewer,company,u.id)).toMatchObject({revision:1});
+    const next=await upload(p.id,1);await completeThreeDUpload(viewer,company,next.id);
+    expect(await ThreeDFile.countDocuments({state:'complete'})).toBe(2);
+    expect((await readThreeDProject(viewer,company,p.id)).project.revision).toBe(2);
+    const asset=await Asset.findById(p.id).lean();expect(editorForAsset({id:p.id,url:asset!.fileUrl},company)?.moduleId).toBe('three-d');
+    expect(editorForAsset({id:p.id,url:asset!.fileUrl},'c'.repeat(24))).toBeNull();
+});
+it('blocks cross-company, tenant and upload-owner access',async()=>{
+    const p=await createThreeDProject(viewer,company,'Private'),u=await upload(p.id);
+    await expect(completeThreeDUpload({...viewer,userId:'c'.repeat(24)},company,u.id)).rejects.toThrow();
+    await expect(readThreeDProject({...viewer,organizationId:new Types.ObjectId()},company,p.id)).rejects.toThrow();
+    await expect(readThreeDProject(viewer,'d'.repeat(24),p.id)).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+});
+it('rejects corrupt uploads without replacing the saved revision',async()=>{
+    const p=await createThreeDProject(viewer,company,'Model'),u=await upload(p.id);await completeThreeDUpload(viewer,company,u.id);
+    const next=await upload(p.id,1);vi.stubGlobal('fetch',vi.fn(async()=>new Response('broken')));
+    await expect(completeThreeDUpload(viewer,company,next.id)).rejects.toThrow('integrity');
+    expect((await ThreeDProject.findById(p.id))?.revision).toBe(1);
+});
+it('does not overwrite a newer editor revision',async()=>{
+    const p=await createThreeDProject(viewer,company,'Model'),a=await upload(p.id),b=await upload(p.id);
+    await completeThreeDUpload(viewer,company,a.id);await expect(completeThreeDUpload(viewer,company,b.id)).rejects.toThrow('newer');
+    expect(String((await ThreeDProject.findById(p.id))?.sourceId)).toBe(a.id);
+});
+it('binds approval to saved revisions and invalidates it on a new save',async()=>{
+    const p=await createThreeDProject(viewer,company,'Review model');
+    await expect(reviewThreeDProject(viewer,company,{projectId:p.id,revision:1,review:'approved'})).rejects.toThrow();
+    const a=await upload(p.id);await completeThreeDUpload(viewer,company,a.id);
+    await expect(reviewThreeDProject(viewer,company,{projectId:p.id,revision:1,review:'approved'})).rejects.toThrow('review first');
+    await reviewThreeDProject(viewer,company,{projectId:p.id,revision:1,review:'ready'});
+    await reviewThreeDProject(viewer,company,{projectId:p.id,revision:1,review:'approved',note:'Checked shape and motion'});
+    expect((await ThreeDProject.findById(p.id))?.review).toBe('approved');
+    const b=await upload(p.id,1);await completeThreeDUpload(viewer,company,b.id);
+    expect((await ThreeDProject.findById(p.id))?.review).toBe('draft');
+    await expect(reviewThreeDProject(viewer,company,{projectId:p.id,revision:1,review:'ready'})).rejects.toThrow();
+    const old=await readThreeDProject(viewer,company,p.id,a.id);
+    expect(old.openedRevision).toBe(1);expect(old.project.revision).toBe(2);expect(old.versions).toHaveLength(2);
+});
+it('does not allow another project’s version to be loaded',async()=>{
+    const a=await createThreeDProject(viewer,company,'A'),b=await createThreeDProject(viewer,company,'B');
+    const av=await upload(a.id),bv=await upload(b.id);await completeThreeDUpload(viewer,company,av.id);await completeThreeDUpload(viewer,company,bv.id);
+    await expect(readThreeDProject(viewer,company,a.id,bv.id)).rejects.toThrow();
+});
+it('cleans abandoned promotions while preserving saved versions and recovering a finalization crash',async()=>{
+    const p=await createThreeDProject(viewer,company,'Retained'),a=await upload(p.id),b=await upload(p.id);
+    await completeThreeDUpload(viewer,company,a.id);
+    const old=new Date(Date.now()-3*86400000);
+    await ThreeDFile.collection.updateOne({_id:new Types.ObjectId(b.id)},{$set:{expiresAt:old,updatedAt:old}});
+    expect(await cleanupThreeDStorage()).toMatchObject({deleted:1,recovered:0});
+    expect((await ThreeDFile.findById(a.id))?.state).toBe('complete');
+    expect(mocks.request).toHaveBeenCalledWith('remove-three-d',expect.objectContaining({assetId:b.id,kind:'three-d'}));
+    await ThreeDFile.collection.updateOne({_id:new Types.ObjectId(a.id)},{$set:{state:'verifying',expiresAt:old,updatedAt:old}});
+    mocks.request.mockClear();expect(await cleanupThreeDStorage()).toMatchObject({deleted:0,recovered:1});
+    expect(mocks.request).not.toHaveBeenCalled();expect((await ThreeDFile.findById(a.id))?.state).toBe('complete');
+});
