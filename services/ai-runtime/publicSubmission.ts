@@ -5,13 +5,20 @@ import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFo
 import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } from './publicFormInspection';
-import { accountBlocker, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
+import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
 export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
 class HumanHandoff extends Error { constructor(readonly receipt: PublicSubmissionResult) { super(receipt.message); } }
 type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts' | 'blockers' | 'forms'> & { text: string; busy: boolean };
+/** Only separate writes to an observed, unambiguous authentication form. */
+export function humanAccountActions(forms: PublicForm[]): Set<string> {
+    const accountOnly = (form: PublicForm) => form.method.toLowerCase() === 'post' && !!accountFormMode(form)
+        && form.fields.some(field => field.type === 'password')
+        && !form.fields.some(field => field.type === 'url' || field.type === 'textarea' || /company|business|website|listing|description/i.test(`${field.name} ${field.label}`));
+    return new Set(forms.filter(form => accountOnly(form) && forms.filter(other => other.action === form.action).every(accountOnly)).map(form => form.action));
+}
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 const addDiagnostic = (items: string[], value: string) => { if (items.length < 4 && !items.includes(value)) items.push(value); };
@@ -102,6 +109,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     const filled = new Map<string, string>();
     let deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
     let canHandoff = false, humanControl = false, humanWrote = false;
+    let humanAccountWrote = false;
+    let humanAccountEndpoints = new Set<string>();
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     let continuation: { afterStep: number; button: string; candidates: string[] } | undefined;
@@ -147,7 +156,13 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (credentialPhase && new URL(url).origin !== new URL(input.url).origin) return false;
                 if (!await publicUrl(url)) return false;
                 // Only the person holding this session can write during handoff. No model runs then.
-                if (humanControl) { if (!['GET','HEAD','OPTIONS'].includes(method) && new URL(url).origin === new URL(input.url).origin) { humanWrote = true; listingSent = true; } return true; }
+                if (humanControl) {
+                    if (!['GET','HEAD','OPTIONS'].includes(method) && new URL(url).origin === new URL(input.url).origin && !backgroundCollection(url)) {
+                        if (method === 'POST' && humanAccountEndpoints.has(new URL(url).href)) humanAccountWrote = true;
+                        else { humanWrote = true; listingSent = true; }
+                    }
+                    return true;
+                }
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 sent = stepSent = true;
@@ -226,7 +241,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const script = steps.length || input.accountAccess ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
             const forms = await page.evaluate<PublicForm[]>(script);
             const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
-            const accountEvidence = input.accountAccess ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
+            const accountEvidence = input.accountAccess || account ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
             if (accountEvidence && account) {
                 if (accountEvidence.emailVerified) account.status = 'verified';
                 else if (accountEvidence.verificationPending) account.status = 'verification_pending';
@@ -497,21 +512,29 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!(error instanceof HumanHandoff) || !options.humanHandoff) throw error;
                 canHandoff = false; armedAction = ''; clicking = false; credentialPhase = false;
                 const beforeHuman = await stepSnapshot(page, 'button');
-                humanControl = true; humanWrote = false;
+                humanAccountEndpoints = humanAccountActions(beforeHuman.forms);
+                humanControl = true; humanWrote = false; humanAccountWrote = false;
                 let resumed = false;
                 try { resumed = await options.humanHandoff(page, error.receipt); }
                 finally { humanControl = false; }
                 if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
                 deadline = Date.now() + FORM_TIMING.sessionMs;
                 const fresh = await stepSnapshot(page, 'button'); currentUrl = page.url();
+                const authentication = humanAccountWrote ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
+                if (authentication && input.contactEmail) {
+                    account = { email: input.contactEmail, origin: new URL(input.url).origin, passwordManaged: false,
+                        status: authentication.emailVerified ? 'verified' : authentication.verificationPending ? 'verification_pending' : authentication.signedIn ? 'signed_in' : 'needs_attention' };
+                }
                 const confirmation = submissionConfirmation(beforeHuman.text, fresh.text);
-                if (confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
+                if (listingSent && confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
                     if (!candidates.length) return { ...error.receipt, status: 'uncertain', handoff: undefined, message: 'Your interaction may have sent data. No new continuation form or receipt was confirmed; no automatic repeat was attempted.' };
                 }
-                stop = undefined; feedback = 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes.';
+                stop = undefined; feedback = humanAccountWrote
+                    ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
+                    : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes.';
             } finally { canHandoff = false; }
           }
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));

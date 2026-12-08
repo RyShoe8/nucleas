@@ -21,6 +21,12 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if(path==='/human-register'&&req.method==='GET'){
+                res.end('<h1>Create account</h1><form method="post" action="/human-account"><label>Email<input name="email" type="email"></label><label>Password<input name="password" type="password"></label><button>Create account</button></form>');return;
+            }
+            if(path==='/human-account'){
+                res.end('<h1>Account dashboard</h1><button>Log out</button><form method="get" action="/new-listing"><button>Create listing</button></form>');return;
+            }
             if (req.method === 'GET' && path.startsWith('/ambiguous/')) {
                 const mode = path.split('/').at(-1)!;
                 res.end(`${heading}<form method="post" action="/ambiguous-create/${mode}"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Free</button></form>`); return;
@@ -190,6 +196,23 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('resumes inspection after human registration without treating the account as a listing',async()=>{
+        let handoffs=0;const observations:FormObservation[]=[];
+        const result=await submitPublicListing({url:base+'/human-register',targetUrl:'https://business.org/',companyName:'Business',description:'Useful tools.',fields:[],contactEmail:'listing@business.org',accountAccess:true},{
+            allowInsecure:true,executablePath:chrome,
+            decide:async observation=>{observations.push(observation);return {action:'handoff',reason:'Fixture human step'};},
+            humanHandoff:async page=>{
+                if(++handoffs>1)return false;
+                await page.evaluate('document.querySelector("form").requestSubmit()');
+                await page.waitForTimeout(800);
+                return true;
+            },
+        });
+        expect(handoffs).toBe(2);
+        expect(result.status).toBe('manual');
+        expect(result.account).toMatchObject({status:'signed_in',passwordManaged:false});
+        expect(observations.at(-1)?.feedback).toContain('Account access is separate');
+    });
     it('fills the job email in the live form even if the model maps an older research value', async () => {
         const count = posts.length;
         const result = await submitPublicListing({ url: base + '/contact-email', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', contactEmail: 'listings@business.org', fields: [{ label: 'Reply address', value: 'old@business.org' }] }, {
