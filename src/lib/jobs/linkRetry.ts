@@ -9,8 +9,8 @@ const RULED_OUT = /Independent page check failed|allows free listings only|is ex
 const UNVERIFIED = /eligibility is unverified/i;
 
 /** Confirmed exclusions are useful research, not failed execution or successful placements. */
-export function isLinkResearchProgress(input: { excluded: number; unresolvedCandidates: number; executionBlock: string | null; issues: { field?: string; problem: string }[] }) {
-  return input.excluded > 0 && input.unresolvedCandidates === 0 && !input.executionBlock
+export function isLinkResearchProgress(input: { excluded: number; completedSearch?: boolean; unresolvedCandidates: number; executionBlock: string | null; issues: { field?: string; problem: string }[] }) {
+  return (input.excluded > 0 || input.completedSearch === true) && input.unresolvedCandidates === 0 && !input.executionBlock
     && !input.issues.some(issue => ['execution', 'format'].includes(issue.field ?? '') || /Eligibility review did not complete/i.test(issue.problem));
 }
 

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/publishing/fetchPublic', () => ({ fetchPublic: vi.fn() }));
 
-import { evidenceProblems, judgePrompt, placementSupportingUrls, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
+import { evidenceProblems, judgePrompt, placementSupportingUrls, omittedCandidateSources, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
 
 const URL1 = 'https://directory.example/submit/';
 const PAGE: PageReading = { url: URL1, finalUrl: URL1, title: 'Submit your site', description: 'Add your resource to our free directory.', text: 'Submit your site for free. Our directory lists helpful tools for budget gamers and accepts suggestions through the form below.' };
@@ -12,6 +12,22 @@ const company = { name: 'Frugal Gambler', description: 'Bonus tracking for sweep
 
 const reads = (answers: Record<string, Awaited<ReturnType<ReadPage>>>): ReadPage => async (url) => answers[url] ?? { ok: false, status: null, reason: 'The page could not be reached.' };
 const pass: Judge = async () => ({ verdict: 'pass', reason: 'A free directory with a submission form.' });
+
+it('recovers same-site policy hints from a no-record reply without trusting unrelated domains', () => {
+  expect(omittedCandidateSources('https://www.directory.example/', 'Rejected https://directory.example/submit/ (paid). Another site https://other.example/', ['See https://www.directory.example/pricing.']))
+    .toEqual(['https://directory.example/submit/', 'https://www.directory.example/pricing']);
+});
+
+it('checks an omitted candidate against live policy evidence before declaring it ineligible', async () => {
+  const pricing = 'https://directory.example/pricing';
+  const judge: Judge = async input => input.supporting?.some(page => page.text.includes('$20'))
+    ? { verdict: 'fail', reason: 'Publishing costs $20; no free tier.' }
+    : { verdict: 'unverified', reason: 'No price verified.' };
+  const read = reads({ [URL1]: { ok: true, page: PAGE }, [pricing]: { ok: true, page: { ...PAGE, url: pricing, finalUrl: pricing, text: 'Publishing a listing costs $20.' } } });
+  const input = { url: URL1, evidence: '', claimedType: 'Directory', company, supportingUrls: [pricing] };
+  expect((await verifyOpportunity(input, { read, judge })).hard.some(problem => problem.includes('Independent page check failed'))).toBe(true);
+  expect((await verifyOpportunity({ ...input, supportingUrls: [] }, { read, judge })).hard.some(problem => problem.includes('Independent page check failed'))).toBe(false);
+});
 
 describe('evidence quotes', () => {
   it('finds long quoted passages, straight or curly', () => {

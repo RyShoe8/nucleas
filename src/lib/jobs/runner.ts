@@ -57,7 +57,7 @@ import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
 import { claimJobRunExecution, heartbeatJobRun, startJobRunHeartbeat, queueIfBusy, wakeJobQueue } from './runLifecycle';
 import { checkRecords, jobDesignSchema, type JobDesign, type JobRunOutput } from './schema';
 import { linkOpportunityMemory, syncLinkOpportunities, missingLinkOpportunityUrls, rememberMissingLinkOpportunity, normalizeUrl } from './linkOpportunities';
-import { judgePrompt, verifyOpportunity, placementSupportingUrls, type Judge } from './opportunityPages';
+import { judgePrompt, verifyOpportunity, placementSupportingUrls, omittedCandidateSources, type Judge } from './opportunityPages';
 import { approvedSeoBrief, seoBriefContext } from './seoBriefs';
 import { approvedMarketingPlan, marketingPlanContext } from './marketingPlans';
 import Project from '@/lib/models/Project';
@@ -1038,7 +1038,10 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const ruledOut = new Map<string, { url: string; reason: string }>();
       const unverifiedThisRun = new Set<string>();
       let newlyRuledOut = 0;
+      let omittedCandidates: JobRunOutput['records'] = [];
+      let completedSearch = openedPages(turn.toolsUsed);
       const runLinkChecks = recheckLinks = async (): Promise<boolean> => {
+      newlyRuledOut = 0;
       issues.push(...await priorPlacementProblems(job, output.records));
       output.records.forEach((record, index) => {
         const score = Number(record.values.relevance_score);
@@ -1092,6 +1095,27 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         }
         return null;
       };
+      // An empty replacement must not erase a candidate the worker has just ruled
+      // out. Reopen its cited policy pages; never blacklist from a summary alone.
+      for (const candidate of omittedCandidates.slice(0, LINK_MAX_CANDIDATES)) {
+        const url = String(candidate.values.opportunity_url ?? '');
+        const domain = linkDomain(url);
+        if (!domain || ruledOut.has(domain)) continue;
+        const supportingUrls = omittedCandidateSources(url, output.summary, output.gaps);
+        const checked = await verifyOpportunity({ url, evidence: '', claimedType: String(candidate.values.opportunity_type ?? ''),
+          supportingUrls, requirements: output.gaps.join('\n').slice(0, 1500), allowPaid: job.linkBuilding?.listings === 'include_paid',
+          company: { name: profile.name, description: profile.description } }, { judge });
+        const reason = checked.hard.find(problem => /Independent page check failed/.test(problem));
+        if (reason) {
+          await rememberProspectOutcome(job, url, reason, 'ineligible');
+          ruledOut.set(domain, { url, reason });
+          newlyRuledOut += 1;
+        }
+        // A failed verification is still a real execution problem, not an exclusion.
+        for (const problem of checked.soft.filter(problem => /Eligibility review did not complete/.test(problem)))
+          issues.push({ record: -1, field: 'execution', problem });
+      }
+      omittedCandidates = [];
       const excluded = await missingLinkOpportunityUrls(job.organizationId, job.companyId, output.records.map((record) => String(record.values.opportunity_url ?? '')));
       const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
@@ -1118,7 +1142,6 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         for (const problem of result.soft) issues.push({ record: index, field: 'opportunity_url', problem });
       });
       // Remember which candidates are settled, so the next attempt replaces them instead of repairing them again.
-      newlyRuledOut = 0;
       output.records.forEach((record, index) => {
         const url = String(record.values.opportunity_url ?? '');
         const domain = linkDomain(url);
@@ -1137,8 +1160,10 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let rescued = false;
       let executionBlock: string | null = null;
       // A ruled-out candidate earns a bounded fresh search on the free worker, so one bad lead does not end the run.
+      const freshWorker = async () => (await selectModel(org, workNeed, 'free', { models: models.filter(model => model.free && !exhaustedProfiles.has(model.profileId)), settings })).primary;
+      let nextFreeWorker = await freshWorker();
       const freshSearchReady = () => newlyRuledOut > 0 && freshSearches < LINK_FRESH_SEARCHES && ruledOut.size < LINK_MAX_CANDIDATES
-        && worker.free && !exhaustedProfiles.has(worker.profileId);
+        && Boolean(nextFreeWorker);
       while (failedCheck && (workCalls < maxWorkCalls || freshSearchReady() || (rescuer && !rescued))) {
         if (run.trigger === 'scheduled' && !insideWorkWindow(activeDesign.schedule, new Date())) break;
         // A model outage alone is not a reason to rerun research or discard the candidate.
@@ -1147,7 +1172,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (workCalls >= maxWorkCalls && freshSearchReady()) {
           freshSearches += 1;
           maxWorkCalls += 1;
-          activeWorker = worker;
+          activeWorker = nextFreeWorker!;
         } else if (workCalls >= maxWorkCalls && rescuer) {
           rescued = true;
           maxWorkCalls += RESEARCH_METHOD.rescueWorkCalls;
@@ -1189,18 +1214,21 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           issues = [...wrong, { record: 0, field: 'format', problem: 'The replacement was not valid result JSON. Return the complete records, sources, summary and gaps object.' }];
           continue;
         }
+        omittedCandidates = output.records.filter(record => !corrected.data.records.some(next => linkDomain(next.values.opportunity_url) === linkDomain(record.values.opportunity_url)));
         output = corrected.data;
+        completedSearch = openedPages(retry.toolsUsed);
         executionBlock = null;
         issues = checkRecords(activeDesign.fields, output);
         failedCheck = await runLinkChecks();
+        nextFreeWorker = await freshWorker();
       }
       if (failedCheck) {
-        if (isLinkResearchProgress({ excluded: ruledOut.size, unresolvedCandidates: output.records.filter(record => !ruledOut.has(linkDomain(record.values.opportunity_url))).length, executionBlock, issues })) {
+        if (isLinkResearchProgress({ excluded: ruledOut.size, completedSearch, unresolvedCandidates: output.records.filter(record => !ruledOut.has(linkDomain(record.values.opportunity_url))).length, executionBlock, issues })) {
           const now = new Date();
           const nextRunAt = !run.dryRun ? nextScheduledAt(activeDesign.schedule, now) : null;
-          const summary = `Checked and ruled out ${ruledOut.size} unsuitable site${ruledOut.size === 1 ? '' : 's'}; saved to the do-not-use list. No link was submitted or counted toward the goal.${nextRunAt ? ' Research continues at the next scheduled check.' : run.dryRun ? 'Sample research is ready to review.' : 'Research pass complete.'}`;
+          const summary = `${ruledOut.size ? `Checked and ruled out ${ruledOut.size} unsuitable site${ruledOut.size === 1 ? '' : 's'}; saved to the do-not-use list.` : 'Research pass completed without a verified recommendation; unresolved leads remain available for investigation.'} No link was submitted or counted toward the goal.${nextRunAt ? ' Research continues at the next scheduled check.' : run.dryRun ? 'Sample research is ready to review.' : 'Research pass complete.'}`;
           const saved = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
-            $set: { status: run.dryRun ? 'needs_review' : 'completed', output: { records: [], summary, gaps: [...ruledOut.values()].map(({ url, reason }) => `${url}: ${reason}`) }, issues: [], finishedAt: now, costMicros: cost, models: usedModels, modelPath, costUnknown,
+            $set: { status: run.dryRun ? 'needs_review' : 'completed', output: { records: [], summary, gaps: [...new Set([...ruledOut.values()].map(({ url, reason }) => `${url}: ${reason}`).concat(output.gaps))].slice(0, 20) }, issues: [], finishedAt: now, costMicros: cost, models: usedModels, modelPath, costUnknown,
               progressState: { stage: 'complete', label: nextRunAt ? 'Research continues' : 'Research pass complete', percent: 100, updatedAt: now } },
             $unset: { error: '', review: '', leaseExpiresAt: '' },
           });

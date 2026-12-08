@@ -31,6 +31,16 @@ export function placementSupportingUrls(values: Record<string, unknown>, sources
   return [...new Set([...priority, ...sources])];
 }
 
+/** Worker summaries can mention a rejection without returning a recommendation.
+ * These URLs are discovery hints only; read them and obtain a verdict before exclusion. */
+export function omittedCandidateSources(url: string, summary: string, gaps: string[]): string[] {
+  let host: string;
+  try { host = new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return []; }
+  return [...new Set(([summary, ...gaps].join('\n').match(/https?:\/\/[^\s<>"()]+/g) ?? [])
+    .map(value => value.replace(/[.,;:]+$/, ''))
+    .filter(value => { try { return new URL(value).hostname.replace(/^www\./, '').toLowerCase() === host; } catch { return false; } }))].slice(0, 3);
+}
+
 export interface JudgeInput {
   allowPaid?: boolean;
   company: { name: string; description?: string };

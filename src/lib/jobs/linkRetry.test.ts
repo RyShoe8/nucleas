@@ -4,6 +4,13 @@ import { evidenceOnlyLinkFailure, isLinkResearchProgress, linkRetryBrief, ruledO
 it('treats a paid-only directory exclusion as completed research, not a failed job', () => {
   expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field: 'opportunity_url', problem: 'Independent page check failed: free listings are suspended.' }] })).toBe(true);
 });
+it('treats a completed search with no qualified records as progress, without inventing exclusions', () => {
+  const state = { excluded: 0, completedSearch: true, unresolvedCandidates: 0, executionBlock: null, issues: [{ record: -1, problem: 'The run produced no records.' }] };
+  expect(isLinkResearchProgress(state)).toBe(true);
+  expect(isLinkResearchProgress({ ...state, completedSearch: false })).toBe(false);
+  expect(isLinkResearchProgress({ ...state, executionBlock: 'Budget unavailable' })).toBe(false);
+  expect(isLinkResearchProgress({ ...state, issues: [{ problem: 'Eligibility review did not complete' }] })).toBe(false);
+});
 it.each(['format', 'execution'])('does not hide a %s failure behind an earlier exclusion', field => {
   expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field, problem: 'Could not finish' }] })).toBe(false);
 });
