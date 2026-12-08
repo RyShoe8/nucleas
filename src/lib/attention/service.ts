@@ -124,5 +124,24 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   }
   const snoozes = await AttentionSnooze.find({ organizationId: viewer.organizationId, userId: viewer.userId, until: { $gt: new Date() } }).select('itemId').lean();
   const hidden = new Set(snoozes.map(s => s.itemId));
-  return items.filter(i => !hidden.has(i.id) && !attention.get(i.payload.jobId)?.attentionDismissed).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  const visible = items.filter(i => !hidden.has(i.id) && !attention.get(i.payload.jobId)?.attentionDismissed);
+  const grouped: AttentionItem[] = [], linkWork = new Map<string, AttentionItem[]>();
+  for (const item of visible) {
+    if (item.moduleId === 'work' && byJob.get(item.payload.jobId)?.design?.skill === 'link_building') {
+      const group = linkWork.get(item.payload.jobId) ?? [];
+      group.push(item); linkWork.set(item.payload.jobId, group);
+    } else grouped.push(item);
+  }
+  for (const [jobId, group] of linkWork) {
+    const first = group[0], id = `work:${jobId}`;
+    if (hidden.has(id)) continue;
+    // Open the current responsibility, not one historical run or opportunity.
+    // Keep the key stable as individual decisions are resolved or added.
+    const { runId: _run, opportunityId: _opportunity, deliveryId: _delivery, ...payload } = first.payload;
+    grouped.push({ ...first, id, payload, href: attentionLink('work', payload),
+      detail: group.length === 1 ? first.detail : `${group.length} pending decisions · Review this responsibility’s current work and saved results`,
+      since: group.map(item => item.since).sort()[0],
+    });
+  }
+  return grouped.sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

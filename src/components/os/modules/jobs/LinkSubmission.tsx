@@ -10,7 +10,7 @@ export default function LinkSubmission({ companyName, opportunity, canSubmit, su
     const packet = linkSubmissionPacket(companyName, opportunity, submissionEmail);
     const destination = manualSubmissionPage(packet.page, observedUrl);
     const copy = async (label: string, value: string) => {
-        try { await navigator.clipboard.writeText(value); setMessage(`${label} copied.`); }
+        try { await navigator.clipboard.writeText(value); setMessage(label === 'Entry' ? 'Entry copied to your clipboard. Paste it into the website’s fields; they are not filled automatically.' : `${label} copied.`); }
         catch { setMessage('Select and copy the text below; clipboard access is unavailable.'); }
     };
     const fields = [...packet.fields, ...(packet.separateCopy ? [{ label: 'Description', value: packet.copy }] : [])];
@@ -18,9 +18,9 @@ export default function LinkSubmission({ companyName, opportunity, canSubmit, su
         <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto"><h4 className="font-semibold">Your submission entry</h4><p className="text-xs text-text-secondary mt-1">Copy the whole entry or one field at a time.</p></div>
             <button type="button" className="ui-button" onClick={() => void copy('Entry', packet.entryText)}>Copy entry</button>
-            {destination && <a className="ui-button-primary" href={destination} target="_blank" rel="noopener noreferrer" onClick={() => { if (canSubmit) void copy('Entry', packet.entryText); }}>{canSubmit ? 'Copy entry & open form ↗' : 'View listing site ↗'}</a>}
+            {destination && <a className="ui-button" href={destination} target="_blank" rel="noopener noreferrer" onClick={() => { if (canSubmit) void copy('Entry', packet.entryText); }}>{canSubmit ? 'Copy & open for manual entry ↗' : 'View listing site ↗'}</a>}
         </div>
-        {observedUrl && <p className="text-xs text-text-secondary">Opens in your own browser. The worker’s session and filled fields are not transferred; the site may restart at step one.</p>}
+        {destination && <p className="text-xs text-text-secondary">{canSubmit ? 'For automatic filling, choose Submit above. This link opens your own browser for manual entry; it does not fill fields.' : 'Opens in your own browser.'} {observedUrl ? 'The retained session and filled fields are not transferred; the site may restart at step one.' : ''}</p>}
         {message && <p role="status" className="text-xs text-text-secondary">{message}</p>}
         <div className="submission-fields">{fields.map((field, index) => <div key={index} className="submission-field">
             <div className="mb-2 flex items-center gap-3"><h5 className="min-w-0 flex-1 text-xs font-medium text-text-secondary">{field.label}</h5><button type="button" className="editor-copy-button" disabled={!field.value} aria-label={`Copy ${field.label}`} onClick={() => void copy(field.label, field.value)}>Copy</button></div>

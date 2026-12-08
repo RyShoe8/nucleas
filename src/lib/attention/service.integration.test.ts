@@ -92,7 +92,7 @@ it('shows the link action once without an extra run approval, including previous
  const job=await createJob({design:{skill:'link_building',title:'Link building'}});
  const run=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
  const link=await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:run._id,status:'recommended',fingerprint:'listing',opportunityUrl:'https://directory.org/add',values:{},sources:[]});
- const items=await attentionFor(owner);expect(items).toHaveLength(1);expect(items[0].id).toBe(`link:${link._id}`);
+ const items=await attentionFor(owner);expect(items).toHaveLength(1);expect(items[0].id).toBe(`work:${job._id}`);
  await LinkOpportunity.updateOne({_id:link._id},{$set:{status:'saved'}});
  expect(await attentionFor(owner)).toEqual([]);
 });
@@ -104,6 +104,23 @@ it('routes every outstanding run to the assigned human, with no history display 
  const items=await attentionFor(colleague);expect(items).toHaveLength(25);expect(items.every(i=>i.employeeName==='Growth editor')).toBe(true);
  expect(JSON.parse(new URL(items[0].href).searchParams.get('payload')!).runId).toBe(String(runs[0]._id));
  await JobRun.updateMany({jobId:job._id},{$set:{status:'completed'}});expect(await attentionFor(colleague)).toEqual([]);
+});
+it('groups old and new link opportunities into one stable responsibility notice and snoozes the group',async()=>{
+ const job=await createJob({design:{skill:'link_building',title:'Link building'}});
+ const old=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'completed',startedAt:new Date()});
+ const latest=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()});
+ for(const [index,run] of [old,latest].entries())await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:run._id,fingerprint:`listing-${index}`,opportunityUrl:`https://directory${index}.org/add`,status:index?'recommended':'approved',values:{},...(index?{}:{submission:{state:'uncertain'}})});
+ const [notice]=await attentionFor(owner);
+ expect(await attentionFor(owner)).toHaveLength(1);
+ expect(notice.id).toBe(`work:${job._id}`);expect(notice.detail).toContain('2 pending decisions');
+ expect(notice.payload.opportunityId).toBeUndefined();expect(notice.payload.runId).toBeUndefined();
+ expect(JSON.parse(new URL(notice.href).searchParams.get('payload')!)).toEqual(notice.payload);
+ await AttentionSnooze.create({organizationId:org,userId:org,itemId:notice.id,until:new Date(Date.now()+86400000)});
+ expect(await attentionFor(owner)).toEqual([]);
+ await AttentionSnooze.deleteMany({});
+ await LinkOpportunity.updateOne({runId:latest._id},{$set:{status:'rejected'}});
+ expect(await attentionFor(owner)).toMatchObject([{id:notice.id,detail:'Check whether the destination received the listing'}]);
+ expect(await LinkOpportunity.countDocuments({jobId:job._id})).toBe(2);
 });
 it('notifies about manual and uncertain submissions, not submissions still in flight',async()=>{
  const job=await createJob();
@@ -118,14 +135,14 @@ it.each(['manual','uncertain'])('defers an older %s link notice during a rerun a
  const job=await createJob({design:{skill:'link_building',title:'Link building'}});
  const old=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date(),createdAt:new Date(Date.now()-60000)});
  const link=await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:old._id,fingerprint:'pending',opportunityUrl:'https://directory.org/add',status:'approved',values:{},submission:{state}});
- expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`link:${link._id}`]);
+ expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`work:${job._id}`]);
  const retry=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'running',queuedAt:new Date(),startedAt:new Date()});
  expect(await attentionFor(owner)).toEqual([]);
  await JobRun.updateOne({_id:retry._id},{$set:{executionStartedAt:new Date()}});
  expect(await attentionFor(owner)).toEqual([]);
  expect(await LinkOpportunity.findById(link._id).lean()).toMatchObject({status:'approved',submission:{state}});
  await JobRun.updateOne({_id:retry._id},{$set:{status:'completed'}});
- expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`link:${link._id}`]);
+ expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`work:${job._id}`]);
 });
 it('hides stale assignment and run-review notices while retrying, without hiding unrelated work',async()=>{
  const job=await createJob({status:'failed'});
