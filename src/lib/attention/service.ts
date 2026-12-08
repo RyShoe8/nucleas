@@ -71,8 +71,12 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     add(id, String(job.companyId), teamRoleFor(job), job.design?.title || 'Team assignment', detail, at, 'work', { jobId, ...(job.assignedMemberId ? { assignedMemberId: String(job.assignedMemberId) } : {}), ...extra }, job.publishing?.notifyUserIds);
   };
   const latestById = new Map(latestRuns.map(r => [String(r._id), r.run]));
+  // Queued research also has status=running. Older decisions remain saved, but
+  // are not an interruption while the team is actively reassessing this work.
+  const inFlight = new Set(latestRuns.filter(r => r.run.status === 'running').map(r => String(r._id)));
   const reviewJobs = new Set(reviews.map(r => String(r.jobId)));
   for (const job of jobs) {
+    if (inFlight.has(String(job._id))) continue;
     const latest = latestById.get(String(job._id));
     // A concrete run review or in-flight run supersedes the generic assignment prompt.
     if (job.status === 'proposed' && (latest?.status === 'running' || reviewJobs.has(String(job._id)))) continue;
@@ -81,9 +85,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   }
   const linkReviews = reviews.filter(r => byJob.get(String(r.jobId))?.design?.skill === 'link_building');
   const representedRuns = new Set((await LinkOpportunity.find({ ...scope, jobId: { $in: ids }, runId: { $in: linkReviews.map(r => r._id) } }).distinct('runId')).map(String));
-  for (const r of reviews) if (!representedRuns.has(String(r._id))) jobItem(String(r.jobId), `run:${r._id}`, r.dryRun ? 'Review the trial result' : 'Review the finished result', r.updatedAt, { runId: String(r._id) });
+  for (const r of reviews) if (!inFlight.has(String(r.jobId)) && !representedRuns.has(String(r._id))) jobItem(String(r.jobId), `run:${r._id}`, r.dryRun ? 'Review the trial result' : 'Review the finished result', r.updatedAt, { runId: String(r._id) });
   for (const d of deliveries) jobItem(String(d.jobId), `delivery:${d._id}`, d.status === 'failed' ? `Resolve the ${d.platform} delivery failure` : `Review or complete the ${d.platform} post`, d.createdAt, { deliveryId: String(d._id) });
-  for (const l of links) jobItem(String(l.jobId), `link:${l._id}`, l.submission?.state === 'uncertain' ? 'Check whether the destination received the listing' : l.submission?.state === 'manual' ? 'Complete the prepared link submission' : l.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity', l.updatedAt, {opportunityId:String(l._id)});
+  for (const l of links) if (!inFlight.has(String(l.jobId))) jobItem(String(l.jobId), `link:${l._id}`, l.submission?.state === 'uncertain' ? 'Check whether the destination received the listing' : l.submission?.state === 'manual' ? 'Complete the prepared link submission' : l.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity', l.updatedAt, {opportunityId:String(l._id)});
   for (const r of latestRuns) if (r.run.status === 'failed' && !r.run.dryRun && ['active', 'ready'].includes(byJob.get(String(r._id))?.status ?? '')) jobItem(String(r._id), `run:${r.run._id}`, 'The latest run failed and needs help', r.run.updatedAt);
   for (const b of builds) add(`build:${b._id}:${b.status}`, String(b.companyId), b.teamRole ?? 'engineering', b.title, b.status === 'failed' ? b.error || 'The build needs help' : b.status === 'proposed' ? 'Review the implementation plan' : 'Review the completed code change', b.updatedAt, 'team', { jobId: String(b._id), ...(b.assignedMemberId ? { assignedMemberId: String(b.assignedMemberId) } : {}) });
   for(const v of voices.filter(v => hasReviewableVoice(v.persona)))add(`voice:${v._id}`,String(v.companyId),'marketing','Approve brand voice','Review the saved voice before it is used in content',v.updatedAt,'brand-voice');

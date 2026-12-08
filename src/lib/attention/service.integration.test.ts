@@ -114,6 +114,26 @@ it('notifies about manual and uncertain submissions, not submissions still in fl
  await LinkOpportunity.updateMany({jobId:job._id},{$set:{'submission.state':'uncertain'}});
  expect((await attentionFor(owner))[0]?.detail).toMatch(/received the listing/i);
 });
+it.each(['manual','uncertain'])('defers an older %s link notice during a rerun and restores unresolved work afterwards',async state=>{
+ const job=await createJob({design:{skill:'link_building',title:'Link building'}});
+ const old=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date(),createdAt:new Date(Date.now()-60000)});
+ const link=await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:old._id,fingerprint:'pending',opportunityUrl:'https://directory.org/add',status:'approved',values:{},submission:{state}});
+ expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`link:${link._id}`]);
+ const retry=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'running',queuedAt:new Date(),startedAt:new Date()});
+ expect(await attentionFor(owner)).toEqual([]);
+ await JobRun.updateOne({_id:retry._id},{$set:{executionStartedAt:new Date()}});
+ expect(await attentionFor(owner)).toEqual([]);
+ expect(await LinkOpportunity.findById(link._id).lean()).toMatchObject({status:'approved',submission:{state}});
+ await JobRun.updateOne({_id:retry._id},{$set:{status:'completed'}});
+ expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`link:${link._id}`]);
+});
+it('hides stale assignment and run-review notices while retrying, without hiding unrelated work',async()=>{
+ const job=await createJob({status:'failed'});
+ await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date(),createdAt:new Date(Date.now()-60000)});
+ await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'running',startedAt:new Date()});
+ const other=await createJob({status:'needs_answers'});
+ expect((await attentionFor(owner)).map(item=>item.payload.jobId)).toEqual([String(other._id)]);
+});
 it('never leaks another organization or inaccessible company through assignments or links',async()=>{
  const job=await createJob({status:'proposed'});
  await createJob({organizationId:foreign,status:'proposed'});
