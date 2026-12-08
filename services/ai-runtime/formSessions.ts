@@ -99,6 +99,14 @@ export async function interactFormSession(id: string, revision: number, input?: 
             else if (parsed.type === 'key') await page.keyboard.press(parsed.key);
             else await page.mouse.wheel(0, parsed.deltaY);
         }
-        return { image: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64'), ...viewport, title: (await page.title()).slice(0,200), expiresAt: new Date(session.expiresAt).toISOString() };
+        // Lossless frames keep small text and form borders crisp. Photo-heavy pages
+        // use high-quality JPEG to keep repeated screenshots reasonably small.
+        let image = await page.screenshot({ type: 'png', fullPage: false, scale: 'css' });
+        let mimeType = 'image/png';
+        if (image.length > 1_000_000) {
+            image = await page.screenshot({ type: 'jpeg', quality: 90, fullPage: false, scale: 'css' });
+            mimeType = 'image/jpeg';
+        }
+        return { image: image.toString('base64'), mimeType, ...viewport, title: (await page.title()).slice(0,200), expiresAt: new Date(session.expiresAt).toISOString() };
     } finally { session.inputBusy = false; }
 }

@@ -1,9 +1,25 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const submit = vi.hoisted(() => vi.fn());
 vi.mock('./publicSubmission', () => ({ submitPublicListing: submit }));
-import { startFormSession, advanceFormSession } from './formSessions';
+import { startFormSession, advanceFormSession, interactFormSession } from './formSessions';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 const input = { url: 'https://directory.org/add', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Approved copy', fields: [] };
+it.each([false,true])('returns lossless frames with a bounded photo-heavy fallback (%s)',async large=>{
+    const screenshot=vi.fn().mockResolvedValueOnce(Buffer.alloc(large?1_000_001:100)).mockResolvedValueOnce(Buffer.from('jpeg'));
+    const page={evaluate:vi.fn().mockResolvedValue({width:1280,height:900}),title:vi.fn().mockResolvedValue('Form'),screenshot};
+    submit.mockImplementationOnce(async (_input,options)=>{
+        await options.humanHandoff(page,{status:'manual',url:input.url,message:'Human step'});
+        return {status:'manual',url:input.url,message:'Closed'};
+    });
+    const first=await startFormSession(input);
+    if(first.state!=='finished'||!first.result.handoff)throw Error('Expected handoff');
+    const h=first.result.handoff,frame=await interactFormSession(h.sessionId,h.revision);
+    expect(frame).toMatchObject({width:1280,height:900,mimeType:large?'image/jpeg':'image/png'});
+    expect(screenshot).toHaveBeenNthCalledWith(1,{type:'png',fullPage:false,scale:'css'});
+    if(large)expect(screenshot).toHaveBeenNthCalledWith(2,{type:'jpeg',quality:90,fullPage:false,scale:'css'});
+    else expect(screenshot).toHaveBeenCalledTimes(1);
+    await advanceFormSession({sessionId:h.sessionId,cancel:true});
+});
 beforeEach(() => {
     vi.useFakeTimers();
     submit.mockImplementation(async (_input, options) => {

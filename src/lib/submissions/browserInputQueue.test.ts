@@ -18,11 +18,19 @@ it('does not replay ambiguous writes or continue queued keystrokes after an erro
     const first=queue.enqueue({action:'input',input:{type:'click',x:1,y:2}}),text=queue.enqueue({action:'input',input:{type:'text',text:'private text'}});
     await vi.runAllTimersAsync();expect(await first).toBe(false);expect(await text).toBe(false);expect(execute).toHaveBeenCalledTimes(1);expect(queue.busy).toBe(false);
 });
-it('paces commands below the handoff rate limit',async()=>{
+it('allows a responsive burst while keeping sustained commands below the handoff rate limit',async()=>{
     const started:number[]=[],queue=createBrowserInputQueue(async()=>{started.push(Date.now());},vi.fn());
-    const writes=Array.from({length:6},()=>queue.enqueue({action:'input',input:{type:'key',key:'ArrowRight'}}));
+    const writes=Array.from({length:130},()=>queue.enqueue({action:'input',input:{type:'key',key:'ArrowRight'}}));
     await vi.runAllTimersAsync();await Promise.all(writes);
-    expect(started).toHaveLength(6);expect(started.slice(1).every((t,i)=>t-started[i]>=600)).toBe(true);
+    expect(started).toHaveLength(130);expect(started[5]-started[0]).toBe(0);
+    expect(started.slice(7).every((t,i)=>t-started[i+6]>=600)).toBe(true);
+    expect(started.filter(t=>t-started[0]<60000).length).toBeLessThan(120);
+});
+it('coalesces wheel bursts without crossing clicks or reversing scroll direction',async()=>{
+    const calls:BrowserCommand[]=[],queue=createBrowserInputQueue(async c=>{calls.push(structuredClone(c));},vi.fn());
+    const writes=[100,150,-50].map(deltaY=>queue.enqueue({action:'input',input:{type:'scroll',deltaY}}));
+    await vi.runAllTimersAsync();await Promise.all(writes);
+    expect(calls.map(c=>c.input)).toEqual([{type:'scroll',deltaY:250},{type:'scroll',deltaY:-50}]);
 });
 it('discards pending input when its window closes',async()=>{
     const execute=vi.fn(),queue=createBrowserInputQueue(execute,vi.fn());const input=queue.enqueue({action:'input',input:{type:'text',text:'do not send'}});queue.dispose();

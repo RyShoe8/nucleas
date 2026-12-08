@@ -7,16 +7,16 @@ type Pending={command:BrowserCommand;done:((ok:boolean)=>void)[]};
 /** Serialize interactions, batching adjacent text without crossing clicks or navigation keys.
  * Failed writes are never retried: the remote page may already have received them. */
 export function createBrowserInputQueue(execute:(command:BrowserCommand)=>Promise<void>,onBusy:(busy:boolean)=>void){
-    let active=false,disposed=false,lastStarted=-Infinity,timer:ReturnType<typeof setTimeout>|undefined;
+    let active=false,disposed=false,tokens=6,lastRefill=Date.now(),timer:ReturnType<typeof setTimeout>|undefined;
     const pending:Pending[]=[];
     async function pump(){
         timer=undefined;if(active||disposed)return;
-        // The handoff API allows 120 requests/minute. Pace every action (including frames)
-        // below that limit; text collected while waiting remains one ordered batch.
-        const wait=600-(Date.now()-lastStarted);
+        // Allow responsive bursts, then replenish at 100/minute (API limit: 120).
+        const now=Date.now();tokens=Math.min(6,tokens+(now-lastRefill)/600);lastRefill=now;
+        const wait=Math.ceil((1-tokens)*600);
         if(pending.length&&wait>0){timer=setTimeout(()=>void pump(),wait);return;}
         const item=pending.shift();if(!item){onBusy(false);return;}
-        active=true;lastStarted=Date.now();let ok=false;
+        active=true;tokens-=1;let ok=false;
         try{await execute(item.command);ok=!disposed;}catch{/* The caller displays the error; no automatic retry. */}
         item.done.forEach(done=>done(ok));active=false;
         if(!ok)pending.splice(0).forEach(p=>p.done.forEach(done=>done(false)));
@@ -30,6 +30,7 @@ export function createBrowserInputQueue(execute:(command:BrowserCommand)=>Promis
             return new Promise(resolve=>{
                 const last=pending.at(-1),input=command.input;
                 if(input?.type==='text'&&last?.command.input?.type==='text'&&last.command.input.text.length+input.text.length<=1000){last.command.input.text+=input.text;last.done.push(resolve);}
+                else if(input?.type==='scroll'&&last?.command.input?.type==='scroll'&&Math.sign(input.deltaY)===Math.sign(last.command.input.deltaY)&&Math.abs(input.deltaY+last.command.input.deltaY)<=2000){last.command.input.deltaY+=input.deltaY;last.done.push(resolve);}
                 else pending.push({command,done:[resolve]});
                 if(!active&&!timer)timer=setTimeout(()=>void pump(),60);
             });
