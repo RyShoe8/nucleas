@@ -3,6 +3,10 @@ import { providerErrorMetadata } from '@nucleas/ai-core/gateway';
 import { failurePolicy } from './health';
 
 describe('OrcaRouter free-tier rejections', () => {
+  it('cools down the free credential on capacity refusal without treating it as a billing failure',()=>{
+    expect(failurePolicy({provider:'orcarouter',httpStatus:429,reason:'err_free_rate',retryAfterSeconds:37})).toMatchObject({scope:'credential',baseCooldownMs:37000,category:'rate_limit',exact:true});
+    expect(failurePolicy({provider:'orcarouter',httpStatus:429,message:'Free model capacity is limited right now. Add credits for higher limits.'})).toMatchObject({scope:'credential',baseCooldownMs:120000,category:'rate_limit',exact:true});
+  });
   it('reads reason and wait time from the error body or header', () => {
     const body = JSON.stringify({ error: { code: 'free_rate_limited', metadata: { reason: 'err_free_rate', retry_after_seconds: 37 } } });
     expect(providerErrorMetadata(body)).toEqual({ providerReason: 'err_free_rate', retryAfterSeconds: 37 });

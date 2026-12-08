@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import type { PublicForm, PublicSubmissionInput } from './publicForm';
+import { safeReceiptLink, type ReceiptInspection } from './receiptInspection';
 
 const index = z.number().int().min(0).max(100);
 const reason = z.string().min(1).max(600);
 /** Models select observed controls and approved source values. They cannot supply selectors, URLs or invented values. */
 export const formDecisionSchema = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('inspect_receipt'), link: index, reason }).strict(),
     z.object({ action: z.literal('account'), mode: z.enum(['register', 'sign_in']), form: index, button: index, reason }).strict(),
     z.object({ action: z.literal('open_account'), link: index, reason }).strict(),
     z.object({ action: z.literal('verify_account'), form: index.optional(), button: index.optional(), field: index.optional(), reason }).strict(),
@@ -25,6 +27,7 @@ export interface FormObservation {
     blockers: string[];
     forms: PublicForm[];
     feedback?: string;
+    receiptCheck?: ReceiptInspection;
     controlResult?: { action: 'inspect' | 'choose'; form: number; field: number; verified: boolean; searched?: boolean };
     /** A send reached a different form, without confirming receipt. Review it before taking any action. */
     continuation?: { afterStep: number; button: string; candidateForms: number[] };
@@ -33,6 +36,11 @@ export interface FormObservation {
 /** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
 export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
     if (action.action === 'wait' || action.action === 'handoff') return null;
+    if (observation.receiptCheck) {
+        const link = action.action === 'inspect_receipt' ? observation.receiptCheck.links[action.link] : undefined;
+        return link && safeReceiptLink(link.url, new URL(input.url).origin) ? null : 'Only inspect an observed account/listing link or hand off while checking an earlier submission. Do not send another form.';
+    }
+    if (action.action === 'inspect_receipt') return 'No submission receipt inspection is active.';
     if (action.action === 'open_account') return input.accountAccess && observation.account?.enabled && observation.account.links[action.link] ? null : 'Choose an observed account link on this directory.';
     if (action.action === 'verify_account') {
         if (!input.accountAccess || !observation.account?.verificationPending) return 'The site has not requested verification through this job’s submission inbox.';

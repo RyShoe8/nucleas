@@ -133,6 +133,25 @@ describe('paid account stand-ins', () => {
     expect(turn.text).toContain('Nucleas also tried affordable-planner');
   });
 
+  it.each([false,true])('hands a free capacity refusal to Rogly without paying (research=%s)',async research=>{
+    const rogly={...candidate('google/gemma-4-12B-it-qat-w4a16-ct','e'.repeat(24),60),provider:'rogly',free:true,blendedPricePer1M:0};
+    vi.mocked(catalog.listAvailableModels).mockResolvedValue([candidate('paid-best','f'.repeat(24),99),rogly]);
+    mocks.gatewayFromProfile.mockImplementation(async (id:string,model:string)=>({
+      gateway:{endpoint:'https://provider.example/v1/chat/completions',bearerToken:'test-only',model,protocol:'openai-chat'},
+      profile:{provider:id===input.modelProfileId?'orcarouter':'rogly',tier:'local_remote',label:'Free provider'},
+    }));
+    const limited=new GatewayError('rate_limit',{kind:'http',httpStatus:429,providerMessage:'Free model capacity is limited right now.',retryAfterSeconds:37});
+    mocks.invokeModel.mockReset().mockRejectedValueOnce(limited).mockResolvedValue({content:'Recovered research',inputTokens:3,outputTokens:4,latencyMs:1});
+    if(research){
+      mocks.toolLoop.mockReset().mockImplementationOnce(async options=>{options.onToolCall('web_fetch','{}');throw limited;})
+        .mockResolvedValue({content:'Recovered research',inputTokens:3,outputTokens:4,latencyMs:1,toolCallsMade:['web_fetch'],artifacts:[]});
+    }
+    const turn=await attemptCompanyCredentialChat({...input,model:'tencent/hy4-preview-free',standIn:{need:'research',level:'free'},...(research?{forcePlain:false,forceToolLoop:true}:{})});
+    expect(turn).toMatchObject({role:'assistant',model:rogly.model,standInFor:'tencent/hy4-preview-free',noProviderFee:true});
+    expect(mocks.gatewayFromProfile.mock.calls.map(call=>call[1])).toEqual(['tencent/hy4-preview-free',rogly.model]);
+    expect(health.recordModelFailure).toHaveBeenCalledWith(expect.objectContaining({provider:'orcarouter',httpStatus:429,retryAfterSeconds:37}));
+  });
+
   it('does not replay a tool action after a timeout', async () => {
     mocks.toolLoop.mockImplementationOnce(async (options) => {
       options.onToolCall('publish_post', '{}');

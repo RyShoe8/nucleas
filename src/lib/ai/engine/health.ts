@@ -78,8 +78,12 @@ function freeTierPolicy(reason: string | undefined, retryAfterSeconds: number | 
 }
 
 /** Authentication opens immediately; transient endpoint failures open only after repetition. */
-export function failurePolicy(input: { httpStatus?: number; code?: string; kind?: string; message?: string; reason?: string; retryAfterSeconds?: number }): FailurePolicy | null {
+export function failurePolicy(input: { provider?: string; httpStatus?: number; code?: string; kind?: string; message?: string; reason?: string; retryAfterSeconds?: number }): FailurePolicy | null {
   const { httpStatus } = input;
+  if (input.provider === 'orcarouter' && httpStatus === 429 && !isCreditExhausted(input)) {
+    const seconds = input.retryAfterSeconds;
+    return { scope: 'credential', threshold: 1, baseCooldownMs: seconds !== undefined && Number.isFinite(seconds) ? Math.min(DAY_MS, Math.max(1, seconds) * 1000) : 120_000, category: 'rate_limit', exact: true };
+  }
   const free = freeTierPolicy(input.reason, input.retryAfterSeconds);
   if (free !== undefined) return free;
   if (isCreditExhausted(input)) return { scope: 'credential', threshold: 1, baseCooldownMs: CREDIT_COOLDOWN_MS, category: 'credentials' };
@@ -107,7 +111,7 @@ function connected(): boolean {
   return mongoose.connection.readyState === 1;
 }
 
-export async function recordModelFailure(input: { organizationId?: string; profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string; reason?: string; retryAfterSeconds?: number }): Promise<void> {
+export async function recordModelFailure(input: { provider?: string; organizationId?: string; profileId: string; model: string; httpStatus?: number; message?: string; code?: string; kind?: string; reason?: string; retryAfterSeconds?: number }): Promise<void> {
   const policy = failurePolicy(input);
   if (!policy || !Types.ObjectId.isValid(input.profileId) || !connected()) return;
   const now = new Date();

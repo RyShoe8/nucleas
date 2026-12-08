@@ -2,9 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { matchBenchmark, modelKey, parseQuantization, type BenchmarkRow } from './benchmarks';
+import { matchBenchmark, matchCatalogBenchmark, modelKey, parseQuantization, type BenchmarkRow } from './benchmarks';
 
 const row = (slug: string, intelligence: number, coding: number | null = null): BenchmarkRow => ({ slug, name: slug, creator: 'x', intelligence, coding, math: null });
+
+describe('free hosted benchmark aliases',()=>{
+  it('matches the named base model without changing its API model ID or fabricating scores',()=>{
+    expect(matchCatalogBenchmark('deepseek/deepseek-v4.1-flash-free','orcarouter',true,[row('deepseek-v4.1-flash',42,39)]))
+      .toMatchObject({intelligence:42,coding:39,source:'deepseek-v4.1-flash'});
+    expect(matchCatalogBenchmark('deepseek/deepseek-v4.1-flash-free','orcarouter',true,[row('deepseek-v4-flash',40)])).toBeNull();
+  });
+  it('leaves routers, unknown variants and unmeasured local deployments unscored',()=>{
+    const rows=[row('free',99),row('hy3',35),row('qwen3-vl-8b-reasoning',40)];
+    expect(matchCatalogBenchmark('orcarouter/free','orcarouter',true,rows)).toBeNull();
+    expect(matchCatalogBenchmark('tencent/hy4-preview-free','orcarouter',true,rows)).toBeNull();
+    expect(matchCatalogBenchmark('Qwen/Qwen3-VL-8B-Thinking-FP8','rogly',true,rows)).toBeNull();
+  });
+});
 
 describe('parseQuantization', () => {
   it('reads compression tags and picks a conservative factor', () => {

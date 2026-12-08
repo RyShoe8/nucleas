@@ -317,3 +317,11 @@ export function matchBenchmark(id: string, rows: BenchmarkRow[]): ModelBenchmark
     ...(quant.factor < 1 && quant.label ? { estimated: { quantization: quant.label, factor: quant.factor } } : {}),
   };
 }
+
+/** A free billing alias is not a different model; the automatic router is not a fixed model. */
+export function matchCatalogBenchmark(id: string, provider: string, free: boolean, rows: BenchmarkRow[]): ModelBenchmark | null {
+  if (!free) return matchBenchmark(id, rows);
+  // Local quantized deployments use measured checks, not invented benchmark discounts.
+  if (provider !== 'orcarouter' || !id.endsWith('-free')) return null;
+  return matchBenchmark(id.slice(0, -5), rows);
+}

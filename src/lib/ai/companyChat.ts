@@ -215,7 +215,7 @@ import { companyChatAdmissionMessage } from '@/lib/ai/companyChatAdmission';
 import { recordModelFailure, recordModelSuccess } from '@/lib/ai/engine/health';
 import type { RepositoryEvidenceReceipt } from '@/lib/ai/evidenceReceipts';
 import { describeToolCall, type ProgressFn } from '@/lib/ai/progress';
-import { backupsFrom, withContentScores, readEngineSettings, type CostLevel, type Need } from '@/lib/ai/engine/select';
+import { backupsFrom, selectFrom, withContentScores, readEngineSettings, type CostLevel, type Need } from '@/lib/ai/engine/select';
 import { contextBudgetChars, contextWindowFor, contextWindowFromProviderMessage, listAvailableModels, outputBudgetTokens, priceTokens, recordObservedContextWindow, type AvailableModel } from '@/lib/ai/engine/catalog';
 
 /**
@@ -238,8 +238,9 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   if (input.standIn === false || !canUseStandIn(first) || mongoose.connection.readyState !== 1) return first;
   // Health tracking may already bench the refused credential, and provider aliases need not match
   // catalog IDs. Use the settled turn's billing policy to decide whether this was a paid call.
-  // Free calls (and calls without a known billing policy) must never start paying here.
-  if (first.noProviderFee !== false || input.signal?.aborted) return first;
+  // Free capacity failures can move to another free host, but never start paying here.
+  const freeCapacityFallback = first.noProviderFee === true && providerRateLimited(first);
+  if ((!freeCapacityFallback && first.noProviderFee !== false) || input.signal?.aborted) return first;
   const failedProfiles = new Set([input.modelProfileId]);
   let models = await listAvailableModels().catch(() => [] as AvailableModel[]);
   const settings = await readEngineSettings(input.organizationId).catch(() => null);
@@ -250,16 +251,21 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   let last = first;
   let totalCost = first.costMicros;
   // One replacement after a slow deployment; account refusals are immediate and can try more.
-  const limit = providerRefusedAccount(first) ? new Set(models.map(model => model.profileId)).size : 1;
+  const limit = providerRefusedAccount(first) || freeCapacityFallback ? new Set(models.map(model => model.profileId)).size : 1;
   for (let attempt = 0; attempt < limit && !input.signal?.aborted; attempt += 1) {
     // Re-rank after each account refusal so sibling models on one empty account do not consume
     // all backup slots. Another credential at the same provider can still have its own credits.
     if (attempt > 0) models = await listAvailableModels().catch(() => [] as AvailableModel[]);
     models = await withContentScores(input.organizationId, models, need);
-    const choice = backupsFrom(models.filter((m) => !failedProfiles.has(m.profileId)), need, level, settings.priceCeilings)[0];
+    const remaining = models.filter(m => !failedProfiles.has(m.profileId));
+    const free = remaining.filter(m => m.free && m.provider !== 'orcarouter');
+    const rogly = free.filter(m => m.provider === 'rogly');
+    const choice = freeCapacityFallback
+      ? selectFrom(rogly, need, 'free', settings.priceCeilings).primary ?? selectFrom(free, need, 'free', settings.priceCeilings).primary
+      : backupsFrom(remaining, need, level, settings.priceCeilings)[0];
     if (!choice) break;
     attempted.push(choice.model);
-    input.onProgress?.(`${last.model ?? input.model} could not answer. Trying ${choice.model} within your routing budget.`);
+    input.onProgress?.(freeCapacityFallback ? `${last.model ?? input.model} is temporarily unavailable; continuing with ${choice.model} at no provider cost.` : `${last.model ?? input.model} could not answer. Trying ${choice.model} within your routing budget.`);
     const turn = await once({ ...input, modelProfileId: choice.profileId, model: choice.model });
     totalCost = typeof totalCost === 'number' && typeof turn.costMicros === 'number' ? totalCost + turn.costMicros : null;
     if (!canUseStandIn(turn)) {
@@ -274,11 +280,20 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
 
 /** A timeout can be retried only when no tool action was attempted. Never replay a partial workflow. */
 export function canUseStandIn(turn: TeamChatTurn | undefined): boolean {
+  if (providerRateLimited(turn) && Array.isArray(turn?.toolsUsed)) {
+    // Public research is safe to repeat; arbitrary tools may have external effects.
+    return turn.toolsUsed.every(tool => ['web_search','web_fetch','browser_navigate','image_search'].includes(tool));
+  }
   if (turn?.toolsUsed?.length) return false;
   if (providerRefusedAccount(turn)) return true;
   return Boolean(turn?.role === 'status' && turn.failureCategory === 'unavailable'
     && Array.isArray(turn.toolsUsed) && turn.toolsUsed.length === 0
     && /(?:kind=timeout\b|httpStatus=504\b)/.test(turn.debugHint ?? ''));
+}
+
+function providerRateLimited(turn: TeamChatTurn | undefined): boolean {
+  return !!turn && turn.role === 'status' && turn.failureCategory !== 'budget_exhausted'
+    && (turn.failureCategory === 'rate_limit' || /httpStatus=429\b/.test(turn.debugHint ?? ''));
 }
 
 /** Which task a stand-in has to be good at, from how the call is made. */
@@ -1238,6 +1253,7 @@ async function chatUncapped(input: {
     if (error instanceof GatewayError) {
       // Rejected keys, unpaid accounts and refused models are benched so selection picks elsewhere.
       await recordModelFailure({
+        provider: profile.provider,
         organizationId: input.organizationId,
         profileId: input.modelProfileId,
         model: gateway.model,

@@ -8,7 +8,7 @@ import { buildModelMetaView, isFreeCredential } from '@/lib/ai/rolePipeline/mode
 import { findCatalogModel, getModelProvider, isOrcaRouterFreeModel, type ModelStrength } from '@/lib/ai/rolePipeline/providerCatalog';
 import { lookupModelTokenRate } from '@/lib/ai/pricing/modelRates';
 import { fetchPricingCatalog, type PricingRow } from '@/lib/ai/pricing/liveCatalog';
-import { benchmarkRows, matchBenchmark, type ModelBenchmark } from './benchmarks';
+import { benchmarkRows, matchCatalogBenchmark, type ModelBenchmark } from './benchmarks';
 import { activeHealthIssues, isBenched, type HealthIssue } from './health';
 import { checksFor, modelCheckRows, type ModelCheckSummary } from './checkResults';
 
@@ -354,7 +354,7 @@ export async function listAvailableModels(options: { force?: boolean } = {}): Pr
       if (!isTextChatModel(normalizeModelId(id))) continue;
       // What the provider says it serves beats any listed or guessed window.
       const contextTokens = contexts[id] ?? described.contextTokens;
-      out.push({ profileId: String(profile._id), profileLabel: profile.label, provider: profile.provider ?? 'custom', model: id, ...described, contextTokens, benchmark: free ? null : matchBenchmark(id, scores), checks: free ? checksFor(checkRows, String(profile._id), id) : null });
+      out.push({ profileId: String(profile._id), profileLabel: profile.label, provider: profile.provider ?? 'custom', model: id, ...described, contextTokens, benchmark: matchCatalogBenchmark(id, profile.provider ?? 'custom', free, scores), checks: free ? checksFor(checkRows, String(profile._id), id) : null });
     }
   }
   // Benched credentials and models sit out automatic selection until they recover.

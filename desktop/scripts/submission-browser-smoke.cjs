@@ -67,6 +67,13 @@ async function main(){
   await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form>',false);
   await checkChallenge(formStart+'<input type="hidden" name="g-recaptcha-response"></form><div class="grecaptcha-badge"><iframe src="about:blank#captcha"></iframe></div>',false);
   await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form><iframe src="about:blank#captcha-bframe"></iframe>',true);
+  const receiptModule={exports:{}};
+  new Function('module',transformSync(fs.readFileSync(path.join(root,'src/lib/submissions/receiptInspection.ts'),'utf8'),{loader:'ts',format:'cjs'}).code)(receiptModule);
+  await remote.webContents.executeJavaScript(`document.body.innerHTML='<h1>My account</h1><a href="/account/listings">My listings</a><article><a href="/community/ours">Our Company</a><span>Pending review</span></article><article><a href="/community/other">Other Company</a><span>Published</span></article><input type="password" value="private-fixture-password">'`);
+  const receiptData=await remote.webContents.executeJavaScript(receiptModule.exports.RECEIPT_INSPECTION_SCRIPT);
+  assert.equal(receiptModule.exports.confirmedReceiptEntry(receiptData,'Our Company','https://company.example/'),'Our Company: Pending review');
+  assert.equal(receiptModule.exports.confirmedReceiptEntry(receiptData,'Missing Company','https://missing.example/'),null);
+  assert.ok(!JSON.stringify(receiptData).includes('private-fixture-password'));
   holdFrame=true;
   await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Refresh browser').click()");
   await until(()=>!!releaseFrame);

@@ -23,6 +23,14 @@ describe('when another provider should take over a call', () => {
 
 
 describe('safe timeout recovery', () => {
+  it('recovers a rate limit after read-only research but never replays writes or unknown tools',()=>{
+    const rate={...status('Capacity limited','httpStatus=429'),failureCategory:'rate_limit',noProviderFee:true};
+    expect(canUseStandIn({...rate,toolsUsed:[]})).toBe(true);
+    expect(canUseStandIn({...rate,toolsUsed:['web_search','web_fetch','browser_navigate']})).toBe(true);
+    expect(canUseStandIn({...rate,toolsUsed:['publish_post']})).toBe(false);
+    expect(canUseStandIn({...rate,toolsUsed:['custom_tool']})).toBe(false);
+    expect(canUseStandIn({...rate,toolsUsed:undefined})).toBe(false);
+  });
   const timeout = { requestId: 't', role: 'status' as const, text: 'Timed out', failureCategory: 'unavailable', debugHint: 'kind=timeout', toolsUsed: [] as string[] };
   it('requires explicit evidence that no tools ran', () => {
     expect(canUseStandIn(timeout)).toBe(true);

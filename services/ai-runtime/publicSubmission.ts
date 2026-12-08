@@ -7,6 +7,7 @@ import { formDecisionSchema, formSources, validateFormDecision, type FormDecisio
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } from './publicFormInspection';
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
+import { confirmedReceiptEntry, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
 export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
@@ -111,6 +112,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let canHandoff = false, humanControl = false, humanWrote = false;
     let humanAccountWrote = false;
     let humanAccountEndpoints = new Set<string>();
+    let checkingReceipt = false;
+    const receiptPages = new Set<string>();
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     let continuation: { afterStep: number; button: string; candidates: string[] } | undefined;
@@ -163,6 +166,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     }
                     return true;
                 }
+                if (checkingReceipt && !['GET','HEAD','OPTIONS'].includes(method)) return false;
+                if (checkingReceipt && new URL(url).origin === new URL(input.url).origin && !safeReceiptLink(url, new URL(input.url).origin)) return false;
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 sent = stepSent = true;
@@ -264,6 +269,18 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 candidateForms: forms.flatMap((form, index) => continuation!.candidates.includes(publicFormStepKey(form)) ? [index] : []),
             } } : {}) };
             if (accountEvidence) observation.account = { ...accountEvidence, enabled: true, ...(account ? { receipt: account } : {}) };
+            if (checkingReceipt) {
+                const inspection = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
+                inspection.links = inspection.links.filter(link => safeReceiptLink(link.url, new URL(input.url).origin) && !receiptPages.has(link.url));
+                observation.receiptCheck = inspection;
+                const confirmed = confirmedReceiptEntry(inspection, input.companyName, input.targetUrl);
+                if (confirmed && !pageFailure() && !evidence.blockers.length && !evidence.alerts.length) {
+                    stop = undefined;
+                    return { ...result('submitted', 'The account page confirms this company’s listing after your intervention.'), confirmation: confirmed,
+                        progress: /pending|awaiting/i.test(confirmed) ? 'awaiting_moderation' : 'receipt_confirmed' };
+                }
+                if (receiptPages.size >= 4 || !options.decide) return handoff('The existing listing could not be confirmed from the account pages. The same browser is retained so you can inspect it; no submission was repeated.');
+            }
             controlResult = undefined;
             const blockers = evidence.blockers.filter(reason => !(input.accountAccess && accountBlocker(reason)));
             if (blockers.length) return handoff(blockers.join(' '), blockers);
@@ -281,6 +298,14 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
                 const invalidDecision=validateFormDecision(decision,observation,input);
                 if(invalidDecision){feedback=invalidDecision;continue;}
+                if (decision.action === 'inspect_receipt') {
+                    const link = observation.receiptCheck!.links[decision.link];
+                    const fresh = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
+                    if (!fresh.links.some(current => current.url === link.url && current.label === link.label) || !safeReceiptLink(link.url, new URL(input.url).origin)) return handoff('The account inspection link changed. No new submission was attempted.');
+                    receiptPages.add(link.url);armedAction='';clicking=false;
+                    await page.goto(link.url,{waitUntil:'domcontentloaded',timeout:15000});
+                    continue;
+                }
                 if (decision.action === 'open_account') {
                     const link = observation.account!.links[decision.link];
                     const fresh = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
@@ -533,7 +558,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
-                    if (!candidates.length) return handoff('Your interaction sent data, but the current page does not confirm a listing receipt or show a new continuation form. No submission was repeated.', fresh.blockers.length ? fresh.blockers : ['The current page does not confirm whether the listing was received. Check your account for an existing or pending listing before retrying.']);
+                    if (!candidates.length) {
+                        checkingReceipt = true; continuation = undefined;
+                        feedback = 'A person may have completed the listing. Inspect the existing account/community/listing pages using inspect_receipt. Do not register, create or submit again. If evidence remains unclear, hand off while keeping this session available.';
+                        continue;
+                    }
+                    checkingReceipt = false;
                 }
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
