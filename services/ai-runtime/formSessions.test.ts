@@ -4,6 +4,22 @@ vi.mock('./publicSubmission', () => ({ submitPublicListing: submit }));
 import { startFormSession, advanceFormSession, interactFormSession } from './formSessions';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 const input = { url: 'https://directory.org/add', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Approved copy', fields: [] };
+it('targets nested scrolling and releases a dragged scrollbar even when movement fails',async()=>{
+    const events:string[]=[];
+    const page={evaluate:vi.fn().mockResolvedValue({width:1280,height:900}),title:async()=>'Form',screenshot:async()=>Buffer.from('png'),mouse:{
+        move:vi.fn(async(x:number,y:number,options?:unknown)=>{events.push(`move:${x},${y}`);if(options)throw Error('lost target');}),
+        wheel:async(_x:number,y:number)=>{events.push(`wheel:${y}`);},down:async()=>{events.push('down');},up:async()=>{events.push('up');},
+    }};
+    submit.mockImplementationOnce(async(_input,options)=>{await options.humanHandoff(page,{status:'manual',url:input.url,message:'Human step'});return {status:'manual',url:input.url,message:'Closed'};});
+    const first=await startFormSession(input);
+    if(first.state!=='finished'||!first.result.handoff)throw Error('Expected handoff');
+    const h=first.result.handoff;
+    await interactFormSession(h.sessionId,h.revision,{type:'scroll',x:100,y:200,deltaY:300});
+    expect(events).toEqual(['move:100,200','wheel:300']);events.length=0;
+    await expect(interactFormSession(h.sessionId,h.revision,{type:'drag',x:100,y:200,toX:100,toY:400})).rejects.toThrow('lost target');
+    expect(events).toEqual(['move:100,200','down','move:100,400','up']);
+    await advanceFormSession({sessionId:h.sessionId,cancel:true});
+});
 it.each([false,true])('returns lossless frames with a bounded photo-heavy fallback (%s)',async large=>{
     const screenshot=vi.fn().mockResolvedValueOnce(Buffer.alloc(large?1_000_001:100)).mockResolvedValueOnce(Buffer.from('jpeg'));
     const page={evaluate:vi.fn().mockResolvedValue({width:1280,height:900}),title:vi.fn().mockResolvedValue('Form'),screenshot};

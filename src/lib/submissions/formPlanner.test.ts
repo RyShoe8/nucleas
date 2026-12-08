@@ -189,3 +189,19 @@ it('keeps a confirmed receipt if optional learning storage fails',async()=>{
     const result=await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
     expect(result.status).toBe('submitted');expect(result.learning?.unavailable).toBe(true);
 });
+it('passes receipt links and status evidence to the planner with the same validated indexes', async()=>{
+    const receiptCheck={links:[{label:'My listings',url:'https://directory.org/account/listings?view=private'}],entries:[{label:'Business',url:'https://directory.org/community/business',text:'Business: pending review'}]};
+    mocks.browser.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'session',revision:1,observation:{...observation,forms:[],receiptCheck}}).mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Business: pending review'}});
+    mocks.ask.mockImplementation(async opts=>{
+        const shown=JSON.parse(opts.user).observation;
+        expect(shown.receiptCheck.links).toEqual([{index:0,label:'My listings',path:'/account/listings'}]);
+        expect(shown.receiptCheck.entries[0].text).toContain('pending review');
+        expect(opts.user).not.toContain('view=private');
+        const action={action:'inspect_receipt',link:0,reason:'Inspect the existing listing'};
+        expect(opts.validate(JSON.stringify(action))).toBeNull();
+        expect(opts.validate(JSON.stringify({...action,link:1}))).not.toBeNull();
+        return {text:JSON.stringify(action)};
+    });
+    await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(mocks.browser.mock.calls[1][1].decision.action).toBe('inspect_receipt');
+});

@@ -41,7 +41,7 @@ async function main(){
   await until(()=>evalUI("!!document.querySelector('img')"));
   async function clickRemote(selector){
     const point=await remote.webContents.executeJavaScript(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-    await evalUI(`(()=>{const img=document.querySelector('img'),r=img.getBoundingClientRect();img.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+${point.x}/640*r.width,clientY:r.top+${point.y}/480*r.height}));})()`);
+    await evalUI(`(()=>{const img=document.querySelector('img'),r=img.getBoundingClientRect();img.setPointerCapture=()=>{};for(const type of ['pointerdown','pointerup'])img.dispatchEvent(new PointerEvent(type,{pointerId:1,bubbles:true,clientX:r.left+${point.x}/640*r.width,clientY:r.top+${point.y}/480*r.height}));})()`);
   }
   await clickRemote('button');await until(()=>remote.webContents.getURL().endsWith('/second'));
   await until(()=>evalUI("document.querySelector('section').textContent.includes('Second page')"));
@@ -67,6 +67,20 @@ async function main(){
   await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form>',false);
   await checkChallenge(formStart+'<input type="hidden" name="g-recaptcha-response"></form><div class="grecaptcha-badge"><iframe src="about:blank#captcha"></iframe></div>',false);
   await checkChallenge(formStart+'<div class="g-recaptcha" style="width:300px;height:80px"></div><textarea name="g-recaptcha-response" hidden>synthetic-response-token</textarea></form><iframe src="about:blank#captcha-bframe"></iframe>',true);
+  await remote.webContents.executeJavaScript(`document.body.innerHTML='<script data-update-uri="/livewire/update"><\/script><div wire:id="component-1"><h1>Submit a Listing</h1><p>This creates your account. Free listing.</p><label>Email<input type="email" wire:model="email"></label><label>Password<input type="password" wire:model="password"></label><label>Description<textarea wire:model="description"></textarea></label><button type="button" wire:click="goToReview">Continue to Review</button></div>'`);
+  const reactiveForms=await remote.webContents.executeJavaScript(inspection.PUBLIC_FORMS_SCRIPT);
+  assert.equal(reactiveForms.length,1);
+  assert.equal(reactiveForms[0].transport.kind,'livewire');
+  assert.equal(reactiveForms[0].buttons[0].transportMethod,'goToReview');
+  assert.equal(reactiveForms[0].fields[0].name,'email');
+  await remote.webContents.executeJavaScript(`document.body.innerHTML='<script data-update-uri="/livewire/update"><\/script><div wire:id="component-1"><h1>Review Listing</h1><p>Free listing. Review your details.</p><button type="button" wire:click="submitListing">Submit listing</button></div>'`);
+  const reviewForms=await remote.webContents.executeJavaScript(inspection.PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;','const inFlow = true;'));
+  assert.equal(reviewForms.length,1);assert.equal(reviewForms[0].fields.length,0);assert.equal(reviewForms[0].buttons[0].transportMethod,'submitListing');
+  await remote.webContents.executeJavaScript(`document.body.innerHTML='<h1>Submit Listing</h1><form method="post"><div contenteditable="true" role="textbox" aria-label="Description">Approved copy</div><label><input type="checkbox" required checked>Terms</label><input type="file" name="logo" accept="image/png"><button>Submit</button></form>'`);
+  const richForms=await remote.webContents.executeJavaScript(inspection.PUBLIC_FORMS_SCRIPT);
+  assert.equal(richForms[0].fields.find(field=>field.type==='richtext').label,'Description');
+  assert.equal(richForms[0].fields.find(field=>field.type==='checkbox').checked,true);
+  assert.equal(richForms[0].fields.find(field=>field.type==='file').accept,'image/png');
   const receiptModule={exports:{}};
   new Function('module',transformSync(fs.readFileSync(path.join(root,'src/lib/submissions/receiptInspection.ts'),'utf8'),{loader:'ts',format:'cjs'}).code)(receiptModule);
   await remote.webContents.executeJavaScript(`document.body.innerHTML='<h1>My account</h1><a href="/account/listings">My listings</a><article><a href="/community/ours">Our Company</a><span>Pending review</span></article><article><a href="/community/other">Other Company</a><span>Published</span></article><input type="password" value="private-fixture-password">'`);
@@ -74,6 +88,12 @@ async function main(){
   assert.equal(receiptModule.exports.confirmedReceiptEntry(receiptData,'Our Company','https://company.example/'),'Our Company: Pending review');
   assert.equal(receiptModule.exports.confirmedReceiptEntry(receiptData,'Missing Company','https://missing.example/'),null);
   assert.ok(!JSON.stringify(receiptData).includes('private-fixture-password'));
+  assert.equal(await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Fit to window').getAttribute('aria-pressed')"),'true');
+  await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Expand browser').click()");
+  await until(()=>evalUI("!![...document.querySelectorAll('button')].find(b=>b.textContent==='Exit expanded view')"));
+  assert.equal(await evalUI("document.querySelector('.submission-browser').parentElement===document.body"),true);
+  await evalUI("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+  await until(()=>evalUI("!![...document.querySelectorAll('button')].find(b=>b.textContent==='Expand browser')"));
   holdFrame=true;
   await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Refresh browser').click()");
   await until(()=>!!releaseFrame);

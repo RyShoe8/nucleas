@@ -87,7 +87,13 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   if(label)el.setAttribute('data-nucleas-field-label',label);
   return label;
  };
- return [...document.forms].flatMap((form,index) => {
+ const endpoint=document.querySelector('script[data-update-uri]')?.getAttribute('data-update-uri');
+ const reactive=[...document.querySelectorAll('[wire\\:id]')].filter(el=>!el.closest('form')&&!el.querySelector('form')&&el.querySelector('input,textarea,select,button'));
+ return [...document.forms,...reactive].flatMap((form,index) => {
+  const componentId=form.getAttribute('wire:id');
+  let action=form.action,method=form.method;
+  if(componentId){if(!endpoint)return [];try{action=new URL(endpoint,location.href).href;if(new URL(action).origin!==location.origin)return [];}catch{return [];}method='post';}
+  const elements=form.elements?[...form.elements]:[...form.querySelectorAll('input,textarea,select,button')];
   const text = heading + ' ' + clean(form.innerText).slice(0,16000);
   const purpose = clean([form.id,form.name,form.getAttribute('aria-label')].join(' '));
   // A product form may advertise newsletter promotion. That does not make it a newsletter signup.
@@ -98,29 +104,32 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   form.setAttribute('data-nucleas-public-form',String(index));
   form.querySelectorAll('[data-nucleas-public-field],[data-nucleas-public-submit]').forEach(el=>{el.removeAttribute('data-nucleas-public-field');el.removeAttribute('data-nucleas-public-submit');});
   const root = '[data-nucleas-public-form="'+index+'"]';
-  const controls = [...form.elements].filter(el=>/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && !el.disabled && !['hidden','submit','button','reset','image'].includes(el.type) && (visible(el) || ['checkbox','radio'].includes(el.type) && [...(el.labels||[])].some(visible)));
+  const editable=[...form.querySelectorAll('[contenteditable="true"],[role="textbox"][contenteditable]')].filter(el=>el.isContentEditable&&!el.parentElement?.closest('[contenteditable="true"]'));
+  const controls = [...elements,...editable].filter(el=>(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.isContentEditable) && !el.disabled && !['hidden','submit','button','reset','image'].includes(el.type) && (visible(el) || ['checkbox','radio'].includes(el.type) && [...(el.labels||[])].some(visible)));
   const fields = controls.slice(0,40).map((el,n)=>{
    el.setAttribute('data-nucleas-public-field',String(n));
-   const widget = widgetFor(el);
+   const binding=[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value;
+   const reactivePicker=componentId && /search/i.test(binding||'') && /categor|tags?|industr|competitor/i.test(labelFor(el));
+   const widget = widgetFor(el) || (reactivePicker?el.parentElement?.parentElement:null);
    const dropdownId = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
    const dropdown = dropdownId ? document.getElementById(dropdownId) : widget?.querySelector('.selectize-dropdown,.ts-dropdown,[role="listbox"]');
    const options = el.tagName === 'SELECT' ? [...el.options].filter(o=>!o.disabled).slice(0,80).map(o=>({value:o.value,label:clean(o.text)}))
-    : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value]')].filter(o=>visible(o)&&o.getAttribute('aria-disabled')!=='true'&&!o.disabled).slice(0,30).map((o,i)=>{ const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
+    : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value],button['+CSS.escape('wire:click')+']')].filter(o=>visible(o)&&o.getAttribute('aria-disabled')!=='true'&&!o.disabled).slice(0,30).map((o,i)=>{ const call=o.getAttribute('wire:click')?.match(/^([A-Za-z_][A-Za-z0-9_]*)\((\d+)\)$/);const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {...(call?{transport:{method:call[1],params:[Number(call[2])]}}:{}),value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
    const selectedLabels = widget ? [...widget.querySelectorAll('.item[data-value],.react-select__multi-value,.react-select__single-value,[class$="-multiValue"],[class$="-singleValue"]')].map(el=>clean(el.textContent).slice(0,160)).slice(0,20) : [];
    const selected = selectedLabels.length > 0;
    const picker = widget || dropdown ? {open:el.getAttribute('aria-expanded')==='true'||!!(dropdown&&visible(dropdown)),loading:!![...(widget?.parentElement||form).querySelectorAll('[aria-busy="true"],.react-select__loading-indicator,[class*="loadingIndicator"]')].some(visible),searchable:el.tagName==='INPUT'&&!el.readOnly,emptyText:clean(dropdown?.querySelector('[class*="menu-notice"],.no-results,[role="status"]')?.textContent).slice(0,160)} : undefined;
    const constraints=Object.fromEntries(['minlength','maxlength','min','max','step','pattern'].filter(name=>el.hasAttribute(name)).map(name=>[name,el.getAttribute(name).slice(0,512)]));
-   return {label:labelFor(el),name:el.name,type:el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(Object.keys(constraints).length?{constraints}:{}),...(widget||dropdown?{selected,selectedLabels,picker}:{})};
+   return {label:labelFor(el),name:el.name||[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value||el.id||'',...(el.type==='file'?{accept:el.accept}:{}),...( ['checkbox','radio'].includes(el.type)?{checked:el.checked}:{}),type:el.isContentEditable?'richtext':el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(Object.keys(constraints).length?{constraints}:{}),...(widget||dropdown?{selected,selectedLabels,picker}:{})};
   });
   const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).slice(0,180);
-  const buttonNodes = [...form.elements].filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && forward.test(buttonText(el))));
-  const buttons = buttonNodes.slice(0,10).map((el,i)=>{el.setAttribute('data-nucleas-public-submit',String(i));return {label:buttonText(el),selector:root+' [data-nucleas-public-submit="'+i+'"]',action:el.hasAttribute('formaction')?el.formAction:form.action,method:el.hasAttribute('formmethod')?el.formMethod:form.method,step:forward.test(buttonText(el))?'continue':'submit'};});
+  const buttonNodes = elements.filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && (forward.test(buttonText(el)) || componentId && /^(?:submit|register|sign in|create account|publish)(?:\s|$)/i.test(buttonText(el)))));
+  const buttons = buttonNodes.slice(0,10).map((el,i)=>{el.setAttribute('data-nucleas-public-submit',String(i));return {label:buttonText(el),selector:root+' [data-nucleas-public-submit="'+i+'"]',action:el.hasAttribute('formaction')?el.formAction:action,method:el.hasAttribute('formmethod')?el.formMethod:method,...(componentId?{transportMethod:el.getAttribute('wire:click')}:{} ),step:forward.test(buttonText(el))?'continue':'submit'};});
   const button = buttons.length===1 ? buttons[0] : null;
   const blocked = [];
   if(controls.length>40) blocked.push('This form has too many controls for one supported submission.');
-  if([...form.elements].some(el=>el.type==='hidden' && /price|amount|payment|plan/i.test(el.name) && el.value && !/^(?:0(?:\.0+)?|free|basic)$/i.test(el.value))) blocked.push('The form contains a paid or unidentified plan selection.');
+  if(elements.some(el=>el.type==='hidden' && /price|amount|payment|plan/i.test(el.name) && el.value && !/^(?:0(?:\.0+)?|free|basic)$/i.test(el.value))) blocked.push('The form contains a paid or unidentified plan selection.');
   if(captcha) blocked.push('This page has a CAPTCHA or bot challenge.');
   if(controls.some(el=>el.type==='password')) blocked.push('This page requires a login or account creation.');
-  return [{selector:root,action:form.action,method:form.method.toLowerCase(),step:button?.step||'submit',button:button?.selector||'',buttons,text,instructionText:heading+' '+instructions(form),fields,blocked}];
+  return [{selector:root,action,method:method.toLowerCase(),...(componentId?{transport:{kind:'livewire',componentId,method:button?.transportMethod||''}}:{}),freePlanSelected:[...form.querySelectorAll('[role="radio"][aria-checked="true"],input[type="radio"]:checked')].some(el=>/^free\b/i.test(clean(el.innerText||el.closest('label')?.innerText))),step:button?.step||'submit',button:button?.selector||'',buttons,text,instructionText:heading+' '+instructions(form),fields,blocked}];
  }).slice(0,6);
 })()`;

@@ -8,11 +8,31 @@ import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } fr
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { confirmedReceiptEntry, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
+import {matchesReactiveAction, matchesReactiveLookup} from '../../src/lib/submissions/reactiveForm';
+import {submissionAsset} from './submissionAsset';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
 export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
 class HumanHandoff extends Error { constructor(readonly receipt: PublicSubmissionResult) { super(receipt.message); } }
 type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts' | 'blockers' | 'forms'> & { text: string; busy: boolean };
+/** Fill known plain fields before handing over. Never click, submit, overwrite human input,
+ * accept consent, fill passwords, or interact with the challenge itself. */
+export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput) {
+    const eligible=forms.filter(form=>new URL(form.action).origin===new URL(input.url).origin
+        && form.blocked.every(reason=>/captcha|bot challenge/i.test(reason)||accountBlocker(reason))
+        && !/\b(?:checkout|payment required|card number)\b/i.test(form.text));
+    if(eligible.length!==1)return [];
+    const prepared=preparePublicForm(eligible[0],input);
+    const filled:string[]=[];
+    for(const field of prepared.values){
+        if(!['text','email','url','tel','textarea','number'].includes(field.type)||/\brequired.*not provided\b|^choose (?:closest|an? )|^upload /i.test(field.value))continue;
+        const control=page.locator(field.selector);
+        if(await control.count()!==1||await control.inputValue())continue;
+        await control.fill(field.value,{timeout:5000});
+        if(await control.inputValue()===field.value)filled.push(field.label||field.name);
+    }
+    return filled;
+}
 /** Only separate writes to an observed, unambiguous authentication form. */
 export function humanAccountActions(forms: PublicForm[]): Set<string> {
     const accountOnly = (form: PublicForm) => form.method.toLowerCase() === 'post' && !!accountFormMode(form)
@@ -99,6 +119,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     const input = publicSubmissionSchema.parse(raw);
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
+    let armedForm:PublicForm|undefined;
+    let reactiveLookup: {url:string;scope:Parameters<typeof matchesReactiveLookup>[0]} | undefined;
     let sent = false;
     let listingSent = false;
     let accountStep = false;
@@ -111,7 +133,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
     let canHandoff = false, humanControl = false, humanWrote = false;
     let humanAccountWrote = false;
-    let humanAccountEndpoints = new Set<string>();
+    let humanPage: FormPage | undefined;
     let checkingReceipt = false;
     const receiptPages = new Set<string>();
     let observation: FormObservation | undefined;
@@ -155,13 +177,17 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
         if (!await publicUrl(input.url)) return result('manual', 'The destination could not be verified as a public site.');
         return await openPage({ url: input.url, baseUrl: new URL(input.url).origin, cookies: [] }, {
             ...options,
-            requestPolicy: async (url, method) => {
+            requestPolicy: async (url, method, body) => {
                 if (credentialPhase && new URL(url).origin !== new URL(input.url).origin) return false;
                 if (!await publicUrl(url)) return false;
                 // Only the person holding this session can write during handoff. No model runs then.
                 if (humanControl) {
                     if (!['GET','HEAD','OPTIONS'].includes(method) && new URL(url).origin === new URL(input.url).origin && !backgroundCollection(url)) {
-                        if (method === 'POST' && humanAccountEndpoints.has(new URL(url).href)) humanAccountWrote = true;
+                        // A person can navigate to registration after the handoff starts. Inspect
+                        // the current form at send time; the initial page alone is stale evidence.
+                        const currentAccountEndpoints = method === 'POST' && humanPage
+                            ? humanAccountActions(await humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => [])) : new Set<string>();
+                        if (method === 'POST' && currentAccountEndpoints.has(new URL(url).href)) humanAccountWrote = true;
                         else { humanWrote = true; listingSent = true; }
                     }
                     return true;
@@ -169,7 +195,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (checkingReceipt && !['GET','HEAD','OPTIONS'].includes(method)) return false;
                 if (checkingReceipt && new URL(url).origin === new URL(input.url).origin && !safeReceiptLink(url, new URL(input.url).origin)) return false;
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
+                if (method === 'POST' && reactiveLookup && new URL(url).href === reactiveLookup.url && matchesReactiveLookup(reactiveLookup.scope, body)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
+                if(armedForm && !matchesReactiveAction(armedForm,body))return false;
                 sent = stepSent = true;
                 if (!accountStep) listingSent = true;
                 return true;
@@ -355,7 +383,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (approvedContinuation && publicFormStepKey(form) !== approvedContinuation) { feedback = 'Use the listing continuation the planner reviewed, not another form on the page.'; continue; }
                 const fresh = await page.evaluate<PublicForm[]>(script);
                 if (!fresh[decision.form] || (decision.action==='advance' || decision.action==='continue_flow' ? publicFormChanges(form,fresh[decision.form]).length>0 : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
-                const formBlockers = form.blocked.filter(reason => !(decision.action === 'account' && input.accountAccess && accountBlocker(reason)));
+                const formBlockers = form.blocked.filter(reason => !(['account','inspect','choose'].includes(decision.action) && input.accountAccess && accountBlocker(reason)));
                 if (formBlockers.length) return handoff(formBlockers.join(' '), formBlockers);
                 if (decision.action === 'account') {
                     if (accountAttempts.has(decision.mode)) return handoff('This account step was already attempted. Recover the account through its inbox instead of repeating registration or sign-in.');
@@ -390,8 +418,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         operating = `open the “${field.label || field.name}” picker`;
                         await page.keyboard.press('Escape');
                         await page.locator(field.selector).click({ timeout: 5000 });
-                        if (search) await page.locator(field.selector).fill(search, { timeout: 5000 });
-                        const loaded=await settlePicker(page,script,form.selector,field.selector,deadline);
+                        let loaded: Awaited<ReturnType<typeof settlePicker>>;
+                        try {
+                            if(search && form.transport) reactiveLookup={url:form.action,scope:{componentId:form.transport.componentId,field:field.name,value:search}};
+                            if (search) await page.locator(field.selector).fill(search, { timeout: 5000 });
+                            loaded=await settlePicker(page,script,form.selector,field.selector,deadline);
+                        } finally { reactiveLookup=undefined; }
                         controlResult={action:'inspect',form:decision.form,field:decision.field,verified:Boolean(loaded?.options.length),searched:Boolean(search)};
                         feedback=loaded?.options.length?'':`${field.label}: ${loaded?.picker?.loading?'options are still loading; wait and inspect again':search?'no verified choices appeared for this search; try another approved term or explain what is missing':'no choices are visible yet; search this picker using an approved source'}.`;
                     } else {
@@ -401,12 +433,16 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         if(matches.length!==1){feedback=`${field.label}: “${option.label}” is no longer a unique visible option. Inspect/search again before choosing.`;continue;}
                         const currentOption=matches[0];
                         operating = `select “${option.label}” in “${field.label || field.name}”`;
+                        if(form.transport && currentOption.transport)reactiveLookup={url:form.action,scope:{componentId:form.transport.componentId,...currentOption.transport}};
+                        let selected: boolean | undefined;
+                        try {
                         if (field.type === 'select') await page.locator(field.selector).selectOption({ value: currentOption.value }, { timeout: 5000 });
                         else if (currentOption.selector) await page.locator(currentOption.selector).click({ timeout: 5000 });
                         else { feedback = 'The picker has no verified clickable option.'; continue; }
-                        const selected=field.type==='select'
+                        selected=field.type==='select'
                             ? await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`)
                             : (await settlePicker(page,script,form.selector,field.selector,deadline,option.label))?.selectedLabels?.includes(option.label);
+                        } finally { reactiveLookup=undefined; }
                         controlResult={action:'choose',form:decision.form,field:decision.field,verified:Boolean(selected)};
                         if(selected){filled.set(field.label,[...new Set([...(field.selectedLabels??[]),option.label])].join(', '));await page.keyboard.press('Escape');feedback='';}
                         else feedback=`${field.label}: the site did not confirm “${option.label}” was selected. Inspect the picker again; a click alone is not a saved choice.`;
@@ -444,7 +480,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const control = page.locator(field.selector);
                 operating = `fill “${field.label || field.name}”`;
                 if (await control.count() !== 1) return handoff('The form changed while preparing the submission.');
-                if (field.type === 'select') await control.selectOption({ value: field.value }, { timeout: 5000 });
+                if(field.type==='file')await control.setInputFiles(await submissionAsset(field.value,publicUrl,form.fields.find(item=>item.selector===field.selector)?.accept),{timeout:10000});
+                else if (field.type === 'select') await control.selectOption({ value: field.value }, { timeout: 5000 });
                 else await control.fill(field.value, { timeout: 5000 });
             }
             const current = await page.evaluate<PublicForm[]>(script);
@@ -456,10 +493,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const refreshed = { ...currentForm, button: form.button, action: form.action, method: form.method, step: form.step };
             const checked = selectedAccountMode && credentials ? prepareAccountForm(refreshed, input, selectedAccountMode, credentials) : preparePublicForm(refreshed, input, { ...context, ...(selectedAccountMode ? { websiteVerified: true, freeConfirmed: true } : {}), mappedValues: Object.fromEntries(values.map(field => [field.selector, field.value])) });
             if (checked.problems.length) return handoff(checked.problems.join(' '), checked.problems);
-            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && el.value!==field.value) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
+            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : el.checkValidity && !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && (field.type==='file'?!el.files?.length:(field.type==='richtext'?el.innerText:el.value)!==field.value)) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
-            accountStep = Boolean(selectedAccountMode);
+            armedForm = form;
+            const combinedAccountListing = Boolean(selectedAccountMode && form.fields.some(field=>field.type==='url'||field.type==='textarea'));
+            accountStep = Boolean(selectedAccountMode) && !combinedAccountListing;
             lookupNavigation = null;
             stepAction = form.action;
             stepSent = false;
@@ -499,6 +538,11 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             if (selectedAccountMode) {
                 const auth = await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT);
+                if (combinedAccountListing && form.step==='continue' && transition.advanced && !stoppedByPage) {
+                    // Reviewing entered account details does not prove that an account exists yet.
+                    context={websiteVerified,freeConfirmed};
+                    continuation=undefined;approvedContinuation=undefined;feedback='The combined account and listing form advanced to review. Inspect this step and complete the remaining approved submission; account creation is not yet confirmed.';clicking=false;continue;
+                }
                 if (stepSent && account) account.status = auth.emailVerified ? 'verified' : auth.verificationPending ? 'verification_pending' : auth.signedIn ? 'signed_in' : selectedAccountMode === 'register' ? 'registration_sent' : 'needs_attention';
                 if (stoppedByPage || !stepSent || !(transition.advanced || auth.verificationPending || auth.emailVerified || auth.signedIn)) return handoff(latest.alerts.join(' ') || 'The site did not confirm the account step. Use the submission inbox to recover access.');
                 if (account?.status === 'needs_attention') return handoff('Sign-in was not confirmed. If the password was reset, reconnect the account rather than creating it again.');
@@ -537,19 +581,23 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!(error instanceof HumanHandoff) || !options.humanHandoff) throw error;
                 canHandoff = false; armedAction = ''; clicking = false; credentialPhase = false;
                 const beforeHuman = await stepSnapshot(page, 'button');
-                humanAccountEndpoints = humanAccountActions(beforeHuman.forms);
+                if(!checkingReceipt){
+                    const filled=await prefillHumanFields(page,beforeHuman.forms,input).catch(()=>[]);
+                    if(filled.length)error.receipt.message+=` Filled ${filled.length} known fields before handoff: ${filled.join(', ')}. Existing entries were preserved.`;
+                }
+                humanPage = page;
                 humanControl = true; humanWrote = false; humanAccountWrote = false;
                 let resumed = false;
                 try { resumed = await options.humanHandoff(page, error.receipt); }
-                finally { humanControl = false; }
+                finally { humanControl = false; humanPage = undefined; }
                 if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
                 deadline = Date.now() + FORM_TIMING.sessionMs;
                 const fresh = await stepSnapshot(page, 'button'); currentUrl = page.url();
                 // Never reuse the stop reason from before the person took control.
                 observation = { step: steps.length + 1, url: currentUrl, title: fresh.title, forms: fresh.forms, headings: fresh.headings, alerts: fresh.alerts, blockers: fresh.blockers };
                 stop = undefined;
-                const authentication = humanAccountWrote ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
-                if (authentication && input.contactEmail) {
+                const authentication = input.accountAccess || humanAccountWrote ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
+                if (authentication && input.contactEmail && (humanAccountWrote || authentication.signedIn || authentication.emailVerified)) {
                     account = { email: input.contactEmail, origin: new URL(input.url).origin, passwordManaged: false,
                         status: authentication.emailVerified ? 'verified' : authentication.verificationPending ? 'verification_pending' : authentication.signedIn ? 'signed_in' : 'needs_attention' };
                 }

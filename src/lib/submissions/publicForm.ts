@@ -12,19 +12,23 @@ export const publicSubmissionSchema = z.object({
 export type PublicSubmissionInput = z.infer<typeof publicSubmissionSchema>;
 export interface PublicFormField {
     label: string; name: string; type: string; selector: string; required: boolean;
-    options: { value: string; label: string; selector?: string }[];
+    options: { value: string; label: string; selector?: string; transport?:{method:string;params:unknown[]} }[];
     selected?: boolean;
+    checked?: boolean;
+    accept?: string;
     selectedLabels?: string[];
     picker?: { open: boolean; loading: boolean; searchable: boolean; emptyText?: string };
     constraints?: Partial<Record<'minlength' | 'maxlength' | 'min' | 'max' | 'step' | 'pattern', string>>;
 }
 export interface PublicForm {
+    transport?: { kind:'livewire'; componentId:string; method:string };
+    freePlanSelected?: boolean;
     selector: string; action: string; method: string; button: string;
     text: string; fields: PublicFormField[]; blocked: string[];
     /** Rendered instructions without off-screen picker announcements. Raw text remains authoritative for policy checks. */
     instructionText?: string;
     step?: 'continue' | 'submit';
-    buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit' }[];
+    buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit'; transportMethod?:string }[];
 }
 export interface PublicSubmissionResult {
     /** Opaque worker capability; only authorized submission endpoints may use it. */
@@ -104,21 +108,29 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
     if (/\b(?:checkout|payment|billing|subscribe|purchase|order)\b/i.test(new URL(form.action).pathname)) problems.push('The form points to a purchase or subscription action.');
     const selectedButton = form.buttons?.find(button => button.selector === form.button);
     const freeButton = !!selectedButton && /^(?:free|submit (?:for )?free|free (?:listing|submission))(?:\s*[→>»])?$/i.test(selectedButton.label.trim());
-    const freeConfirmed = freeButton || /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
+    const freeConfirmed = freeButton || form.freePlanSelected || /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
     if (!continuing && !freeConfirmed && !context.freeConfirmed) problems.push('A free submission was not explicitly confirmed in these steps.');
-    if (/\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text) || !freeButton && /[$€£]\s*[1-9]/.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
+    if (/\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text) || !freeButton && !form.freePlanSelected && /[$€£]\s*[1-9]/.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
     if (!form.button) problems.push(form.buttons?.length ? `Choose between these submission buttons: ${form.buttons.map(button => button.label).join(', ')}.` : 'No usable submission button was found.');
     const values: { selector: string; label: string; name: string; type: string; value: string }[] = [];
     let linksToCompany = false;
     for (const field of form.fields) {
+        if(field.type==='file'){
+            const sources=input.fields.filter(candidate=>norm(candidate.label)===norm(field.label)||norm(candidate.label)===norm(field.name));
+            const value=context.mappedValues?.[field.selector]??sources[0]?.value;
+            if(value && /^https:\/\/\S+$/i.test(value) && !form.transport && sources.length<=1){values.push({selector:field.selector,label:field.label,name:field.name,type:field.type,value});continue;}
+            if(field.required)problems.push(`${field.label||field.name}: requires a person (${form.transport?'reactive upload':'no prepared public image URL'}).`);
+            continue;
+        }
         if (field.type === 'combobox') { if (field.required && !field.selected) problems.push(`${field.label || field.name}: choose a verified option in the dynamic picker.`); continue; }
         // Optional opt-ins are left untouched. Required consent still needs a person.
-        if (field.type === 'checkbox' && !field.required) continue;
-        if (['password', 'file', 'checkbox', 'radio'].includes(field.type)) {
+        if (field.type === 'checkbox' && (!field.required || field.checked)) continue;
+        if (field.type === 'radio' && field.checked) continue;
+        if (['password', 'checkbox', 'radio'].includes(field.type)) {
             problems.push(`${field.label || field.name}: requires a person (${field.type}).`);
             continue;
         }
-        if (!['text', 'url', 'email', 'tel', 'textarea', 'select', 'number'].includes(field.type)) {
+        if (!['text', 'url', 'email', 'tel', 'textarea', 'richtext', 'select', 'number', 'date', 'datetime-local', 'time', 'month', 'week'].includes(field.type)) {
             if (field.required) problems.push(`${field.label || field.name}: unsupported control.`);
             continue;
         }

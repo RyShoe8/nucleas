@@ -192,7 +192,9 @@ body.nucleas-os [data-nucleas-dialog] .modal-actions { background: var(--backgro
 .nucleas-section-host { height: 100%; min-height: 0; container-type: inline-size; }
 .nucleas-section-host:has(> .settings-surface) { overflow: hidden; min-width: 0; }
 .settings-surface { display: grid; grid-template-columns: 210px minmax(0,1fr); grid-template-rows: minmax(0,1fr); overflow: hidden; min-width: 0; }
-.settings-surface > [role=tabpanel] { min-height: 0; min-width: 0; overflow: hidden; }
+/* Settings owns one vertical scrollport. Its pages are documents, not nested windows. */
+.settings-surface > .settings-panel { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.settings-panel > * { height: auto; min-height: 0; overflow: visible; }
 .settings-surface .nucleas-app-section-header { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: 24px 14px; border-bottom: 0; border-right: 1px solid var(--border); gap: 24px; }
 .settings-surface .nucleas-app-section-header h1 { padding: 0 10px; font-size: 22px; }
 .settings-surface .nucleas-app-tabs { flex-direction: column; background: none; border: 0; padding: 0; gap: 6px; overflow: visible; }

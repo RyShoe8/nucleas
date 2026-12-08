@@ -97,7 +97,15 @@ export async function interactFormSession(id: string, revision: number, input?: 
             if (parsed.type === 'click') await page.mouse.click(Math.min(parsed.x, viewport.width - 1), Math.min(parsed.y, viewport.height - 1));
             else if (parsed.type === 'text') await page.keyboard.type(parsed.text);
             else if (parsed.type === 'key') await page.keyboard.press(parsed.key);
-            else await page.mouse.wheel(0, parsed.deltaY);
+            else if(parsed.type==='drag') {
+                await page.mouse.move(Math.min(parsed.x,viewport.width-1),Math.min(parsed.y,viewport.height-1));
+                await page.mouse.down();
+                try { await page.mouse.move(Math.min(parsed.toX,viewport.width-1),Math.min(parsed.toY,viewport.height-1),{steps:12}); }
+                finally { await page.mouse.up(); }
+            } else {
+                if(parsed.x!==undefined&&parsed.y!==undefined)await page.mouse.move(Math.min(parsed.x,viewport.width-1),Math.min(parsed.y,viewport.height-1));
+                await page.mouse.wheel(0, parsed.deltaY);
+            }
         }
         // Lossless frames keep small text and form borders crisp. Photo-heavy pages
         // use high-quality JPEG to keep repeated screenshots reasonably small.

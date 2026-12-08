@@ -34,3 +34,15 @@ it('keeps companies and organizations separate and records verification independ
     await recordDirectoryAccount(scope, {origin:scope.origin,email:scope.email,status:'verified',passwordManaged:true});
     expect(await DirectoryAccount.findOne().lean()).toMatchObject({state:'verified',verifiedAt:expect.any(Date)});
 });
+it('remembers a manually created account without inventing or replacing its password', async()=>{
+    await recordDirectoryAccount(scope,{origin:scope.origin,email:scope.email,status:'signed_in',passwordManaged:false});
+    expect(await directoryAccountExists(scope)).toBe(true);
+    await expect(directoryCredentials(scope,'register','duplicate')).rejects.toThrow('already attempted');
+    await expect(directoryCredentials(scope,'sign_in','resume')).rejects.toThrow('entered manually');
+    expect(await DirectoryAccount.findOne().select('+passwordSealed').lean()).not.toHaveProperty('passwordSealed');
+});
+it('preserves an existing managed login when a human completes sign-in',async()=>{
+    const saved=await directoryCredentials(scope,'register','first');
+    await recordDirectoryAccount(scope,{origin:scope.origin,email:scope.email,status:'signed_in',passwordManaged:false});
+    expect(await directoryCredentials(scope,'sign_in','resume')).toEqual(saved);
+});

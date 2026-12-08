@@ -9,6 +9,15 @@ const form: PublicForm = { selector: 'form', action: 'https://directory.org/subm
 ] };
 
 describe('public listing submission checks', () => {
+    it('accepts a prepared image for a native upload but does not guess files or enable reactive upload RPCs',()=>{
+        const field={label:'Logo',name:'logo',selector:'#logo',type:'file',required:true,options:[]};
+        const upload={...form,fields:[...form.fields,field]};
+        const prepared={...input,fields:[{label:'Logo',value:'https://assets.example/company.png'}]};
+        expect(preparePublicForm(upload,prepared).problems).toEqual([]);
+        expect(preparePublicForm(upload,prepared).values).toContainEqual(expect.objectContaining({type:'file',value:prepared.fields[0].value}));
+        expect(preparePublicForm({...upload,transport:{kind:'livewire',componentId:'one',method:'save'}},prepared).problems.join(' ')).toContain('reactive upload');
+        expect(preparePublicForm(upload,input).problems.join(' ')).toContain('no prepared public image URL');
+    });
     it('uses the saved job email even when research or the model supplied a different contact', () => {
         const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Contact', name: 'email', selector: '#email', type: 'email', required: true, options: [] }] }, {
             ...input, contactEmail: 'listings@business.org', fields: [{ label: 'Contact', value: 'old@business.org' }, { label: 'Contact', value: 'invented@business.org' }],

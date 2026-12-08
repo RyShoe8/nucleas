@@ -67,6 +67,8 @@ type Locator = {
   getAttribute: (name: string) => Promise<string | null>;
   focus: (options?: { timeout: number }) => Promise<void>;
   fill: (value: string, o?: { timeout: number }) => Promise<void>;
+  inputValue: () => Promise<string>;
+  setInputFiles: (file:{name:string;mimeType:string;buffer:Buffer}, options?:{timeout:number}) => Promise<void>;
   selectOption: (value: { value?: string; label?: string }, o?: { timeout: number }) => Promise<unknown>;
   setChecked: (checked: boolean, o?: { timeout: number }) => Promise<void>;
   check: (o?: { timeout: number }) => Promise<void>;
@@ -77,7 +79,7 @@ type PageResponse = { url: () => string; status: () => number; request: () => Pa
 export type PageNavigation = { url: string; status: number; method: string };
 type Page = {
   keyboard: { press: (key: string) => Promise<void>; type: (text: string) => Promise<void> };
-  mouse: { click: (x: number, y: number) => Promise<void>; wheel: (x: number, y: number) => Promise<void> };
+  mouse: { move:(x:number,y:number,options?:{steps:number})=>Promise<void>; down:()=>Promise<void>; up:()=>Promise<void>; click: (x: number, y: number) => Promise<void>; wheel: (x: number, y: number) => Promise<void> };
   goto: (u: string, o: { waitUntil: string; timeout: number }) => Promise<PageResponse | null>;
   mainFrame: () => unknown;
   title: () => Promise<string>;
@@ -92,13 +94,13 @@ type Page = {
     & ((event: 'response', listener: (response: PageResponse) => void) => unknown)
     & ((event: 'requestfailed', listener: (request: PageRequest & { url: () => string; failure: () => { errorText: string } | null }) => void) => unknown);
 };
-type Route = { request: () => { postDataJSON: () => unknown; method: () => string; url: () => string; headers: () => Record<string, string> }; abort: () => Promise<void>; continue: (o?: { headers: Record<string, string> }) => Promise<void> };
+type Route = { request: () => { postData: () => string | null; postDataJSON: () => unknown; method: () => string; url: () => string; headers: () => Record<string, string> }; abort: () => Promise<void>; continue: (o?: { headers: Record<string, string> }) => Promise<void> };
 
 export interface Options {
   allowInsecure?: boolean;
   executablePath?: string;
   /** Public submission tools supply a stricter policy, including read requests. */
-  requestPolicy?: (url: string, method: string) => Promise<boolean>;
+  requestPolicy?: (url: string, method: string, body?: string) => Promise<boolean>;
 }
 
 /** Opens the page with the session. `writesToSite` lets non-GET requests reach the site's own origin only. */
@@ -136,7 +138,7 @@ export async function openPage<T>(input: AdminSession, options: Options, writesT
     await context.route('**/*', async (route) => {
       const request = route.request();
       const method = request.method();
-      if (options.requestPolicy) return await options.requestPolicy(request.url(), method) ? route.continue(withSiteHeader(request, host)) : route.abort();
+      if (options.requestPolicy) return await options.requestPolicy(request.url(), method, request.postData() ?? undefined) ? route.continue(withSiteHeader(request, host)) : route.abort();
       if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return route.continue(withSiteHeader(request, host));
       let sameOrigin = false;
       try {

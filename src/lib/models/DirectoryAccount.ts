@@ -5,7 +5,8 @@ const schema = new Schema({
     companyId: { type: Schema.Types.ObjectId, required: true },
     origin: { type: String, required: true, maxlength: 500 },
     email: { type: String, required: true, maxlength: 320 },
-    passwordSealed: { type: String, required: true, select: false },
+    // A human-created account is still an account even when Nucleas never saw its password.
+    passwordSealed: { type: String, select: false },
     state: { type: String, enum: ['prepared', 'registration_attempted', 'verified', 'signed_in', 'needs_attention'], default: 'prepared', required: true },
     registrationAttemptId: String,
     registrationAttemptedAt: Date,

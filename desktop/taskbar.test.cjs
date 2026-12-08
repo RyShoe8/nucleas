@@ -75,7 +75,10 @@ test('capture tools work without any app window and reject foreign senders', () 
   const f = fixture();
   assert.throws(() => f.handlers.get('taskbar:tools')({ sender: {}, senderFrame: {} }), /Not allowed/);
   f.handlers.get('taskbar:tools')(f.event());
-  assert.deepEqual(f.menu.filter(item=>item.label).map(item => item.label).join(','), 'Screenshot,Record screen,Recent captures,Video Studio,Motion Graphics,Audio Studio,Animation Studio');
+  assert.deepEqual(Array.from(f.menu).filter(item=>item.label).map(item => item.label), [
+    'Screenshot', 'Record screen', 'Recent captures',
+    ...require('../src/lib/creative/tools.json').map(tool => tool.title),
+  ]);
   f.menu[1].click(); assert.equal(f.tool, 'recording'); f.menu[2].click(); assert.equal(f.tool, 'recent');
   f.bar.stop();
 });

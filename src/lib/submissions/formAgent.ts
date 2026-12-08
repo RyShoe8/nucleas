@@ -52,7 +52,7 @@ export function validateFormDecision(action: FormDecision, observation: FormObse
         const form = observation.forms[action.form];
         return input.accountAccess && observation.account?.enabled && form?.buttons?.[action.button] ? null : 'Account access requires an observed form and the job’s connected submission inbox.';
     }
-    if (observation.account?.required) return 'The directory requires account access before this listing can continue. Use an observed account link or account form, or hand off; do not repeat the listing action.';
+    if (observation.account?.required && !(['inspect','choose'].includes(action.action) && input.accountAccess)) return 'The directory requires account access before this listing can continue. Use an observed account link or account form, or hand off; do not repeat the listing action.';
     if (observation.continuation) {
         if (action.action !== 'continue_flow') return 'First review whether the new form continues this same listing. Use continue_flow or handoff; do not send or fill it yet.';
         if (!observation.continuation.candidateForms.includes(action.form) || !observation.forms[action.form]) return 'Choose one of the observed new continuation forms, never the previous submission form.';

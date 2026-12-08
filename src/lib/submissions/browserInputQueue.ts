@@ -30,7 +30,7 @@ export function createBrowserInputQueue(execute:(command:BrowserCommand)=>Promis
             return new Promise(resolve=>{
                 const last=pending.at(-1),input=command.input;
                 if(input?.type==='text'&&last?.command.input?.type==='text'&&last.command.input.text.length+input.text.length<=1000){last.command.input.text+=input.text;last.done.push(resolve);}
-                else if(input?.type==='scroll'&&last?.command.input?.type==='scroll'&&Math.sign(input.deltaY)===Math.sign(last.command.input.deltaY)&&Math.abs(input.deltaY+last.command.input.deltaY)<=2000){last.command.input.deltaY+=input.deltaY;last.done.push(resolve);}
+                else if(input?.type==='scroll'&&last?.command.input?.type==='scroll'&&input.x===last.command.input.x&&input.y===last.command.input.y&&Math.sign(input.deltaY)===Math.sign(last.command.input.deltaY)&&Math.abs(input.deltaY+last.command.input.deltaY)<=2000){last.command.input.deltaY+=input.deltaY;last.done.push(resolve);}
                 else pending.push({command,done:[resolve]});
                 if(!active&&!timer)timer=setTimeout(()=>void pump(),60);
             });

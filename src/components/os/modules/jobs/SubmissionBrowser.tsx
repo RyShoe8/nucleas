@@ -1,11 +1,13 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
+import {createPortal} from 'react-dom';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {browserKey,browserTextChunks,createBrowserInputQueue,type BrowserCommand,type BrowserInput} from '@/lib/submissions/browserInputQueue';
 type Frame={mimeType?:'image/png'|'image/jpeg';image:string;width:number;height:number;title:string;expiresAt:string};
 export default function SubmissionBrowser({opportunityId,onChange}:{opportunityId:string;onChange:()=>void}){
-    const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(false),[finishing,setFinishing]=useState(false);
+    const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(true),[expanded,setExpanded]=useState(false),[finishing,setFinishing]=useState(false);
     const changed=useRef(onChange),terminalPending=useRef(false);
+    const dragStart=useRef<{x:number;y:number;clientX:number;clientY:number}|null>(null);
     const visible=useRef(false),lastInteraction=useRef(0),viewport=useRef<HTMLDivElement>(null);
     useEffect(()=>{changed.current=onChange;},[onChange]);
     const createConnection=useCallback(()=>{
@@ -16,7 +18,7 @@ export default function SubmissionBrowser({opportunityId,onChange}:{opportunityI
                 const data=await response.json();if(!response.ok)throw Error(data.error||'Browser unavailable.');
                 if(controller.signal.aborted)return;
                 setError('');
-                if(action==='resume'||action==='close'){setOpen(false);setFrame(undefined);changed.current();window.dispatchEvent(new Event('nucleas:jobs-changed'));}
+                if(action==='resume'||action==='close'){setOpen(false);setExpanded(false);setFrame(undefined);changed.current();window.dispatchEvent(new Event('nucleas:jobs-changed'));}
                 else if(visible.current){
                     // Decode offscreen before swapping; keep the focused page in place.
                     const image=new Image();image.src=`data:${data.mimeType==='image/png'?'image/png':'image/jpeg'};base64,${data.image}`;
@@ -58,21 +60,29 @@ export default function SubmissionBrowser({opportunityId,onChange}:{opportunityI
     },[open,error,finishing,send]);
     useEffect(()=>{
         const element=viewport.current;if(!open||!element)return;
-        const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopPropagation();const deltaY=Math.max(-2000,Math.min(2000,event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?frame?.height??900:1)));if(deltaY)void send('input',{type:'scroll',deltaY});};
+        const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopPropagation();const deltaY=Math.max(-2000,Math.min(2000,event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?frame?.height??900:1)));const image=element.querySelector('img');const r=image?.getBoundingClientRect();if(deltaY&&r&&frame)void send('input',{type:'scroll',deltaY,x:Math.max(0,Math.min(frame.width-1,(event.clientX-r.left)*frame.width/r.width)),y:Math.max(0,Math.min(frame.height-1,(event.clientY-r.top)*frame.height/r.height))});};
         element.addEventListener('wheel',wheel,{passive:false});return()=>element.removeEventListener('wheel',wheel);
-    },[open,frame?.height,send]);
-    return <section className="submission-browser space-y-3" aria-label="Retained submission browser">
-        <div className="flex flex-wrap gap-2"><button className={open?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{open?'Refresh browser':'Open retained browser'}</button><button className={open?'ui-button-primary':'ui-button'} disabled={finishing} onClick={()=>void send('resume')}>Continue automation</button><button className="ui-button" disabled={finishing} onClick={()=>void send('close')}>Close session</button>{open&&<button className="ui-button" onClick={()=>{visible.current=false;setOpen(false);}}>Hide browser</button>}</div>
+    },[open,frame,send,expanded]);
+    useEffect(()=>{
+        if(!expanded)return;
+        const exit=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setExpanded(false);}};
+        window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit);
+    },[expanded]);
+    const browser = <section className={`submission-browser space-y-3 ${expanded?'fixed inset-3 z-[2147483000] flex flex-col overflow-hidden rounded-xl border border-border bg-background p-4 shadow-2xl':''}`} aria-label="Retained submission browser">
+        <div className="flex flex-wrap gap-2"><button className={open?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{open?'Refresh browser':'Open retained browser'}</button><button className={open?'ui-button-primary':'ui-button'} disabled={finishing} onClick={()=>void send('resume')}>Continue automation</button><button className="ui-button" disabled={finishing} onClick={()=>void send('close')}>Close session</button>{open&&<><button className="ui-button" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'Exit expanded view':'Expand browser'}</button><button className="ui-button" onClick={()=>{visible.current=false;setOpen(false);setExpanded(false);}}>Hide browser</button></>}</div>
         <p className="text-sm text-text-secondary">This is the same browser and filled form. Click a field, then type or paste directly. Complete the required human step, then Continue automation. Actions affect the real site. The session expires after 15 minutes.</p>
         {error&&<ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
-        {open&&frame&&<><p className="flex items-center gap-2 text-sm font-medium"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full transition-colors ${busy?'bg-primary':'bg-text-secondary/40'}`}/>{frame.title}<button className="ui-button ml-auto shrink-0" aria-pressed={actualSize} onClick={()=>setActualSize(value=>!value)}>{actualSize?'Fit to window':'Actual size'}</button></p><div ref={viewport} className="overflow-auto rounded-lg border border-border bg-white">
+        {open&&frame&&<><p className="flex items-center gap-2 text-sm font-medium"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full transition-colors ${busy?'bg-primary':'bg-text-secondary/40'}`}/>{frame.title}<button className="ui-button ml-auto shrink-0" aria-pressed={actualSize} onClick={()=>setActualSize(value=>!value)}>{actualSize?'Fit to window':'Actual size'}</button></p><div ref={viewport} className={`overflow-auto rounded-lg border border-border bg-white ${expanded?'flex-1 min-h-0':'max-h-[70vh]'}`}>
             {/* Frames and typed text are transient; never stored or sent to a model. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img alt="Interactive retained directory page" src={`data:${frame.mimeType==='image/png'?'image/png':'image/jpeg'};base64,${frame.image}`} tabIndex={0} draggable={false} style={{width:actualSize?frame.width:'100%',maxWidth:actualSize?'none':frame.width,height:'auto'}} className="block mx-auto cursor-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                onClick={e=>{e.currentTarget.focus({preventScroll:true});const r=e.currentTarget.getBoundingClientRect();void send('input',{type:'click',x:(e.clientX-r.left)*frame.width/r.width,y:(e.clientY-r.top)*frame.height/r.height});}}
+                onPointerDown={e=>{if(e.button!==0||finishing)return;e.preventDefault();e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);const r=e.currentTarget.getBoundingClientRect();dragStart.current={x:(e.clientX-r.left)*frame.width/r.width,y:(e.clientY-r.top)*frame.height/r.height,clientX:e.clientX,clientY:e.clientY};}}
+                onPointerUp={e=>{const start=dragStart.current;dragStart.current=null;if(!start)return;const r=e.currentTarget.getBoundingClientRect();const toX=Math.max(0,Math.min(frame.width-1,(e.clientX-r.left)*frame.width/r.width)),toY=Math.max(0,Math.min(frame.height-1,(e.clientY-r.top)*frame.height/r.height));void send('input',Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>4?{type:'drag',x:start.x,y:start.y,toX,toY}:{type:'click',x:start.x,y:start.y});}}
+                onPointerCancel={()=>{dragStart.current=null;}}
                 onKeyDown={e=>{const input=browserKey({...e,isComposing:e.nativeEvent.isComposing});if(input){e.preventDefault();e.stopPropagation();void send('input',input);}}}
                 onPaste={e=>{e.preventDefault();e.stopPropagation();void typeText(e.clipboardData.getData('text/plain'));}}
             />
         </div><div className="flex flex-wrap gap-2"><input type="password" autoComplete="off" aria-label="Text to type into focused browser field" placeholder="Or enter text here, then click Type" className="ui-control min-w-0 flex-1" value={text} onChange={e=>setText(e.target.value)} /><button className="ui-button" disabled={finishing||!text} onClick={()=>{const value=text;void typeText(value).then(ok=>{if(ok)setText(current=>current===value?'':current);});}}>Type</button>{(['Tab','Enter','Backspace'] as const).map(key=><button key={key} className="ui-button" disabled={finishing} onClick={()=>void send('input',{type:'key',key})}>{key}</button>)}<button className="ui-button" disabled={finishing} onClick={()=>void send('input',{type:'scroll',deltaY:-450})}>Scroll up</button><button className="ui-button" disabled={finishing} onClick={()=>void send('input',{type:'scroll',deltaY:450})}>Scroll down</button></div></>}
     </section>;
+    return expanded ? createPortal(browser, document.body) : browser;
 }

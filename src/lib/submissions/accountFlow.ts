@@ -23,6 +23,7 @@ export function accountFormMode(form: PublicForm): DirectoryAccountMode | null {
     const buttons = (form.buttons ?? []).filter(button => button.selector === form.button).map(button => button.label).join(' ');
     if (/reset|forgot|change.{0,15}password|delete|close account/i.test(buttons + ' ' + form.action)) return null;
     if (/\b(?:sign ?up|register|create (?:an? )?account|join (?:now|free))\b/i.test(buttons)) return 'register';
+    if(form.fields.some(field=>field.type==='password') && /\b(?:creates? your account|create (?:an? )?account)\b/i.test(form.text) && /continue|review/i.test(buttons))return 'register';
     if (/\b(?:sign ?in|log ?in)\b/i.test(buttons)) return 'sign_in';
     return null;
 }

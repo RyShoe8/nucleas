@@ -25,15 +25,18 @@ export async function directoryCredentials(scope: DirectoryAccountScope, mode: D
         catch (error) { if ((error as { code?: number }).code !== 11000) throw error; }
         const claimed = await DirectoryAccount.findOneAndUpdate({ ...filter, state: 'prepared' }, { $set: { state: 'registration_attempted', registrationAttemptId: attemptId, registrationAttemptedAt: new Date() } }, { new: true }).select('+passwordSealed').lean();
         if (!claimed) throw Error('Nucleas already attempted or completed this account registration. Use sign-in, or recover the account through the submission inbox; do not create it again.');
+        if (!claimed.passwordSealed) throw Error('This existing account has no saved password. Sign in in the retained browser; do not register again.');
         return { email: filter.email, password: openSecret(purposeFor(scope), claimed.passwordSealed) };
     }
     const account = await DirectoryAccount.findOne({ ...filter, state: { $ne: 'prepared' } }).select('+passwordSealed').lean();
     if (!account) throw Error('Nucleas has no saved login for this email on this site. Use its registration option, or sign in yourself if an account already exists.');
+    if (!account.passwordSealed) throw Error('This account already exists, but its password was entered manually and was not saved by Nucleas. Sign in in the retained browser, then Continue automation. Do not create another account.');
     return { email: filter.email, password: openSecret(purposeFor(scope), account.passwordSealed) };
 }
 
 export async function recordDirectoryAccount(scope: DirectoryAccountScope, receipt?: DirectoryAccountReceipt) {
     if (!receipt || receipt.origin !== scope.origin || receipt.email !== scope.email.toLowerCase()) return;
     const state = receipt.status === 'verified' ? 'verified' : receipt.status === 'signed_in' ? 'signed_in' : receipt.status === 'needs_attention' ? 'needs_attention' : 'registration_attempted';
-    await DirectoryAccount.updateOne(scopeFor(scope), { $set: { state, lastUsedAt: new Date(), ...(state === 'verified' ? { verifiedAt: new Date() } : {}) } });
+    const confirmed = receipt.status === 'verified' || receipt.status === 'signed_in';
+    await DirectoryAccount.updateOne(scopeFor(scope), { $set: { state, lastUsedAt: new Date(), ...(state === 'verified' ? { verifiedAt: new Date() } : {}) } }, { upsert: confirmed });
 }
