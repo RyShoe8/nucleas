@@ -159,7 +159,7 @@ function validValue(type: FieldType, value: unknown): boolean {
         return false;
       }
     case 'list':
-      return Array.isArray(value) ? value.length > 0 : String(value).trim().length > 0;
+      return Array.isArray(value) ? true : String(value).trim().length > 0;
     case 'boolean':
       return typeof value === 'boolean' || /^(true|false|yes|no)$/i.test(String(value));
     default:
@@ -177,7 +177,7 @@ export function checkRecords(fields: JobField[], output: JobRunOutput): RecordIs
   output.records.forEach((r, i) => {
     for (const f of fields) {
       const value = r.values[f.key];
-      const present = value !== null && value !== undefined && value !== '';
+      const present = value !== null && value !== undefined && value !== '' && !(f.required && Array.isArray(value) && value.length === 0);
       if (f.required && !present) issues.push({ record: i, field: f.key, problem: `${f.label} is missing.` });
       else if (present && !validValue(f.type, value)) issues.push({ record: i, field: f.key, problem: `${f.label} is not a valid ${f.type.replace('_', ' ')}.` });
     }

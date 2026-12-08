@@ -36,7 +36,7 @@ export function evidenceOnlyLinkFailure(issues: { problem: string }[]): boolean 
   if (issues.some(({ problem }) => /eligibility is unverified|independent page check/i.test(problem) && NO_PLACEMENT_PATH.test(problem))) return false;
   if (issues.some(({ problem }) => NO_PAGE.test(problem)) && issues.some(({ problem }) => NO_SOURCE.test(problem))) return false;
   const missingScore = issues.some(({ problem }) => /relevance score is (?:missing|not a valid number)/i.test(problem));
-  return issues.length > 0 && issues.every(({ problem }) => REVIEW_INTERRUPTED.test(problem) || /relevance evidence quotes nothing|none of the passages quoted as evidence appear|exact quotation.*copied from that page| is missing\.$| is not a valid (?:number|url|list|date)\.$|no source link for this record|no opportunity page address|relevance evidence must specifically prove|chosen strategy needs specific sourced evidence/i.test(problem)
+  return issues.length > 0 && issues.every(({ problem }) => REVIEW_INTERRUPTED.test(problem) || /target page must belong|target page ownership cannot be checked|relevance evidence quotes nothing|none of the passages quoted as evidence appear|exact quotation.*copied from that page| is missing\.$| is not a valid (?:number|url|list|date)\.$|no source link for this record|no opportunity page address|relevance evidence must specifically prove|chosen strategy needs specific sourced evidence/i.test(problem)
     || (missingScore && /relevance must score at least 75/i.test(problem)));
 }
 

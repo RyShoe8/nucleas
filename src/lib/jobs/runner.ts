@@ -34,6 +34,7 @@ import { listingCostProblems, withLinkListingScope } from './linkSettings';
 import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput } from './output';
 import { canCallWorker, MAX_FORMAT_CALLS } from './workCallBudget';
 import { formatRecoveryChoice, formatRecoveryLevel } from './formatRecoveryPolicy';
+import { readPlacementVerdict, linkTargetProblem } from './placementReview';
 import { preserveCandidateEvidence } from './researchRecovery';
 import { BRAND_VOICE_GUARD, MISSING_BRAND_VOICE } from '@/lib/brandVoice/guard';
 import { brandVoiceContext, generatedVoice } from '@/lib/brandVoice/service';
@@ -1041,6 +1042,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       issues.push(...await priorPlacementProblems(job, output.records));
       output.records.forEach((record, index) => {
         const score = Number(record.values.relevance_score);
+        const targetProblem = linkTargetProblem(record.values.target_url, propertyHost);
+        if (targetProblem) issues.push({ record: index, field: 'target_url', problem: targetProblem });
         const strategicReason = String(record.values.strategic_reason ?? '');
         const strategyEvidence = String(record.values.strategy_evidence ?? '');
         const competitorEvidence = String(record.values.competitor_evidence ?? '');
@@ -1055,22 +1058,37 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       // The write-up can be convincing and still wrong: Nucleas opens the real page and checks it.
       const judge: Judge = async (input) => {
         const prompt = judgePrompt(input);
+        const tried = new Set<string>();
         // Retry only the small review on another eligible provider; do not repeat discovery for an outage.
         for (let reviewAttempt = 0; reviewAttempt < 2; reviewAttempt++) {
-          const pick = await selectModel(org, 'review', level, { models: models.filter(model => !exhaustedProfiles.has(model.profileId)), settings });
+          const pick = await selectModel(org, 'review', level, { models: models.filter(model => !exhaustedProfiles.has(model.profileId) && !tried.has(`${model.profileId}:${model.model}`)), settings });
           if (!pick.primary) return null;
           const choice = pick.primary;
-          const answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, stopOnUpstreamFailure: true, maxOutputTokensOverride: 500, signal: AbortSignal.timeout(45000) });
+          tried.add(`${choice.profileId}:${choice.model}`);
+          let answer: Awaited<ReturnType<typeof attemptCompanyCredentialChat>>;
+          try {
+            answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, stopOnUpstreamFailure: true, maxOutputTokensOverride: reviewAttempt ? 4000 : 2000 });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Reviewer request failed.';
+            recordStep('review', 'Placement eligibility check', choice, pick.source === 'pinned' ? 'pinned' : 'auto', reviewAttempt > 0, null, message);
+            if (budgetRefusal(message)) return null;
+            continue;
+          }
           cost += answer.costMicros ?? 0;
           usedModels.push(choice.model);
           recordStep('review', 'Placement eligibility check', served(choice, answer), pick.source === 'pinned' ? 'pinned' : 'auto', reviewAttempt > 0, answer.costMicros ?? null, answer.role === 'assistant' ? undefined : answer.text);
           if (retryableProviderFailure(answer)) exhaustedProfiles.add(choice.profileId);
-          const verdict = answer.role === 'assistant' ? (extractJson(answer.text) as { verdict?: unknown; reason?: unknown } | null) : null;
+          const verdict = answer.role === 'assistant' ? readPlacementVerdict(answer.text) : null;
           const step = modelPath[modelPath.length - 1];
           step.assignment = 'Check the proposed placement against the page evidence and eligibility requirements.';
           if (verdict) step.outcome = stepText([verdict.verdict, verdict.reason].filter(Boolean).join(' · '));
           if (retryableProviderFailure(answer)) continue;
-          return verdict && (verdict.verdict === 'pass' || verdict.verdict === 'fail' || verdict.verdict === 'unverified') ? { verdict: verdict.verdict, reason: String(verdict.reason ?? '').slice(0, 300) } : null;
+          if (verdict) return verdict;
+          if (answer.role !== 'assistant' && budgetRefusal(answer.text)) return null;
+          if (answer.role === 'assistant') {
+            step.error = 'Eligibility reviewer returned no usable verdict and evidence reason; trying another eligible model.';
+            step.outcome = stepText('Unverified reviewer reply:\n' + answer.text);
+          }
         }
         return null;
       };
