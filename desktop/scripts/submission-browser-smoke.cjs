@@ -1,0 +1,54 @@
+// Isolated React/retained-page regression. No accounts or external websites are used.
+const {app,BrowserWindow}=require('electron');
+const {build}=require('esbuild');
+const http=require('node:http'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..');
+app.setPath('userData',path.join(root,'tmp/submission-browser-smoke-profile'));
+let server,ui,remote;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn){for(let n=0;n<100;n++){if(await fn())return;await delay(50);}throw Error('Fixture timed out');}
+async function main(){
+  const bundle=await build({stdin:{contents:"import React from 'react';import {createRoot} from 'react-dom/client';import Browser from './src/components/os/modules/jobs/SubmissionBrowser';createRoot(document.getElementById('app')).render(<React.StrictMode><Browser opportunityId={'a'.repeat(24)} onChange={()=>{}}/></React.StrictMode>);",resolveDir:root,loader:'tsx'},bundle:true,write:false,format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"development"'},plugins:[{name:'error-display',setup(b){b.onResolve({filter:/errors\/ErrorMessage$/},()=>({path:'error',namespace:'fixture'}));b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default function ErrorMessage({children}){return children}',loader:'js'}));}}]});
+  await app.whenReady();
+  remote=new BrowserWindow({show:false,width:640,height:480,webPreferences:{contextIsolation:true,nodeIntegration:false}});
+  server=http.createServer(async(req,res)=>{
+    if(req.url==='/bundle.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.outputFiles[0].text);return;}
+    if(req.url==='/first'){res.end('<button style="margin:20px" onclick="location.href=\'/second\'">Next page</button>');return;}
+    if(req.url==='/second'){res.end('<h1>Second page</h1><input id="field" aria-label="Company" style="margin:20px;width:300px;height:40px">');return;}
+    if(req.url==='/api/os/link-submission/handoff'){
+      try{
+        const parts=[];for await(const chunk of req)parts.push(chunk);const body=JSON.parse(Buffer.concat(parts));
+        const input=body.input;
+        if(input?.type==='click'){for(const type of ['mouseDown','mouseUp'])remote.webContents.sendInputEvent({type,x:Math.round(input.x),y:Math.round(input.y),button:'left',clickCount:1});}
+        if(input?.type==='text')await remote.webContents.insertText(input.text);
+        if(input?.type==='key')for(const type of ['keyDown','keyUp'])remote.webContents.sendInputEvent({type,keyCode:input.key});
+        await delay(250); // Navigation and a deliberately slow screenshot request.
+        const frame=await remote.webContents.capturePage();res.setHeader('Content-Type','application/json');res.end(JSON.stringify({image:frame.toJPEG(70).toString('base64'),width:640,height:480,title:remote.webContents.getURL().endsWith('/second')?'Second page':'First page',expiresAt:new Date(Date.now()+900000).toISOString()}));
+      }catch(e){res.writeHead(500);res.end(JSON.stringify({error:e.message}));}return;
+    }
+    res.end('<div id="app"></div><script src="/bundle.js"></script>');
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
+  await remote.loadURL(base+'/first');
+  ui=new BrowserWindow({show:false,width:1000,height:900,webPreferences:{contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
+  const errors=[];ui.webContents.on('console-message',(_e,level,message)=>{if(level>=3)errors.push(message);});await ui.loadURL(base);
+  const evalUI=code=>ui.webContents.executeJavaScript(code);
+  await until(()=>evalUI("!!document.querySelector('button')"));
+  await evalUI("[...document.querySelectorAll('button')].find(b=>b.textContent==='Open retained browser').click()");
+  await until(()=>evalUI("!!document.querySelector('img')"));
+  async function clickRemote(selector){
+    const point=await remote.webContents.executeJavaScript(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+    await evalUI(`(()=>{const img=document.querySelector('img'),r=img.getBoundingClientRect();img.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+${point.x}/640*r.width,clientY:r.top+${point.y}/480*r.height}));})()`);
+  }
+  await clickRemote('button');await until(()=>remote.webContents.getURL().endsWith('/second'));
+  await until(()=>evalUI("document.querySelector('section').textContent.includes('Second page')"));
+  await clickRemote('#field');
+  // Type immediately, while the click's screenshot is still in flight.
+  await evalUI("for(const key of 'Hello')document.querySelector('img').dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))");
+  await until(()=>remote.webContents.executeJavaScript("document.getElementById('field').value==='Hello'"));
+  await evalUI("(()=>{const data=new DataTransfer();data.setData('text/plain',' world 😀');document.querySelector('img').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()");
+  await until(()=>remote.webContents.executeJavaScript("document.getElementById('field').value==='Hello world 😀'"));
+  assert.deepEqual(errors,[]);
+  console.log('PASS: StrictMode mount, retained second page, field click, typing during screenshot, Unicode paste');
+}
+main().then(()=>app.exit(0)).catch(e=>{console.error(e);app.exit(1);}).finally(()=>server?.close());
