@@ -7,6 +7,7 @@ import { endpointFor, secretFor } from '@/lib/roundups/sources';
 import { DEFAULT_RUN_BUDGET_MICROS } from './budget';
 import { liveDeps } from './deps';
 import { runGameIntegration } from './pipeline';
+import { queueServerBuild } from './serverBuilds';
 
 export class GameIntegratorError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
@@ -87,6 +88,11 @@ export async function runForSettings(settingsId: string) {
     const deps = liveDeps({ organizationId: String(settings.organizationId), userId: settings.userId, origin: settings.origin, secret });
     const result = await runGameIntegration(deps, { companyName: new URL(settings.origin).hostname.replace(/^www\./, ''), capMicros: settings.capMicros });
     if (result) {
+      const buildId = await queueServerBuild(String(settings._id), result, result.title ?? result.slug ?? '').catch((error: unknown) => {
+        console.error('[game-integrator] server build not queued', error instanceof Error ? error.message : 'unknown');
+        return null;
+      });
+      if (buildId) result.summary += ' Dedicated server recipe queued in Building.';
       await GameIntegratorRun.create({
         organizationId: settings.organizationId, companyId: settings.companyId, remoteRunId: result.runId, slug: result.slug,
         outcome: result.outcome, costMicros: Math.round(result.costMicros), summary: result.summary.slice(0, 4000), error: result.error ?? null,

@@ -158,3 +158,14 @@ describe('runGameIntegration', () => {
     expect(slugify('Pokémon: Red & Blue!')).toBe('pokemon-red-blue');
   });
 });
+
+describe('server build request', () => {
+  it('names the game, the findings and the checklist', async () => {
+    vi.doMock('server-only', () => ({}));
+    const { serverBuildRequest } = await import('./serverBuilds');
+    const text = serverBuildRequest('battle-tanks', 'Battle Tanks', 'Ships a dedicated server (udp 27015)', 'https://example.com/game');
+    expect(text).toContain('`battle-tanks`');
+    expect(text).toContain('dedicated-server-game-checklist.md');
+    expect(text).toContain('udp 27015');
+  });
+});

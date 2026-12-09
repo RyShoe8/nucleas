@@ -81,6 +81,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
   };
 
   let slug = run.slug;
+  let gameTitle: string | undefined;
   const steps: Partial<Record<IntegrationSystem, StepEntry>> = {};
   try {
     // 1. A run queued from a bare URL creates its game first.
@@ -100,6 +101,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
     const context = (await deps.site('GET', 'context', { slug })) as GameContext;
     const game = context.game;
     const title = String(game.title);
+    gameTitle = title;
     await heartbeat(`Researching ${title}`);
 
     // 3. Open sources in code (research standard: every page opened, never a model's word).
@@ -199,7 +201,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
 
     const summary = summarize(title, steps, budget, leads.length);
     await deps.site('POST', 'complete', undefined, { slug, leaseId, outcome: 'done', costMicros: Math.round(budget.spentMicros), summary });
-    return { runId: run.id, slug, outcome: 'done', costMicros: budget.spentMicros, summary, steps };
+    return { runId: run.id, slug, title, outcome: 'done', costMicros: budget.spentMicros, summary, steps };
   } catch (error) {
     const budgetStop = error instanceof BudgetExhausted;
     const message = error instanceof Error ? error.message : 'The run failed';
@@ -210,7 +212,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
     }
     const summary = notes.length ? `${notes.join('. ')}. ${message}` : message;
     await deps.site('POST', 'complete', undefined, { slug, leaseId, outcome: budgetStop ? 'done' : 'failed', costMicros: Math.round(budget.spentMicros), summary: summary.slice(0, 4000), ...(budgetStop ? {} : { error: message.slice(0, 2000) }) }).catch(() => undefined);
-    return { runId: run.id, slug, outcome: budgetStop ? 'done' : 'failed', costMicros: budget.spentMicros, summary, ...(budgetStop ? {} : { error: message }), steps };
+    return { runId: run.id, slug, title: gameTitle, outcome: budgetStop ? 'done' : 'failed', costMicros: budget.spentMicros, summary, ...(budgetStop ? {} : { error: message }), steps };
   }
 }
 

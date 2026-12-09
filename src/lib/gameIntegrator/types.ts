@@ -60,6 +60,7 @@ export interface GameContext {
 export interface RunResult {
   runId: string;
   slug: string | null;
+  title?: string;
   outcome: 'done' | 'failed';
   costMicros: number;
   summary: string;

@@ -43,7 +43,7 @@ export async function eventCosts(organizationId: string, start: Date, end: Date)
     BuildRequest.aggregate<Counts>([
       { $match: { ...match, status: { $ne: 'planning' } } },
       // A later build failure does not undo a successfully approved planning event.
-      group(null, '$planCostMicros', { $or: [{ $ne: [{ $ifNull: ['$approvedAt', null] }, null] }, { $in: ['$status', ['queued', 'building', 'ready', 'pr_opened']] }] }) as PipelineStage,
+      group(null, '$planCostMicros', { $or: [{ $ne: [{ $ifNull: ['$approvedAt', null] }, null] }, { $in: ['$status', ['queued', 'building', 'ready', 'pr_opened', 'merged']] }] }) as PipelineStage,
     ]),
     CompanyAssistantTurn.aggregate<Counts>([
       { $match: { organizationId: org, role: { $in: ['assistant', 'status'] }, meetingSessionId: { $type: 'string', $ne: '' }, meetingCompanyId: { $exists: true } } },

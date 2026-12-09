@@ -6,7 +6,7 @@ import { visibleInterval } from '@/lib/os/visibleInterval';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import WorkReferences from '../workspace/WorkReferences';
 
-export type BuildStatus = 'planning' | 'proposed' | 'rejected' | 'queued' | 'building' | 'ready' | 'failed' | 'pr_opened' | 'discarded';
+export type BuildStatus = 'planning' | 'proposed' | 'rejected' | 'queued' | 'building' | 'ready' | 'failed' | 'pr_opened' | 'merged' | 'discarded';
 
 export interface BuildView {
     workAgreement?: import('@/lib/work/agreements').WorkAgreement;
@@ -52,6 +52,7 @@ export const STATUS_LABEL: Record<BuildStatus, string> = {
     ready: 'Ready for review',
     failed: 'Failed',
     pr_opened: 'Pull request open',
+    merged: 'Merged',
     discarded: 'Discarded',
 };
 
@@ -64,6 +65,7 @@ export const STATUS_TONE: Record<BuildStatus, string> = {
     ready: 'text-emerald-400 border-emerald-400/40',
     failed: 'text-red-400 border-red-400/40',
     pr_opened: 'text-emerald-400 border-emerald-400/40',
+    merged: 'text-emerald-400 border-emerald-400/40',
     discarded: 'text-text-secondary border-border',
 };
 

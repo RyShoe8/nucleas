@@ -5,8 +5,10 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
  *   planning (drafted in the background) → proposed → (edited) → approved into the queue (queued) → building → ready | failed
  *   ready → pr_opened; any open state → rejected / discarded.
  * Approval, retries and pull requests are human actions; the build itself never pushes.
+ * Exception: a company that turns on auto-confirm (lib/building/autoConfirm.ts) lets a finished build
+ * open its pull request and merge it once every check is green (pr_opened → merged).
  */
-export const BUILD_STATUSES = ['planning', 'proposed', 'rejected', 'queued', 'building', 'ready', 'failed', 'pr_opened', 'discarded'] as const;
+export const BUILD_STATUSES = ['planning', 'proposed', 'rejected', 'queued', 'building', 'ready', 'failed', 'pr_opened', 'merged', 'discarded'] as const;
 export type BuildStatus = (typeof BUILD_STATUSES)[number];
 
 const eventSchema = new Schema(
@@ -68,10 +70,17 @@ const buildSchema = new Schema(
       costMicros: { type: Number },
     },
     error: { type: String, maxlength: 1000 },
+    /** Set when the Game integrator asked for this build (a game server recipe); its site hears when it merges. */
+    gameIntegrator: { settingsId: { type: Schema.Types.ObjectId }, slug: { type: String }, notifiedAt: { type: Date } },
+    /** Copied from the company's auto-confirm setting when the build was approved. */
+    autoConfirm: { type: Boolean, default: false },
     pullRequest: {
       url: { type: String },
       number: { type: Number },
       branch: { type: String },
+      /** false once auto-merge handed the pull request back to a person. */
+      autoMerge: { type: Boolean },
+      mergedAt: { type: Date },
     },
     events: { type: [eventSchema], default: [] },
   },

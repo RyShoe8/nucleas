@@ -75,6 +75,11 @@ const BUILD_ACTION_LABEL: Record<string, string> = {
   discarded: 'discarded',
   pr_opened: 'pull request opened',
   pr_failed: 'pull request failed',
+  auto_approved: 'plan auto-approved',
+  auto_pr_opened: 'pull request opened automatically',
+  auto_pr_failed: 'automatic pull request failed',
+  merged: 'merged',
+  auto_merge_stopped: 'auto-merge handed back',
 };
 
 // Commit lists per repository are reused briefly, so every Ask message does not call GitHub.
