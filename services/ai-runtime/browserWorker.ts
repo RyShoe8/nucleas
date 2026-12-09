@@ -367,7 +367,8 @@ export function startBrowserWorkerServer() {
         if (raw?.mode === 'human_stream') {
           if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80 || !Number.isInteger(raw.revision)) { res.writeHead(400); res.end(); return; }
           const { liveTicket } = await import('./liveHandoff');
-          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(liveTicket(raw.sessionId, raw.revision))); return;
+          const ticket = liveTicket(raw.sessionId, raw.revision); // before writeHead: a throw must reach the 500 handler, not crash the worker
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(ticket)); return;
         }
         if (raw?.mode === 'guided_step') {
           if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80) { res.writeHead(400); res.end(); return; }
