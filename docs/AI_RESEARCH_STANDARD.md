@@ -39,6 +39,7 @@ where they can, and the Free cost level stays free throughout.
 | Every job | What counts, every link opened, gap checks and paid follow-ups, reviewer told what code settled |
 | Link building | Free models first. A paid model steps in when they end with nothing, and for follow-ups |
 | Spotlight job | `own_pipeline`: per-lead checks confirmed by code, which go further than the standard |
+| Game integrator | Own pipeline (docs/GAME_INTEGRATOR.md): code opens every page; a fact counts only when its quoted words are on that page |
 
 ## Posts about new items
 
