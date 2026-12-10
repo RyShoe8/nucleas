@@ -2,6 +2,7 @@
 
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOsCompanies } from './CompaniesModule';
 import BuildCard, { StatusBadge, type BuildStatus, type BuildView } from './building/BuildCard';
 
 /** Groups in queue order: what is running, what needs a person, then history. */
@@ -60,7 +61,9 @@ export default function BuildingModule() {
         return stopPolling;
     }, [running, load]);
 
-    const companies = useMemo(() => [...new Map((builds ?? []).map((b) => [b.companyId, b.companyName])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [builds]);
+    // Every company is listed, not only ones with builds, so auto-confirm can be set before the first build.
+    const { companies: allCompanies } = useOsCompanies();
+    const companies = useMemo(() => [...new Map([...(allCompanies ?? []).map((c) => [c.id, c.name] as const), ...(builds ?? []).map((b) => [b.companyId, b.companyName] as const)]).entries()].sort((a, b) => a[1].localeCompare(b[1])), [builds, allCompanies]);
     const visible = (builds ?? []).filter((b) => company === 'all' || b.companyId === company);
 
     // Auto-confirm is per company, so it shows once one company is picked.
