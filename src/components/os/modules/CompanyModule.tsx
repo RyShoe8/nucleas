@@ -28,6 +28,7 @@ import { companySection } from '@/lib/os/workspaceRoutes';
 import WorkspaceNavigation from './workspace/WorkspaceNavigation';
 import RetainedSection from './workspace/RetainedSection';
 import CompanyLibrary from './workspace/CompanyLibrary';
+import GameIntegratorPanel from './content/GameIntegratorPanel';
 import WorkModule from './WorkModule';
 
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
@@ -206,6 +207,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <WebsiteConnectionPanel companyId={company.id} domain={company.domain} />
             <IntegrationsSummary companyId={company.id} companyName={company.name} connections={connections} />
             <AccountWebsites companyId={company.id} websites={websites} connections={connections} canManage={detail.canManage} onSaved={() => void load()} />
+            <div className="rounded-lg border border-border"><GameIntegratorPanel key={company.id} initialCompanyId={company.id} /></div>
             </div>
             </section></RetainedSection>
             <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={openWork} /></RetainedSection>
