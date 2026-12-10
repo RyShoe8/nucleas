@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/video-retention",
       "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/cron/game-integrations",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

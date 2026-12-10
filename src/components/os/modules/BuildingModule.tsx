@@ -11,7 +11,7 @@ const GROUPS: { key: string; label: string; statuses: BuildStatus[] }[] = [
     { key: 'review', label: 'Ready for review', statuses: ['ready'] },
     { key: 'failed', label: 'Failed', statuses: ['failed'] },
     { key: 'approval', label: 'Awaiting approval', statuses: ['proposed'] },
-    { key: 'done', label: 'Pull requests', statuses: ['pr_opened'] },
+    { key: 'done', label: 'Pull requests', statuses: ['pr_opened', 'merged'] },
     { key: 'closed', label: 'Rejected and discarded', statuses: ['rejected', 'discarded'] },
 ];
 
@@ -63,6 +63,27 @@ export default function BuildingModule() {
     const companies = useMemo(() => [...new Map((builds ?? []).map((b) => [b.companyId, b.companyName])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [builds]);
     const visible = (builds ?? []).filter((b) => company === 'all' || b.companyId === company);
 
+    // Auto-confirm is per company, so it shows once one company is picked.
+    const [autoConfirm, setAutoConfirm] = useState<{ companyId: string; on: boolean; canManage: boolean } | null>(null);
+    useEffect(() => {
+        if (company === 'all') return;
+        let cancelled = false;
+        void fetch(`/api/os/builds/settings?companyId=${company}`, { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((body: { autoConfirm?: boolean; canManage?: boolean } | null) => {
+                if (!cancelled && body) setAutoConfirm({ companyId: company, on: body.autoConfirm === true, canManage: body.canManage === true });
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [company]);
+    const toggleAutoConfirm = async (on: boolean) => {
+        const res = await fetch('/api/os/builds/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ companyId: company, autoConfirm: on }) });
+        if (res.ok) setAutoConfirm((prev) => (prev ? { ...prev, on } : prev));
+        else setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not save auto-confirm.');
+    };
+
     const replace = (next: BuildView) => setBuilds((list) => (list ?? []).map((b) => (b.id === next.id ? next : b)));
 
     if (error && !builds) return <div className="p-4 text-sm text-red-400">{error}</div>;
@@ -88,6 +109,12 @@ export default function BuildingModule() {
                     <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
                     Show rejected and discarded
                 </label>
+                {company !== 'all' && autoConfirm?.companyId === company ? (
+                    <label className="flex items-center gap-1 text-[11px] text-text-secondary" title="Finished builds open their pull request and merge once every check passes. A failed check hands it back to you.">
+                        <input type="checkbox" checked={autoConfirm.on} disabled={!autoConfirm.canManage} onChange={(e) => void toggleAutoConfirm(e.target.checked)} />
+                        Auto-confirm: open and merge when checks pass
+                    </label>
+                ) : null}
                 <span className="flex-1" />
                 {running ? <span className="text-[11px] text-sky-400">Building…</span> : null}
                 <button type="button" onClick={load} className="ui-button">

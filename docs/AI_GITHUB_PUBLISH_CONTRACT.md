@@ -5,7 +5,7 @@ Fail-closed contract for linking a Nucleas project to a GitHub repository and op
 ## Product rules
 
 - Remote sandbox (when available) produces the change; **GitHub is the sync point**. Local machines stay current with `git pull` after merge.
-- User action this stretch: **Accept** (artifact) then **Open pull request** (one click). Auto-merge to `main` is out of scope.
+- User action this stretch: **Accept** (artifact) then **Open pull request** (one click). Building has an opt-in per-company **auto-confirm** (below) that opens and merges on green; artifact publishing does not.
 - Publish mode is **`pull_request` only**.
 - No pull request from unverified artifacts (`executionVerified !== true`).
 - Accepting a review **does not** open a PR by itself.
@@ -64,3 +64,13 @@ Documented for deployment; never sent to the browser:
 - Project AI panel: repository owner/repo/default branch + connection status (`configured` / `awaiting_app_install` / `github_not_configured`).
 - Artifact detail: **Open pull request** after acceptance; surfaces the blocked reason when publish cannot succeed.
 - IDE: review diff → **Approve commit & push** to default branch (see IDE direct push above).
+
+## Building auto-confirm (opt-in, per company)
+
+Building → pick a company → **Auto-confirm: open and merge when checks pass**. Managers only. When it is on:
+
+- A build approved after the switch was turned on carries `autoConfirm: true`.
+- When that build finishes, it opens its own pull request. The cron sweep retries one whose request was lost.
+- `advanceAutoMerges` squash-merges the pull request once all of these hold: GitHub reports it `clean`, every check run and commit status has finished green, at least one exists, and it has been open for five minutes. Rules: `src/lib/building/mergeDecision.ts`.
+- A failed check, a conflict, a closed pull request, or no checks after an hour hands it back to a person (`pullRequest.autoMerge: false`).
+- Automated callers can pass `autoApprove` to `startCodeChange`. The Game integrator does this to request dedicated server recipes. Their plan is queued as soon as it passes review, but only when the company has auto-confirm on.

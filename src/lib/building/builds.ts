@@ -19,6 +19,7 @@ import { gatewayFromModelProfile } from '@/lib/ai/rolePipeline/profiles';
 import { AiRun } from '@/lib/models/AiControl';
 import { resolveCompanyRepository } from './companyCode';
 import { applyFilePatch, parsePatch, PatchError } from './applyPatch';
+import { advanceAutoMerges, autoConfirmFor } from './autoConfirm';
 
 /**
  * Building: code changes from plan to pull request, across every company.
@@ -79,6 +80,7 @@ type BuildDoc = {
   _id: Types.ObjectId;
   organizationId: Types.ObjectId;
   companyId: Types.ObjectId;
+  autoConfirm?: boolean;
   projectId: Types.ObjectId;
   createdByUserId: Types.ObjectId;
   approvedByUserId?: Types.ObjectId;
@@ -201,7 +203,7 @@ export type ProposeResult =
   | { ok: true; build: BuildView; costMicros: number }
   | { ok: false; reason: 'no_repository' | 'no_plan'; message: string; costMicros: number };
 
-type ProposeInput = { repairKey?: string; sourceTurnId?: string; workAgreement?: import('@/lib/work/agreements').WorkAgreement; assignedMemberId?: string; companyId: string; request: string; level: CostLevel; teamRole?: 'design' | 'engineering'; signal?: AbortSignal; onProgress?: (text: string) => void };
+type ProposeInput = { /** The Game integrator's server-recipe request: game slug and its settings row. */ gameIntegrator?: { settingsId: string; slug: string }; /** Queue the plan for building as soon as it passes review, with auto-confirm on (automated work such as the Game integrator). Requires the company's auto-confirm setting. */ autoApprove?: boolean; repairKey?: string; sourceTurnId?: string; workAgreement?: import('@/lib/work/agreements').WorkAgreement; assignedMemberId?: string; companyId: string; request: string; level: CostLevel; teamRole?: 'design' | 'engineering'; signal?: AbortSignal; onProgress?: (text: string) => void };
 
 /** Runs work after the response is sent (Next's after); outside a request (scripts, tests) it simply starts it. */
 function inBackground(task: () => Promise<void>): void {
@@ -230,7 +232,13 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
       const priorCost = previous?.planCostMicros ?? 0;
       const outcome = await draftPlan(viewer, input, planningTarget, Date.now(), BACKGROUND_PLAN_BUDGET_MS, previousFindings).catch((error: unknown) => ({ ok: false as const, costMicros: 0, message: error instanceof Error ? error.message : 'Planning failed.' }));
       if (outcome.ok) {
-        await BuildRequest.updateOne({ _id: id, status: 'planning' }, { $set: { status: 'proposed', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros }, $push: { events: event(null, 'proposed') } });
+        const autoApprove = input.autoApprove === true && await autoConfirmFor(viewer.organizationId, input.companyId);
+        await BuildRequest.updateOne({ _id: id, status: 'planning' }, {
+          $set: autoApprove
+            ? { status: 'queued', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros, autoConfirm: true, approvedByUserId: new Types.ObjectId(viewer.userId), approvedAt: new Date() }
+            : { status: 'proposed', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros },
+          $push: { events: event(null, autoApprove ? 'auto_approved' : 'proposed') },
+        });
       } else {
         await BuildRequest.updateOne({ _id: id, status: 'planning' }, {
           $set: { status: 'discarded', summary: 'Planning stopped before review passed. The draft and review findings are available below; no work was executed.', planMarkdown: outcome.message.slice(0, 40000), planCostMicros: priorCost + outcome.costMicros, error: `The plan could not be drafted: ${outcome.message.slice(-850)}`, finishedAt: new Date() },
@@ -267,6 +275,7 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
     projectId: target.projectId,
     createdByUserId: new Types.ObjectId(viewer.userId),
     status: 'planning',
+    ...(input.gameIntegrator ? { gameIntegrator: { settingsId: new Types.ObjectId(input.gameIntegrator.settingsId), slug: input.gameIntegrator.slug } } : {}),
     workAgreement: input.workAgreement,
     sourceTurnId: input.sourceTurnId,
     request: input.request.slice(0, 6000),
@@ -433,14 +442,16 @@ export function editPlan(viewer: CompanyViewer, id: string, input: { title?: str
 }
 
 /** Approve (optionally with an edited plan) into the build queue. */
-export function approveBuild(viewer: CompanyViewer, id: string, input: { planMarkdown?: string } = {}): Promise<ActionResult> {
+export async function approveBuild(viewer: CompanyViewer, id: string, input: { planMarkdown?: string } = {}): Promise<ActionResult> {
   const plan = input.planMarkdown?.trim();
-  if (plan !== undefined && (plan.length < 10 || plan.length > 40_000)) return Promise.resolve({ ok: false, status: 400, error: 'The plan must be 10–40,000 characters.' });
+  if (plan !== undefined && (plan.length < 10 || plan.length > 40_000)) return { ok: false, status: 400, error: 'The plan must be 10–40,000 characters.' };
+  const existing = Types.ObjectId.isValid(id) ? await BuildRequest.findOne({ _id: new Types.ObjectId(id), organizationId: viewer.organizationId }).select('companyId').lean<{ companyId: Types.ObjectId }>() : null;
+  const autoConfirm = existing ? await autoConfirmFor(viewer.organizationId, existing.companyId) : false;
   return transition(
     viewer,
     id,
     ['proposed'],
-    { status: 'queued', approvedByUserId: new Types.ObjectId(viewer.userId), approvedAt: new Date(), ...(plan ? { planMarkdown: plan } : {}) },
+    { status: 'queued', approvedByUserId: new Types.ObjectId(viewer.userId), approvedAt: new Date(), autoConfirm, ...(plan ? { planMarkdown: plan } : {}) },
     'approved'
   );
 }
@@ -574,13 +585,22 @@ async function runBuildUncapped(id: string): Promise<void> {
         $push: { events: event(null, succeeded ? 'built' : 'failed') },
       }
     );
+    if (succeeded && doc.autoConfirm) await autoOpenPullRequest(String(doc._id));
   } catch (error) {
     await fail(error instanceof Error ? error.message : 'The build failed.');
   }
 }
 
+/** Auto-confirm: a finished build opens its own pull request; the sweep merges it when checks pass. */
+async function autoOpenPullRequest(id: string): Promise<void> {
+  const doc = await BuildRequest.findOne({ _id: new Types.ObjectId(id), status: 'ready', autoConfirm: true }).lean<BuildDoc>();
+  if (!doc) return;
+  const result = await createPullRequest(doc, null);
+  if (!result.ok) await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: event(null, 'auto_pr_failed', result.error) } });
+}
+
 /** Cron: starts builds that are still waiting (e.g. the approving request ended early) and times out stuck ones. */
-export async function sweepBuilds(options: { maxToStart?: number } = {}): Promise<{ started: number; timedOut: number }> {
+export async function sweepBuilds(options: { maxToStart?: number } = {}): Promise<{ started: number; timedOut: number; merged?: number; handedBack?: number }> {
   // Planning that outlived its function was cut off; say so rather than leaving it "planning" forever.
   await BuildRequest.updateMany(
     { status: 'planning', createdAt: { $lt: new Date(Date.now() - PLANNING_TIMEOUT_MS) } },
@@ -596,7 +616,14 @@ export async function sweepBuilds(options: { maxToStart?: number } = {}): Promis
     .select('_id')
     .lean<{ _id: Types.ObjectId }[]>();
   for (const w of waiting) await runBuild(String(w._id));
-  return { started: waiting.length, timedOut: stuck.modifiedCount ?? 0 };
+  // Auto-confirm: finished builds whose pull request did not open yet (a lost request), then merges.
+  const unopened = await BuildRequest.find({ status: 'ready', autoConfirm: true, finishedAt: { $lt: new Date(Date.now() - 60_000) } }).limit(3).select('_id').lean<{ _id: Types.ObjectId }[]>();
+  for (const u of unopened) await autoOpenPullRequest(String(u._id));
+  const merges = await advanceAutoMerges().catch((error: unknown) => {
+    console.error('[building] auto-merge sweep failed', error instanceof Error ? error.message : 'unknown');
+    return { merged: 0, handedBack: 0 };
+  });
+  return { started: waiting.length, timedOut: stuck.modifiedCount ?? 0, ...merges };
 }
 
 // ---------- Pull request ----------
@@ -633,9 +660,18 @@ function prBody(doc: BuildDoc): string {
 export async function openPullRequest(viewer: CompanyViewer, id: string): Promise<ActionResult> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
-  const doc = found.doc;
+  const opened = await createPullRequest(found.doc, viewer);
+  if (!opened.ok) return opened;
+  const view = await getBuild(viewer, id);
+  return view ? { ok: true, build: view } : { ok: false, status: 404, error: 'Build not found.' };
+}
+
+type PullRequestResult = { ok: true } | { ok: false; status: 400 | 409 | 502; error: string };
+
+/** Applies the patch on a new branch and opens the pull request. `viewer` null means auto-confirm opened it. */
+async function createPullRequest(doc: BuildDoc, viewer: CompanyViewer | null): Promise<PullRequestResult> {
   if (doc.status !== 'ready') return { ok: false, status: 409, error: 'Only a finished build can become a pull request.' };
-  const binding = await AiProjectRepository.findOne({ organizationId: String(viewer.organizationId), projectId: doc.projectId })
+  const binding = await AiProjectRepository.findOne({ organizationId: String(doc.organizationId), projectId: doc.projectId })
     .select('installationId')
     .lean<{ installationId?: string | null }>();
   if (!binding?.installationId) return { ok: false, status: 400, error: 'The GitHub App is not connected to this repository.' };
@@ -677,12 +713,11 @@ export async function openPullRequest(viewer: CompanyViewer, id: string): Promis
     const pr = await octokit.pulls.create({ owner, repo, head: branch, base: defaultBranch, title: doc.title, body: prBody(doc) });
     const updated = await BuildRequest.findOneAndUpdate(
       { _id: doc._id, status: 'ready' },
-      { $set: { status: 'pr_opened', pullRequest: { url: pr.data.html_url, number: pr.data.number, branch } }, $push: { events: event(viewer, 'pr_opened', pr.data.html_url) } },
+      { $set: { status: 'pr_opened', pullRequest: { url: pr.data.html_url, number: pr.data.number, branch, ...(doc.autoConfirm ? { autoMerge: true } : {}) } }, $push: { events: event(viewer, viewer ? 'pr_opened' : 'auto_pr_opened', pr.data.html_url) } },
       { new: true }
     ).lean<BuildDoc>();
     if (!updated) return { ok: false, status: 409, error: 'This build changed while the pull request was being opened.' };
-    const view = await getBuild(viewer, id);
-    return view ? { ok: true, build: view } : { ok: false, status: 404, error: 'Build not found.' };
+    return { ok: true };
   } catch (error) {
     const message = error instanceof PatchError ? error.message : error instanceof Error ? `GitHub: ${error.message}` : 'Could not open the pull request.';
     await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: event(viewer, 'pr_failed', message) } });
