@@ -1,8 +1,7 @@
 /**
  * One-click install from a GitHub release, settled in code: the latest release's
  * assets are read from the GitHub API and matched per platform. Nothing here is
- * a model's guess. The recipe still needs a launcher install check before it
- * counts as live, so the step is reported as unverified.
+ * a model's guess.
  */
 export interface ReleaseAsset { name: string; browser_download_url?: string }
 

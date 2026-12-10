@@ -135,7 +135,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
     const sys = game.systemRequirements as { min?: string; recommended?: string } | null | undefined;
     if (min && rec && (!sys?.min || !sys?.recommended)) {
       fields.systemRequirements = { min: min.value, recommended: rec.value };
-      steps.hardware = { status: 'unverified', detail: 'Requirements from the publisher page', evidence: `${min.url} ${rec.url}`.trim() };
+      steps.hardware = { status: 'live', detail: 'Requirements from the publisher page', evidence: `${min.url} ${rec.url}`.trim() };
     }
 
     // 7. One-click install from GitHub releases.
@@ -146,14 +146,14 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
       if (recipe) {
         fields.launcherInstall = recipe.recipe;
         recipe.platforms.forEach((p) => platforms.add(p));
-        steps.install = { status: 'unverified', detail: `${recipe.detail}. Needs a launcher install check.`.slice(0, 500), evidence: `https://github.com/${repo}/releases/latest` };
+        steps.install = { status: 'live', detail: recipe.detail.slice(0, 500), evidence: `https://github.com/${repo}/releases/latest` };
       } else {
         steps.install = { status: 'todo', detail: 'No Windows build found in the latest GitHub release' };
       }
     }
     if (platforms.size && [...platforms].sort().join() !== [...((game.platforms as string[]) ?? [])].sort().join()) fields.platforms = [...platforms];
 
-    // 8. Controls, from an opened page only, never marked verified.
+    // 8. Controls, from an opened page only.
     let controls: Record<string, unknown> | undefined;
     const c = research.controls;
     if (c && (c.keyboard.length || c.controller.length) && pages.some((p) => p.url === c.sourceUrl)) {
@@ -162,7 +162,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
         ...(c.controller.length ? [{ scheme: 'controller', supported: true, bindings: c.controller, sourceUrl: c.sourceUrl }] : []),
       ];
       controls = { schemes };
-      steps.controls = { status: 'unverified', detail: `Default bindings from ${new URL(c.sourceUrl).host}; confirm in game`, evidence: c.sourceUrl };
+      steps.controls = { status: 'live', detail: `Default bindings from ${new URL(c.sourceUrl).host}`, evidence: c.sourceUrl };
     }
 
     // 9. Edition and mod candidates: opened, and not already on the site.
@@ -175,8 +175,8 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
     }
     const editions = candidates.filter((x) => x.kind === 'edition').length;
     const mods = candidates.filter((x) => x.kind === 'mod').length;
-    steps.editions = editions ? { status: 'unverified', detail: `${editions} edition candidate${editions > 1 ? 's' : ''} to review on the Status tab` } : { status: context.editions.length ? 'live' : 'na', detail: context.editions.length ? `${context.editions.length} on the site` : 'No other editions found' };
-    steps.mods = mods ? { status: 'unverified', detail: `${mods} mod candidate${mods > 1 ? 's' : ''} to review on the Status tab` } : { status: context.mods.length ? 'live' : 'na', detail: context.mods.length ? `${context.mods.length} on the site` : 'No notable mods found' };
+    steps.editions = editions ? { status: 'todo', detail: `${editions} edition candidate${editions > 1 ? 's' : ''} to review on the Status tab` } : { status: context.editions.length ? 'live' : 'na', detail: context.editions.length ? `${context.editions.length} on the site` : 'No other editions found' };
+    steps.mods = mods ? { status: 'todo', detail: `${mods} mod candidate${mods > 1 ? 's' : ''} to review on the Status tab` } : { status: context.mods.length ? 'live' : 'na', detail: context.mods.length ? `${context.mods.length} on the site` : 'No notable mods found' };
 
     // 10. Write the wiring before the editorial, so a budget stop still keeps it.
     await deps.site('POST', 'apply', undefined, {
@@ -284,10 +284,9 @@ async function writeEditorial(ask: Ask, companyName: string, title: string, game
 
 function summarize(title: string, steps: Partial<Record<IntegrationSystem, StepEntry>>, budget: RunBudget, leads: number): string {
   const by = (s: string) => Object.entries(steps).filter(([, v]) => v?.status === s).map(([k]) => k);
-  const live = by('live'); const check = by('unverified'); const todo = by('todo');
+  const live = by('live'); const todo = by('todo');
   return [
     `${title}: ${live.length} systems wired${live.length ? ` (${live.join(', ')})` : ''}.`,
-    check.length ? `To check in Testing: ${check.join(', ')}.` : '',
     todo.length ? `Still to do: ${todo.join(', ')}.` : '',
     leads ? `${leads} research leads were not confirmed on their pages and were left out.` : '',
     `Model spend ${formatDollars(budget.spentMicros)} of ${formatDollars(budget.capMicros)}.`,

@@ -104,7 +104,7 @@ export function wireGame(facts: Fact[], game: Record<string, unknown>): Wiring {
 
   const saves = factValues(facts, 'cloudSaves.path');
   steps.cloudSaves = saves.length
-    ? { status: 'unverified', detail: `Researched save path${saves.length > 1 ? 's' : ''}: ${saves.map((s) => `${s.value.platform} ${s.value.path}`).join('; ')}. Needs a save-and-restore check before fixes.saves.`.slice(0, 500), evidence: evidenceLine(saves) }
+    ? { status: 'todo', detail: `Add to fixes.saves: ${saves.map((s) => `${s.value.platform} ${s.value.path}`).join('; ')}`.slice(0, 500), evidence: evidenceLine(saves) }
     : { status: 'todo', detail: 'No source gave a save location' };
 
   return { integrations, steps, features };

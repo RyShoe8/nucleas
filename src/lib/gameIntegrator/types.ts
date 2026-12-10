@@ -39,7 +39,7 @@ export const INTEGRATION_SYSTEMS = [
 ] as const;
 export type IntegrationSystem = (typeof INTEGRATION_SYSTEMS)[number];
 
-export type StepStatus = 'live' | 'unverified' | 'todo' | 'running' | 'blocked' | 'failed' | 'na';
+export type StepStatus = 'live' | 'todo' | 'running' | 'blocked' | 'failed' | 'na';
 export interface StepEntry { status: StepStatus; detail: string; evidence?: string; runId?: string }
 
 export interface ClaimedRun {
