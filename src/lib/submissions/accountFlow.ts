@@ -33,11 +33,17 @@ export function prepareAccountForm(form: PublicForm, input: PublicSubmissionInpu
     if (!input.accountAccess || !input.contactEmail || credentials.email !== input.contactEmail) problems.push('Account access requires this job’s connected submission email.');
     if (accountFormMode(form) !== mode || form.method !== 'post') problems.push('Use the observed account form and its POST button.');
     const passwordFields = form.fields.filter(field => field.type === 'password');
-    const emailFields = form.fields.filter(field => field.type === 'email' || /\b(?:e-?mail|username|login)\b/i.test(`${field.label} ${field.name}`));
+    const isEmail = (field: PublicForm['fields'][number]) => field.type === 'email' || /\be-?mail\b/i.test(`${field.label} ${field.name}`);
+    const isUsername = (field: PublicForm['fields'][number]) => !isEmail(field) && field.type !== 'password' && /\b(?:user ?name|login|handle)\b/i.test(`${field.label} ${field.name}`.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' '));
+    // A username next to a separate email field gets a handle made from the company name (sideprojects.net asks for both).
+    const separateEmail = form.fields.some(isEmail);
+    const emailFields = form.fields.filter(field => isEmail(field) || !separateEmail && isUsername(field));
+    const handle = input.companyName.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '').slice(0, 20) || 'listing';
+    const usernameFields = separateEmail ? form.fields.filter(isUsername) : [];
     if (!emailFields.length) problems.push('No account email field was identified.');
     if (passwordFields.length > (mode === 'register' ? 2 : 1)) problems.push('This account form has unsupported password controls.');
     const safeForm = { ...form, step: 'continue' as const, blocked: form.blocked.filter(reason => !accountBlocker(reason)), fields: form.fields.filter(field => field.type !== 'password') };
-    const prepared = preparePublicForm(safeForm, input, { websiteVerified: true, freeConfirmed: true, mappedValues: Object.fromEntries(emailFields.map(field => [field.selector, credentials.email])) });
+    const prepared = preparePublicForm(safeForm, input, { websiteVerified: true, freeConfirmed: true, mappedValues: Object.fromEntries([...emailFields.map(field => [field.selector, credentials.email]), ...usernameFields.map(field => [field.selector, handle])]) });
     return { ...prepared, problems: [...problems, ...prepared.problems], values: [...prepared.values, ...passwordFields.map(field => ({ selector: field.selector, label: field.label, name: field.name, type: field.type, value: credentials.password }))] };
 }
 
