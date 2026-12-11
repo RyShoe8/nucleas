@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
 import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
-import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
+import { formDecisionSchema, formSources, radioChoiceProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } from './publicFormInspection';
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
@@ -418,6 +418,20 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     continue;
                 }
                 const sources = formSources(input);
+                if (decision.action === 'choose' && form.fields[decision.field]?.type === 'radio') {
+                    const field = form.fields[decision.field], current = fresh[decision.form]?.fields[decision.field];
+                    const problem = radioChoiceProblem(field);
+                    if (problem || !current || current.type !== 'radio' || current.label !== field.label) { feedback = problem ?? `${field.label}: that radio button changed. Inspect the form again.`; continue; }
+                    operating = `answer “${field.question || field.label}” with “${field.label}”`;
+                    const radio = page.locator(field.selector);
+                    // Styled radios often hide the input behind their label; fall back to the element's own click.
+                    await radio.check({ timeout: 5000 }).catch(() => page.evaluate(`document.querySelector(${JSON.stringify(field.selector)})?.click()`));
+                    const checked = await page.evaluate<boolean>(`!!document.querySelector(${JSON.stringify(field.selector)})?.checked`);
+                    controlResult = { action: 'choose', form: decision.form, field: decision.field, verified: checked };
+                    if (checked) { filled.set((field.question || field.name || 'Choice').slice(0, 120), field.label); feedback = ''; }
+                    else feedback = `${field.label}: the site did not confirm this answer was selected.`;
+                    continue;
+                }
                 if (decision.action === 'inspect' || decision.action === 'choose') {
                     const field = form.fields[decision.field];
                     if (!field || !['combobox','select'].includes(field.type)) { feedback = 'That control is not a supported dynamic picker or select.'; continue; }

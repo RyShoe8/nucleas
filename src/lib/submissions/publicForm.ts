@@ -17,6 +17,8 @@ export interface PublicFormField {
     checked?: boolean;
     /** The control already holds text (for example typed by a person during handoff). The value itself is never read. */
     filled?: boolean;
+    /** For a radio button: the question its group answers. */
+    question?: string;
     accept?: string;
     selectedLabels?: string[];
     picker?: { open: boolean; loading: boolean; searchable: boolean; emptyText?: string };
@@ -103,6 +105,14 @@ export function publicFormChanges(before: PublicForm | undefined, after: PublicF
     return changes.slice(0, 6);
 }
 
+/** Radio answers are the bot's to pick, except paid upgrades and consent, which stay with a person. */
+export function radioChoiceProblem(field: { label: string; question?: string }): string | null {
+    const question = field.question ?? '';
+    if (/\b(?:agree|consent|accept|terms|privacy|subscribe|newsletter|signature)\b/i.test(`${field.label} ${question}`)) return `${field.label}: consent and subscription choices stay with a person.`;
+    if (/\b(?:upgrade|premium|fast[- ]?track|expedited?|sponsor(?:ed|ship)?|featured|paid)\b/i.test(field.label)
+        || /[$€£]\s*[1-9]/.test(field.label) && /\b(?:plan|listing|package|tier|option|review|submission type|pricing)\b/i.test(question)) return `${field.label}: this looks like a paid option. Choose the free option instead.`;
+    return null;
+}
 export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean; mappedValues?: Record<string, string>; keepHumanValues?: boolean } = {}) {
     const problems = [...form.blocked];
     const continuing = form.step === 'continue';
@@ -112,7 +122,9 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
     const freeButton = !!selectedButton && /^(?:free|submit (?:for )?free|free (?:listing|submission))(?:\s*[→>»])?$/i.test(selectedButton.label.trim());
     const freeConfirmed = freeButton || form.freePlanSelected || /\b(?:free\s+(?:listing|submission|directory|plan)|submit.{0,30}\bfree|no\s+(?:charge|fee))\b/i.test(form.text);
     if (!continuing && !freeConfirmed && !context.freeConfirmed) problems.push('A free submission was not explicitly confirmed in these steps.');
-    if (/\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text) || !freeButton && !form.freePlanSelected && /[$€£]\s*[1-9]/.test(form.text)) problems.push('This form includes a payment step; complete it manually.');
+    // Dollar amounts in ordinary questions (such as a marketing budget) are answers, not prices for this listing.
+    const priceText = form.fields.filter(field => field.type === 'radio' && !radioChoiceProblem(field)).reduce((text, field) => text.split(field.label).join(' '), form.text);
+    if (/\b(?:checkout|credit card|card number|payment required|subscribe to a paid)\b/i.test(form.text) || !freeButton && !form.freePlanSelected && /[$€£]\s*[1-9]/.test(priceText)) problems.push('This form includes a payment step; complete it manually.');
     if (!form.button) problems.push(form.buttons?.length ? `Choose between these submission buttons: ${form.buttons.map(button => button.label).join(', ')}.` : 'No usable submission button was found.');
     const values: { selector: string; label: string; name: string; type: string; value: string }[] = [];
     let linksToCompany = false;
@@ -127,7 +139,12 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         if (field.type === 'combobox') { if (field.required && !field.selected) problems.push(`${field.label || field.name}: choose a verified option in the dynamic picker.`); continue; }
         // Optional opt-ins are left untouched. Required consent still needs a person.
         if (field.type === 'checkbox' && (!field.required || field.checked)) continue;
-        if (field.type === 'radio' && field.checked) continue;
+        if (field.type === 'radio') {
+            // A radio group is answered once any of its buttons is checked; optional groups are left alone.
+            const group = field.name ? form.fields.filter(other => other.type === 'radio' && other.name === field.name) : [field];
+            if (!group.some(other => other.checked) && group.some(other => other.required)) problems.push(`${field.question || field.label || field.name}: choose an answer.`);
+            continue;
+        }
         if (['password', 'checkbox', 'radio'].includes(field.type)) {
             problems.push(`${field.label || field.name}: requires a person (${field.type}).`);
             continue;

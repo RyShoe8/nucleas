@@ -131,6 +131,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             if (req.method === 'GET' && path === '/contact-email') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Reply address<input type="email" name="email" required></label><button>Submit listing</button></form>`); return;
             }
+            if (req.method === 'GET' && path === '/guided/radios') {
+                res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><fieldset><legend>How much are you planning to spend on marketing over the next 90 days?</legend><label><input type="radio" name="budget" value="0" required>Nothing</label><label><input type="radio" name="budget" value="5k">$5,000+</label></fieldset><div><p>Which of these would best describe your submission?</p><label><input type="radio" name="stage" value="idea">Idea</label><label><input type="radio" name="stage" value="business">Existing business</label></div><label><input type="checkbox" name="news">Subscribe to our newsletter</label><button>Submit Startup</button></form>`); return;
+            }
             if (req.method === 'GET' && path === '/guided/mixed') {
                 res.end(`${heading}<form method="post" action="/submit"><label>What should visitors call you?<input name="brand" required></label><label>Your home on the web<input type="url" name="homepage" required></label><label>Introduce yourself<textarea name="intro" required></textarea></label><p>Priority listing $75 includes newsletter promotion.</p><button name="plan" value="paid">$75</button><button name="plan" value="free">Free</button></form>`); return;
             }
@@ -570,6 +573,21 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.status,result.message).toBe('submitted'); expect(posts).toHaveLength(count+1);
         const data = new URLSearchParams(posts.at(-1)!.body);
         expect(data.get('plan')).toBe('free'); expect(data.get('brand')).toBe('Business'); expect(data.get('homepage')).toBe('https://business.org/');
+    });
+    it('answers radio questions itself, including a dollar budget, and submits once', async () => {
+        const count = posts.length, actions: string[] = [];
+        const result = await guided('/guided/radios', async o => {
+            const fields = o.forms[0].fields;
+            const budget = fields.findIndex(f => f.type === 'radio' && f.label === 'Nothing'), stage = fields.findIndex(f => f.type === 'radio' && f.label === 'Existing business');
+            expect(fields[budget].question).toContain('spend on marketing');
+            expect(fields[stage].question).toContain('best describe your submission');
+            if (!fields[budget].checked) { actions.push('budget'); return { action: 'choose', form: 0, field: budget, option: 0, reason: 'Lowest budget.' }; }
+            if (!fields[stage].checked) { actions.push('stage'); return { action: 'choose', form: 0, field: stage, option: 0, reason: 'An existing business.' }; }
+            actions.push('advance'); return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Everything is answered.' };
+        });
+        expect(result.status, result.message).toBe('submitted'); expect(actions).toEqual(['budget', 'stage', 'advance']);
+        const data = new URLSearchParams(posts.at(-1)!.body);
+        expect(posts).toHaveLength(count + 1); expect(data.get('budget')).toBe('0'); expect(data.get('stage')).toBe('business'); expect(data.get('news')).toBeNull();
     });
     it('opens a dynamic picker, selects an observed option and verifies the completed form', async () => {
         const count = posts.length, actions: string[] = [];

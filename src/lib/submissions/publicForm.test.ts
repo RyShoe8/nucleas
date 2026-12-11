@@ -25,6 +25,12 @@ describe('public listing submission checks', () => {
         expect(kept.problems).toEqual([]);
         expect(kept.values.map(field => field.selector)).toEqual(['#name', '#description']);
     });
+    it('treats a radio group as answered once one button is checked and leaves optional groups alone', () => {
+        const radio = (value: string, extra: object = {}) => ({ label: value, name: 'stage', type: 'radio', selector: `#${value}`, required: true, options: [], question: 'Which describes you?', ...extra });
+        expect(preparePublicForm({ ...form, fields: [...form.fields, radio('idea'), radio('business')] }, input).problems).toEqual(['Which describes you?: choose an answer.']);
+        expect(preparePublicForm({ ...form, fields: [...form.fields, radio('idea'), radio('business', { checked: true })] }, input).problems).toEqual([]);
+        expect(preparePublicForm({ ...form, fields: [...form.fields, radio('idea', { required: false }), radio('business', { required: false })] }, input).problems).toEqual([]);
+    });
     it('uses the saved job email even when research or the model supplied a different contact', () => {
         const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Contact', name: 'email', selector: '#email', type: 'email', required: true, options: [] }] }, {
             ...input, contactEmail: 'listings@business.org', fields: [{ label: 'Contact', value: 'old@business.org' }, { label: 'Contact', value: 'invented@business.org' }],
@@ -48,7 +54,7 @@ describe('public listing submission checks', () => {
         expect(preparePublicForm({ ...form, fields }, input).problems).toHaveLength(2);
     });
     it('hands consent, files, passwords, CAPTCHA and payments back to a person', () => {
-        for (const type of ['password', 'checkbox', 'radio', 'file']) expect(preparePublicForm({ ...form, fields: [...form.fields, { label: type, name: type, selector: '#control', type, required: true, options: [] }] }, input).problems.join(' ')).toContain('requires a person');
+        for (const type of ['password', 'checkbox', 'file']) expect(preparePublicForm({ ...form, fields: [...form.fields, { label: type, name: type, selector: '#control', type, required: true, options: [] }] }, input).problems.join(' ')).toContain('requires a person');
         expect(preparePublicForm({ ...form, blocked: ['CAPTCHA'] }, input).problems).toContain('CAPTCHA');
         expect(preparePublicForm({ ...form, text: 'Free listing trial. Payment required: $29' }, input).problems.join(' ')).toContain('payment step');
         expect(preparePublicForm({ ...form, action: 'https://directory.org/checkout' }, input).problems.join(' ')).toContain('purchase');

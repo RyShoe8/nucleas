@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { validateFormDecision, type FormObservation } from './formAgent';
 const input={url:'https://example.org/form',targetUrl:'https://company.org',companyName:'Company',description:'Casino reviews',fields:[]};
 const observation:FormObservation={step:1,url:input.url,title:'Form',headings:[],alerts:[],blockers:[],forms:[{selector:'form',action:input.url,method:'post',button:'button',text:'Free listing',blocked:[],fields:[{label:'Categories',name:'categories',type:'combobox',required:true,selector:'input',options:[{label:'Reviews',value:'reviews'},{label:'Add new "Casino"',value:'new'}]}],buttons:[{label:'Free',selector:'button',action:input.url,method:'post',step:'submit'}]}]};
@@ -15,4 +15,15 @@ it('requires opening an empty picker instead of choosing a guessed option',()=>{
 it('does not allow a picker suggestion to create an unapproved directory record',()=>{
     expect(validateFormDecision({action:'choose',form:0,field:0,option:1,reason:'Pick'},observation,input)).toContain('creating a new');
     expect(validateFormDecision({action:'choose',form:0,field:0,option:0,reason:'Pick'},observation,input)).toBeNull();
+});
+
+describe('radio answers', () => {
+    it('lets the bot answer ordinary questions but keeps paid upgrades and consent with a person', async () => {
+        const { radioChoiceProblem } = await import('./formAgent');
+        expect(radioChoiceProblem({ label: '$5,000+', question: 'How much are you planning to spend on marketing over the next 90 days?' })).toBeNull();
+        expect(radioChoiceProblem({ label: 'Existing business', question: 'Which of these would best describe your submission?' })).toBeNull();
+        expect(radioChoiceProblem({ label: 'Fast-track review ($99)', question: 'Review type' })).toMatch(/paid/);
+        expect(radioChoiceProblem({ label: '$99 listing', question: 'Choose a listing plan' })).toMatch(/paid/);
+        expect(radioChoiceProblem({ label: 'Yes', question: 'Subscribe to our newsletter?' })).toMatch(/consent/);
+    });
 });

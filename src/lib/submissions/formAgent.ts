@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { PublicForm, PublicSubmissionInput } from './publicForm';
+import { radioChoiceProblem, type PublicForm, type PublicSubmissionInput } from './publicForm';
+export { radioChoiceProblem };
 import { safeReceiptLink, type ReceiptInspection } from './receiptInspection';
 
 const index = z.number().int().min(0).max(100);
@@ -75,7 +76,8 @@ export function validateFormDecision(action: FormDecision, observation: FormObse
         return null;
     }
     const field = form.fields[action.field];
-    if (!field || !['combobox','select'].includes(field.type)) return 'Choose the field index of an observed picker or native select.';
+    if (action.action === 'choose' && field?.type === 'radio') return radioChoiceProblem(field);
+    if (!field || !['combobox','select'].includes(field.type)) return 'Choose the field index of an observed picker, native select or radio button.';
     if (action.action === 'inspect') {
         if (field.type === 'select') return `${field.label}: native options are already visible; choose an observed option.`;
         if (action.search?.trim() && (action.source === undefined || !sources[action.source]?.value.toLowerCase().includes(action.search.trim().toLowerCase()))) return `${field.label}: search text must be part of the supplied approved source.`;

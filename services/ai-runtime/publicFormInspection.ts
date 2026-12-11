@@ -79,6 +79,20 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   }
   return clean(parts.join(' ')).slice(0,16000);
  };
+ const radioQuestion = el => {
+  const legend = el.closest('fieldset')?.querySelector('legend')?.textContent;
+  if (legend) return clean(legend).slice(0,200);
+  const group = el.name ? [...(el.form||document).querySelectorAll('input[type="radio"]')].filter(r=>r.name===el.name) : [el];
+  let box = el.parentElement;
+  for (let i=0;i<6 && box && box.tagName!=='FORM';i++,box=box.parentElement) {
+   if (group.length>1 && !group.every(r=>box.contains(r))) continue;
+   let text = box.innerText || '';
+   for (const r of group) for (const l of r.labels||[]) text = text.replace(l.innerText,' ');
+   text = clean(text);
+   if (text) return text.slice(0,200);
+  }
+  return '';
+ };
  const labelFor = el => {
   let parent=el.parentElement, nearby='';
   for(let i=0;i<8 && parent && parent.tagName!=='FORM';i++,parent=parent.parentElement) { const labels=parent.querySelectorAll('label'); if(labels.length===1){nearby=labels[0].textContent;break;} }
@@ -119,7 +133,7 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
    const selected = selectedLabels.length > 0;
    const picker = widget || dropdown ? {open:el.getAttribute('aria-expanded')==='true'||!!(dropdown&&visible(dropdown)),loading:!![...(widget?.parentElement||form).querySelectorAll('[aria-busy="true"],.react-select__loading-indicator,[class*="loadingIndicator"]')].some(visible),searchable:el.tagName==='INPUT'&&!el.readOnly,emptyText:clean(dropdown?.querySelector('[class*="menu-notice"],.no-results,[role="status"]')?.textContent).slice(0,160)} : undefined;
    const constraints=Object.fromEntries(['minlength','maxlength','min','max','step','pattern'].filter(name=>el.hasAttribute(name)).map(name=>[name,el.getAttribute(name).slice(0,512)]));
-   return {label:labelFor(el),name:el.name||[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value||el.id||'',...(el.type==='file'?{accept:el.accept}:{}),...( ['checkbox','radio'].includes(el.type)?{checked:el.checked}:{}),...(el.tagName!=='SELECT'&&!['checkbox','radio','file','password'].includes(el.type)&&String(el.isContentEditable?el.textContent:el.value||'').trim()?{filled:true}:{}),type:el.isContentEditable?'richtext':el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(Object.keys(constraints).length?{constraints}:{}),...(widget||dropdown?{selected,selectedLabels,picker}:{})};
+   return {label:labelFor(el),name:el.name||[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value||el.id||'',...(el.type==='file'?{accept:el.accept}:{}),...( ['checkbox','radio'].includes(el.type)?{checked:el.checked}:{}),...(el.type==='radio'?{question:radioQuestion(el)}:{}),...(el.tagName!=='SELECT'&&!['checkbox','radio','file','password'].includes(el.type)&&String(el.isContentEditable?el.textContent:el.value||'').trim()?{filled:true}:{}),type:el.isContentEditable?'richtext':el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(Object.keys(constraints).length?{constraints}:{}),...(widget||dropdown?{selected,selectedLabels,picker}:{})};
   });
   const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).slice(0,180);
   const buttonNodes = elements.filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && (forward.test(buttonText(el)) || componentId && /^(?:submit|register|sign in|create account|publish)(?:\s|$)/i.test(buttonText(el)))));
