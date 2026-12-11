@@ -15,6 +15,7 @@ import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { humanSessionPage, touchHumanSession } from './formSessions';
+import { onHumanNotice } from './humanNotices';
 
 type Cdp = { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; on: (event: string, handler: (payload: never) => void) => void; detach: () => Promise<void> };
 type LivePage = {
@@ -100,12 +101,13 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
             setTimeout(() => { if (!closed) void cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => undefined); }, Math.max(0, 66 - (Date.now() - sentAt)));
         });
     }) as (payload: never) => void);
+    const stopNotices = onHumanNotice(page, text => sendJson({ type: 'notice', text }));
     const watch = setInterval(() => {
         if (!humanSessionPage(sessionId, revision)) { ws.close(4000, 'Handed back to automation or expired.'); return; }
         void meta();
     }, 1000);
     const finish = async () => {
-        if (closed) return; closed = true; clearInterval(watch);
+        if (closed) return; closed = true; clearInterval(watch); stopNotices();
         if (streams.get(sessionId) === ws) streams.delete(sessionId);
         await cdp.send('Page.stopScreencast').catch(() => undefined);
         await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);

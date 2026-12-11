@@ -50,7 +50,7 @@ function publicObservation(o: FormObservation, limits: { text: number; options: 
         }:undefined,
         account:o.account ? {...o.account,links:o.account.links.map((link,index)=>({index,label:link.label,path:new URL(link.url).pathname}))}:undefined,
         forms: o.forms.slice(0,limits.forms).map((form,index) => ({ index, text: form.text.slice(0,limits.text), method: form.method, blocked: form.blocked.slice(0,4).map(t=>t.slice(0,180)),
-        fields: form.fields.map((field,index) => ({ index,label: field.label.slice(0,60), name: field.name.slice(0,40), type: field.type, required: field.required, checked:field.checked, accept:field.accept, constraints:field.constraints, selected: field.selected, selectedLabels: field.selectedLabels?.slice(0,limits.options ? 3 : 1).map(t=>t.slice(0,60)), picker:field.picker, options: field.options.slice(0,limits.options).map((option,index) => ({ index,label: option.label.slice(0,80) })) })),
+        fields: form.fields.map((field,index) => ({ index,label: field.label.slice(0,60), name: field.name.slice(0,40), type: field.type, required: field.required, checked:field.checked, filled:field.filled, accept:field.accept, constraints:field.constraints, selected: field.selected, selectedLabels: field.selectedLabels?.slice(0,limits.options ? 3 : 1).map(t=>t.slice(0,60)), picker:field.picker, options: field.options.slice(0,limits.options).map((option,index) => ({ index,label: option.label.slice(0,80) })) })),
         buttons: form.buttons?.map((button,index) => ({ index,label: button.label.slice(0,100), step: button.step, method: button.method })) })) };
 }
 function modelContext(input: PublicSubmissionInput, observation: FormObservation, previousInstruction: string, knowledge:unknown[]) {

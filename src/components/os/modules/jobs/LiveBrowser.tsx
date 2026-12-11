@@ -19,7 +19,7 @@ export function keyText(e: { key: string; ctrlKey: boolean; metaKey: boolean; al
 /** Live, directly controlled view of the retained browser on the worker. Falls back to snapshots if it cannot connect. */
 export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnded }: { opportunityId: string; expanded: boolean; onFallback: (reason: string) => void; onEnded: () => void }) {
     const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), socket = useRef<WebSocket | null>(null);
-    const [meta, setMeta] = useState<Meta>(), [status, setStatus] = useState('Connecting to the live browser…'), [sharp, setSharp] = useState(true), [attempt, setAttempt] = useState(0);
+    const [meta, setMeta] = useState<Meta>(), [status, setStatus] = useState('Connecting to the live browser…'), [sharp, setSharp] = useState(true), [attempt, setAttempt] = useState(0), [notice, setNotice] = useState('');
     const fallback = useRef(onFallback), ended = useRef(onEnded), metaRef = useRef<Meta | undefined>(undefined);
     useEffect(() => { fallback.current = onFallback; ended.current = onEnded; }, [onFallback, onEnded]);
     const send = useCallback((message: Record<string, unknown>) => { const ws = socket.current; if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); }, []);
@@ -47,6 +47,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
                 if (typeof event.data === 'string') {
                     const message = JSON.parse(event.data) as { type: string; text?: string } & Meta;
                     if (message.type === 'meta' || message.type === 'ready') { metaRef.current = { ...metaRef.current, ...message }; setMeta(metaRef.current); }
+                    if (message.type === 'notice' && message.text) setNotice(message.text);
                     if (message.type === 'clipboard' && message.text) void navigator.clipboard.writeText(message.text).catch(() => setStatus('Copied text could not reach your clipboard. Allow clipboard access for this site.'));
                     return;
                 }
@@ -118,6 +119,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
             {status && !status.startsWith('Connecting') && <button type="button" className="ui-button" onClick={() => { setStatus('Reconnecting…'); setAttempt(n => n + 1); }}>Reconnect</button>}
         </p>
         {status && <p role="status" className="text-xs text-text-secondary">{status}</p>}
+        {notice && <p role="alert" className="flex items-start gap-2 text-xs text-amber-300"><span className="flex-1">{notice}</span><button type="button" className="underline" onClick={() => setNotice('')}>Dismiss</button></p>}
         <div ref={box} className={`relative overflow-auto rounded-lg border border-border bg-white ${expanded ? 'min-h-0 flex-1' : 'h-[70vh]'}`}>
             {/* Frames and typed text are transient; never stored or sent to a model. */}
             <canvas ref={canvas} tabIndex={0} aria-label={`Live browser: ${title}. Click to control it with your mouse and keyboard.`}

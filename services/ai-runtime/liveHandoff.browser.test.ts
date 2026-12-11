@@ -23,7 +23,12 @@ describe.skipIf(!available)('live takeover stream in a real browser', () => {
         page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
         await page.setContent('<input id="name" style="position:absolute;left:20px;top:20px;width:300px;height:30px"><p id="copy">copy me</p>');
         state.page = page;
-        server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+        server = http.createServer((req, res) => {
+            res.setHeader('Content-Type', 'text/html');
+            if (req.url === '/form') { res.end('<form method="post" action="/signin"><button style="position:absolute;left:0;top:0;width:200px;height:80px">Sign in</button></form>'); return; }
+            if (req.url === '/signin') { res.end('<title>Signed in</title><h1>Welcome</h1>'); return; }
+            res.writeHead(404); res.end();
+        });
         attachLiveHandoff(server);
         await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
         port = (server.address() as AddressInfo).port;
@@ -57,6 +62,13 @@ describe.skipIf(!available)('live takeover stream in a real browser', () => {
         send({ t: 'copy' });
         await vi.waitFor(() => expect(messages.find(m => m.type === 'clipboard')).toMatchObject({ text: 'Hi there' }), { timeout: 5000 });
         expect(state.touched).toBeGreaterThan(0);
+        // A form post navigates to a new document; the stream must keep painting it.
+        await (page as unknown as { goto: (u: string) => Promise<unknown> }).goto(`http://127.0.0.1:${port}/form`);
+        const before = frames.length;
+        send({ t: 'mouse', e: 'mousePressed', x: 40, y: 40, b: 'left', bs: 1, c: 1 });
+        send({ t: 'mouse', e: 'mouseReleased', x: 40, y: 40, b: 'left', bs: 0, c: 1 });
+        await vi.waitFor(async () => expect(await page.evaluate<string>('document.title')).toBe('Signed in'), { timeout: 5000 });
+        await vi.waitFor(() => expect(frames.length).toBeGreaterThan(before + 1), { timeout: 5000 });
         ws.close();
         await vi.waitFor(async () => expect(await page.evaluate<number>('innerWidth')).toBe(1280), { timeout: 5000 });
     }, 20_000);

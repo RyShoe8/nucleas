@@ -15,6 +15,8 @@ export interface PublicFormField {
     options: { value: string; label: string; selector?: string; transport?:{method:string;params:unknown[]} }[];
     selected?: boolean;
     checked?: boolean;
+    /** The control already holds text (for example typed by a person during handoff). The value itself is never read. */
+    filled?: boolean;
     accept?: string;
     selectedLabels?: string[];
     picker?: { open: boolean; loading: boolean; searchable: boolean; emptyText?: string };
@@ -85,7 +87,7 @@ export function publicFormChanges(before: PublicForm | undefined, after: PublicF
     if (JSON.stringify(before.buttons) !== JSON.stringify(after.buttons) || before.button !== after.button) changes.push('The available submission buttons or their prices changed during filling.');
     if (JSON.stringify(before.blocked) !== JSON.stringify(after.blocked)) changes.push(...(after.blocked.length ? after.blocked : ['The form restrictions changed during filling.']));
     // Unselected autocomplete results and menu visibility may change on blur. Selected chips may not.
-    const stableField = (field: PublicFormField) => ({ ...field, picker: undefined, options: field.type === 'combobox' ? undefined : field.options });
+    const stableField = (field: PublicFormField) => ({ ...field, filled: undefined, picker: undefined, options: field.type === 'combobox' ? undefined : field.options });
     for (let i = 0; i < Math.max(before.fields.length, after.fields.length); i++) {
         const previous = before.fields[i], current = after.fields[i];
         if (!previous || !current) changes.push(`${(current ?? previous).label}: a field was added or removed during filling.`);
@@ -101,7 +103,7 @@ export function publicFormChanges(before: PublicForm | undefined, after: PublicF
     return changes.slice(0, 6);
 }
 
-export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean; mappedValues?: Record<string, string> } = {}) {
+export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput, context: { websiteVerified?: boolean; freeConfirmed?: boolean; mappedValues?: Record<string, string>; keepHumanValues?: boolean } = {}) {
     const problems = [...form.blocked];
     const continuing = form.step === 'continue';
     if (!(continuing ? ['get', 'post'] : ['post']).includes(form.method) || new URL(form.action).origin !== new URL(input.url).origin) problems.push('This form does not submit directly to this site.');
@@ -132,6 +134,11 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         }
         if (!['text', 'url', 'email', 'tel', 'textarea', 'richtext', 'select', 'number', 'date', 'datetime-local', 'time', 'month', 'week'].includes(field.type)) {
             if (field.required) problems.push(`${field.label || field.name}: unsupported control.`);
+            continue;
+        }
+        // After a person took over, what they typed stands (for example a "What is 2+3?" check). Never overwrite it.
+        if (context.keepHumanValues && field.filled && field.type !== 'select') {
+            if (['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(norm(field.label)) || ['website', 'websiteurl', 'siteurl', 'url'].includes(norm(field.name))) linksToCompany = true;
             continue;
         }
         const matching = input.fields.filter(candidate => norm(candidate.label) === norm(field.label) || norm(candidate.label) === norm(field.name));

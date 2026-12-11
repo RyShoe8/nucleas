@@ -10,6 +10,7 @@ import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { confirmedReceiptEntry, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
 import {matchesReactiveAction, matchesReactiveLookup} from '../../src/lib/submissions/reactiveForm';
 import {submissionAsset} from './submissionAsset';
+import { humanNotice } from './humanNotices';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
 export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
@@ -159,7 +160,10 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     const resolved = new Map<string, Promise<boolean>>();
     const publicUrl = async (rawUrl: string) => {
         if (options.allowInsecure) return new URL(rawUrl).origin === new URL(input.url).origin;
-        if (!isSafePublicHttpsUrl(rawUrl)) return false;
+        // A person may meet a directory whose own forms still post over plain http (common on WordPress).
+        // Allow that only for the directory's own host while they are in control; DNS is still checked below.
+        const plainOwnHost = humanControl && rawUrl.startsWith('http://') && new URL(rawUrl).hostname === new URL(input.url).hostname && isSafePublicHttpsUrl(rawUrl.replace(/^http:/, 'https:'));
+        if (!plainOwnHost && !isSafePublicHttpsUrl(rawUrl)) return false;
         const host = new URL(rawUrl).hostname;
         if (!resolved.has(host)) resolved.set(host, lookup(host, { all: true }).then(addresses => addresses.length > 0 && addresses.every(address => isSafePublicHost(address.address))).catch(() => false));
         return resolved.get(host)!;
@@ -179,14 +183,18 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             ...options,
             requestPolicy: async (url, method, body) => {
                 if (credentialPhase && new URL(url).origin !== new URL(input.url).origin) return false;
-                if (!await publicUrl(url)) return false;
+                if (!await publicUrl(url)) {
+                    if (humanControl && !['GET','HEAD','OPTIONS'].includes(method)) humanNotice(humanPage, `Nucleas blocked your ${method} to ${new URL(url).host}${new URL(url).pathname} because it is not a public HTTPS address.`);
+                    return false;
+                }
                 // Only the person holding this session can write during handoff. No model runs then.
                 if (humanControl) {
                     if (!['GET','HEAD','OPTIONS'].includes(method) && new URL(url).origin === new URL(input.url).origin && !backgroundCollection(url)) {
                         // A person can navigate to registration after the handoff starts. Inspect
                         // the current form at send time; the initial page alone is stale evidence.
+                        // Bounded: the page may be mid-navigation, and the person's request must not wait on it.
                         const currentAccountEndpoints = method === 'POST' && humanPage
-                            ? humanAccountActions(await humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => [])) : new Set<string>();
+                            ? humanAccountActions(await Promise.race([humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => []), new Promise<PublicForm[]>(resolve => setTimeout(() => resolve([]), 2000))])) : new Set<string>();
                         if (method === 'POST' && currentAccountEndpoints.has(new URL(url).href)) humanAccountWrote = true;
                         else { humanWrote = true; listingSent = true; }
                     }
@@ -218,9 +226,11 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (request.isNavigationRequest() && !main) return;
             // Turbo-style forms fetch the next GET page before replacing the document and URL.
             if (!main && inMainFrame && request.method() === 'GET' && relevantRequest(response.url(), false)) lookupNavigation = { url: response.url(), status: response.status(), method: request.method(), html: /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(response.headers()['content-type'] ?? '') };
+            if (humanControl && response.status() >= 400 && request.method() !== 'GET' && !backgroundCollection(response.url())) humanNotice(page, `The site answered your ${request.method()} to ${new URL(response.url()).pathname} with HTTP ${response.status()}.${response.status() === 403 || response.status() === 429 ? ' It may be refusing this server; finish this one from Open directory in your own browser.' : ''}`);
             if (response.status() >= 400 && relevantRequest(response.url(), main)) addDiagnostic(requestErrors, `The destination returned HTTP ${response.status()} for ${new URL(response.url()).pathname}.`);
           });
           page.on('requestfailed', request => {
+            if (humanControl && request.method() !== 'GET' && !backgroundCollection(request.url())) humanNotice(page, `Your ${request.method()} to ${new URL(request.url()).pathname} did not go through (${request.failure()?.errorText?.slice(0, 80) ?? 'network error'}).`);
             const main = request.isNavigationRequest() && request.frame() === page.mainFrame();
             if (request.isNavigationRequest() && !main) return;
             if (relevantRequest(request.url(), main) && !backgroundCollection(request.url())) addDiagnostic(requestErrors, `The request to ${new URL(request.url()).pathname} failed: ${request.failure()?.errorText?.slice(0, 160) ?? 'network error'}.`);
@@ -259,7 +269,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
               observation = { step: 1, url: currentUrl, title: snapshot.title, headings: snapshot.headings, alerts: snapshot.alerts, blockers: snapshot.blockers, forms: snapshot.forms };
               return handoff(failureMessage(initialFailure, initialRetries), [failureMessage(initialFailure, initialRetries), ...snapshot.blockers]);
           }
-          let context: { websiteVerified?: boolean; freeConfirmed?: boolean } = {};
+          let context: { websiteVerified?: boolean; freeConfirmed?: boolean; keepHumanValues?: boolean } = {};
           const visited = new Set<string>();
           let authenticationBlockedLookup: string | undefined;
           const resumedLookups = new Set<string>();
@@ -615,7 +625,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 }
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
-                    : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes.';
+                    : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes. Fields marked filled:true and checked choices were completed by the person (including any human check such as a math question or required questions); treat them as answered and do not hand off for them again. If the remaining required fields are filled or mappable, advance with the observed submit button, mapping only empty fields.';
+                context = { ...context, keepHumanValues: true };
             } finally { canHandoff = false; }
           }
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));

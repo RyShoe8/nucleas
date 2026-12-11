@@ -18,6 +18,13 @@ describe('public listing submission checks', () => {
         expect(preparePublicForm({...upload,transport:{kind:'livewire',componentId:'one',method:'save'}},prepared).problems.join(' ')).toContain('reactive upload');
         expect(preparePublicForm(upload,input).problems.join(' ')).toContain('no prepared public image URL');
     });
+    it('keeps what a person typed after a takeover, such as a math check, and does not ask for it again', () => {
+        const challenge = { ...form, fields: [...form.fields.map(field => field.name === 'website' ? { ...field, filled: true } : field), { label: 'Quick Check: What is 2+3?', name: 'quick_check', type: 'text', selector: '#check', required: true, options: [], filled: true }, { label: 'Stage', name: 'stage', type: 'radio', selector: '#stage', required: true, options: [], checked: true }] };
+        expect(preparePublicForm(challenge, input).problems.join(' ')).toContain('Quick Check');
+        const kept = preparePublicForm(challenge, input, { keepHumanValues: true });
+        expect(kept.problems).toEqual([]);
+        expect(kept.values.map(field => field.selector)).toEqual(['#name', '#description']);
+    });
     it('uses the saved job email even when research or the model supplied a different contact', () => {
         const prepared = preparePublicForm({ ...form, fields: [...form.fields, { label: 'Contact', name: 'email', selector: '#email', type: 'email', required: true, options: [] }] }, {
             ...input, contactEmail: 'listings@business.org', fields: [{ label: 'Contact', value: 'old@business.org' }, { label: 'Contact', value: 'invented@business.org' }],
