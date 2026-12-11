@@ -25,9 +25,9 @@ export default function DismissAttention({ job, onChange }: { job: JobView; onCh
     };
     // No wrapper box: the button sits in the same row as the other work actions, and an error takes its own line.
     return <>
-        <button type="button" className="ui-button" disabled={busy} onClick={() => void act()}
+        <button type="button" className="text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary disabled:opacity-50" disabled={busy} onClick={() => void act()}
             title={job.attentionDismissed ? 'Dismissed for you. Work stays available here.' : 'Only clears your attention list. Results, approvals and the schedule stay unchanged.'}>
-            {busy ? 'Saving…' : job.attentionDismissed ? 'Show in Needs me' : 'Dismiss until next run'}
+            {busy ? 'Saving…' : job.attentionDismissed ? 'Show in Needs me' : 'Hide until next run'}
         </button>
         {error && <ErrorMessage className="basis-full text-sm text-red-300">{error}</ErrorMessage>}
     </>;

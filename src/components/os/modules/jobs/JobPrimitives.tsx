@@ -554,14 +554,14 @@ export function ModelPath({ run }: { run: Pick<JobRunView, 'modelPath' | 'costMi
     );
 }
 
-export function Results({ job, run, view = 'all', onChange }: { job: JobView; run: JobRunView; view?: 'all' | 'content' | 'evidence'; onChange?: (job: JobView) => void }) {
+export function Results({ job, run, view = 'all', onChange, hideFix = false }: { job: JobView; run: JobRunView; view?: 'all' | 'content' | 'evidence'; onChange?: (job: JobView) => void; hideFix?: boolean }) {
     const fields = job.design?.fields ?? [];
     const records = run.output?.records ?? [];
     return (
         <div className="space-y-5 text-sm">
             {view !== 'content' && <ContentQualityDetails quality={run.quality} />}
             {run.error && <p className="text-sm text-amber-300">{run.error}</p>}
-            {view !== 'content' && needsErrorHelp(run, job.design?.skill) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
+            {view !== 'content' && !hideFix && needsErrorHelp(run, job.design?.skill) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
             {run.output?.summary ? <section className="rounded-lg border border-border bg-background-elevated/40 p-4"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Summary</h3><p className="whitespace-pre-wrap leading-6">{run.output.summary}</p></section> : null}
             {view !== 'evidence' && records.map((r, i) => (
                 <article key={i} className="overflow-hidden rounded-lg border border-border">

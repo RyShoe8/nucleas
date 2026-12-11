@@ -4,43 +4,56 @@ import { useEffect, useState } from 'react';
 import { post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import type { LinkSubmissionSupport } from '@/lib/jobs/linkSubmissionSupport';
-import { linkSubmissionPacket } from '@/lib/jobs/linkSubmission';
+import { linkSubmissionPacket, manualSubmissionPage } from '@/lib/jobs/linkSubmission';
 import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import RemoveWorkResult from './RemoveWorkResult';
 import SubmissionBrowser from './SubmissionBrowser';
-import NeedsYouCard from './NeedsYouCard';
+import { QuickFields } from './QuickFields';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Approved · live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
+
+/** One plain sentence for the person's single manual step. */
+export function humanStep(reasons: string[] = [], nextAction = ''): string {
+    const text = reasons.join(' ');
+    if (/captcha|security (?:check|challenge)|challenge|turnstile|recaptcha|hcaptcha|human/i.test(text)) return 'Solve the CAPTCHA or security check on the page.';
+    if (/sign.?in|log.?in|password/i.test(text)) return 'Sign in or set the password the site asks for.';
+    return nextAction.trim() || reasons[0] || 'Finish the step the site is waiting on.';
+}
+
+function Steps({ children }: { children: React.ReactNode }) {
+    return <ol className="space-y-3">{children}</ol>;
+}
+function Step({ n, title, children }: { n: number; title: string; children?: React.ReactNode }) {
+    return <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">{n}</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">{title}</p>{children}</div></li>;
+}
 
 function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChange }: {
     job: JobView; opportunity: LinkOpportunityView; support: LinkSubmissionSupport | null;
     onCheckSupport: () => void; onChange: (job: JobView) => void;
 }) {
-    const needsHuman = o.submission?.state === 'needs_human';
-    const manualState = o.submission?.state === 'manual' || needsHuman;
-    const [prepared, setPrepared] = useState(o.submission?.state === 'manual');
-    useEffect(() => { if (o.submission?.state === 'manual') setPrepared(true); }, [o.submission?.state]);
     const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
     const [pageUrl, setPageUrl] = useState(o.liveLinkUrl ?? '');
-    const inflight = ['queued', 'submitting'].includes(o.submission?.state ?? '');
-    const uncertain = o.submission?.state === 'uncertain';
+    const state = o.submission?.state;
+    const needsHuman = state === 'needs_human';
+    const inflight = state === 'queued' || state === 'submitting';
+    const uncertain = state === 'uncertain';
+    const stop = o.submission?.receipt?.stop;
     const retained = !!o.submission?.receipt?.handoff && new Date(o.submission.receipt.handoff.expiresAt).getTime() > Date.now();
-    const pendingStep = uncertain && o.submission?.receipt?.stop?.pendingStep;
+    const paid = o.values.listing_cost === 'paid';
+    const done = ['submitted', 'live'].includes(o.status);
     const canAct = job.canManage && ACTIONABLE.includes(o.status) && !inflight;
-    const canSend = canAct && !retained && !uncertain && (!o.submission || manualState) && o.values.listing_cost !== 'paid';
-    const canAllowRetry = canAct && !retained && uncertain && o.values.listing_cost !== 'paid';
-    const historical = inflight || uncertain || ['submitted', 'live'].includes(o.status);
+    const canSend = canAct && !retained && !uncertain && (!o.submission || state === 'manual' || needsHuman) && !paid;
+    const canAllowRetry = canAct && !retained && uncertain && !paid;
+    const historical = inflight || uncertain || done;
     const submissionEmail = historical ? o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email : job.submissionContact?.email;
     const packet = linkSubmissionPacket(job.companyName, o, submissionEmail);
+    const destination = manualSubmissionPage(packet.page, stop?.url);
     const run = job.runs.find(r => r.id === o.runId);
     const evidence = run ? opportunityEvidence(run, o) : undefined;
-    const navigationRetries = o.submission?.receipt?.navigationRetries ?? [];
+    const checks = evidence?.issues.length ?? 0;
     const oldWorkerNotice = /worker.*(?:update|listing-submission)/i.test(o.submission?.message ?? '');
-    const manualMessage = oldWorkerNotice
-        ? support?.available ? 'Automatic submission is available again. Choose Submit to retry, or finish manually below.' : 'Automatic submission needs a worker update. Use the prepared entry below to submit manually.'
-        : o.submission?.message || 'Finish on the destination site using the prepared entry below.';
     const mutate = async (label: string, body: Record<string, unknown>) => {
         setBusy(label); setError('');
         try {
@@ -51,66 +64,105 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         finally { setBusy(null); }
     };
     const update = (status: LinkOpportunityStatus) => void mutate(status, { action: 'opportunity_status', status, ...(pageUrl.trim() ? { liveLinkUrl: pageUrl.trim() } : {}) });
+    const markSubmitted = <button type="button" className="ui-button-primary" disabled={!!busy} onClick={() => update('submitted')}>{busy === 'submitted' ? 'Saving…' : 'Mark as submitted'}</button>;
     let host = o.opportunityUrl;
     try { host = new URL(o.opportunityUrl).hostname.replace(/^www\./, ''); } catch { /* Keep saved destination. */ }
+
+    // One status word per candidate.
+    const status = needsHuman && canAct ? 'Needs you' : inflight ? 'Running' : uncertain && !done ? 'Needs a check'
+        : o.status === 'live' ? o.indexedAt ? 'Live · indexed' : 'Live' : o.status === 'submitted' ? 'Submitted'
+        : ['recommended', 'approved'].includes(o.status) ? 'Ready' : LABEL[o.status];
+    const tone = status === 'Needs you' || status === 'Needs a check' ? 'border-sky-400/60 text-sky-300' : status === 'Running' ? 'border-primary/60 text-primary' : done ? 'border-emerald-400/60 text-emerald-300' : 'border-border';
+
+    // Manual path: open the site, do it there, then record it.
+    const manualFlow = (first: string) => <Steps>
+        <Step n={1} title="Open the site">{destination && <a className="ui-button-primary" href={destination} target="_blank" rel="noopener noreferrer" onClick={() => void navigator.clipboard?.writeText(packet.entryText).catch(() => {})}>Open {host} ↗</a>}</Step>
+        <Step n={2} title={first}><QuickFields companyName={job.companyName} opportunity={o} submissionEmail={submissionEmail} /></Step>
+        <Step n={3} title="Come back and record it">{markSubmitted}</Step>
+    </Steps>;
+
+    let next: React.ReactNode = null;
+    if (o.status === 'nonexistent') next = <p className="text-sm text-amber-300">Excluded: {o.verificationMessage || o.note || 'The researched submission page was unavailable.'}</p>;
+    else if (inflight) next = <p role="status" className="text-sm text-sky-300">The bot is submitting this now. This page updates when the site responds.</p>;
+    else if (done) next = <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified. Nothing to do.' : 'Submitted. Nothing to do; the bot checks for the live link.'}</p>;
+    else if (!canAct) next = null;
+    else if (needsHuman && retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={humanStep(stop?.reasons, stop?.nextAction)} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
+    else if (needsHuman) next = manualFlow(`${humanStep(stop?.reasons, stop?.nextAction)} Then fill the form and submit it.`);
+    else if (retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={stop ? humanStep(stop.reasons, stop.nextAction) : 'Finish the step the site is waiting on.'} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
+    else if (uncertain) next = <Steps>
+        <Step n={1} title="Check whether the site already has this entry">{destination && <a className="ui-button" href={destination} target="_blank" rel="noopener noreferrer">Open {host} ↗</a>}</Step>
+        <Step n={2} title={canAllowRetry ? 'If it is not there, let the bot try again' : 'If it is there, record it'}>{canAllowRetry ? <button type="button" className="ui-button-primary" disabled={!!busy} onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing…' : 'Allow another attempt'}</button> : markSubmitted}</Step>
+    </Steps>;
+    else if (paid) next = manualFlow('Pay and fill the form on the site (paid listing)');
+    else if (state === 'manual' || (canSend && support && !support.available)) next = <div className="space-y-3">
+        <p className="text-sm text-text-secondary">{oldWorkerNotice || !o.submission ? support?.available ? 'Automatic submission is available again.' : support?.message ?? 'Automatic submission is unavailable right now.' : o.submission?.message || 'The bot could not finish this one.'}{!support?.available && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>
+        {support?.available && canSend ? <button type="button" className="ui-button-primary" disabled={!!busy || !job.submissionContact} onClick={() => void mutate('submit', { action: 'submit_opportunity' })}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button> : manualFlow('Fill the form and submit it')}
+    </div>;
+    else if (canSend) next = <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="ui-button-primary" disabled={!!busy || !support?.available || !job.submissionContact} onClick={() => void mutate('submit', { action: 'submit_opportunity' })}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
+        <p className="min-w-0 flex-1 text-xs text-text-secondary">{!job.submissionContact ? 'Set the submission email in Settings first.' : !support ? 'Checking automatic submission…' : 'The bot fills in and submits the form. If the site asks for a human check, it comes back here as Needs you.'}</p>
+    </div>;
+
+    // Everything that is not the next step lives in one small menu.
+    const more: React.ReactNode[] = [];
+    if (canAct && o.status !== 'saved') more.push(<button key="save" type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>);
+    if (canAct && o.status !== 'rejected') more.push(<button key="reject" type="button" className="ui-button" disabled={!!busy} onClick={() => update('rejected')}>Reject</button>);
+    if (canAct && !needsHuman && !(uncertain && !canAllowRetry) && state !== 'manual' && !paid) more.push(<button key="mark" type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>);
+    if (job.canManage && !inflight) {
+        if (o.liveLinkUrl && ['submitted', 'live', 'removed'].includes(o.status)) more.push(<button key="verify" type="button" className="ui-button" disabled={!!busy} onClick={() => void mutate('verify', { action: 'verify_opportunity' })}>Verify link</button>);
+        if (o.status === 'submitted') more.push(<button key="declined" type="button" className="ui-button" disabled={!!busy} onClick={() => update('submission_rejected')}>Site declined it</button>);
+        if (o.status === 'live') more.push(<button key="removed" type="button" className="ui-button" disabled={!!busy} onClick={() => update('removed')}>Mark link removed</button>);
+        if (['removed', 'submission_rejected'].includes(o.status)) more.push(<button key="expire" type="button" className="ui-button" disabled={!!busy} onClick={() => update('expired')}>Archive</button>);
+        if (o.status === 'expired') more.push(<button key="resave" type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>);
+        if (['saved', 'rejected'].includes(o.status)) more.push(<RemoveWorkResult key="remove" jobId={job.id} id={o.id} kind="opportunity" label={host} onChange={onChange} />);
+    }
+
     return <article data-opportunity-id={o.id} className="space-y-4 rounded-xl border border-border p-3 sm:p-5">
-        <header className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing')}{packet.price ? ` · ${packet.price}` : ''}</p></div><span className={`rounded-full border px-2 py-1 text-xs ${needsHuman ? 'border-sky-400/60 text-sky-300' : 'border-border'}`}>{needsHuman && ACTIONABLE.includes(o.status) ? 'Needs you' : o.status === 'live' && o.indexedAt ? 'Approved · indexed' : inflight ? 'Submitting' : uncertain && !['submitted', 'live'].includes(o.status) ? pendingStep ? 'Needs completion' : 'Completion unconfirmed' : LABEL[o.status]}</span></header>
-        <div className="sticky top-0 z-10 flex flex-wrap gap-2 border-b border-border bg-background py-2" aria-label={`Actions for ${host}`}>
-            {canAllowRetry && <button type="button" className="ui-button-primary whitespace-normal text-left" disabled={!!busy} title="After checking the destination, allow a new attempt. This restores Submit without sending anything." onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing another attempt…' : 'I checked—allow another attempt'}</button>}
-            {o.status !== 'nonexistent' && <button type="button" className="ui-button-primary" aria-expanded={prepared} onClick={() => setPrepared(p => !p)}>{prepared ? 'Hide prepared entry' : 'Prepare'}</button>}
-            {canSend && <button type="button" className="ui-button-primary" disabled={!!busy || !support?.available || !job.submissionContact} title={!job.submissionContact ? 'Set the submission email and inbox first' : support?.message ?? 'Checking automatic submission'} onClick={() => void mutate('submit', { action: 'submit_opportunity' })}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>}
-            {canAct && o.status !== 'saved' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>}
-            {canAct && o.status !== 'rejected' && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('rejected')}>Reject</button>}
-            {canAct && <button type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>}
-            {job.canManage && !inflight && ['saved', 'rejected'].includes(o.status) && <RemoveWorkResult jobId={job.id} id={o.id} kind="opportunity" label={host} onChange={onChange} />}
-        </div>
-        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} /></div>}
-        {needsHuman && canAct && <NeedsYouCard companyName={job.companyName} opportunity={o} submissionEmail={submissionEmail} observedUrl={o.submission?.receipt?.stop?.url} />}
-        {retained && canAct && <SubmissionBrowser opportunityId={o.id} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />}
-        {o.submission?.receipt?.progress && <p className="text-sm font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
-        {inflight ? <p role="status" className="text-sm text-sky-300">Submission in progress. This page will update when the destination responds.</p>
-            : uncertain ? <p role="status" className="text-sm text-amber-300">{pendingStep ? 'The site opened another form; completion was not confirmed. Earlier steps may have saved details.' : 'Completion was not confirmed. The site may have saved details from this attempt.'} {canAllowRetry ? 'Check the destination for an existing or pending listing before allowing another attempt. This restores Submit and keeps the previous receipt; nothing is sent until you choose Submit.' : 'Check the existing entry before starting again; automatic retries are blocked.'}</p>
-            : o.status === 'submitted' || o.status === 'live' ? <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified.' : 'Submission recorded. No further submission is needed.'}</p>
-            : o.submission?.state === 'manual' && !o.submission.receipt?.stop ? <p role="status" className="text-sm text-amber-300">{manualMessage}{canSend && !support?.available && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p> : null}
-        {canSend && !support?.available && !manualState && <p className="text-xs text-text-secondary">{support?.message ?? 'Checking whether automatic submission is available…'}{support && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>}
-        {canAct && o.values.listing_cost === 'paid' && <p className="text-xs text-text-secondary">Paid listing: prepare the entry here and complete payment on the destination site.</p>}
-        {o.submission?.receipt?.stop && ['manual','needs_human','uncertain'].includes(o.submission.state) && <section className="space-y-2 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm" aria-label="Why submission stopped">
-            <h4 className="font-semibold">Stopped at step {o.submission.receipt.stop.step}{o.submission.receipt.stop.title ? ` · ${o.submission.receipt.stop.title}` : ''}</h4>
-            <ul className="list-disc space-y-1 pl-5">{o.submission.receipt.stop.reasons.map((reason,i)=><li key={i}>{reason}</li>)}</ul>
-            {!error && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} />}
-            {o.submission.receipt.stop.alerts.length > 0 && <p><strong>The site says:</strong> {o.submission.receipt.stop.alerts.join(' ')}</p>}
-            <p className="text-text-secondary">{o.submission.state === 'uncertain' ? 'The site may have received data. Check it before resubmitting.' : 'Continue manually with the prepared entry below, then mark it submitted after the site confirms receipt.'}</p>
-            {!prepared && <button type="button" className="ui-button" onClick={() => setPrepared(true)}>Show prepared entry</button>}
+        <header className="flex flex-wrap items-start gap-2">
+            <div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 line-clamp-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing').replace(/\s*\(.*\)$/, '')}{packet.price ? ` · ${o.values.listing_cost === 'paid' ? 'paid' : 'free'}` : ''}</p></div>
+            <span className={`rounded-full border px-2 py-1 text-xs ${tone}`}>{status}</span>
+            {more.length > 0 && <details className="relative"><summary className="ui-button cursor-pointer list-none" aria-label={`More actions for ${host}`}>More ▾</summary><div className="absolute right-0 z-20 mt-1 flex w-48 flex-col gap-1 rounded-lg border border-border bg-background p-2 shadow-xl [&_.ui-button]:w-full [&_.ui-button]:justify-start">{more}</div></details>}
+        </header>
+        {next && <section aria-label={`Next step for ${host}`} className="space-y-3 rounded-lg border border-border bg-background-elevated/40 p-3 sm:p-4">
+            {next}
+            {checks > 0 && !done && !inflight && <p className="text-xs text-amber-300">{checks} research check{checks === 1 ? '' : 's'} did not pass. See Details before submitting.</p>}
         </section>}
-        {o.status === 'nonexistent' && <p className="text-sm text-amber-300">Excluded from submissions: {o.verificationMessage || o.note || 'The researched submission page was unavailable.'}</p>}
-        {Boolean(evidence?.issues.length) && <p className="text-sm text-amber-300">This candidate has {evidence!.issues.length} unresolved check{evidence!.issues.length === 1 ? '' : 's'}. Review Research & evidence before submitting.</p>}
-        {prepared ? <>
-            <LinkSubmission companyName={job.companyName} opportunity={o} canSubmit={canAct && !uncertain} submissionEmail={submissionEmail} observedUrl={o.submission?.receipt?.stop?.url} />
+        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} /></div>}
+        {!error && stop && state === 'manual' && <div className="flex flex-wrap items-center gap-2 text-sm"><p className="min-w-0 flex-1 text-amber-300">Stopped at step {stop.step}: {stop.reasons[0] ?? stop.title}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} /></div>}
+        <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Details</summary><div className="mt-4 space-y-6">
+            {o.status !== 'nonexistent' && <LinkSubmission companyName={job.companyName} opportunity={o} submissionEmail={submissionEmail} observedUrl={stop?.url} />}
             {job.canManage && [...ACTIONABLE, 'submitted'].includes(o.status) && !inflight && <label className="block text-xs text-text-secondary">Submitted page URL (optional)<input aria-label="Submitted page URL" type="url" className="ui-control mt-1 w-full" value={pageUrl} onChange={e => setPageUrl(e.target.value)} placeholder="https://…" />{o.status === 'submitted' && pageUrl.trim() !== (o.liveLinkUrl ?? '') && <button className="ui-button mt-2" disabled={!!busy || !pageUrl.trim()} onClick={() => update('submitted')}>Save page URL</button>}</label>}
-        </> : packet.description && <p className="line-clamp-3 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">{packet.description}</p>}
-        <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Research & evidence</summary><div className="mt-4 space-y-4">{evidence ? <Results job={job} run={evidence} /> : <><p className="whitespace-pre-wrap">{String(o.values.strategic_reason ?? o.values.relevance_evidence ?? '')}</p><p className="whitespace-pre-wrap">{String(o.values.requirements ?? '')}</p>{o.sources.map(url => <a key={url} className="block break-all underline" href={url} target="_blank" rel="noreferrer">{url}</a>)}</>}</div></details>
-        {(o.submission || o.verificationMessage || o.note || ['submitted', 'live', 'removed', 'submission_rejected', 'expired'].includes(o.status)) && <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Receipt & tracking</summary><div className="mt-3 space-y-2">
-            {(o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email) && <p className="break-all">Email for this attempt: {o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email}</p>}
-            {o.submission?.receipt?.account ? <p>Directory account: {o.submission.receipt.account.email} · {{registration_sent:'Registration sent; verification not confirmed',verification_pending:'Awaiting email verification',verified:'Email verified',signed_in:'Signed in',needs_attention:'Needs attention'}[o.submission.receipt.account.status]}. {o.submission.receipt.account.passwordManaged ? 'Nucleas manages the password securely; you can recover access through this inbox.' : 'No password was entered.'} Account access is separate from listing completion.</p> : o.submission?.receipt?.stop ? <p>No password was generated or entered by Nucleas during this attempt.</p> : null}
-            {navigationRetries.length > 0 && <p>Retried the page lookup {navigationRetries.length} {navigationRetries.length === 1 ? 'time' : 'times'} after gateway errors (HTTP {[...new Set(navigationRetries.map(retry => retry.status))].join(', ')}).</p>}
-            {o.submission?.receipt?.learning && <p>Directory learning: reused knowledge for {o.submission.receipt.learning.reused} matching {o.submission.receipt.learning.reused===1?'form':'forms'}; learned {o.submission.receipt.learning.learned} verified {o.submission.receipt.learning.learned===1?'step':'steps'}.{o.submission.receipt.learning.unavailable?' Some learning could not be loaded or saved during this attempt.':''}</p>}
-            <p>{o.submission?.message}</p>{o.submission?.receipt?.confirmation && <p>{o.submission.receipt.confirmation}</p>}{o.note && <p>{o.note}</p>}{o.verificationMessage && <p>{o.verificationMessage}</p>}{o.liveLinkUrl && <a className="block break-all underline" href={o.liveLinkUrl} target="_blank" rel="noreferrer">{o.liveLinkUrl}</a>}
-            {o.submission?.receipt?.steps?.length ? <ol className="list-decimal space-y-1 pl-5">{o.submission.receipt.steps.map(step => <li key={step.number}>{step.kind === 'continue' ? step.outcome === 'not_advanced' ? 'Tried to continue; next step not confirmed' : 'Continued to next step' : step.outcome === 'unconfirmed' ? 'Activated form; completion not confirmed' : 'Destination confirmed receipt'}{step.fields.length ? ` · ${step.fields.join(', ')}` : ''}</li>)}</ol> : null}
-            {o.submission?.receipt?.modelPath?.length ? <ModelPath run={{ modelPath: o.submission.receipt.modelPath, costMicros: o.submission.receipt.costMicros ?? 0 }} /> : null}
-            {!!o.previousSubmissions?.length && <div className="space-y-2"><h4 className="font-semibold">Previous attempts ({o.previousSubmissions.length})</h4>{o.previousSubmissions.map((attempt, index) => <details key={`${attempt.retryAllowedAt}-${index}`} className="rounded-lg border border-border p-3">
-                <summary className="cursor-pointer">Attempt {index + 1} · retry allowed {new Date(attempt.retryAllowedAt).toLocaleString()}</summary>
-                <div className="mt-3 space-y-2">
-                    <p>{attempt.submission.message}</p>
-                    {(attempt.submission.contact?.email ?? attempt.submission.receipt?.submissionContact?.email) && <p className="break-all">Submission email: {attempt.submission.contact?.email ?? attempt.submission.receipt?.submissionContact?.email}</p>}
-                    {attempt.startedAt && <p>Started {new Date(attempt.startedAt).toLocaleString()}{attempt.finishedAt ? ` · ended ${new Date(attempt.finishedAt).toLocaleString()}` : ''}</p>}
-                    {attempt.submission.receipt?.stop && <><p>Stopped at step {attempt.submission.receipt.stop.step} · {attempt.submission.receipt.stop.title}</p><ul className="list-disc space-y-1 pl-5">{attempt.submission.receipt.stop.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul></>}
-                    {attempt.submission.receipt?.steps?.length ? <ol className="list-decimal space-y-1 pl-5">{attempt.submission.receipt.steps.map(step => <li key={step.number}>Step {step.number} · {(step.outcome ?? 'recorded').replaceAll('_', ' ')}{step.fields.length ? ` · ${step.fields.join(', ')}` : ''}</li>)}</ol> : null}
-                    {attempt.submission.receipt?.modelPath?.length ? <ModelPath run={{ modelPath: attempt.submission.receipt.modelPath, costMicros: attempt.submission.receipt.costMicros ?? 0 }} /> : null}
-                </div>
-            </details>)}</div>}
-            {job.canManage && !inflight && <div className="flex flex-wrap gap-2">{o.liveLinkUrl && ['submitted', 'live', 'removed'].includes(o.status) && <button className="ui-button" disabled={!!busy} onClick={() => void mutate('verify', { action: 'verify_opportunity' })}>Verify link</button>}{o.status === 'submitted' && <button className="ui-button" disabled={!!busy} onClick={() => update('submission_rejected')}>Destination declined submission</button>}{o.status === 'live' && <button className="ui-button" disabled={!!busy} onClick={() => update('removed')}>Mark link removed</button>}{['removed', 'submission_rejected'].includes(o.status) && <button className="ui-button" disabled={!!busy} onClick={() => update('expired')}>Archive expired listing</button>}{o.status === 'expired' && <button className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>}</div>}
-        </div></details>}
+            <section className="space-y-3"><h4 className="font-semibold">Research & evidence</h4>{evidence ? <Results job={job} run={evidence} hideFix /> : <><p className="whitespace-pre-wrap">{String(o.values.strategic_reason ?? o.values.relevance_evidence ?? '')}</p><p className="whitespace-pre-wrap">{String(o.values.requirements ?? '')}</p>{o.sources.map(url => <a key={url} className="block break-all underline" href={url} target="_blank" rel="noreferrer">{url}</a>)}</>}</section>
+            {(o.submission || o.verificationMessage || o.note || ['submitted', 'live', 'removed', 'submission_rejected', 'expired'].includes(o.status)) && <section className="space-y-2"><h4 className="font-semibold">Receipt & tracking</h4><Receipt opportunity={o} /></section>}
+        </div></details>
     </article>;
+}
+
+function Receipt({ opportunity: o }: { opportunity: LinkOpportunityView }) {
+    const stop = o.submission?.receipt?.stop;
+    const navigationRetries = o.submission?.receipt?.navigationRetries ?? [];
+    return <div className="space-y-2">
+        {o.submission?.receipt?.progress && <p className="font-medium">Progress: {{ details_entered: 'Details entered — not submitted', account_created: 'Account access established — listing not confirmed', awaiting_moderation: 'Awaiting directory moderation', receipt_confirmed: 'Receipt confirmed — publication not yet verified' }[o.submission.receipt.progress]}</p>}
+        {stop && <><p>Stopped at step {stop.step}{stop.title ? ` · ${stop.title}` : ''}</p><ul className="list-disc space-y-1 pl-5">{stop.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>{stop.alerts.length > 0 && <p><strong>The site says:</strong> {stop.alerts.join(' ')}</p>}</>}
+        {(o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email) && <p className="break-all">Email for this attempt: {o.submission?.contact?.email ?? o.submission?.receipt?.submissionContact?.email}</p>}
+        {o.submission?.receipt?.account ? <p>Directory account: {o.submission.receipt.account.email} · {{registration_sent:'Registration sent; verification not confirmed',verification_pending:'Awaiting email verification',verified:'Email verified',signed_in:'Signed in',needs_attention:'Needs attention'}[o.submission.receipt.account.status]}. {o.submission.receipt.account.passwordManaged ? 'Nucleas manages the password securely; you can recover access through this inbox.' : 'No password was entered.'} Account access is separate from listing completion.</p> : stop ? <p>No password was generated or entered by Nucleas during this attempt.</p> : null}
+        {navigationRetries.length > 0 && <p>Retried the page lookup {navigationRetries.length} {navigationRetries.length === 1 ? 'time' : 'times'} after gateway errors (HTTP {[...new Set(navigationRetries.map(retry => retry.status))].join(', ')}).</p>}
+        {o.submission?.receipt?.learning && <p>Directory learning: reused knowledge for {o.submission.receipt.learning.reused} matching {o.submission.receipt.learning.reused===1?'form':'forms'}; learned {o.submission.receipt.learning.learned} verified {o.submission.receipt.learning.learned===1?'step':'steps'}.{o.submission.receipt.learning.unavailable?' Some learning could not be loaded or saved during this attempt.':''}</p>}
+        <p>{o.submission?.message}</p>{o.submission?.receipt?.confirmation && <p>{o.submission.receipt.confirmation}</p>}{o.note && <p>{o.note}</p>}{o.verificationMessage && <p>{o.verificationMessage}</p>}{o.liveLinkUrl && <a className="block break-all underline" href={o.liveLinkUrl} target="_blank" rel="noreferrer">{o.liveLinkUrl}</a>}
+        {o.submission?.receipt?.steps?.length ? <ol className="list-decimal space-y-1 pl-5">{o.submission.receipt.steps.map(step => <li key={step.number}>{step.kind === 'continue' ? step.outcome === 'not_advanced' ? 'Tried to continue; next step not confirmed' : 'Continued to next step' : step.outcome === 'unconfirmed' ? 'Activated form; completion not confirmed' : 'Destination confirmed receipt'}{step.fields.length ? ` · ${step.fields.join(', ')}` : ''}</li>)}</ol> : null}
+        {o.submission?.receipt?.modelPath?.length ? <ModelPath run={{ modelPath: o.submission.receipt.modelPath, costMicros: o.submission.receipt.costMicros ?? 0 }} /> : null}
+        {!!o.previousSubmissions?.length && <div className="space-y-2"><h5 className="font-semibold">Previous attempts ({o.previousSubmissions.length})</h5>{o.previousSubmissions.map((attempt, index) => <details key={`${attempt.retryAllowedAt}-${index}`} className="rounded-lg border border-border p-3">
+            <summary className="cursor-pointer">Attempt {index + 1} · retry allowed {new Date(attempt.retryAllowedAt).toLocaleString()}</summary>
+            <div className="mt-3 space-y-2">
+                <p>{attempt.submission.message}</p>
+                {(attempt.submission.contact?.email ?? attempt.submission.receipt?.submissionContact?.email) && <p className="break-all">Submission email: {attempt.submission.contact?.email ?? attempt.submission.receipt?.submissionContact?.email}</p>}
+                {attempt.startedAt && <p>Started {new Date(attempt.startedAt).toLocaleString()}{attempt.finishedAt ? ` · ended ${new Date(attempt.finishedAt).toLocaleString()}` : ''}</p>}
+                {attempt.submission.receipt?.stop && <><p>Stopped at step {attempt.submission.receipt.stop.step} · {attempt.submission.receipt.stop.title}</p><ul className="list-disc space-y-1 pl-5">{attempt.submission.receipt.stop.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul></>}
+                {attempt.submission.receipt?.steps?.length ? <ol className="list-decimal space-y-1 pl-5">{attempt.submission.receipt.steps.map(step => <li key={step.number}>Step {step.number} · {(step.outcome ?? 'recorded').replaceAll('_', ' ')}{step.fields.length ? ` · ${step.fields.join(', ')}` : ''}</li>)}</ol> : null}
+                {attempt.submission.receipt?.modelPath?.length ? <ModelPath run={{ modelPath: attempt.submission.receipt.modelPath, costMicros: attempt.submission.receipt.costMicros ?? 0 }} /> : null}
+            </div>
+        </details>)}</div>}
+    </div>;
 }
 
 export default function OpportunityTracker({ job, onChange, focusId, runId }: { job: JobView; onChange: (job: JobView) => void; focusId?: string; runId?: string }) {
