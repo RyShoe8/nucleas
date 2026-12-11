@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 const worker = vi.hoisted(() => ({ navigate: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserNavigate: worker.navigate, browserFetch: worker.fetch }));
-import { feedEntries, withoutColorGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, settledRole, teamEvidenceProblem, tidyPost } from './signatureQualification';
+import { feedEntries, withoutColorGaps, withoutFalseFutureGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, settledRole, teamEvidenceProblem, tidyPost } from './signatureQualification';
 describe('signature prospect qualification', () => {
   const candidate = {
     website: 'https://smallcompany.com', social: 'https://bsky.app/profile/smallcompany.com', team_size: 10,
@@ -59,6 +59,27 @@ describe('signature prospect qualification', () => {
     it('does not count when the homepage points elsewhere', async () => {
       worker.fetch.mockResolvedValueOnce({ body: '<a href="https://other.substack.com/">a friend</a>' });
       await expect(qualifySignatureProspect(values, sources, [], false)).rejects.toThrow('official site');
+    });
+
+    it('passes a blog showcase without a feed, and notes the gap instead of failing', async () => {
+      opened();
+      worker.fetch.mockResolvedValueOnce({ body: '<iframe src="https://smallco.substack.com/embed"></iframe>' });
+      const gaps: string[] = [];
+      const record = { ...values, post: '@smallcompany.com We made a signature that features your latest blog post. How did the launch go?' };
+      await expect(qualifySignatureProspect(record, [...sources], [], true, gaps)).resolves.toContain('Opened primary source');
+      expect(gaps).toHaveLength(1);
+      expect(gaps[0]).toContain('Official blog feed: none verified');
+      expect(gaps[0]).toContain('edit that line');
+    });
+
+    it('drops a feed that is not a feed, and keeps the record', async () => {
+      opened();
+      worker.fetch.mockResolvedValueOnce({ body: '<iframe src="https://smallco.substack.com/embed"></iframe>' }).mockResolvedValueOnce({ status: 200, body: '<html>Not found</html>' });
+      const gaps: string[] = [];
+      const record: Record<string, unknown> = { ...values, feed: 'https://smallcompany.com/feed.xml' };
+      await expect(qualifySignatureProspect(record, [...sources], [], true, gaps)).resolves.toContain('Opened primary source');
+      expect(record.feed).toBe('');
+      expect(gaps[0]).toContain('not an RSS or Atom feed');
     });
 
     it('never counts news coverage', async () => {
@@ -202,6 +223,11 @@ describe('what Nucleas settles itself', () => {
     const values = { primary_color: '#1f2961', secondary_color: '#7778ec', cta_label: 'register', cta_url: 'https://plausible.io/register', team_size: 11, team_quote: 'Today Plausible is a team of 11.', phone: '' };
     const gaps = ['primary_color; secondary_color; cta_text; cta_url; team_size (exact headcount count - listed as core team of 11); team_quote', 'phone', 'The feed has no autodiscovery tag.'];
     expect(withoutFilledGaps(gaps, values)).toEqual(['phone', 'The feed has no autodiscovery tag.']);
+  });
+
+  it('drops a model\'s claim that a past date is in the future', () => {
+    const gaps = ['Growth date: The provided growth date is 2026-11-21, which is in the future relative to the current date.', 'Logo URL: sourced from search.', 'Launch on 2027-03-01 is in the future.'];
+    expect(withoutFalseFutureGaps(gaps, '2026-12-11')).toEqual(['Logo URL: sourced from search.', 'Launch on 2027-03-01 is in the future.']);
   });
 
   it('counts the articles in a feed, and knows a page is not one', () => {
