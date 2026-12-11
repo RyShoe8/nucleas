@@ -73,6 +73,7 @@ type Locator = {
   setChecked: (checked: boolean, o?: { timeout: number }) => Promise<void>;
   check: (o?: { timeout: number }) => Promise<void>;
   click: (o?: { timeout: number }) => Promise<void>;
+  pressSequentially: (text: string, o?: { delay?: number; timeout?: number }) => Promise<void>;
 };
 type PageRequest = { method: () => string; isNavigationRequest: () => boolean; frame: () => unknown };
 type PageResponse = { url: () => string; status: () => number; request: () => PageRequest; headers: () => Record<string, string> };

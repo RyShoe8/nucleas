@@ -21,6 +21,20 @@ import { submissionContactSchema } from '@/lib/submissions/contact';
 import { directoryHold, recordDirectoryOutcome } from './directoryTracking';
 import { isChallengeStop } from './directoryScore';
 
+/** Extra questions (logo, social profiles, about) come from the company record, never invented. Prepared fields win. */
+export function withCompanyFacts(fields: { label: string; value: string }[], company: { description?: string; logo?: string; socialLinks: { network: string; url: string }[] }): { label: string; value: string }[] {
+    const out = [...fields];
+    const add = (label: string, value: string | undefined) => {
+        if (!value || out.length >= 40 || out.some(field => field.label.toLowerCase() === label.toLowerCase())) return;
+        out.push({ label, value: value.slice(0, 10000) });
+    };
+    add('Company description', company.description);
+    if (company.logo && isSafePublicHttpsUrl(company.logo)) add('Logo', company.logo);
+    const names: Record<string, string> = { twitter: 'Twitter / X', x: 'Twitter / X', facebook: 'Facebook', linkedin: 'LinkedIn', instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', github: 'GitHub', reddit: 'Reddit', bluesky: 'Bluesky', pinterest: 'Pinterest', discord: 'Discord' };
+    for (const link of company.socialLinks) if (isSafePublicHttpsUrl(link.url)) add(names[link.network.toLowerCase()] ?? link.network, link.url);
+    return out;
+}
+
 type Result = { ok: true; opportunityId: string } | { ok: false; status: 400 | 403 | 404 | 409; error: string };
 
 /** A manager's check unlocks one opportunity without queuing it or discarding the earlier receipt. */
@@ -134,7 +148,9 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
-        const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description, fields: packet.fields.filter(field => field.value) });
+        const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description,
+            fields: withCompanyFacts(packet.fields.filter(field => field.value), company),
+            ...(job.linkBuilding?.review === 'before_submit' ? { reviewBeforeSubmit: true } : {}) });
         if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),

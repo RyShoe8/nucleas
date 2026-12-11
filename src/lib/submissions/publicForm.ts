@@ -6,6 +6,8 @@ export const publicSubmissionSchema = z.object({
     companyName: z.string().min(1).max(200),
     contactEmail: z.string().email().max(320).optional(),
     accountAccess: z.boolean().optional(),
+    /** Stop once before the final send so a person can check the filled form (job setting). */
+    reviewBeforeSubmit: z.boolean().optional(),
     description: z.string().min(1).max(10000),
     fields: z.array(z.object({ label: z.string().min(1).max(200), value: z.string().max(10000) })).max(40),
 });

@@ -2,9 +2,9 @@ import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
 import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
-import { formDecisionSchema, formSources, radioChoiceProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
+import { formDecisionSchema, formSources, radioChoiceProblem, searchTermProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
-import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT } from './publicFormInspection';
+import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT, CLICKABLE_ELEMENTS_SCRIPT } from './publicFormInspection';
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { confirmedReceiptEntry, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
@@ -60,6 +60,39 @@ async function settlePicker(page: FormPage, script: string, formSelector: string
         await page.waitForTimeout(250);
     }
     return (await page.evaluate<PublicForm[]>(script)).find(form=>form.selector===formSelector)?.fields.find(field=>field.selector===fieldSelector);
+}
+type ClickableElement = { index: number; label: string; role: string; state?: string; selector: string; transport?: { method: string; params: unknown[] }; componentId?: string };
+/** Click by locator; when an overlay or a custom widget swallows that, click the element's own centre if it is on top there. */
+export async function clickWithFallback(page: FormPage, selector: string, timeout = 5000): Promise<'locator' | 'coordinates'> {
+    try { await page.locator(selector).click({ timeout }); return 'locator'; }
+    catch (error) {
+        const point = await page.evaluate<{ x: number; y: number } | null>(`(() => {
+            const el = document.querySelector(${JSON.stringify(selector)});
+            if (!el) return null;
+            el.scrollIntoView({ block: 'center', inline: 'center' });
+            const r = el.getBoundingClientRect();
+            if (r.width < 2 || r.height < 2) return null;
+            const x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+            return top && (top === el || el.contains(top) || top.contains(el)) ? { x, y } : null;
+        })()`);
+        if (!point) throw error;
+        await page.mouse.click(point.x, point.y);
+        return 'coordinates';
+    }
+}
+const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2);
+/** Rank observed picker options against what was searched and the approved facts; the model still makes the choice. */
+export function closestOption(options: { label: string }[], search: string, context = ''): number | undefined {
+    const wanted = new Set(words(search)), background = new Set(words(context));
+    let best: number | undefined, bestScore = 0;
+    options.forEach((option, index) => {
+        const label = option.label.toLowerCase(), tokens = words(option.label);
+        let score = label === search.toLowerCase().trim() ? 100 : 0;
+        for (const token of tokens) { if (wanted.has(token)) score += 10; else if ([...wanted].some(word => token.startsWith(word) || word.startsWith(token))) score += 6; if (background.has(token)) score += 1; }
+        if (/^(?:add|create|suggest)\s+(?:a\s+)?new\b/i.test(option.label)) score = 0;
+        if (score > bestScore) { best = index; bestScore = score; }
+    });
+    return best;
 }
 /** Suppress diagnostic noise only; this never permits a request or hides the selected form action. */
 export function isBackgroundCollectionRequest(rawUrl: string, entryUrl: string, actionUrl?: string): boolean {
@@ -276,6 +309,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           const resumedLookups = new Set<string>();
           let feedback = '';
           let controlResult: FormObservation['controlResult'];
+          let clickable: ClickableElement[] = [];
+          const challengeWaited = new Set<string>();
+          let reviewPaused = false;
           for (let turn = 0; turn < (options.decide ? input.accountAccess ? 28 : 18 : 6); turn++) {
             try {
             canHandoff = true;
@@ -308,6 +344,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 candidateForms: forms.flatMap((form, index) => continuation!.candidates.includes(publicFormStepKey(form)) ? [index] : []),
             } } : {}) };
             if (accountEvidence) observation.account = { ...accountEvidence, enabled: true, ...(account ? { receipt: account } : {}) };
+            // Runs after form inspection so listed fields, buttons and picker options are already tagged and skipped.
+            clickable = options.decide && !checkingReceipt ? await page.evaluate<ClickableElement[]>(CLICKABLE_ELEMENTS_SCRIPT).catch(() => []) : [];
+            if (clickable.length) observation.elements = clickable.map(({ index, label, role, state }) => ({ index, label, role, ...(state ? { state } : {}) }));
             if (checkingReceipt) {
                 const inspection = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
                 inspection.links = inspection.links.filter(link => safeReceiptLink(link.url, new URL(input.url).origin) && !receiptPages.has(link.url));
@@ -322,6 +361,19 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             controlResult = undefined;
             const blockers = evidence.blockers.filter(reason => !(input.accountAccess && accountBlocker(reason)));
+            // Many checks (Cloudflare "Just a moment", managed Turnstile) clear by themselves in a real browser.
+            // Wait for that once per page; never interact with the challenge.
+            const challenge = (reasons: string[]) => reasons.some(reason => /captcha|challenge/i.test(reason));
+            if ((challenge(blockers) || forms.some(form => challenge(form.blocked))) && !challengeWaited.has(currentUrl) && Date.now() < deadline - 30_000) {
+                challengeWaited.add(currentUrl);
+                for (let waited = 0; waited < 10; waited++) {
+                    await page.waitForTimeout(1000);
+                    const again = await page.evaluate<Pick<FormObservation,'blockers'>>(PAGE_EVIDENCE_SCRIPT).catch(() => ({ blockers: ['pending'] }));
+                    const againForms = await page.evaluate<PublicForm[]>(script).catch(() => forms);
+                    if (!challenge(again.blockers) && !againForms.some(form => challenge(form.blocked))) break;
+                }
+                continue;
+            }
             if (blockers.length) return handoff(blockers.join(' '), blockers);
             const candidates = forms.map(form => ({ form, ...preparePublicForm(form, input, context) }));
             const ready = candidates.filter(candidate => !candidate.problems.length);
@@ -347,6 +399,26 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
                 const invalidDecision=validateFormDecision(decision,observation,input);
                 if(invalidDecision){feedback=invalidDecision;continue;}
+                if (decision.action === 'click') {
+                    // Generic element clicks cover custom widgets. They never arm a form POST; the request policy still
+                    // refuses every write except one exact reactive call matching the element's own wire:click.
+                    const element = clickable[decision.element];
+                    const fresh = await page.evaluate<ClickableElement[]>(CLICKABLE_ELEMENTS_SCRIPT).catch(() => []);
+                    const current = element && fresh.find(item => item.label === element.label && item.role === element.role);
+                    if (!current) { feedback = 'That element is no longer on the page. Reassess the current controls.'; continue; }
+                    operating = `click “${current.label}”`;
+                    armedAction = ''; clicking = false;
+                    const before = await page.evaluate<string>(`location.href + '|' + document.body.innerText.length + '|' + document.querySelectorAll('*').length`).catch(() => '');
+                    const endpoint = current.transport && current.componentId ? await page.evaluate<string | null>(`document.querySelector('script[data-update-uri]')?.getAttribute('data-update-uri') ?? null`) : null;
+                    if (endpoint && current.transport && current.componentId) reactiveLookup = { url: new URL(endpoint, page.url()).href, scope: { componentId: current.componentId, ...current.transport } };
+                    let how: string;
+                    try { how = await clickWithFallback(page, current.selector); await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined); await page.waitForTimeout(800); }
+                    finally { reactiveLookup = undefined; }
+                    const after = await page.evaluate<string>(`location.href + '|' + document.body.innerText.length + '|' + document.querySelectorAll('*').length`).catch(() => '');
+                    controlResult = { action: 'click', element: decision.element, verified: after !== before };
+                    feedback = after !== before ? '' : `Clicking “${current.label}”${how === 'coordinates' ? ' (by position)' : ''} changed nothing visible. Try another control or explain what is missing.`;
+                    continue;
+                }
                 if (decision.action === 'inspect_receipt') {
                     const link = observation.receiptCheck!.links[decision.link];
                     const fresh = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
@@ -449,18 +521,34 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     if (decision.action === 'inspect') {
                         if (field.type === 'select') { feedback = 'The select options are already in the observation. Choose an option index.'; continue; }
                         const search = decision.search?.trim();
-                        if (search && (decision.source === undefined || !sources[decision.source]?.value.toLowerCase().includes(search.toLowerCase()))) { feedback = 'A search must use part of an approved source value.'; continue; }
+                        const searchProblem = search ? searchTermProblem(search, decision.source, input) : null;
+                        if (searchProblem) { feedback = `${field.label}: ${searchProblem}`; continue; }
                         operating = `open the “${field.label || field.name}” picker`;
                         await page.keyboard.press('Escape');
-                        await page.locator(field.selector).click({ timeout: 5000 });
+                        await clickWithFallback(page, field.selector);
                         let loaded: Awaited<ReturnType<typeof settlePicker>>;
-                        try {
-                            if(search && form.transport) reactiveLookup={url:form.action,scope:{componentId:form.transport.componentId,field:field.name,value:search}};
-                            if (search) await page.locator(field.selector).fill(search, { timeout: 5000 });
-                            loaded=await settlePicker(page,script,form.selector,field.selector,deadline);
-                        } finally { reactiveLookup=undefined; }
-                        controlResult={action:'inspect',form:decision.form,field:decision.field,verified:Boolean(loaded?.options.length),searched:Boolean(search)};
-                        feedback=loaded?.options.length?'':`${field.label}: ${loaded?.picker?.loading?'options are still loading; wait and inspect again':search?'no verified choices appeared for this search; try another approved term or explain what is missing':'no choices are visible yet; search this picker using an approved source'}.`;
+                        // Type the term; if the widget ignores a programmatic fill, type key by key; if nothing
+                        // matches, retry with the longest single words of the term. The model then picks from real options.
+                        const terms = search ? [search, ...search.split(/\s+/).filter(word => word.length >= 4 && word.toLowerCase() !== search.toLowerCase()).sort((a, b) => b.length - a.length).slice(0, 2)] : [''];
+                        let used = '';
+                        for (const term of terms) {
+                            try {
+                                if (term && form.transport) reactiveLookup = { url: form.action, scope: { componentId: form.transport.componentId, field: field.name, value: term } };
+                                const control = page.locator(field.selector);
+                                if (term) await control.fill(term, { timeout: 5000 });
+                                loaded = await settlePicker(page, script, form.selector, field.selector, deadline);
+                                if (term && !loaded?.options.length && !loaded?.picker?.loading && loaded) {
+                                    await control.fill('', { timeout: 5000 });
+                                    await control.pressSequentially(term, { delay: 60, timeout: 10000 });
+                                    loaded = await settlePicker(page, script, form.selector, field.selector, deadline);
+                                }
+                            } finally { reactiveLookup = undefined; }
+                            used = term;
+                            if (loaded?.options.length || loaded?.picker?.loading || Date.now() > deadline - 40_000) break;
+                        }
+                        const closest = loaded?.options.length && used ? closestOption(loaded.options, used, `${input.companyName} ${input.description}`) : undefined;
+                        controlResult={action:'inspect',form:decision.form,field:decision.field,verified:Boolean(loaded?.options.length),searched:Boolean(search),...(used?{search:used}:{}),...(closest!==undefined?{closest}:{})};
+                        feedback=loaded?.options.length?(used&&used!==search?`${field.label}: “${search}” found nothing, so “${used}” was searched instead.`:''):`${field.label}: ${loaded?.picker?.loading?'options are still loading; wait and inspect again':search?`no choices appeared for “${search}”${terms.length>1?' or its main words':''}; try a broader category word that describes this business (for example its industry or audience)`:'no choices are visible yet; search this picker with a word describing this business'}.`;
                     } else {
                         const option = field.options[decision.option];
                         const currentOptions=fresh[decision.form].fields[decision.field]?.options??[];
@@ -472,11 +560,22 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         let selected: boolean | undefined;
                         try {
                         if (field.type === 'select') await page.locator(field.selector).selectOption({ value: currentOption.value }, { timeout: 5000 });
-                        else if (currentOption.selector) await page.locator(currentOption.selector).click({ timeout: 5000 });
+                        else if (currentOption.selector) await clickWithFallback(page, currentOption.selector);
                         else { feedback = 'The picker has no verified clickable option.'; continue; }
-                        selected=field.type==='select'
-                            ? await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`)
-                            : (await settlePicker(page,script,form.selector,field.selector,deadline,option.label))?.selectedLabels?.includes(option.label);
+                        if (field.type === 'select') selected = await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`);
+                        else {
+                            const settled = await settlePicker(page,script,form.selector,field.selector,deadline,option.label);
+                            // Many pickers replace the search box with the chosen value (eBool shows "Content Marketing Software · Change").
+                            selected = settled?.selectedLabels?.includes(option.label) || await page.evaluate<boolean>(`(() => {
+                                const clean = t => String(t || '').replace(/\\s+/g, ' ').trim(), want = ${JSON.stringify(option.label)};
+                                const input = document.querySelector(${JSON.stringify(field.selector)});
+                                if (input && clean(input.value) === want && input.getAttribute('aria-expanded') !== 'true') return true;
+                                const labels = [...document.querySelectorAll('label,legend')].filter(l => clean(l.textContent) === ${JSON.stringify(field.label)});
+                                if (labels.length !== 1) return false;
+                                const box = labels[0].parentElement;
+                                return !!box && clean(box.innerText).includes(want) && !box.querySelector('[data-nucleas-public-option],[role="option"]') && (!input || !box.contains(input));
+                            })()`).catch(() => false);
+                        }
                         } finally { reactiveLookup=undefined; }
                         controlResult={action:'choose',form:decision.form,field:decision.field,verified:Boolean(selected)};
                         if(selected){filled.set(field.label,[...new Set([...(field.selectedLabels??[]),option.label])].join(', '));await page.keyboard.press('Escape');feedback='';}
@@ -489,9 +588,13 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const mappedValues: Record<string,string> = {};
                 let invalid = false;
                 for (const mapping of decision.mappings) {
-                    const field = form.fields[mapping.field], source = sources[mapping.source];
+                    const field = form.fields[mapping.field];
+                    if (!field || field.selector in mappedValues) { invalid = true; break; }
+                    // A written answer was checked by validateFormDecision against the approved facts (no new links or figures).
+                    if ('text' in mapping) { mappedValues[field.selector] = mapping.text; continue; }
+                    const source = sources[mapping.source];
                     const option = mapping.option === undefined ? undefined : field?.options[mapping.option];
-                    if (!field || !source || mapping.option !== undefined && !option || field.selector in mappedValues) { invalid = true; break; }
+                    if (!source || mapping.option !== undefined && !option) { invalid = true; break; }
                     mappedValues[field.selector] = option?.value ?? source.value;
                 }
                 if (invalid) { feedback = 'A mapping used a missing or duplicate field, source or option.'; continue; }
@@ -530,6 +633,14 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (checked.problems.length) return handoff(checked.problems.join(' '), checked.problems);
             const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : el.checkValidity && !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && (field.type==='file'?!el.files?.length:(field.type==='richtext'?el.innerText:el.value)!==field.value)) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
+            // "Check each listing before it's sent": stop once with everything filled in, keeping this browser
+            // for the person. Their Continue resumes here and sends; editing a field first is kept.
+            if (input.reviewBeforeSubmit && !reviewPaused && !selectedAccountMode && form.step !== 'continue' && options.humanHandoff) {
+                reviewPaused = true;
+                visited.delete(fingerprint);
+                for (const field of values) filled.set(field.label, field.value);
+                return handoff('Ready for your review: every field is filled in and nothing has been sent. Check the page, then choose Continue automation to send it (or submit it yourself in the retained browser).', ['Waiting for your review before sending (this job is set to check each listing first).']);
+            }
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
             armedForm = form;
             const combinedAccountListing = Boolean(selectedAccountMode && form.fields.some(field=>field.type==='url'||field.type==='textarea'));

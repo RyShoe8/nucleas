@@ -61,6 +61,7 @@ export async function learnFormAction(organizationId:string,input:PublicSubmissi
             const button=form.buttons?.[action.button];
             if(button){const key=hash(buttonDescriptor(button));set[`buttons.${key}.control`]=buttonDescriptor(button);set[`buttons.${key}.verifiedAt`]=new Date();inc[`buttons.${key}.verified`]=1;}
             for(const mapping of action.mappings){
+                if('text' in mapping)continue;
                 const field=form.fields[mapping.field],source=formSources(input)[mapping.source];
                 if(!field||!source||field.type==='combobox'||mapping.option!==undefined)continue;
                 const key=hash([descriptor(field),source.label]);

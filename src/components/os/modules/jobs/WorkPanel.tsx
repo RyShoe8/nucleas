@@ -181,6 +181,11 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                             options={[{ value: 'manual', label: 'Let me submit' }, { value: 'automatic', label: 'Submit automatically when supported' }]}
                             onChange={submission => void save('link_submission', { action: 'link_building_settings', settings: { submission } })} />
                     </SettingRow>
+                    <SettingRow label="Human review" hint="Only when needed: the bot does everything itself and brings you in only for a real human check (a CAPTCHA, a math question, a consent box) or a payment. Before each send: it also stops with the form filled in so you can check it, then you choose Continue.">
+                        <Segmented label="Human review" value={job.linkBuilding?.review ?? 'needed'} disabled={!can || busy !== null}
+                            options={[{ value: 'needed', label: 'Only when needed' }, { value: 'before_submit', label: 'Check each listing before it’s sent' }]}
+                            onChange={review => void save('link_review', { action: 'link_building_settings', settings: { review } })} />
+                    </SettingRow>
                     <SettingRow label="Listing cost" hint="Applies to future research. Paid listings show their verified price and terms; payments are always manual.">
                         <Segmented label="Listing cost scope" value={job.linkBuilding?.listings ?? 'free_only'} disabled={!can || busy !== null}
                             options={[{ value: 'free_only', label: 'Free listings only' }, { value: 'include_paid', label: 'Include paid listings' }]}

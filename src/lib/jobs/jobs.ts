@@ -243,7 +243,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     answers: job.answers ?? {},
     completion: job.completion ?? null,
     submissionContact: job.submissionContact,
-    ...(design?.skill === 'link_building' ? { linkBuilding: { submission: job.linkBuilding?.submission ?? 'manual', listings: job.linkBuilding?.listings ?? 'free_only' } } : {}),
+    ...(design?.skill === 'link_building' ? { linkBuilding: { submission: job.linkBuilding?.submission ?? 'manual', listings: job.linkBuilding?.listings ?? 'free_only', review: job.linkBuilding?.review ?? 'needed' } } : {}),
     level: job.level ?? null,
     monthlyBudgetMicros: job.monthlyBudgetMicros ?? 0,
     spentThisMonthMicros: (runSpendMicros ?? (await monthSpendMicros(job._id))) + (job.createdAt >= new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)) ? job.designCostMicros ?? 0 : 0),
@@ -697,7 +697,7 @@ export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string,
   if ((found.job.design as { skill?: string })?.skill !== 'link_building') return { ok: false, status: 400, error: 'These settings apply to link building only.' };
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, status: 400, error: 'Choose valid link-building settings.' };
   const raw = input as Partial<LinkBuildingSettings> & {submissionContact?:unknown};
-  if (raw.submission !== undefined && !['manual', 'automatic'].includes(raw.submission) || raw.listings !== undefined && !['free_only', 'include_paid'].includes(raw.listings) || raw.submission === undefined && raw.listings === undefined && raw.submissionContact === undefined) return { ok: false, status: 400, error: 'Choose valid submission settings.' };
+  if (raw.submission !== undefined && !['manual', 'automatic'].includes(raw.submission) || raw.listings !== undefined && !['free_only', 'include_paid'].includes(raw.listings) || raw.review !== undefined && !['needed', 'before_submit'].includes(raw.review) || raw.submission === undefined && raw.listings === undefined && raw.review === undefined && raw.submissionContact === undefined) return { ok: false, status: 400, error: 'Choose valid submission settings.' };
   let submissionContact:SubmissionContact|undefined;
   if(raw.submissionContact!==undefined) {
     const identity=await validateSubmissionContact(viewer.organizationId,found.job.companyId,raw.submissionContact);
@@ -705,11 +705,11 @@ export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string,
     submissionContact=identity.contact;
   }
   const current = found.job.linkBuilding ?? DEFAULT_LINK_SETTINGS;
-  const next = { submission: raw.submission ?? current.submission, listings: raw.listings ?? current.listings };
+  const next = { submission: raw.submission ?? current.submission, listings: raw.listings ?? current.listings, review: raw.review ?? current.review ?? 'needed' };
   const enabledAt = next.submission === 'automatic' ? found.job.linkBuilding?.enabledAt ?? new Date() : undefined;
   const saved = await Job.updateOne({ _id: found.job._id, updatedAt: found.job.updatedAt }, {
-    $set: { linkBuilding: { submission: next.submission, listings: next.listings, ...(enabledAt ? { enabledAt } : {}) },...(submissionContact?{submissionContact}:{}) },
-    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}.${submissionContact?` Submission email: ${submissionContact.email}.`:''} Payments remain manual.`) },
+    $set: { linkBuilding: { submission: next.submission, listings: next.listings, review: next.review, ...(enabledAt ? { enabledAt } : {}) },...(submissionContact?{submissionContact}:{}) },
+    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}; human review: ${next.review === 'before_submit' ? 'before each send' : 'only when needed'}.${submissionContact?` Submission email: ${submissionContact.email}.`:''} Payments remain manual.`) },
   });
   if (!saved.modifiedCount) return { ok: false, status: 409, error: 'This responsibility changed. Refresh and try again.' };
   return done(viewer, id);

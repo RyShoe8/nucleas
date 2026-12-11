@@ -193,7 +193,7 @@ describe('ongoing job settings', () => {
   });
   it('saves link cost and submission policies independently, preserving defaults and requiring management access', async () => {
     const record = await Job.create({ organizationId: org, companyId: new Types.ObjectId(companyId), createdByUserId: new Types.ObjectId(admin.userId), request: 'Find relevant listings', status: 'active', design: { ...DESIGN, skill: 'link_building' } });
-    expect((await getJob(admin, String(record._id)))?.linkBuilding).toEqual({ submission: 'manual', listings: 'free_only' });
+    expect((await getJob(admin, String(record._id)))?.linkBuilding).toEqual({ submission: 'manual', listings: 'free_only', review: 'needed' });
     expect(await setLinkBuildingSettings(member, String(record._id), { listings: 'include_paid' })).toMatchObject({ ok: false, status: 403 });
     expect(await setLinkBuildingSettings(admin, String(record._id), { listings: 'include_paid' })).toMatchObject({ ok: true, job: { linkBuilding: { submission: 'manual', listings: 'include_paid' } } });
     expect(await setLinkBuildingSettings(admin, String(record._id), { submission: 'automatic' })).toMatchObject({ ok: true, job: { linkBuilding: { submission: 'automatic', listings: 'include_paid' } } });

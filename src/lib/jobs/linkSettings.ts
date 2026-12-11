@@ -19,8 +19,10 @@ export interface PreviousLinkSubmissionView {
 export interface LinkBuildingSettings {
     submission: 'manual' | 'automatic';
     listings: 'free_only' | 'include_paid';
+    /** How much a person checks: only when the bot truly needs them, or also before each listing is sent. */
+    review: 'needed' | 'before_submit';
 }
-export const DEFAULT_LINK_SETTINGS: LinkBuildingSettings = { submission: 'manual', listings: 'free_only' };
+export const DEFAULT_LINK_SETTINGS: LinkBuildingSettings = { submission: 'manual', listings: 'free_only', review: 'needed' };
 
 export function listingCostProblems(values: Record<string, unknown>, sources: string[], listings: LinkBuildingSettings['listings']): string[] {
     if (listings === 'free_only') return values.listing_cost === 'paid' ? ['This job allows free listings only. Replace the paid listing.'] : [];

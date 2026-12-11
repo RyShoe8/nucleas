@@ -50,6 +50,8 @@ const jobSchema = new Schema(
     linkBuilding: { type: new Schema({
       submission: { type: String, enum: ['manual', 'automatic'], default: 'manual' },
       listings: { type: String, enum: ['free_only', 'include_paid'], default: 'free_only' },
+      /** needed: a person only for real human checks; before_submit: also stop for a check before each final send. */
+      review: { type: String, enum: ['needed', 'before_submit'], default: 'needed' },
       enabledAt: Date,
     }, { _id: false }), default: undefined },
     level: { type: String, enum: ['free', 'low', 'medium', 'high'] },

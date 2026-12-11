@@ -18,7 +18,9 @@ export function verificationFromMessage(raw: GmailMessage, scope: Pick<Directory
     const headers = raw.payload?.headers ?? [];
     const host = new URL(scope.origin).hostname.replace(/^www\./, '');
     const fromDomain = message.from.email.split('@')[1]?.toLowerCase();
-    if (!fromDomain || !(fromDomain === host || fromDomain.endsWith(`.${host}`))) return null;
+    // Mail may come from the site's parent domain (app.example.com sends from example.com) or a mail subdomain.
+    const related = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`) && a.includes('.') && !/^(?:co|com|org|net|ac|gov)\.[a-z]{2}$/.test(a);
+    if (!fromDomain || !related(fromDomain, host)) return null;
     const authentication = headers.find(header => header.name.toLowerCase() === 'authentication-results')?.value ?? '';
     const authenticatedDomain = authentication.match(/dmarc=pass\b[^;]*\bheader\.from=([^\s;]+)/i)?.[1]?.toLowerCase();
     if (!/^mx\.google\.com\s*;/i.test(authentication.trim()) || authenticatedDomain !== fromDomain) return null;
@@ -52,8 +54,12 @@ export async function findAccountVerification(scope: DirectoryAccountScope, cont
     if (!inbox) throw Error('The submission inbox is no longer connected.');
     const tokens = await refreshAccessToken(openSecret(watchMailboxPurpose(inbox.emailAddress), inbox.refreshTokenSealed), watchGoogleCredentials());
     const api = new GmailApi(tokens.accessToken);
-    const q = `after:${Math.floor(since / 1000)} to:${JSON.stringify(scope.email)} from:${new URL(scope.origin).hostname.replace(/^www\./, '')}`;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const labels = new URL(scope.origin).hostname.replace(/^www\./, '').split('.');
+    const base = labels.slice(/^(?:co|com|org|net|ac|gov)$/.test(labels.at(-2) ?? '') && labels.length > 2 ? -3 : -2).join('.');
+    const q = `after:${Math.floor(since / 1000)} to:${JSON.stringify(scope.email)} from:${base}`;
+    // Directory emails often take a minute; keep looking for up to about 75 seconds before giving up.
+    const attempts = 15;
+    for (let attempt = 0; attempt < attempts; attempt++) {
         signal?.throwIfAborted();
         const listed = await api.listMessageIds({ q, maxResults: 5 });
         const messages = await Promise.all(listed.ids.map(id => api.getMessage(id)));
@@ -61,7 +67,7 @@ export async function findAccountVerification(scope: DirectoryAccountScope, cont
         const unique = [...new Map(matches.map(match => [JSON.stringify(match), match])).values()];
         if (unique.length > 1) throw Error('Multiple account verification messages matched. Review the submission inbox before continuing.');
         if (unique.length === 1) return unique[0];
-        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 3000));
+        if (attempt < attempts - 1) await new Promise(resolve => setTimeout(resolve, 5000));
     }
     return null;
 }

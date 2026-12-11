@@ -3,7 +3,9 @@ const NOTICE_SELECTOR = '[role="alert"],.alert-danger,.alert-error,.alert-warnin
 /** Inspect human-completed challenge state only; never read or return response tokens. */
 const CHALLENGE_PENDING = String.raw`(() => {
   const visible = el => [...el.getClientRects()].some(r=>r.width>1&&r.height>1) && getComputedStyle(el).visibility!=='hidden';
-  const widgets=[...document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile')].filter(visible);
+  // Invisible/score widgets (reCAPTCHA v3, data-size="invisible", the corner badge) never ask a person anything.
+  const invisible = el => el.getAttribute('data-size')==='invisible' || !!el.closest('.grecaptcha-badge') || !!el.querySelector('.grecaptcha-badge') && ![...el.querySelectorAll('iframe')].some(f=>!f.closest('.grecaptcha-badge'));
+  const widgets=[...document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile')].filter(el=>visible(el)&&!invisible(el));
   const completed = el => {
     const form=el.closest('form');
     const scope=form || (widgets.length===1?document:el);
@@ -154,4 +156,48 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   if(controls.some(el=>el.type==='password')) blocked.push('This page requires a login or account creation.');
   return [{selector:root,action,method:method.toLowerCase(),...(componentId?{transport:{kind:'livewire',componentId,method:button?.transportMethod||''}}:{}),freePlanSelected:[...form.querySelectorAll('[role="radio"][aria-checked="true"],input[type="radio"]:checked')].some(el=>/^free\b/i.test(clean(el.innerText||el.closest('label')?.innerText))),step:button?.step||'submit',button:button?.selector||'',buttons,text,instructionText:heading+' '+instructions(form),fields,blocked}];
  }).slice(0,6);
+})()`;
+
+/** Labels that must never be clicked through the generic element action. */
+const RISKY_ELEMENT = String.raw`/(?:[$€£]\s?\d|\b(?:pay|paid|checkout|buy|purchase|upgrade|premium|pro plan|sponsor|subscribe|donate|delete|remove|log ?out|sign ?out|unsubscribe|report|agree|accept|consent|captcha|i'?m not a robot)\b)/i`;
+/** Sending or account words: fine on a same-site link (a GET), never on a generic button. */
+const SENDING_ELEMENT = String.raw`/\b(?:submit|send|publish|register|sign ?up|sign ?in|log ?in|create (?:an? )?account|save|finish|complete)\b/i`;
+/**
+ * Numbered clickable elements from layout, not per-widget selectors: visible size, cursor:pointer or an
+ * interactive role/tag, and paint order (the element is what is actually on top at its centre).
+ * Form fields and their buttons are listed separately, so they are skipped here.
+ */
+export const CLICKABLE_ELEMENTS_SCRIPT = String.raw`(() => {
+ const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+ const risky = ${RISKY_ELEMENT}, sending = ${SENDING_ELEMENT};
+ document.querySelectorAll('[data-nucleas-el]').forEach(el => el.removeAttribute('data-nucleas-el'));
+ const interactiveTag = el => ['A','BUTTON','SUMMARY','LABEL'].includes(el.tagName) || /^(?:button|option|tab|checkbox|radio|switch|menuitem|menuitemradio|menuitemcheckbox|treeitem|link)$/.test(el.getAttribute('role')||'') || el.hasAttribute('onclick') || [...el.attributes].some(a=>/^(?:wire:click|x-on:click|@click|ng-click|v-on:click)$/.test(a.name));
+ const pointer = el => getComputedStyle(el).cursor === 'pointer';
+ const out = [], seen = new Set();
+ const all = document.body ? document.body.querySelectorAll('*') : [];
+ for (let i = 0; i < all.length && i < 6000 && out.length < 40; i++) {
+  const el = all[i];
+  if (/^(?:INPUT|SELECT|TEXTAREA|OPTION|SCRIPT|STYLE|SVG|PATH|HTML|BODY|IFRAME)$/i.test(el.tagName) || el.closest('[data-nucleas-public-field],[data-nucleas-public-submit],[data-nucleas-public-option],header,footer,nav,[aria-hidden="true"],.grecaptcha-badge')) continue;
+  if (!(interactiveTag(el) || pointer(el) && !(el.parentElement && pointer(el.parentElement)))) continue;
+  if ([...seen].some(parent => parent.contains(el))) continue;
+  const style = getComputedStyle(el), rect = el.getBoundingClientRect();
+  if (rect.width < 4 || rect.height < 4 || style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0 || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+  if (el.querySelector('input,select,textarea') && el.tagName !== 'LABEL') continue;
+  // Paint order: when on screen, the centre must belong to this element (not a modal or overlay above it).
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) { const top = document.elementFromPoint(cx, cy); if (!top || !(el === top || el.contains(top) || top.contains(el))) continue; }
+  const label = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector('img[alt]')?.alt).slice(0, 100);
+  if (!label || risky.test(label) || el.type === 'submit' || el.tagName !== 'A' && sending.test(label)) continue;
+  if (el.tagName === 'A') { try { const url = new URL(el.href, location.href); if (url.origin !== location.origin || /^(?:javascript|mailto|tel):/i.test(el.getAttribute('href')||'')) continue; } catch { continue; } }
+  if (el.tagName === 'LABEL' && !(el.control && ['checkbox','radio'].includes(el.control.type) && !el.control.hasAttribute('data-nucleas-public-field'))) continue;
+  const wire = el.getAttribute('wire:click');
+  const call = wire && wire.match(/^([A-Za-z_][A-Za-z0-9_]*)\(\s*((?:'[^']*'|\d+)?)\s*\)$/);
+  if (wire && !call) continue;
+  seen.add(el);
+  const index = out.length;
+  el.setAttribute('data-nucleas-el', String(index));
+  out.push({ index, label, role: el.getAttribute('role') || el.tagName.toLowerCase(), ...(el.getAttribute('aria-checked') || el.getAttribute('aria-selected') || el.getAttribute('aria-expanded') ? { state: clean([el.getAttribute('aria-checked') && 'checked=' + el.getAttribute('aria-checked'), el.getAttribute('aria-selected') && 'selected=' + el.getAttribute('aria-selected'), el.getAttribute('aria-expanded') && 'expanded=' + el.getAttribute('aria-expanded')].filter(Boolean).join(' ')) } : {}),
+   selector: '[data-nucleas-el="' + index + '"]', ...(call ? { transport: { method: call[1], params: call[2] ? [/^\d+$/.test(call[2]) ? Number(call[2]) : call[2].slice(1, -1)] : [] }, componentId: el.closest('[wire\\:id]')?.getAttribute('wire:id') || '' } : {}) });
+ }
+ return out;
 })()`;

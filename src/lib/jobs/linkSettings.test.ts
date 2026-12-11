@@ -6,7 +6,7 @@ import { judgePrompt, type JudgeInput } from './opportunityPages';
 const design = linkBuildingDesign(linkBuildingConfigSchema.parse({ projectId: 'project', schedule: {} }));
 describe('link listing cost policy', () => {
     it('defaults to free discovery and manual submission', () => {
-        expect(DEFAULT_LINK_SETTINGS).toEqual({ listings: 'free_only', submission: 'manual' });
+        expect(DEFAULT_LINK_SETTINGS).toEqual({ review: 'needed', listings: 'free_only', submission: 'manual' });
         expect(withLinkListingScope(design).instructions).toContain('Free listings only');
     });
     it('allows paid listings without the conflicting free-only instructions or payment permission', () => {
