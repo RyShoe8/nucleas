@@ -31,6 +31,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 const mode = path.split('/').at(-1)!;
                 res.end(`${heading}<form method="post" action="/ambiguous-create/${mode}"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Free</button></form>`); return;
             }
+            if (req.method === 'GET' && path === '/bootstrap-fields') {
+                res.end(`${heading}<form method="post" action="/submit"><p><label for="startupname">Startup Name</label><input type="text" class="form-control" name="startupname"></p><p><label for="fulldescription">Description</label><textarea class="form-control" id="fulldescription" name="fulldescription"></textarea></p><div class="custom-control custom-checkbox"><input type="checkbox" class="custom-control-input" id="news" name="news"><label class="custom-control-label" for="news">Newsletter</label></div><div class="form-group"><label>Category</label><div class="css-13cymwt-control"><input role="combobox" aria-label="Category" class="form-control"></div></div><button>Submit Startup</button></form>`); return;
+            }
             if (req.method === 'GET' && path.startsWith('/announcements/')) {
                 const mode=path.split('/').at(-1)!;
                 res.end(`${heading}<style>.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)}</style>
@@ -278,6 +281,13 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         });
         expect(result.status).toBe('uncertain'); expect(result.stop?.reasons.join(' ')).toContain('payment');
         expect(posts.slice(count).map(p => p.path)).toEqual(['/ambiguous-create/paid']);
+    });
+
+    it('treats Bootstrap form-control fields as text, not dynamic pickers', async () => {
+        let seen: FormObservation | undefined;
+        await guided('/bootstrap-fields', async o => { seen = o; return { action: 'handoff', reason: 'Inspection only.' }; });
+        const types = Object.fromEntries(seen!.forms[0].fields.map(field => [field.name || field.label, field.type]));
+        expect(types).toMatchObject({ startupname: 'text', fulldescription: 'textarea', news: 'checkbox', Category: 'combobox' });
     });
 
     it.each(['focus','thinking'])('keeps verified selections when picker speech clears on %s',async mode=>{
