@@ -180,8 +180,42 @@ export function teamEvidenceProblem(quote: string): string | null {
     return largest > 25 ? `The team evidence says ${largest} people, over the limit of 25.` : null;
 }
 
-/** Open primary evidence before a reviewer decides whether its meaning supports the claims. */
-export async function qualifySignatureProspect(values: Record<string, unknown>, sources: string[], excluded: string[], needsBlog: boolean) {
+/**
+ * A model sometimes calls a past date "in the future" because it reasons from its own training date, not the run's.
+ * Code checks the growth date against the real clock, so such a gap is dropped when every date it names has passed.
+ */
+export function withoutFalseFutureGaps(gaps: string[], today: string): string[] {
+    return gaps.filter(gap => {
+        if (!/\bfuture\b/i.test(gap)) return true;
+        const dates = gap.match(/\b\d{4}-\d{2}-\d{2}\b/g);
+        return !dates || dates.some(date => date > today);
+    });
+}
+
+const NO_FEED_GAP = 'Official blog feed: none verified, so the signature shows the CTA block instead of a latest-article promo.';
+const POST_NAMES_BLOG = /\bblog\b|\barticles?\b|\blatest post\b|\bfeed\b/i;
+
+/** Without a feed the record still makes a good concept: the signature shows its CTA, and the gap is noted for review. */
+function dropFeed(values: Record<string, unknown>, gaps: string[], reason: string) {
+    values.feed = '';
+    if (gaps.some(gap => gap.startsWith(NO_FEED_GAP))) return;
+    const note = reason ? `${NO_FEED_GAP} ${reason}` : NO_FEED_GAP;
+    if (POST_NAMES_BLOG.test(String(values.post ?? ''))) gaps.push(`${note} The post mentions the blog, so edit that line before posting.`);
+    else gaps.push(note);
+}
+
+/**
+ * Open primary evidence before a reviewer decides whether its meaning supports the claims.
+ *
+ * ESSENTIAL (a failure here retries or fails the run), because a good Bluesky post and signature cannot be made without them:
+ * the official website; a Bluesky profile the homepage links to and the post tags; a dated growth announcement from the
+ * last year, quoted from the official site; team evidence of 25 or fewer, quoted from the official site; a named person on
+ * an official page; a publicly listed work email; a CTA destination; the logo (the signature is rendered from it); and a
+ * finished post of 300 characters or fewer with no links.
+ *
+ * NOT ESSENTIAL (recorded in `gaps`, never a failure): the blog feed, even on a blog-showcase run, and the role.
+ */
+export async function qualifySignatureProspect(values: Record<string, unknown>, sources: string[], excluded: string[], needsBlog: boolean, gaps: string[] = []) {
     const parsed = prospectQualification.safeParse(values);
     if (!parsed.success) {
         const missing = parsed.error.issues.filter(issue => issue.code === 'invalid_type' && issue.received === 'undefined').map(issue => issue.path.join('.'));
@@ -209,7 +243,7 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
     for (const url of [candidate.team_source, candidate.growth_source]) {
         if (!isOfficial(url)) throw new Error('Team and growth evidence must come from the prospect’s official site.');
     }
-    const required = ['team_source', 'growth_source', 'person_source', 'contact_source', 'cta_url', ...(needsBlog ? ['feed'] : [])];
+    const required = ['team_source', 'growth_source', 'person_source', 'contact_source', 'cta_url'];
     for (const key of required) {
         const url = String(values[key] ?? '').trim();
         if (!url) throw new Error(`Missing ${key}.`);
@@ -234,16 +268,38 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
     values.role = settledRole(pageAt(String(values.person_source)).whole, String(values.first_name ?? ''), String(values.last_name ?? ''), String(values.role ?? ''));
     const problem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) });
     if (problem) throw new Error(problem);
-    const feed = String(values.feed ?? '').trim();
-    if (feed && !isOfficial(feed) && !pageAt(candidate.website).links.includes(feed)) {
-        const hosted = official.size ? official : await officialPublishingHosts(candidate.website);
-        if (!hosted.has(host(feed))) throw new Error(`The feed ${feed} is not the company's own. Choose a feed on its site, or one its homepage links to.`);
-    }
     const opened = pages.map(page => `Opened primary source: ${page.url}\n${page.text.slice(0, 6500)}`).join('\n\n');
-    if (!feed) return opened;
+    const feed = String(values.feed ?? '').trim();
+    if (!feed) {
+        if (needsBlog) dropFeed(values, gaps, '');
+        return opened;
+    }
+    const feedProblem = (() => {
+        try { assertSafePublicHttpsUrl(feed); } catch { return `${feed} is not a public https address.`; }
+        return null;
+    })();
+    if (feedProblem) {
+        dropFeed(values, gaps, feedProblem);
+        return opened;
+    }
+    if (!isOfficial(feed) && !pageAt(candidate.website).links.includes(feed)) {
+        const hosted = official.size ? official : await officialPublishingHosts(candidate.website);
+        if (!hosted.has(host(feed))) {
+            dropFeed(values, gaps, `${feed} is not on the company's own site.`);
+            return opened;
+        }
+    }
+    if (!sources.some(source => source.replace(/\/$/, '') === feed.replace(/\/$/, ''))) sources.push(feed);
     const text = await feedText(feed);
-    if (text === null) return `${opened}\n\nThe feed ${feed} could not be opened just now, which says nothing either way.`;
+    // The signature is rendered from the feed, so one that cannot be read now would fail the picture later.
+    if (text === null) {
+        dropFeed(values, gaps, `${feed} could not be opened.`);
+        return opened;
+    }
     const entries = feedEntries(text);
-    if (!entries) throw new Error(`${feed} is not an RSS or Atom feed with articles in it. Find the address of the blog's real feed.`);
+    if (!entries) {
+        dropFeed(values, gaps, `${feed} is not an RSS or Atom feed with articles in it.`);
+        return opened;
+    }
     return `${opened}\n\nNucleas opened the feed ${feed}: it belongs to the company and holds ${entries} articles.`;
 }
