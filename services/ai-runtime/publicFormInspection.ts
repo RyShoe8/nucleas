@@ -51,7 +51,9 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' '));
  const captcha = ${CHALLENGE_PENDING};
  const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
- const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
+ // React Select's generated classes end in "-control" (css-13cymwt-control). Bootstrap's ordinary
+ // text inputs (class="form-control") must not count, so the input itself is never its own widget.
+ const widgetFor = el => el.parentElement?.closest('.selectize-control,.ts-wrapper,.react-select__control,[class*="css-"][class$="-control"]') || el.closest('[role="combobox"]');
  // Picker accessibility logs announce focus/selection. Preserve raw text for policy checks,
  // but do not compare these off-screen logs as if they were permanent form instructions.
  const pickerAnnouncement = el => {
