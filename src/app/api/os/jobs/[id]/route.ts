@@ -60,8 +60,13 @@ export async function POST(request: NextRequest, context: Context) {
     return await performAction(request, context);
   } catch (error) {
     const databaseUnavailable = error instanceof Error && /MongoNetwork|MongoServerSelection|MongoTopologyClosed|MongoNotConnected/.test(error.name);
+    // Atlas blocks every write once the cluster's storage quota is used up (code 8000, "over your space quota").
+    const storageFull = error instanceof Error && /over your space quota/i.test(error.message);
     console.error('[os/jobs] action failed', { reference, path: request.nextUrl.pathname, error });
-    return NextResponse.json({ error: `${databaseUnavailable ? 'The database connection was interrupted. Refresh to check the job status before retrying.' : 'The job action failed. Refresh to check its status before retrying.'} Reference: ${reference}`, reference }, { status: databaseUnavailable ? 503 : 500 });
+    const message = storageFull ? 'The database is out of storage, so nothing can be saved right now. Nothing was submitted. Free up or add database storage, then try again.'
+      : databaseUnavailable ? 'The database connection was interrupted. Refresh to check the job status before retrying.'
+      : 'The job action failed. Refresh to check its status before retrying.';
+    return NextResponse.json({ error: `${message} Reference: ${reference}`, reference }, { status: storageFull || databaseUnavailable ? 503 : 500 });
   }
 }
 
