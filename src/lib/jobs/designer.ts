@@ -159,7 +159,7 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
   ].join('\n');
 
   let costMicros = 0;
-  const attempt = async (correction?: string) => {
+  const attempt = async (correction?: string, outputTokens = DESIGN_MAX_TOKENS) => {
     say(correction ? `Correcting the job design with ${shortModel(pick.primary!.model)}` : `Designing the job with ${shortModel(pick.primary!.model)}`);
     const turn = await attemptCompanyCredentialChat({
       systemPrompt: designerPrompt(today),
@@ -178,7 +178,7 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
       forceToolLoop: !correction,
       extraTools: correction ? undefined : tools.toolSet,
       stopOnUpstreamFailure: true,
-      maxOutputTokensOverride: DESIGN_MAX_TOKENS,
+      maxOutputTokensOverride: outputTokens,
       signal: input.signal,
       onProgress: input.onProgress,
     });
@@ -189,7 +189,9 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
   };
 
   let result = await attempt();
-  if (!('design' in result) && result.text) {
+  if (!('design' in result) && !result.text && /output token limit/i.test(result.error ?? '')) {
+    result = await attempt('Finish the plan using the supplied context. Keep each field concise and return the complete design as JSON.', DESIGN_MAX_TOKENS * 2);
+  } else if (!('design' in result) && result.text) {
     result = await attempt(`Your previous reply was not a valid design (${result.error}). Reply with ONLY the JSON object described in the instructions. Previous reply:\n${result.text.slice(0, 12000)}`);
   }
   if (!('design' in result) || !result.design) return { ok: false, error: result.error ?? 'The designer did not return a usable design.', costMicros };

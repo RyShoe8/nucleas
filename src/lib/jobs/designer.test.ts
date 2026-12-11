@@ -75,6 +75,16 @@ describe('job designer', () => {
     expect(designerPrompt('2026-10-29')).toContain('Use what Nucleas already does');
   });
 
+  it('recovers once from a planner output limit even when no draft text survived', async () => {
+    chat.mockResolvedValueOnce({ role: 'status', text: 'The remote model hit its output token limit before producing text.', costMicros: 200 })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify(DESIGN), costMicros: 100 });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });
+    expect(result).toMatchObject({ ok: true, costMicros: 300 });
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat.mock.calls[1][0].maxOutputTokensOverride).toBeGreaterThan(chat.mock.calls[0][0].maxOutputTokensOverride);
+    expect(chat.mock.calls[1][0].userText).toContain('Plan outreach');
+  });
+
   it('gives the answers back to the designer and recovers from a reply that is not a design', async () => {
     chat
       .mockResolvedValueOnce({ requestId: 'r', role: 'assistant', text: 'I think we should use outreach.', costMicros: 100 })

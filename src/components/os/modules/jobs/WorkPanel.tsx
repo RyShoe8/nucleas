@@ -94,7 +94,7 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
             {d?.skill === 'casino_discovery' ? <CasinoDiscoveryPanel job={job} onChange={refresh} /> : null}
             {d?.skill === 'seo_brief' ? <SeoBriefEditor job={job} /> : null}
 
-            {!waiting && !reviewRun && !['designing', 'needs_answers', 'proposed'].includes(job.status) ? (
+            {!waiting && !reviewRun && !['designing', 'needs_answers', 'proposed', 'failed'].includes(job.status) ? (
                 <p className="text-sm text-text-secondary">Nothing is waiting for you.{job.status === 'active' && job.nextRunAt ? ` Next run ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}</p>
             ) : null}
         </div>
@@ -302,6 +302,16 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         }
         catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
     };
+    const blockedPlan = job.status === 'failed' && job.runs.length === 0;
+    const retryPlan = async () => {
+        setBusy(true); setError(null); setNotice('');
+        try {
+            const res = await post(job.id, { action: 'retry_design' });
+            if (res.error || !res.job) throw Error(res.error ?? 'Could not retry planning.');
+            changed(res.job);
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not retry planning.'); }
+        finally { setBusy(false); }
+    };
     const canRun = job.publishing?.source.type !== 'video' && job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
     const deleteWork = async () => {
         if (!window.confirm('Delete this responsibility from active work? Future runs stop. Results and history are kept. A run already in progress may finish.')) return;
@@ -321,6 +331,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         actions={<div className="flex flex-wrap items-center gap-2">{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && job.error !== job.runs[0]?.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
+            {blockedPlan && <div className="space-y-2"><p className="text-sm">Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
             {job.runs.length > 1 && <label className="flex flex-wrap items-center gap-2 text-sm">Run results<select className="ui-control max-w-full" aria-label="Choose run results" value={resultFocus?.kind === 'run' ? resultFocus.id : ''} onChange={e => { setResultRunId(e.target.value || job.runs[0]?.id); setViewRunId(null); }}><option value="">Latest run</option>{job.runs.map(run => <option key={run.id} value={run.id}>{new Date(run.startedAt).toLocaleString()} · {run.status.replaceAll('_', ' ')}{run.output?.records.length ? ` · ${run.output.records.length} results` : ''}</option>)}</select></label>}
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}

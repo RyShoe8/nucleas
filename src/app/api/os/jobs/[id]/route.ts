@@ -20,6 +20,7 @@ import {
   publishingAction,
   rejectJob,
   resumeJob,
+  retryDesign,
   runDesign,
   runNow,
   type ActionResult,
@@ -93,6 +94,10 @@ async function performAction(request: NextRequest, { params }: Context) {
   const note = typeof body.note === 'string' ? body.note : undefined;
   let result: ActionResult & { runId?: string; dryRunId?: string };
   switch (body.action) {
+    case 'retry_design':
+      result = await retryDesign(viewer, id);
+      if (result.ok) after(() => runDesign(viewer, id));
+      break;
     case 'answer': {
       const answers = body.answers && typeof body.answers === 'object' ? (body.answers as Record<string, { option?: string; text?: string }>) : {};
       result = await answerQuestions(viewer, id, answers);

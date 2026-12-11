@@ -53,7 +53,7 @@ import { brandVoiceContext, getBrandVoice, updateBrandVoice } from '@/lib/brandV
 import { ArtifactRevision, artifactHistory } from './artifactHistory';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { updateJobBudget, publishingAction, answerQuestions, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
+import { updateJobBudget, publishingAction, answerQuestions, retryDesign, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
 import type { JobDesign } from './schema';
 import { listLinkOpportunities, removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, syncLinkOpportunities } from './linkOpportunities';
 import { completePropertyOverviewJob, createPropertyOverviewJob, startPropertyOverviewJob, updatePropertyOverviewJob } from '@/lib/propertyOverview/job';
@@ -421,6 +421,19 @@ describe('designing', () => {
     await runDesign(admin, created.job.id);
     expect(mocks.design.mock.calls[1][1]).toMatchObject({ answers: { destination: { option: 'manual', text: 'I will paste them in' } }, previous: { questions: [{ id: 'destination' }] } });
     expect(await getJob(admin, created.job.id)).toMatchObject({ status: 'proposed', deliveryLabel: 'Handed to a person to apply' });
+  });
+
+  it('resumes a blocked plan once on the original work', async () => {
+    mocks.design.mockResolvedValueOnce({ ok: false, error: 'Output limit', costMicros: 100 });
+    const created = await createJob(admin, { companyId, request: 'Research Deadlock and add it to the catalog' });
+    if (!created.ok) throw Error(created.error);
+    const id = created.job.id;
+    const retries = await Promise.all([retryDesign(admin, id), retryDesign(admin, id)]);
+    expect(retries.filter(result => result.ok)).toHaveLength(1);
+    expect(await getJob(admin, id)).toMatchObject({ status: 'designing', error: null });
+    mocks.design.mockResolvedValueOnce({ ok: true, design: DESIGN, costMicros: 80, model: 'm' });
+    await runDesign(admin, id);
+    expect(await getJob(admin, id)).toMatchObject({ id, status: 'proposed', runs: [] });
   });
 
   it('records a failed design instead of leaving it hanging', async () => {
