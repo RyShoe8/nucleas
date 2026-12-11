@@ -51,7 +51,15 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' '));
  const captcha = ${CHALLENGE_PENDING};
  const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
- const widgetFor = el => el.closest('.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]') || el.closest('[role="combobox"]');
+ // Picker wrappers sit around the input. Bootstrap's form-control/custom-control end in "-control"
+ // too but mark plain fields, so skip those (and the field itself) when matching the generic pattern.
+ const pickerWrapper = '.selectize-control,.ts-wrapper,.react-select__control,[class$="-control"]';
+ const plainControl = node => !node.matches('.selectize-control,.ts-wrapper,.react-select__control') && /(?:^|\s)(?:form|custom)-control$/.test(String(node.className||'').trim());
+ const widgetFor = el => {
+  let wrapper = el.parentElement?.closest(pickerWrapper);
+  while (wrapper && plainControl(wrapper)) wrapper = wrapper.parentElement?.closest(pickerWrapper);
+  return wrapper || el.closest('[role="combobox"]');
+ };
  // Picker accessibility logs announce focus/selection. Preserve raw text for policy checks,
  // but do not compare these off-screen logs as if they were permanent form instructions.
  const pickerAnnouncement = el => {
