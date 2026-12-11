@@ -131,6 +131,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             if (req.method === 'GET' && path === '/contact-email') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Reply address<input type="email" name="email" required></label><button>Submit listing</button></form>`); return;
             }
+            if (req.method === 'GET' && path === '/guided/quick-check') {
+                res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Quick Check: What is 2+3?<input name="check" required></label><fieldset><legend>Which of these would best describe your submission?</legend><label><input type="radio" name="stage" value="idea" required>Idea</label><label><input type="radio" name="stage" value="business">Existing business</label></fieldset><button>Submit Startup</button></form>`); return;
+            }
             if (req.method === 'GET' && path === '/guided/radios') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><fieldset><legend>How much are you planning to spend on marketing over the next 90 days?</legend><label><input type="radio" name="budget" value="0" required>Nothing</label><label><input type="radio" name="budget" value="5k">$5,000+</label></fieldset><div><p>Which of these would best describe your submission?</p><label><input type="radio" name="stage" value="idea">Idea</label><label><input type="radio" name="stage" value="business">Existing business</label></div><label><input type="checkbox" name="news">Subscribe to our newsletter</label><button>Submit Startup</button></form>`); return;
             }
@@ -573,6 +576,24 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.status,result.message).toBe('submitted'); expect(posts).toHaveLength(count+1);
         const data = new URLSearchParams(posts.at(-1)!.body);
         expect(data.get('plan')).toBe('free'); expect(data.get('brand')).toBe('Business'); expect(data.get('homepage')).toBe('https://business.org/');
+    });
+    it('after a person answers a human check and hands back, the bot answers the rest and submits once', async () => {
+        const count = posts.length, actions: string[] = []; let handoffs = 0;
+        const result = await submitPublicListing({ url: base + '/guided/quick-check', targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, {
+            allowInsecure: true, executablePath: chrome,
+            humanHandoff: async page => { handoffs++; await page.locator('input[name="check"]').fill('5'); return true; },
+            decide: async o => {
+                const fields = o.forms[0].fields, check = fields.find(f => f.name === 'check'), stage = fields.findIndex(f => f.type === 'radio' && f.label === 'Existing business');
+                // A cautious model hands off for the check, and once more after the person's turn.
+                if (!check?.filled || !actions.includes('handoff-after')) { actions.push(check?.filled ? 'handoff-after' : 'handoff'); return { action: 'handoff', reason: 'A person must answer the quick check.' }; }
+                if (!fields[stage].checked) { actions.push('stage'); return { action: 'choose', form: 0, field: stage, option: 0, reason: 'Existing business.' }; }
+                actions.push('advance'); return { action: 'advance', form: 0, button: 0, mappings: [], reason: 'All answered.' };
+            },
+        });
+        expect(result.status, result.message).toBe('submitted'); expect(handoffs).toBe(1);
+        expect(actions).toEqual(['handoff', 'handoff-after', 'stage', 'advance']);
+        const data = new URLSearchParams(posts.at(-1)!.body);
+        expect(posts).toHaveLength(count + 1); expect(data.get('check')).toBe('5'); expect(data.get('stage')).toBe('business'); expect(data.get('website')).toBe('https://business.org/');
     });
     it('answers radio questions itself, including a dollar budget, and submits once', async () => {
         const count = posts.length, actions: string[] = [];

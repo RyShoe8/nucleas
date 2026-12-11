@@ -270,6 +270,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
               return handoff(failureMessage(initialFailure, initialRetries), [failureMessage(initialFailure, initialRetries), ...snapshot.blockers]);
           }
           let context: { websiteVerified?: boolean; freeConfirmed?: boolean; keepHumanValues?: boolean } = {};
+          let humanHandoffRechecked = false;
           const visited = new Set<string>();
           let authenticationBlockedLookup: string | undefined;
           const resumedLookups = new Set<string>();
@@ -332,7 +333,17 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (Date.now() > deadline - 15_000) return handoff('The form-understanding time budget was reached before another browser action.');
                 if (!proposed.success) { feedback = 'The model returned an invalid action. Choose an observed control and approved source.'; continue; }
                 const decision = proposed.data;
-                if (decision.action === 'handoff') return handoff(decision.reason);
+                if (decision.action === 'handoff') {
+                    // Right after a person's turn, a handoff usually means the model missed what they filled in.
+                    // Point at those fields once before stopping again.
+                    const humanFilled = context.keepHumanValues && !humanHandoffRechecked ? observation.forms.flatMap(form => form.fields.filter(field => field.filled || field.checked).map(field => field.question || field.label || field.name)) : [];
+                    if (humanFilled.length) {
+                        humanHandoffRechecked = true;
+                        feedback = `Do not hand off for something the person already did. These are already filled or chosen by the person: ${[...new Set(humanFilled)].slice(0, 12).join('; ')}. Treat any human check among them as answered. Answer any remaining radio questions with choose, then advance with the observed submit button, mapping only empty fields. Hand off only for a remaining empty required field you cannot fill.`;
+                        continue;
+                    }
+                    return handoff(decision.reason);
+                }
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
                 const invalidDecision=validateFormDecision(decision,observation,input);
                 if(invalidDecision){feedback=invalidDecision;continue;}
@@ -640,7 +651,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
                     : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes. Fields marked filled:true and checked choices were completed by the person (including any human check such as a math question or required questions); treat them as answered and do not hand off for them again. If the remaining required fields are filled or mappable, advance with the observed submit button, mapping only empty fields.';
-                context = { ...context, keepHumanValues: true };
+                context = { ...context, keepHumanValues: true }; humanHandoffRechecked = false;
             } finally { canHandoff = false; }
           }
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));
