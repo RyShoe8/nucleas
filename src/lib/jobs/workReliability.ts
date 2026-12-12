@@ -1,5 +1,6 @@
 import 'server-only';
 import { Types } from 'mongoose';
+import { AiRun } from '@/lib/models/AiControl';
 import { Job, JobRun } from '@/lib/models/Job';
 import { PublishDelivery } from '@/lib/models/Publishing';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
@@ -32,10 +33,10 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     comparisons.set(jobId, pair);
     return at < rollout ? pair.before : pair.after;
   }
-  const [jobs, runs, opportunities, deliveries] = await Promise.all([
+  const [jobs, runs, opportunities, deliveries, queueSamples] = await Promise.all([
     Job.find({ organizationId }).select('companyId design.title design.skill createdAt events.action events.at events.note').lean(),
     JobRun.find({ organizationId, startedAt: { $gte: since, $lte: now } })
-      .select('jobId status startedAt error blocker dryRun outcomeKind costMicros costUnknown modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
+      .select('jobId status startedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
     LinkOpportunity.find({ organizationId })
       .select('jobId opportunityUrl values.opportunity_type values.type history.at history.status history.userId history.verification history.submission.receipt.confirmation submission.receipt.confirmation submission.finishedAt submittedAt').lean(),
     PublishDelivery.aggregate<{ _id: Types.ObjectId; posted: number; uncertain: number; postedBefore: number; postedAfter: number }>([
@@ -46,8 +47,12 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
         postedAfter: { $sum: { $cond: [rollout && after ? { $and: [{ $eq: ['$status', 'posted'] }, { $gte: ['$postedAt', rollout] }, { $lt: ['$postedAt', after] }] } : false, 1, 0] } },
       } },
     ]),
+    AiRun.aggregate<{ _id: Types.ObjectId; calls: number; meanMs: number }>([
+      { $match: { organizationId, startedAt: { $gte: since, $lte: now }, workId: { $type: 'objectId' }, dispatchWaitMs: { $type: 'number' } } },
+      { $group: { _id: '$workId', calls: { $sum: 1 }, meanMs: { $avg: '$dispatchWaitMs' } } },
+    ]),
   ]);
-  const stats = new Map<string, { jobId: string; companyId: string; title: string; runs: number; completed: number; failed: number; planningFailures: number; trialRuns: number; unknownCosts: number; failedCostMicros: number; blockers: Record<string, number>; researchPasses: number; posted: number; uncertain: number; creditedDestinations: number }>();
+  const stats = new Map<string, { jobId: string; companyId: string; title: string; runs: number; completed: number; failed: number; planningFailures: number; trialRuns: number; unknownCosts: number; failedCostMicros: number; blockers: Record<string, number>; researchPasses: number; posted: number; uncertain: number; creditedDestinations: number; recalledLeads: number; confirmedFacts: number; humanDecisions: number }>();
   let created = 0;
   for (const job of jobs) {
     if (job.createdAt >= since && job.createdAt <= now) created++;
@@ -57,7 +62,7 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
       const reason = blockerGroup(e.note ?? '');
       blockers[reason] = (blockers[reason] ?? 0) + 1;
     }
-    stats.set(String(job._id), { jobId: String(job._id), companyId: String(job.companyId), title: job.design?.title ?? 'Work planning', runs: 0, completed: 0, failed: 0, planningFailures: failures.length, trialRuns: 0, unknownCosts: 0, failedCostMicros: 0, blockers, researchPasses: 0, posted: 0, uncertain: 0, creditedDestinations: 0 });
+    stats.set(String(job._id), { jobId: String(job._id), companyId: String(job.companyId), title: job.design?.title ?? 'Work planning', runs: 0, completed: 0, failed: 0, planningFailures: failures.length, trialRuns: 0, unknownCosts: 0, failedCostMicros: 0, blockers, researchPasses: 0, posted: 0, uncertain: 0, creditedDestinations: 0, recalledLeads: 0, confirmedFacts: 0, humanDecisions: 0 });
   }
   for (const delivery of deliveries) {
     const row = stats.get(String(delivery._id));
@@ -76,6 +81,11 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     const row = stats.get(String(run.jobId));
     if (!row) { unattributedRuns++; continue; }
     row.runs++;
+    if (!run.dryRun) {
+      row.recalledLeads += run.researchProgress?.recalled ?? 0;
+      row.confirmedFacts += run.researchProgress?.verified ?? 0;
+      if (run.decidedByUserId) row.humanDecisions++;
+    }
     const sample = !run.dryRun && cohort(row.jobId, run.startedAt);
     if (sample) {
       sample.attempts++;
@@ -137,8 +147,9 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     if (sample) sample.creditedLinks++;
     if (row && date >= since && date <= now) row.creditedDestinations++;
   }
+  const queueByJob = new Map(queueSamples.map(sample => [String(sample._id), sample]));
   const rows = [...stats.values()].filter(r => r.runs || r.planningFailures || r.creditedDestinations || r.posted || r.uncertain)
     .sort((a,b) => b.failed + b.planningFailures - a.failed - a.planningFailures)
-    .map(row => ({ ...row, comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
+    .map(row => ({ ...row, queue: queueByJob.get(row.jobId), comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
   return { comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
 }

@@ -3,7 +3,7 @@ import type { ClientSession, Types } from 'mongoose';
 import { GatewayError } from '@nucleas/ai-core/gateway';
 import { ROGLY_CONCURRENCY } from './resourceLimits';
 import { DISPATCH_USAGE_ID } from '@/lib/ai/control/dispatchLimits';
-import { AiDispatchLock, AiRun } from '@/lib/models/AiControl';
+import { AiDispatchLock, AiDispatchWaiter, AiRun } from '@/lib/models/AiControl';
 
 const LIVE_RUN_STATUSES = new Set(['queued', 'running']);
 
@@ -21,13 +21,13 @@ async function availableSlot(now: Date, session?: ClientSession) {
 export async function assertDispatchLockClaimable(now: Date, session?: ClientSession): Promise<void> {
   await availableSlot(now, session);
 }
-async function claimSlot(input: { token: string; expiresAt: Date; runId?: Types.ObjectId; session?: ClientSession }): Promise<void> {
+async function claimSlot(input: { token: string; expiresAt: Date; company?: string; runId?: Types.ObjectId; session?: ClientSession }): Promise<void> {
   for (let attempt = 0; attempt < ROGLY_CONCURRENCY; attempt++) {
     const { id, lock } = await availableSlot(new Date(), input.session);
     try {
       const result = await AiDispatchLock.updateOne(
         { _id: id, ...(lock ? { token: lock.token, expiresAt: lock.expiresAt } : { token: { $exists: false } }) },
-        { $set: { token: input.token, expiresAt: input.expiresAt, ...(input.runId ? { runId: input.runId } : {}) }, ...(!input.runId ? { $unset: { runId: '' } } : {}) },
+        { $set: { company: input.company ?? '', token: input.token, expiresAt: input.expiresAt, ...(input.runId ? { runId: input.runId } : {}) }, ...(!input.runId ? { $unset: { runId: '' } } : {}) },
         { upsert: !lock, session: input.session });
       if (result.matchedCount || result.upsertedCount) return;
     } catch (error) {
@@ -37,7 +37,7 @@ async function claimSlot(input: { token: string; expiresAt: Date; runId?: Types.
   }
   throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
 }
-export async function claimDispatchLock(input: { token: string; expiresAt: Date; runId: Types.ObjectId; session?: ClientSession }): Promise<void> {
+export async function claimDispatchLock(input: { token: string; expiresAt: Date; company?: string; runId: Types.ObjectId; session?: ClientSession }): Promise<void> {
   await claimSlot(input);
 }
 
@@ -121,12 +121,62 @@ export async function whenDispatchFree<T>(admit: () => Promise<T>, options: { ma
   }
 }
 
+type Waiter = { _id: unknown; company: string; interactive?: boolean | null; queuedAt: Date };
+
+/** Old tickets eventually outrank new interactive traffic. Among peers, favor companies using fewer slots. */
+export function nextRoglyWaiter(waiters: Waiter[], holders: { company?: string | null }[], now: number) {
+  const share = new Map<string, number>();
+  for (const h of holders) if (h.company) share.set(h.company, (share.get(h.company) ?? 0) + 1);
+  const rank = (w: Waiter) => now - w.queuedAt.getTime() >= 30_000 ? 0 : w.interactive ? 1 : 2;
+  return [...waiters].sort((a, b) => rank(a) - rank(b) ||
+    (rank(a) === 0 ? 0 : (share.get(a.company) ?? 0) - (share.get(b.company) ?? 0)) ||
+    a.queuedAt.getTime() - b.queuedAt.getTime() || String(a._id).localeCompare(String(b._id)))[0];
+}
+
+/** The ticket covers admission only. The acquired slot still belongs to the caller until release. */
+export async function scheduleRogly<T>(admit: () => Promise<T>, options: {
+  company: string; interactive: boolean; signal?: AbortSignal; maxWaitMs?: number; onWaiting?: () => void;
+}) {
+  const start = Date.now();
+  const deadline = start + (options.maxWaitMs ?? 90_000);
+  // A terminated process must yield the queue quickly, even on a five-minute call deadline.
+  const ticketLeaseMs = 15_000;
+  let refreshAt = start + ticketLeaseMs / 3;
+  const ticket = await AiDispatchWaiter.create({ company: options.company, interactive: options.interactive,
+    queuedAt: new Date(start), expiresAt: new Date(start + ticketLeaseMs) });
+  let notified = false;
+  try {
+    for (;;) {
+      if (options.signal?.aborted) throw new GatewayError('cancelled');
+      const now = new Date();
+      if (now.getTime() >= refreshAt) {
+        const updated = await AiDispatchWaiter.updateOne({ _id: ticket._id }, { $set: { expiresAt: new Date(now.getTime() + ticketLeaseMs) } });
+        if (!updated.matchedCount) throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
+        refreshAt = now.getTime() + ticketLeaseMs / 3;
+      }
+      const waiters = await AiDispatchWaiter.find({ expiresAt: { $gt: now } }).select('company interactive queuedAt').lean();
+      const holders = waiters.length > 1 ? await AiDispatchLock.find({ _id: { $in: DISPATCH_SLOT_IDS }, expiresAt: { $gt: now } }).select('company').lean() : [];
+      const first = nextRoglyWaiter(waiters, holders, now.getTime());
+      if (String(first?._id) === String(ticket._id)) {
+        try { return await admit(); } catch (error) {
+          if (!(error instanceof GatewayError && error.details?.kind === 'dispatch_lock_held')) throw error;
+        }
+      }
+      if (Date.now() >= deadline) throw new GatewayError('unavailable', { kind: 'dispatch_lock_held' });
+      if (!notified) { notified = true; options.onWaiting?.(); }
+      await new Promise(resolve => setTimeout(resolve, Math.min(500, Math.max(1, deadline - Date.now()))));
+    }
+  } finally {
+    await AiDispatchWaiter.deleteOne({ _id: ticket._id }).catch(() => undefined);
+  }
+}
+
 /**
  * Holds the shared lock for work that is not an AiRun (model checks). A lock without a run id is
  * respected until it expires, so chats wait their turn; release it as soon as the work is done.
  */
-export async function holdDispatchLock(token: string, ms: number): Promise<void> {
-  await claimSlot({ token, expiresAt: new Date(Date.now() + ms) });
+export async function holdDispatchLock(token: string, ms: number, company?: string): Promise<void> {
+  await claimSlot({ token, company, expiresAt: new Date(Date.now() + ms) });
 }
 
 /** True when the shared free model is busy with other work right now (someone holds the lock). */

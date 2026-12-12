@@ -8,7 +8,7 @@ vi.mock('@/lib/ai/rolePipeline/profiles', () => ({
   gatewayFromModelProfile: async () => ({ gateway: { endpoint: 'https://llm.rogly.net/v1/chat/completions', bearerToken: 't', model: 'gemma', protocol: 'openai-chat' }, profile: { ...profile } }),
 }));
 const lock = vi.hoisted(() => ({ wait: vi.fn(async () => undefined), hold: vi.fn(async () => undefined), release: vi.fn(async () => undefined) }));
-vi.mock('@/lib/ai/control/dispatchLock', () => ({ waitForDispatchLock: lock.wait, holdDispatchLock: lock.hold, releaseDispatchLock: lock.release }));
+vi.mock('@/lib/ai/control/dispatchLock', () => ({ scheduleRogly: async (admit: () => Promise<void>) => { await lock.wait(); return admit(); }, holdDispatchLock: lock.hold, releaseDispatchLock: lock.release }));
 
 import { parseDecision, routeDirectRequest, routerPrompt, routeSchema } from './directRouter';
 

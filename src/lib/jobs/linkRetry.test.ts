@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { evidenceOnlyLinkFailure, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 
 it('treats a paid-only directory exclusion as completed research, not a failed job', () => {
   expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field: 'opportunity_url', problem: 'Independent page check failed: free listings are suspended.' }] })).toBe(true);
@@ -118,4 +118,14 @@ it('tells the next attempt which sites are on the do-not-use list', () => {
   const brief = ruledOutBrief([{ url: 'https://www.whatsnewonthenet.com/', reason: 'Independent page check failed: news site, no form.' }]);
   expect(brief).toContain('https://www.whatsnewonthenet.com/');
   expect(brief).toContain('next directory-queue lead');
+});
+
+it('repairs requested fields without replacing supported copy or borrowing evidence from another page', () => {
+  const original = { values: { opportunity_url: 'https://directory.test/app', submission_copy: 'Approved description' }, sources: ['https://directory.test/terms'] };
+  const revised = { values: { ...original.values, submission_copy: 'Unrequested rewrite', relevance_evidence: 'An exact passage.' }, sources: ['https://directory.test/app'] };
+  const same = mergeLinkRepair(original, revised, ['relevance_evidence']);
+  expect(same.values).toMatchObject({ submission_copy: 'Approved description', relevance_evidence: 'An exact passage.' });
+  expect(same.sources).toContain('https://directory.test/terms');
+  const other = { ...revised, values: { opportunity_url: 'https://directory.test/another' } };
+  expect(mergeLinkRepair(original, other, ['relevance_evidence'])).toBe(other);
 });

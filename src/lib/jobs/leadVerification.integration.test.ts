@@ -148,3 +148,10 @@ describe('checking what it reports', () => {
     expect(result.facts.filter((fact) => fact.field === 'feed').map((fact) => fact.value)).toEqual([good.feed]);
   });
 });
+
+it('merges disjoint confirmations from simultaneous runs using the same stale lead snapshot', async () => {
+  await Promise.all(['email', 'feed'].map(field =>
+    verifyLeadClaims(scope, lead, JSON.stringify(good), { ...deps, fields: [field] })));
+  const saved = await ResearchEvidence.findOne(scope).lean();
+  expect(saved?.facts.map(fact => fact.field).sort()).toEqual(['bluesky', 'email', 'feed']);
+});

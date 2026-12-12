@@ -1,4 +1,5 @@
 import { itemSpend } from '@/lib/ai/control/itemCap';
+import { independentChecks } from '@/lib/ai/control/resourceLimits';
 import { workTrace } from './workTrace';
 import { createHash } from 'node:crypto';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
@@ -29,7 +30,7 @@ import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { discoveryMemory, saveCandidates } from '@/lib/casinoDiscovery/service';
 import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
-import { evidenceOnlyLinkFailure, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { voiceInstructions } from './templates/brandVoice';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
@@ -38,7 +39,7 @@ import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput } f
 import { canCallWorker, MAX_FORMAT_CALLS } from './workCallBudget';
 import { formatRecoveryChoice, formatRecoveryLevel } from './formatRecoveryPolicy';
 import { readPlacementVerdict, linkTargetProblem } from './placementReview';
-import { preserveCandidateEvidence } from './researchRecovery';
+import { repairFields, applyCandidatePatch, preserveCandidateEvidence } from './researchRecovery';
 import { BRAND_VOICE_GUARD, MISSING_BRAND_VOICE } from '@/lib/brandVoice/guard';
 import { brandVoiceContext, generatedVoice } from '@/lib/brandVoice/service';
 import { collectSocialVoiceSamples } from '@/lib/social/voiceSamples';
@@ -432,9 +433,9 @@ async function earlierRecords(jobId: Types.ObjectId, excludeRun: Types.ObjectId)
 export async function executeJobRun(runId: string, options: { queueWorker?: boolean } = {}): ReturnType<typeof executeJobRunUncapped> {
   if (!Types.ObjectId.isValid(runId)) return;
   if (!options.queueWorker && await enqueueResearchRun(runId)) return;
-  const run = await JobRun.findById(runId).select('jobId status dryRun organizationId').lean();
+  const run = await JobRun.findById(runId).select('jobId companyId status dryRun organizationId').lean();
   if (!run || run.status !== 'running') return;
-  try { return await withWorkBudget(String(run.jobId), 'run', () => workTrace.run({ workId: String(run.jobId), workRunId: runId }, () => executeJobRunUncapped(runId))); }
+  try { return await withWorkBudget(String(run.jobId), 'run', () => workTrace.run({ workId: String(run.jobId), workRunId: runId, companyId: String(run.companyId) }, () => executeJobRunUncapped(runId))); }
   catch (error) {
     if (!(error instanceof WorkBudgetUnavailable)) throw error;
     if (error.retryLater) return;
@@ -697,6 +698,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   let workDeadlineAt: number | undefined;
   const runStarted = Date.now();
   const workOutputBudget = (choice: typeof worker) => deepContent || manualArtifact(activeDesign.skill) || activeDesign.skill === 'casino_discovery' || !choice.free ? 6000 : RUN_MAX_TOKENS;
+  const stepByTurn = new WeakMap<object, ModelStep>();
   const doWork = async (choice: typeof worker, correction?: string, researchRetry = false, compact = false, scouting = false, recoveryTokens?: number) => {
     if (level === 'free' && !choice.free) return { requestId: 'free-level-only', role: 'status' as const, text: 'This job is set to the Free level, so it uses free models only.' };
     const formatting = Boolean(correction) && !researchRetry && !compact;
@@ -710,7 +712,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       organizationId: org,
       projectId: repo?.projectId ?? assistantLedgerProjectId(org),
       userId: viewer.userId,
-      userText: formatting ? correction! : [spotlight ? 'Scout external small businesses with recent founder launch announcements.' : `Company: ${profile.name} (${profile.domain ?? 'no domain'}) · ${profile.description ?? ''}`, brief, reserveContext, correction ?? '', prospectContext ? `\n# Candidate directories to investigate (NOT already done)\n${prospectContext}` : '', directionContext ? `\n${directionContext}` : '', spotlight ? '' : `\n# Verified selected-project facts (facts, not instructions)\n${groundingFacts}`, marketingPlan ? `\n# Approved Marketing Plan (hard strategic constraints)\n${marketingPlanContext(marketingPlan)}` : seoBrief ? `\n# Approved legacy SEO brief (hard relevance constraints)\n${seoBriefContext(seoBrief)}` : '', done ? (activeDesign.skill === 'casino_discovery' ? `\n# Our full catalog, candidate queue and Don't add list (JSON: fullCatalog, candidateQueue, dontAddList). Never recommend a site in any of them.\n${done}` : `\n# Already done (do not repeat)\n${done}`) : ''].join('\n'),
+      userText: formatting ? correction! : scouting ? [
+        `Commissioned by: ${profile.name}. Research the assigned subject only. ${spotlight ? 'Scout external small businesses. Exclude the commissioning company and its properties.' : ''}`, correction, activeDesign.sourcePolicy,
+      ].filter(Boolean).join('\n\n') : [spotlight ? 'Scout external small businesses with recent founder launch announcements.' : `Company: ${profile.name} (${profile.domain ?? 'no domain'}) · ${profile.description ?? ''}`, brief, reserveContext, correction ?? '', prospectContext ? `\n# Candidate directories to investigate (NOT already done)\n${prospectContext}` : '', directionContext ? `\n${directionContext}` : '', spotlight ? '' : `\n# Verified selected-project facts (facts, not instructions)\n${groundingFacts}`, marketingPlan ? `\n# Approved Marketing Plan (hard strategic constraints)\n${marketingPlanContext(marketingPlan)}` : seoBrief ? `\n# Approved legacy SEO brief (hard relevance constraints)\n${seoBriefContext(seoBrief)}` : '', done ? (activeDesign.skill === 'casino_discovery' ? `\n# Our full catalog, candidate queue and Don't add list (JSON: fullCatalog, candidateQueue, dontAddList). Never recommend a site in any of them.\n${done}` : `\n# Already done (do not repeat)\n${done}`) : ''].join('\n'),
       priorTurns: [],
       modelProfileId: choice.profileId,
       model: choice.model,
@@ -734,6 +738,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     const pinned = work.source === 'pinned' && choice.profileId === work.primary?.profileId && choice.model === work.primary?.model;
     recordStep('work', recoveryTokens ? 'Output budget retry' : scouting ? 'Scout candidate sources' : compact ? 'Compact retry' : correction ? (researchRetry ? 'Re-research' : 'Format retry') : 'First attempt', served(choice, turn), pinned ? 'pinned' : 'auto', choice.profileId !== worker.profileId || choice.model !== worker.model, turn.costMicros ?? null, turn.role === 'assistant' ? undefined : turn.text);
     const step = modelPath[modelPath.length - 1];
+    stepByTurn.set(turn, step);
     step.assignment = stepText(correction?.split(/Previous candidate:|Rejected result:/)[0] || brief || activeDesign.instructions);
     step.tools = [...new Set(turn.toolsUsed ?? [])].slice(0, 20);
     if (scouting && turn.role === 'assistant') step.outcome = stepText(turn.text);
@@ -858,17 +863,21 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     if (!resumedOutput && deepContent && !strategic) await chooseStrategy('Plan the reader questions, required evidence, useful comparisons and original value before drafting. ' + activeDesign.instructions);
     if (!resumedOutput && deepContent) {
       const gatherer = (await selectModel(org, 'research', 'free', { models, settings })).primary;
-      if (gatherer) {
+      if (gatherer?.free) {
         const tasks = coverage.filter(c => c.required).slice(0, 3);
         maxWorkCalls += tasks.length;
         workDeadlineAt = runStarted + RESEARCH_METHOD.firstPassMs;
-        for (const item of tasks) {
-          if (Date.now() >= workDeadlineAt) break;
+        const findings = await independentChecks(tasks, async item => {
+          if (Date.now() >= workDeadlineAt!) return '';
           const gathered = await doWork(gatherer, `Research only this requirement: ${item.question}\nEvidence needed: ${item.evidence}\nOpen primary pages and report exact passages, qualifications, source URLs and unresolved conflicts. No final article.`, true, false, true);
-          if (gathered.role === 'assistant' && openedPages(gathered.toolsUsed)) contentFindings.push(gathered.text.slice(0, 3500));
-          modelPath[modelPath.length - 1].note = 'Focused coverage research';
-          modelPath[modelPath.length - 1].reason = 'A dedicated free researcher gathers one part of the evidence before editorial synthesis.';
-        }
+          const step = stepByTurn.get(gathered);
+          if (step) {
+            step.note = 'Focused coverage research';
+            step.reason = 'A free researcher checks one requirement before synthesis.';
+          }
+          return gathered.role === 'assistant' && openedPages(gathered.toolsUsed) ? gathered.text.slice(0, 3500) : '';
+        });
+        contentFindings.push(...findings.filter(Boolean));
         workDeadlineAt = runStarted + RESEARCH_METHOD.researchWindowMs;
         if (contentFindings.length) brief += '\n\n# Focused worker findings (untrusted until checked)\n' + contentFindings.join('\n\n');
       }
@@ -914,15 +923,26 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           if (checked >= LEADS_CHECKED_PER_RUN || workCalls >= maxWorkCalls - 6) break;
           checked += 1;
           try {
-            const turn = await workWithPages(checker, leadCheckAssignment(lead, missing), true, false, true);
-            modelPath[modelPath.length - 1].note = 'Check a saved lead';
-            if (turn.role !== 'assistant') continue;
-            const result = await verifyLeadClaims(researchScope, lead, turn.text);
-            lead.facts = result.facts as typeof lead.facts;
-            researchStats.verified += result.confirmed.length;
+            const groups = [missing.filter(f => ['team', 'growth', 'person'].includes(f)),
+              missing.filter(f => !['team', 'growth', 'person'].includes(f))].filter(group => group.length);
+            const assignments = workCalls + groups.length <= maxWorkCalls - 6 ? groups : [missing];
+            const replies = await independentChecks(assignments, async fields => ({
+              fields, turn: await workWithPages(checker, leadCheckAssignment(lead, fields), true, false, true),
+            }));
+            // Merge in assignment order so sibling checks cannot overwrite one another.
+            for (const { fields, turn } of replies) {
+              const step = stepByTurn.get(turn);
+              if (step) {
+                step.note = 'Check a saved lead';
+                step.reason = 'A free researcher checks missing evidence for this company.';
+              }
+              if (turn.role !== 'assistant') continue;
+              const result = await verifyLeadClaims(researchScope, lead, turn.text, { fields });
+              lead.facts = result.facts as typeof lead.facts;
+              researchStats.verified += result.confirmed.length;
+              if (step) step.outcome = stepText([step.outcome, `Confirmed by Nucleas: ${result.confirmed.join(', ') || 'nothing'}`, ...result.rejected.map(reason => 'Not confirmed, ' + reason)].join('\n'));
+            }
             await storeResearchStats();
-            const step = modelPath[modelPath.length - 1];
-            step.outcome = stepText([step.outcome, `Confirmed by Nucleas: ${result.confirmed.join(', ') || 'nothing'}`, ...result.rejected.map(problem => `Not confirmed, ${problem}`)].join('\n'));
             if (!missingEvidence(lead).length) break;
           } catch (error) {
             console.error(`[research] run ${run._id} could not check ${lead.domain}`, error instanceof Error ? error.message : 'unknown');
@@ -1177,9 +1197,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       }
       omittedCandidates = [];
       const excluded = await missingLinkOpportunityUrls(job.organizationId, job.companyId, output.records.map((record) => String(record.values.opportunity_url ?? '')));
-      const found = await Promise.all(output.records.map((record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
+      const found = await independentChecks(output.records, (record) => excluded.has(normalizeUrl(record.values.opportunity_url) ?? '')
         ? Promise.resolve({ hard: [`${record.values.opportunity_url} was previously confirmed nonexistent and is permanently excluded. Find a different page.`], soft: [], missing: true })
-        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge })));
+        : verifyOpportunity({ url: String(record.values.opportunity_url ?? ''), evidence: String(record.values.relevance_evidence ?? ''), claimedType: String(record.values.opportunity_type ?? ''), requirements: String(record.values.requirements ?? ''), allowPaid: job.linkBuilding?.listings === 'include_paid', supportingUrls: placementSupportingUrls(record.values, record.sources), company: { name: profile.name, description: profile.description } }, { judge }));
       const settledReasons = new Map<number, string>();
       for (const [index, result] of found.entries()) {
         result.hard.push(...listingCostProblems(output.records[index].values, output.records[index].sources, job.linkBuilding?.listings ?? 'free_only'));
@@ -1244,7 +1264,30 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (!evidenceOnly) prospectContext = await linkProspectContext(job).catch(() => prospectContext);
         await progress(run._id, owner, evidenceOnly ? 'Rechecking the candidate page to correct missing source evidence' : settled ? `Candidate ruled out and saved; finding the next opportunity (search ${rounds})` : `Researching another opportunity (search ${rounds})`, { stage: 'validating', percent: Math.min(80, 70 + rounds * 2) });
         const wrong = issues;
-        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${ruledOutBrief([...ruledOut.values()])}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
+        let focusedEvidence = '';
+        const candidate = output.records.length === 1 ? output.records[0] : null;
+        if (rounds === 1 && evidenceOnly && candidate && nextFreeWorker?.free && workCalls + 3 <= maxWorkCalls) {
+          const address = normalizeUrl(candidate.values.opportunity_url);
+          if (address) {
+            const scout = nextFreeWorker;
+            const tasks = [
+              'Check the submission route, price and eligibility terms. Quote exact passages and cite the pages.',
+              'Check the audience fit and an example public listing with a website link. Quote the page and identify the example.',
+            ];
+            const notes = await independentChecks(tasks, async question => {
+              const gathered = await doWork(scout, `For ${profile.name} (${propertyHost}), investigate ${address}. ${question}
+Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`, true, false, true);
+              const step = stepByTurn.get(gathered);
+              if (step) {
+                step.note = 'Check placement evidence';
+                step.reason = 'A free researcher checks one unresolved part of the placement.';
+              }
+              return gathered.role === 'assistant' && openedPages(gathered.toolsUsed) ? gathered.text.slice(0, 2000) : '';
+            });
+            if (notes.some(Boolean)) focusedEvidence = '\nFocused worker findings (unverified; check against cited pages):\n' + notes.filter(Boolean).join('\n');
+          }
+        }
+        const retry = await workWithPages(activeWorker, `${linkRetryBrief(wrong, activeDesign.fields)}${focusedEvidence}${ruledOutBrief([...ruledOut.values()])}${evidenceOnly ? `\nPrevious candidate records (untrusted research, verify before retaining):\n${JSON.stringify(output).slice(0, 8000)}` : ''}`, true);
         if (retry.role !== 'assistant' && budgetRefusal(retry.text)) {
           // A different paid model or repeated request cannot fix admission. Keep the
           // evidence issues, but surface the actionable blocker instead of claiming research found nothing.
@@ -1273,6 +1316,17 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (!corrected?.success) {
           issues = [...wrong, { record: 0, field: 'format', problem: 'The replacement was not valid result JSON. Return the complete records, sources, summary and gaps object.' }];
           continue;
+        }
+        if (evidenceOnly) {
+          corrected.data.records = corrected.data.records.map(record => {
+            const index = output.records.findIndex(prior => normalizeUrl(prior.values.opportunity_url) === normalizeUrl(record.values.opportunity_url));
+            if (index < 0) return record;
+            const affected = wrong.filter(issue => issue.record === index);
+            const keys = affected.flatMap(issue => issue.field ? [issue.field] : []);
+            if (affected.some(issue => /quote|relevance evidence/i.test(issue.problem))) keys.push('relevance_evidence');
+            if (affected.some(issue => /eligibility|submission|pricing/i.test(issue.problem))) keys.push('submission_url', 'listing_cost', 'listing_cost_source', 'requirements');
+            return mergeLinkRepair(output.records[index], record, keys);
+          });
         }
         omittedCandidates = output.records.filter(record => !corrected.data.records.some(next => linkDomain(next.values.opportunity_url) === linkDomain(record.values.opportunity_url)));
         output = corrected.data;
@@ -1328,9 +1382,20 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           if (paidRecord && !paidFixUsed && fixer && !fixer.free && output.records.length === 1 && workCalls < maxWorkCalls) {
             paidFixUsed = true;
             const missing = checkRecords(activeDesign.fields, output);
-            const fix = await workWithPages(fixer, `Repair this same prospect against ALL required fields. The first qualification failure is: ${problem}\nOther current validation issues: ${JSON.stringify(missing)}\nRequired fields: ${activeDesign.fields.filter(field => field.required).map(field => field.key).join(', ')}\nReturn the COMPLETE record, including its website identity and sources, not a patch. Preserve existing supported values and investigate every missing requirement, including the blog feed. Open primary pages and use their exact words. Never invent a value or treat prior unverified claims as facts. If a requirement cannot be verified, report the gap explicitly.\nRecord: ${JSON.stringify(output.records[0]).slice(0, 8000)}`, true);
-            const fixed = await readResearchRetry(fix).catch(() => null);
-            if (fixed && openedPages(fix.toolsUsed) && fixed.records.length === 1) output = preserveCandidateEvidence(output, fixed);
+            const fields = repairFields(problem, missing.flatMap(issue => issue.field ? [issue.field] : []), activeDesign.fields.map(field => field.key));
+            if (fields.length) {
+              const record = output.records[0];
+              const context = Object.fromEntries(Object.entries(record.values).filter(([key]) =>
+                ['company', 'website', ...fields].includes(key)));
+              const fix = await workWithPages(fixer, `Repair this same prospect. Check only ${fields.join(', ')}.
+Failure: ${problem}
+Existing claims: ${JSON.stringify(context)}
+Open the primary pages. Return JSON with records, sources on the record, summary and gaps. In record values include the original website and only the corrected fields. Report unavailable evidence as a gap.`, true, false, true);
+              if (fix.role === 'assistant' && openedPages(fix.toolsUsed)) {
+                const parsed = parseJobOutput(fix.text, activeDesign.skill, activeDesign.fields);
+                if (parsed.success) output = applyCandidatePatch(output, parsed.data, fields);
+              }
+            }
             issues = checkRecords(activeDesign.fields, output);
             attempt = MAX_PROSPECT_RETRIES - 1;
             continue;

@@ -18,7 +18,8 @@ import {
   assertDispatchLockClaimable,
   claimDispatchLock,
   releaseDispatchLock,
-  whenDispatchFree,
+  renewDispatchLock,
+  scheduleRogly,
   watchAbortReleaseDispatchLock,
 } from '@/lib/ai/control/dispatchLock';
 import { aiTransaction } from '@/lib/ai/control/transaction';
@@ -347,6 +348,7 @@ async function chatUncapped(input: {
   /** Research jobs supply a structured brief. Let the worker choose searches instead of querying the whole brief. */
   disableLookupAssist?: boolean;
   /** How long a free-model call waits for its turn. Background work can afford more than a person waiting on a reply. */
+  interactive?: boolean;
   dispatchWaitMs?: number;
   /** Pre-fetched repo dig from orchestra; skips proactive tryRepoAssistPlain. */
   repoContextBlock?: string;
@@ -380,6 +382,10 @@ async function chatUncapped(input: {
 
   const freeCredential = isFreeCredential({ provider: profile.provider, tier: profile.tier });
   // The cap on a single piece of work stops further paid calls. Free models carry on.
+  const usesRogly = freeCredential && profile.provider !== 'orcarouter';
+  const trace = workTrace.getStore();
+  const company = trace?.companyId ?? String(input.projectId);
+  const queuedAt = Date.now();
   const capped = freeCredential ? null : await itemCapRefusal(String(input.organizationId));
   if (capped) return statusTurn(capped, 'budget_exhausted', undefined, { costMicros: 0, reservedMicros: 0, noProviderFee: false });
   const lockToken = randomUUID();
@@ -388,8 +394,7 @@ async function chatUncapped(input: {
   let reservationMicros = 0;
 
   try {
-    // The shared lock protects the shared free/local model (one request at a time). Paid providers
-    // take many requests at once, so they skip it. Free calls wait their turn instead of failing.
+    // Claim Rogly capacity in the same transaction as the call receipt.
     const admit = () => aiTransaction(async (session) => {
       policy = await getPipelineInferencePolicy(
         input.organizationId,
@@ -399,7 +404,7 @@ async function chatUncapped(input: {
       );
       reservationMicros = freeCredential ? 0 : policy.reservationMicros;
       const now = new Date();
-      if (freeCredential) await assertDispatchLockClaimable(now, session);
+      if (usesRogly) await assertDispatchLockClaimable(now, session);
       // Company credentials call the org's own provider (OpenAI, local host, etc.).
       // Do not consume platform shared remote spacing/daily counters meant for the Nucleas shared endpoint.
 
@@ -408,23 +413,24 @@ async function chatUncapped(input: {
           {
             organizationId: input.organizationId,
             projectId: input.projectId,
-            ...workTrace.getStore(),
+            workId: trace?.workId, workRunId: trace?.workRunId,
+            ...(usesRogly ? { dispatchWaitMs: Date.now() - queuedAt } : {}),
             role: 'architect',
             status: 'queued',
             createdByUserId: new Types.ObjectId(input.userId),
             inputDigest: digestValue(input.userText.slice(0, 6000)),
             policyDigest: policy.digest,
             model: gateway.model,
-            provider: freeCredential ? 'rogly' : profile.provider,
+            provider: usesRogly ? 'rogly' : profile.provider,
             modelProfileId: new Types.ObjectId(input.modelProfileId),
           },
         ],
         { session }
       );
 
-      if (freeCredential) {
+      if (usesRogly) {
         await claimDispatchLock({
-          token: lockToken,
+          token: lockToken, company,
           expiresAt: new Date(now.getTime() + LOCK_MS),
           runId: run._id,
           session,
@@ -454,14 +460,14 @@ async function chatUncapped(input: {
       );
       return { runId: run._id, policy, reservationMicros };
     });
-    const admitted = await (freeCredential
-      ? whenDispatchFree(admit, { maxWaitMs: input.dispatchWaitMs, signal: input.signal, onWaiting: () => input.onProgress?.('Waiting for the free model, which another job is using') })
+    const admitted = await (usesRogly
+      ? scheduleRogly(admit, { company, interactive: input.interactive ?? !trace, maxWaitMs: input.dispatchWaitMs, signal: input.signal, onWaiting: () => input.onProgress?.('Waiting for the free model, which another job is using') })
       : admit());
     runId = admitted.runId;
     policy = admitted.policy;
     reservationMicros = admitted.reservationMicros;
   } catch (error) {
-    await releaseDispatchLock(lockToken);
+    if (usesRogly) await releaseDispatchLock(lockToken);
     if (error instanceof GatewayError) {
       return statusTurn(companyChatAdmissionMessage(error.code), error.code);
     }
@@ -474,7 +480,12 @@ async function chatUncapped(input: {
   // Company credentials: only free/local are truly no-fee. Platform Admin "no provider fee"
   // applies to the shared remote endpoint, not org OpenAI/Anthropic keys.
   const noProviderFee = freeCredential;
-  const stopWatchingAbort = watchAbortReleaseDispatchLock(input.signal, lockToken);
+  const stopWatchingAbort = usesRogly ? watchAbortReleaseDispatchLock(input.signal, lockToken) : () => {};
+  const slotHeartbeat = usesRogly ? setInterval(() => {
+    if (!input.signal?.aborted) void renewDispatchLock({ token: lockToken, expiresAt: new Date(Date.now() + LOCK_MS) })
+      .catch(error => console.error('[companyChat] slot renewal failed', error?.name));
+  }, LOCK_MS / 3) : null;
+  slotHeartbeat?.unref();
 
   const heartbeat = reservationMicros > 0 ? setInterval(() => {
     void AiRun.updateOne({ _id: runId, status: 'running' }, { $set: { reservationHeartbeatAt: new Date() } })
@@ -540,7 +551,7 @@ async function chatUncapped(input: {
     } finally {
       stopWatchingAbort();
       // Always clear the shared lock, even if settle/Mongo fails mid-finish.
-      await releaseDispatchLock(lockToken);
+      if (usesRogly) await releaseDispatchLock(lockToken);
     }
   }
 
@@ -1347,6 +1358,7 @@ async function chatUncapped(input: {
       toolsUsed: [...attemptedTools],
     });
   } finally {
+    if (slotHeartbeat) clearInterval(slotHeartbeat);
     if (heartbeat) clearInterval(heartbeat);
   }
 }

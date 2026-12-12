@@ -174,12 +174,18 @@ async function checkLead(scope: Scope, candidate: z.infer<typeof lead>, excluded
   const hasRequired = Boolean(required && facts.some(fact => fact.field === required.field));
   // A challenge or error page can have text but hardly any links, and says nothing about the real site.
   const proven = Boolean(required && page?.rendered && pageStatus === 'opened' && !hasRequired && page.links.length >= MIN_LINKS_FOR_PROOF);
-  await ResearchEvidence.updateOne(filter, {
-    $set: { pageStatus, checkedAt: new Date(), website, source: candidate.source,
-      ...(page ? { observedLinks: links, facts } : {}),
-      ...(proven ? { ineligibleReason: required!.reason, ineligibleAt: new Date() } : {}) },
-    ...(hasRequired ? { $unset: { ineligibleReason: '', ineligibleAt: '' } } : {}),
-  });
+  // Refresh homepage observations without erasing facts confirmed by a deeper page check.
+  const verified = { $filter: { input: { $ifNull: ['$facts', []] }, as: 'fact',
+    cond: { $eq: ['$$fact.method', 'Opened and confirmed by Nucleas'] } } };
+  await ResearchEvidence.updateOne(filter, [
+    { $set: { pageStatus, checkedAt: new Date(), website: { $literal: website }, source: { $literal: candidate.source },
+      ...(page ? { observedLinks: { $literal: links }, facts: { $let: { vars: { kept: verified }, in: { $concatArrays: [
+        '$$kept', { $filter: { input: { $literal: facts }, as: 'observed',
+          cond: { $not: [{ $in: ['$$observed.field', '$$kept.field'] }] } } },
+      ] } } } } : {}),
+      ...(proven ? { ineligibleReason: required!.reason, ineligibleAt: new Date() } : {}) } },
+    ...(hasRequired ? [{ $unset: ['ineligibleReason', 'ineligibleAt'] }] : []),
+  ]);
   return { domain, inserted: result.upsertedCount, status: pageStatus, receipt: JSON.stringify({ domain, checked: website, pageStatus, links, facts: facts.map(fact => fact.field) }) };
 }
 

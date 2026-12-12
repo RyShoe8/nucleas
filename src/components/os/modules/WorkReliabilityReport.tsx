@@ -30,6 +30,9 @@ export default function WorkReliabilityReport() {
       {report.rows.map(row => <details key={row.jobId} className="border-t border-border py-2">
         <summary>{row.title} · {row.completed}/{row.runs} runs completed · {row.failed + row.planningFailures} failed attempts</summary>
         <p>{row.planningFailures} planning failures · {row.failed} failed runs · {row.trialRuns} trial runs · ${(row.failedCostMicros / 1e6).toFixed(2)} recorded on failed runs{row.unknownCosts ? ` · incomplete cost for ${row.unknownCosts}` : ''}</p>
+        {(row.recalledLeads > 0 || row.confirmedFacts > 0) && <p>{row.recalledLeads} saved leads supplied across live runs · {row.confirmedFacts} field confirmations recorded</p>}
+        {row.humanDecisions > 0 && <p>{row.humanDecisions} live runs with a recorded human decision</p>}
+        {row.queue && <p>Average Rogly admission time · {(row.queue.meanMs / 1000).toFixed(2)} seconds across {row.queue.calls} measured calls</p>}
         {Object.entries(row.blockers).map(([reason,count]) => <p key={reason}>{reason} · {count}</p>)}
         {row.comparison && <div>{(['before','after'] as const).map(side => {
           const c = row.comparison![side];
@@ -50,6 +53,7 @@ export default function WorkReliabilityReport() {
           {row.routes.map(route => <div key={route.route} className="border-t border-border py-2">
             <strong>{route.route}</strong>
             {(route.awaitingReview > 0 || route.rejected > 0) && <p>{route.awaitingReview} awaiting review · {route.rejected} rejected</p>}
+            {route.passedReview > 0 && !route.unknownCosts && <p>${(route.costMicros / 1e6 / route.passedReview).toFixed(4)} per completed run with a passing review, including the cost of unsuccessful attempts</p>}
             <p>{route.attempts} attempts · {route.passedReview} completed with a passing review · {route.progress} research passes · {route.failed} failed · ${(route.costMicros / 1e6).toFixed(2)} recorded{route.unknownCosts ? ` · cost incomplete for ${route.unknownCosts}` : ''}</p>
           </div>)}
         </details>}

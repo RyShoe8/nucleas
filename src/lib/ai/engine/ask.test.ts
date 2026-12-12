@@ -6,8 +6,6 @@ vi.mock('@/lib/ai/companyChat', () => ({ attemptCompanyCredentialChat: chat }));
 vi.mock('@/lib/ai/company/assistantLedger', () => ({ assistantLedgerProjectId: () => 'ledger' }));
 const engine = vi.hoisted(() => ({ settings: { defaultCostLevel: 'medium', overrides: {}, priceCeilings: {} }, selection: {} as unknown }));
 vi.mock('./select', () => ({ readEngineSettings: async () => engine.settings, selectModel: async () => engine.selection }));
-const queue = vi.hoisted(() => ({ busy: false }));
-vi.mock('@/lib/ai/control/dispatchLock', () => ({ freeModelBusy: async () => queue.busy }));
 
 import { askEngine } from './ask';
 
@@ -18,7 +16,6 @@ const ok = (text: string) => ({ role: 'assistant', text });
 
 beforeEach(() => {
   chat.mockReset();
-  queue.busy = false;
 });
 
 describe('askEngine', () => {
@@ -96,16 +93,14 @@ describe('askEngine time limits and waiting people', () => {
     expect(failures).toEqual([expect.stringMatching(/^free-model: Timed out waiting for the model after \d+s \(its own time limit/)]);
   });
 
-  it('answers a waiting person on the paid fallback when the free model is busy with background work', async () => {
+  it('queues a waiting person on the interactive free route before a paid retry', async () => {
     engine.selection = { primary: free, fallback: paid };
-    queue.busy = true;
     chat.mockResolvedValueOnce(ok('right away'));
-    expect(await askEngine({ ...input, interactive: true })).toEqual({ text: 'right away', model: 'paid-model', usedFallback: true });
-    expect(chat).toHaveBeenCalledWith(expect.objectContaining({ model: 'paid-model' }));
+    expect(await askEngine({ ...input, interactive: true })).toEqual({ text: 'right away', model: 'free-model', usedFallback: false });
+    expect(chat).toHaveBeenCalledWith(expect.objectContaining({ model: 'free-model', interactive: true }));
   });
 
   it('keeps background work and free-only levels on the free model', async () => {
-    queue.busy = true;
     engine.selection = { primary: free, fallback: paid };
     chat.mockResolvedValueOnce(ok('queued'));
     expect(await askEngine(input)).toMatchObject({ model: 'free-model' });

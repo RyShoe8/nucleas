@@ -950,7 +950,7 @@ describe('approving and the dry run', () => {
     const answer = (text: string, toolsUsed: string[] = []) => ({ requestId: 'test', role: 'assistant', text, costMicros: 0, toolsUsed });
     const saved = () => ResearchEvidence.create({ organizationId: admin.organizationId, companyId, skill: 'signature_outreach', domain: 'transistor.com', name: 'Transistor', website: 'https://transistor.com/', pageStatus: 'opened', checkedAt: new Date(), facts: [{ field: 'bluesky', value: 'https://bsky.app/profile/transistor.com', source: 'https://transistor.com/', method: 'Link found on the official homepage in a real browser' }] });
 
-    beforeEach(() => { process.env.NUCLEAS_BROWSER_WORKER_URL = 'https://worker.test'; process.env.NUCLEAS_BROWSER_WORKER_SECRET = 'test-secret'; });
+    beforeEach(() => { process.env.NUCLEAS_BROWSER_WORKER_URL = 'https://worker.test'; process.env.NUCLEAS_BROWSER_WORKER_SECRET = 'fixture-browser-secret'; });
     afterEach(async () => {
       delete process.env.NUCLEAS_BROWSER_WORKER_URL;
       delete process.env.NUCLEAS_BROWSER_WORKER_SECRET;
@@ -1027,7 +1027,7 @@ describe('approving and the dry run', () => {
 
   it('keeps what workers screened when a Spotlight run finds nobody, but only from calls that opened pages', async () => {
     process.env.NUCLEAS_BROWSER_WORKER_URL = 'https://worker.test';
-    process.env.NUCLEAS_BROWSER_WORKER_SECRET = 'test-secret';
+    process.env.NUCLEAS_BROWSER_WORKER_SECRET = 'fixture-browser-secret';
     try {
       const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
       const free = { model: 'local', profileId: 'a'.repeat(24), free: true };

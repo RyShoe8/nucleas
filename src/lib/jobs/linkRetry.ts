@@ -54,3 +54,22 @@ export function linkRetryBrief(issues: { problem: string; field?: string }[], fi
     : '';
   return `These recommendations failed validation:\n${lines.join('\n')}\n${action} It must load, be an independent third-party site, show a free self-service way to add a link, and accept this company and its audience. Include at least one exact quotation (25+ characters, in double quotes) from that page in the relevance evidence. Do not guess addresses.${keys} Return only the required JSON.`;
 }
+
+/** For a repair tied to the same URL, carry intact fields forward and revalidate the combined record. */
+export function mergeLinkRepair(
+  original: {values: Record<string, unknown>; sources: string[]},
+  revised: {values: Record<string, unknown>; sources: string[]},
+  fields: readonly string[],
+) {
+  const identity = (value: unknown) => {
+    try { const url = new URL(String(value)); url.hash = ''; return url.href.replace(/\/$/, ''); }
+    catch { return null; }
+  };
+  const url = identity(original.values.opportunity_url);
+  if (!url || url !== identity(revised.values.opportunity_url)) return revised;
+  const values = { ...original.values };
+  for (const [key, value] of Object.entries(revised.values)) {
+    if (fields.includes(key) || values[key] == null) values[key] = value;
+  }
+  return { values, sources: [...new Set([...revised.sources, ...original.sources])].slice(0, 20) };
+}

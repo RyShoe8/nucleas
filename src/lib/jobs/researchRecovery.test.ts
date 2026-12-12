@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { preserveCandidateEvidence } from './researchRecovery';
+import { applyCandidatePatch, repairFields, preserveCandidateEvidence } from './researchRecovery';
 import type { JobRunOutput } from './schema';
 const now = Date.parse('2026-11-20T15:00:00Z');
 const output = (values: Record<string, unknown>, sources: string[] = []): JobRunOutput => ({ records: [{ values, sources }], summary: 'Research', gaps: [] });
@@ -18,4 +18,11 @@ it('does not invent evidence or carry fields between different prospects', () =>
   const fixed = preserveCandidateEvidence(before, output({ website: 'https://plausible.io', growth_source: 'https://plausible.io/new', growth_date: '2026-11-19' }), now);
   expect(fixed.records[0].values.growth_quote).toBeUndefined();
   expect(fixed.records[0].sources).not.toContain('https://plausible.io/new');
+});
+
+it('limits a correction to the assigned fields of the original prospect', () => {
+  const fields = repairFields('Missing contact_source', [], ['email', 'contact_source', 'website']);
+  const repair = output({ website: 'https://plausible.io', contact_source: 'https://plausible.io/contact', email: 'verified@plausible.io', team_size: 100 });
+  expect(applyCandidatePatch(before, repair, fields).records[0].values).toMatchObject({ email: 'verified@plausible.io', team_size: 11 });
+  expect(applyCandidatePatch(before, output({ website: 'https://other.test', email: 'wrong' }), fields)).toBe(before);
 });

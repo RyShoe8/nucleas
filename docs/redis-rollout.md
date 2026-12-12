@@ -27,7 +27,7 @@ docker exec -i nucleas-research-worker node - disable < services/research-worker
 
 Enable requires a fresh readiness marker and healthy worker. It sets `nucleas:production:worker:research-enabled=1`; disable removes that marker. The Vercel override `NUCLEAS_REDIS_QUEUE_ENABLED=false` always disables dispatch; `true` explicitly enables it. With no override, the server-side activation marker controls dispatch. A missing worker or Redis connection falls back to Mongo/HTTP dispatch, preserving existing cron recovery. Disabling dispatch does not cancel already queued or active work.
 
-BullMQ enforces three concurrent runs across worker instances. Mongo execution leases, budgets and the three-slot Rogly guard remain authoritative. Queue payloads contain only run IDs. Completed Mongo runs are no-ops on redelivery. Retries do not authorize uncertain submissions or publishing.
+BullMQ enforces three concurrent runs across worker instances. Mongo execution leases, budgets and the six-slot Rogly guard remain authoritative. Queue payloads contain only run IDs. Completed Mongo runs are no-ops on redelivery. Retries do not authorize uncertain submissions or publishing.
 
 Completed/failed history is bounded to 100/200 entries with age limits; event history is approximately 1,000 entries. New admissions fall back at 1,000 pending/active dispatches (a soft threshold under concurrent admissions). Monitor actual Redis usage; noeviction prevents memory pressure from silently deleting queue state. Managed providers may expose the effective policy through `INFO memory` instead of `CONFIG GET`.
 

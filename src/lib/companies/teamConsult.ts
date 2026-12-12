@@ -1,4 +1,5 @@
 import 'server-only';
+import { independentChecks } from '@/lib/ai/control/resourceLimits';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { askEngine } from '@/lib/ai/engine/ask';
@@ -196,7 +197,7 @@ export async function askMembers(viewer: CompanyViewer, companyId: string | null
   if (!asks.length) return [];
   const organizationId = String(viewer.organizationId);
   const [profiles, brief] = await Promise.all([memberProfiles(viewer.organizationId, companyId, asks.map((ask) => ask.member)), companyBrief(viewer, companyId)]);
-  const answers = await Promise.all(asks.map(async (ask): Promise<MemberAdvice | null> => {
+  const answers = await independentChecks(asks, async (ask): Promise<MemberAdvice | null> => {
     const name = ask.participant?.name ?? TEAM[ask.member].name;
     const profile = ask.participant ? [
       `You are ${name} on this company's team. ${ask.participant.remit}`,
@@ -238,7 +239,7 @@ export async function askMembers(viewer: CompanyViewer, companyId: string | null
     options.onEvent?.({ kind: 'answer', from: ask.member, to: options.asker, text: advice.slice(0, 1900) });
     if (point) options.onEvent?.({ kind: 'plan', from: ask.member, text: `Added to the team's working plan: ${point}` });
     return { member: ask.member, ...(ask.participant ? { memberId: ask.participant.id, name } : {}), question: ask.question, advice: advice.slice(0, 1900), model: answer.model, costMicros: (answer.costMicros ?? 0) + (research?.costMicros ?? 0), ...(research ? { research: research.findings.slice(0, 2900), researchModel: research.model, sources: research.sources } : {}) };
-  }));
+  });
   return answers.filter((answer): answer is MemberAdvice => answer !== null);
 }
 

@@ -49,6 +49,7 @@ const claimsSchema = z.object({
 }).partial();
 
 export type VerifyDeps = {
+  fields?: readonly string[];
   open?: (url: string) => Promise<{ url: string; text: string; plainText?: string }>;
   readFeed?: (url: string) => Promise<string>;
   isImage?: (url: string) => Promise<boolean>;
@@ -90,7 +91,7 @@ export async function verifyLeadClaims(scope: Scope, lead: Lead, reply: string, 
   const rejected: string[] = [];
   const confirm = (field: string, value: string, source: string) => confirmedFacts.push({ field, value: value.slice(0, 600), source, method: CHECKED_METHOD, checkedAt: now });
   const attempt = async (field: string, given: boolean, check: () => Promise<void>) => {
-    if (!given) return;
+    if (!given || (deps.fields && !deps.fields.includes(field))) return;
     try { await check(); } catch (error) { rejected.push(`${field}: ${error instanceof Error ? error.message : 'could not be checked'}`); }
   };
   const fromCompany = async (url: string) => { if (!(await isOfficial(url))) throw new Error('that page is not the company\'s own'); };
@@ -136,6 +137,15 @@ export async function verifyLeadClaims(scope: Scope, lead: Lead, reply: string, 
   const replaced = new Set(confirmedFacts.map((fact) => fact.field));
   const merged = [...facts.filter((fact) => !replaced.has(fact.field)), ...confirmedFacts];
   // New evidence means this lead is still going somewhere.
-  if (confirmedFacts.length) await ResearchEvidence.updateOne({ ...scope, domain: lead.domain }, { $set: { facts: merged, staleRuns: 0 } });
+  if (confirmedFacts.length) {
+    const saved = await ResearchEvidence.findOneAndUpdate({ ...scope, domain: lead.domain }, [{
+      $set: { staleRuns: 0, facts: { $concatArrays: [
+        { $filter: { input: { $ifNull: ['$facts', []] }, as: 'fact',
+          cond: { $not: [{ $in: ['$$fact.field', { $literal: [...replaced] }] }] } } },
+        { $literal: confirmedFacts },
+      ] } },
+    }], { new: true, updatePipeline: true }).select('facts').lean();
+    if (saved) return { confirmed: [...replaced] as string[], rejected, facts: saved.facts };
+  }
   return { confirmed: [...replaced] as string[], rejected, facts: merged };
 }

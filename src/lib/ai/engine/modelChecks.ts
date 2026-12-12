@@ -4,7 +4,8 @@ import { Types } from 'mongoose';
 import type { ModelRequest, ToolDefinition } from '@nucleas/ai-contracts';
 import { GatewayError, invokeModel, invokeModelWithTools } from '@nucleas/ai-core/gateway';
 import { gatewayFromModelProfile } from '@/lib/ai/rolePipeline/profiles';
-import { holdDispatchLock, releaseDispatchLock, waitForDispatchLock } from '@/lib/ai/control/dispatchLock';
+import { holdDispatchLock, releaseDispatchLock, scheduleRogly } from '@/lib/ai/control/dispatchLock';
+import { isFreeCredential } from '@/lib/ai/rolePipeline/modelMeta';
 import { extractJson } from '@/lib/ai/json';
 import { listAvailableModels } from './catalog';
 import { AiModelCheck, toCheckRow, type CheckScores, type ModelCheckRow } from './checkResults';
@@ -387,16 +388,23 @@ async function gatewayCaller(profileId: string, model: string): Promise<CheckCal
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     lastCallAt = Date.now();
   };
+  async function call<T>(invoke: () => Promise<T>) {
+    await pace();
+    if (profile.provider === 'orcarouter' || !isFreeCredential(profile)) return invoke();
+    const token = randomUUID();
+    await scheduleRogly(() => holdDispatchLock(token, STAGE_LOCK_MS, 'benchmark'),
+      { company: 'benchmark', interactive: false });
+    try { return await invoke(); }
+    finally { await releaseDispatchLock(token); }
+  }
   return {
     minGapMs,
     async plain(messages, format) {
-      await pace();
-      const r = await invokeModel(gateway, { role: 'worker', messages, maxOutputTokens: 4096, ...(format ? { responseFormat: format } : {}) });
+      const r = await call(() => invokeModel(gateway, { role: 'worker', messages, maxOutputTokens: 4096, ...(format ? { responseFormat: format } : {}) }));
       return { text: r.content, latencyMs: r.latencyMs };
     },
     async tools(messages, tools, mode) {
-      await pace();
-      const r = await invokeModelWithTools({ ...gateway, toolMode: mode }, { role: 'worker', messages, maxOutputTokens: 4096, tools });
+      const r = await call(() => invokeModelWithTools({ ...gateway, toolMode: mode }, { role: 'worker', messages, maxOutputTokens: 4096, tools }));
       return { text: r.content, toolCalls: r.toolCalls.map((c) => ({ name: c.function.name, arguments: c.function.arguments })), latencyMs: r.latencyMs };
     },
   };
@@ -500,15 +508,6 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
     let failed = false;
     let rateLimited = false;
     for (const stage of CHECK_STAGES.filter((st) => !progress.done.includes(st))) {
-      const token = randomUUID();
-      try {
-        await waitForDispatchLock();
-      } catch {
-        // The shared model is busy with chats; pick up from here on the next run.
-        stopped = true;
-        break;
-      }
-      await holdDispatchLock(token, STAGE_LOCK_MS);
       // Stages that cannot resume mid-way (the JSON probe) are restored from here if a call fails.
       const before = structuredClone(progress);
       try {
@@ -537,6 +536,10 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
         }
         await AiModelCheck.updateOne({ _id: claimed._id }, { $set: { progress, startedAt: new Date() } });
       } catch (error) {
+        if (error instanceof GatewayError && error.details?.kind === 'dispatch_lock_held') {
+          stopped = true;
+          break;
+        }
         if (error instanceof CheckCancelledError) {
           // Cancelled: leave the row as the cancel left it, and end this run.
           stopped = true;
@@ -569,8 +572,6 @@ export async function runQueuedModelChecks(options: { budgetMs?: number; caller?
         stopped = true;
         failed = true;
         break;
-      } finally {
-        await releaseDispatchLock(token);
       }
     }
 

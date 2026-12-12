@@ -47,3 +47,29 @@ export function preserveCandidateEvidence(previous: JobRunOutput, next: JobRunOu
   return { ...next, records: [{ values, sources }], summary: keptGrowth ? previous.summary : next.summary,
     gaps: [...new Set([...previous.gaps, ...next.gaps])].slice(0, 20) };
 }
+
+/** Only fields implicated by validation may change in a same-company repair. */
+export function repairFields(problem: string, missing: readonly string[], keys: readonly string[]) {
+  const groups: [RegExp, string[]][] = [
+    [/team|headcount/i, ['team_source', 'team_quote', 'team_size', 'team_evidence']],
+    [/growth|announcement/i, ['growth_source', 'growth_quote', 'growth_date', 'growth_evidence']],
+    [/person|role|founder/i, ['person_source', 'first_name', 'last_name', 'role']],
+    [/email|contact/i, ['email', 'contact_source']],
+    [/social|bluesky/i, ['social', 'social_url', 'post']],
+    [/feed|article/i, ['feed', 'cta_url']],
+  ];
+  const requested = new Set([...missing, ...keys.filter(key => problem.toLowerCase().includes(key.toLowerCase()))]);
+  for (const [pattern, fields] of groups) {
+    if (pattern.test(problem) || fields.some(key => requested.has(key))) fields.forEach(key => requested.add(key));
+  }
+  requested.delete('website');
+  return [...requested];
+}
+
+export function applyCandidatePatch(previous: JobRunOutput, next: JobRunOutput, fields: string[]) {
+  if (previous.records.length !== 1 || next.records.length !== 1) return previous;
+  const record = next.records[0];
+  if (!website(record) || website(previous.records[0]) !== website(record)) return previous;
+  const values = Object.fromEntries(Object.entries(record.values).filter(([key]) => key === 'website' || fields.includes(key)));
+  return preserveCandidateEvidence(previous, { ...next, records: [{ ...record, values }] });
+}

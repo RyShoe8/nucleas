@@ -3,7 +3,6 @@ import { Types } from 'mongoose';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
 import { readEngineSettings, selectModel, type CostLevel, type Need, type ModelChoice } from './select';
-import { freeModelBusy } from '@/lib/ai/control/dispatchLock';
 
 /**
  * The one way a feature asks the AI engine for a single plain-text answer. The organization's cost level
@@ -23,7 +22,7 @@ export interface EngineAnswer {
 }
 
 export interface EngineAttempt { model: string; free: boolean; costMicros: number | null; error?: string; source?: 'auto' | 'pinned' }
-type AskInput = { organizationId: string; userId: string; projectId?: string; system: string; user: string; images?: string[]; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
+type AskInput = { interactive?: boolean; organizationId: string; userId: string; projectId?: string; system: string; user: string; images?: string[]; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
 
 /** The shared AI budget said no. Another paid model would be refused the same way, so nothing else is tried. */
 export function budgetRefusal(reason: string): boolean {
@@ -61,6 +60,7 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     projectId: input.projectId ? new Types.ObjectId(input.projectId) : assistantLedgerProjectId(input.organizationId),
     userId: input.userId,
     userText: input.user,
+    interactive: input.interactive,
     images: input.images,
     priorTurns: [],
     modelProfileId: choice.profileId,
@@ -128,14 +128,6 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
     if (rejectedAccount) remaining++;
     return result;
   };
-  // A person is waiting and the free model is busy with background work: the level's paid fallback answers
-  // now instead of queueing. Background work keeps queueing for the free model, which does the bulk of it.
-  if (input.interactive && pick.primary.free && pick.fallback && (await freeModelBusy().catch(() => false))) {
-    const now = await attempt(pick.fallback, input);
-    if (now) return { text: now, model: pick.fallback.model, usedFallback: true };
-    const later = await attempt(pick.primary, input);
-    return later ? { text: later, model: pick.primary.model, usedFallback: false } : null;
-  }
   // Remember why each model failed: a credential with no credits takes its other models out too.
   const failures = new Map<string, string>();
   let spent = 0;

@@ -44,6 +44,7 @@ planSchema.index({ organizationId: 1, projectId: 1, createdAt: -1, _id: -1 });
 
 const runSchema = new Schema({
   ...scope,
+  dispatchWaitMs: Number,
   workId: Schema.Types.ObjectId, workRunId: Schema.Types.ObjectId,
   taskId: Schema.Types.ObjectId, parentRunId: Schema.Types.ObjectId,
   role: { type: String, enum: ['architect', 'worker', 'reviewer'], required: true },
@@ -126,7 +127,13 @@ jobSchema.index({ status: 1, createdAt: 1 });
 jobSchema.index({ status: 1, leaseExpiresAt: 1 });
 jobSchema.index({ runId: 1 }, { unique: true });
 jobSchema.index({ active: 1, status: 1, inputClearedAt: 1, _id: 1 });
+const dispatchWaiterSchema = new Schema({
+  company: { type: String, required: true }, interactive: Boolean,
+  queuedAt: { type: Date, required: true }, expiresAt: { type: Date, required: true },
+});
+dispatchWaiterSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 const dispatchLockSchema = new Schema({
+  company: String,
   _id: { type: String, required: true },
   token: { type: String, required: true },
   expiresAt: { type: Date, required: true },
@@ -151,6 +158,7 @@ export const AiRunEvent = modelFor<InferSchemaType<typeof eventSchema>>('AiRunEv
 export const AiBudget = modelFor<InferSchemaType<typeof budgetSchema>>('AiBudget', budgetSchema);
 export const AiBudgetReservation = modelFor<InferSchemaType<typeof reservationSchema>>('AiBudgetReservation', reservationSchema);
 export const AiPlanningJob = modelFor<InferSchemaType<typeof jobSchema>>('AiPlanningJob', jobSchema);
+export const AiDispatchWaiter = modelFor<InferSchemaType<typeof dispatchWaiterSchema>>('AiDispatchWaiter', dispatchWaiterSchema);
 export const AiDispatchLock = modelFor<InferSchemaType<typeof dispatchLockSchema>>('AiDispatchLock', dispatchLockSchema);
 export const AiDispatchUsage = modelFor<InferSchemaType<typeof dispatchUsageSchema>>('AiDispatchUsage', dispatchUsageSchema);
 

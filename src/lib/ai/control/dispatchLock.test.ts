@@ -23,6 +23,7 @@ vi.mock('@/lib/models/AiControl', () => ({
 
 import {
   assertDispatchLockClaimable,
+  DISPATCH_SLOT_IDS,
   claimDispatchLock,
   releaseDispatchLock,
   watchAbortReleaseDispatchLock,
@@ -116,11 +117,11 @@ describe('dispatchLock', () => {
     });
     expect(mocks.updateLock).toHaveBeenCalledWith(
       { _id: 'remote-planning-v1', token: { $exists: false } },
-      { $set: { token: 'tok', expiresAt: expect.any(Date), runId } },
+      { $set: { company: '', token: 'tok', expiresAt: expect.any(Date), runId } },
       { upsert: true, session: undefined }
     );
     await releaseDispatchLock('tok');
-    expect(mocks.deleteLock).toHaveBeenCalledWith({ _id: { $in: ['remote-planning-v1', 'remote-planning-v1:1', 'remote-planning-v1:2'] }, token: 'tok' });
+    expect(mocks.deleteLock).toHaveBeenCalledWith({ _id: { $in: DISPATCH_SLOT_IDS }, token: 'tok' });
   });
 
   it('shortens the lock to a grace period on abort', async () => {
@@ -129,7 +130,7 @@ describe('dispatchLock', () => {
     controller.abort();
     await vi.waitFor(() => {
       expect(mocks.updateLock).toHaveBeenCalledWith(
-        { _id: { $in: ['remote-planning-v1', 'remote-planning-v1:1', 'remote-planning-v1:2'] }, token: 'abort-tok' },
+        { _id: { $in: DISPATCH_SLOT_IDS }, token: 'abort-tok' },
         { $set: { expiresAt: expect.any(Date) } }
       );
     });

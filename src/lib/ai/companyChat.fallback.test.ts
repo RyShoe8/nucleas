@@ -57,6 +57,11 @@ vi.mock('@nucleas/ai-core/gateway', async (importOriginal) => {
 });
 vi.mock('@/lib/models/AiControl', () => ({
   AiBudget: { findOneAndUpdate: (...args: unknown[]) => mocks.findBudget(...args) },
+  AiDispatchWaiter: {
+    create: async () => ({ _id: 'ticket' }),
+    find: () => ({ select: () => ({ lean: async () => [{ _id: 'ticket', company: 'fixture', queuedAt: new Date() }] }) }),
+    deleteOne: async () => ({ deletedCount: 1 }),
+  },
   AiDispatchLock: {
     findById: (...args: unknown[]) => mocks.findLock(...args),
     updateOne: (...args: unknown[]) => mocks.updateLock(...args),

@@ -5,7 +5,7 @@ import { invokeModel, withCacheTally, type GatewayConfiguration } from '@nucleas
 import type { ModelRequest } from '@nucleas/ai-contracts';
 import { gatewayFromModelProfile } from '@/lib/ai/rolePipeline/profiles';
 import { isFreeCredential } from '@/lib/ai/rolePipeline/modelMeta';
-import { holdDispatchLock, releaseDispatchLock, waitForDispatchLock } from '@/lib/ai/control/dispatchLock';
+import { holdDispatchLock, releaseDispatchLock, scheduleRogly } from '@/lib/ai/control/dispatchLock';
 import { AiModelCheck } from '@/lib/ai/engine/checkResults';
 import { extractJson } from '@/lib/ai/json';
 import { AiModelProfile } from '@/lib/models/AiModelProfile';
@@ -112,8 +112,11 @@ export async function routeDirectRequest(input: {
   const token = randomUUID();
   try {
     // The free model is shared: wait for it like any chat.
-    await waitForDispatchLock({ signal: input.signal });
-    await holdDispatchLock(token, 3 * 60 * 1000);
+    if (provider !== 'orcarouter') {
+      const company = String(input.ledger?.projectId ?? input.ledger?.organizationId ?? 'direct');
+      await scheduleRogly(() => holdDispatchLock(token, 3 * 60 * 1000, company),
+        { company, interactive: true, signal: input.signal });
+    }
     const started = new Date();
     const { reply, modelCalls } = await withCacheTally(async tally => {
       const reply = await (input.invoke ?? ((g, r) => invokeModel(g, r, { signal: input.signal })))(gateway, {
@@ -135,7 +138,7 @@ export async function routeDirectRequest(input: {
         role: 'worker',
         status: 'completed',
         model: input.model,
-        provider: 'rogly',
+        provider: provider === 'orcarouter' ? provider : 'rogly',
         ...(Types.ObjectId.isValid(input.modelProfileId) ? { modelProfileId: new Types.ObjectId(input.modelProfileId) } : {}),
         modelCalls,
         inputDigest: `router:${token}`,
@@ -152,7 +155,7 @@ export async function routeDirectRequest(input: {
   } catch {
     return null;
   } finally {
-    await releaseDispatchLock(token);
+    if (provider !== 'orcarouter') await releaseDispatchLock(token);
   }
 }
 
