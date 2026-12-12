@@ -28,7 +28,7 @@ describe('work agreements', () => {
         expect(bounded.quality).toBe('in_depth');
         expect(bounded.instructions).toContain(agreement.standard);
         for (const gate of gates) expect(bounded.instructions).toContain(gate);
-        expect(bounded.instructions.length).toBeLessThanOrEqual(6000);
+        expect(bounded.instructions.endsWith(design.instructions)).toBe(true);
         expect(jobDesignSchema.safeParse(bounded).success).toBe(true);
         expect(bounded.schedule.kind).toBe('once');
         expect(constrainDesign(design, agreement).quality).toBeUndefined();

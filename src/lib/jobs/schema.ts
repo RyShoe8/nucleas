@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+// Leave space in the saved brief for the human's standard and mandatory checks.
+export const PLANNER_INSTRUCTION_LIMIT = 24_000;
+export const SAVED_INSTRUCTION_LIMIT = 32_000;
+
 /**
  * The shape of a job as Nucleas designs it, and the checks every run's result must pass.
  * Nothing here is company-specific: the designer fills it in by investigating each company.
@@ -84,7 +88,7 @@ export const jobDesignSchema = z.object({
   /** Evidence and editorial standards are independent of the model spending level. */
   quality: z.enum(['standard', 'in_depth']).optional(),
   /** Exact, self-contained instructions for each run. */
-  instructions: z.string().min(20).max(6000),
+  instructions: z.string().min(20).max(SAVED_INSTRUCTION_LIMIT),
   fields: z.array(jobFieldSchema).min(1).max(30),
   /** What counts as a trustworthy source for this work. */
   sourcePolicy: z.string().max(1500).default('Use reputable, primary sources and cite each one.'),

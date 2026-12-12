@@ -35,6 +35,22 @@ const DESIGN = {
 beforeEach(() => chat.mockReset());
 
 describe('job designer', () => {
+  it('retains a detailed run brief above 6000 characters without repeating the investigation', async () => {
+    const instructions = 'Review each verified source and record its publication date. '.repeat(115) + 'Publish only after Maya approves.';
+    chat.mockResolvedValue({ role: 'assistant', text: JSON.stringify({ ...DESIGN, instructions }) });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan a PlayBound release', level: 'medium' });
+    expect(result).toMatchObject({ ok: true, design: { instructions } });
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+  it('gives targeted length repair the complete brief including constraints at the end', async () => {
+    const end = 'Keep the final human approval before publication.';
+    const instructions = 'Inspect the first-party evidence for each claim. '.repeat(720) + end;
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ ...DESIGN, instructions }) })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ title: 'Unrequested edit', instructions: end }) });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan a PlayBound release', level: 'medium' });
+    expect(chat.mock.calls[1][0].userText).toContain(end);
+    expect(result).toMatchObject({ ok: true, design: { title: DESIGN.title, instructions: end } });
+  });
   it('carries the hard rules into every design', () => {
     const prompt = designerPrompt('2026-09-28');
     expect(prompt).toContain('Never propose giving Nucleas database credentials, environment variables');
@@ -95,6 +111,15 @@ describe('job designer', () => {
     const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });
     expect(result).toMatchObject({ ok: false, costMicros: 20, error: 'The planner did not return a readable plan object.' });
     expect(chat).toHaveBeenCalledTimes(2);
+  });
+  it('recovers when the formatting retry first produces an oversized plan', async () => {
+    const instructions = 'Inspect the evidence and save the reviewer decision. '.repeat(550);
+    chat.mockResolvedValueOnce({ role: 'assistant', text: 'null', costMicros: 1 })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ ...DESIGN, instructions }), costMicros: 2 })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ instructions: DESIGN.instructions }), costMicros: 3 });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan a release', level: 'medium' });
+    expect(result).toMatchObject({ ok: true, design: DESIGN, costMicros: 6 });
+    expect(chat.mock.calls[2][0]).toMatchObject({ toolProfile: 'none', forcePlain: true });
   });
 
   it('recovers once from a planner output limit even when no draft text survived', async () => {

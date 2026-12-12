@@ -1,6 +1,7 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
+import { SAVED_INSTRUCTION_LIMIT } from '@/lib/jobs/schema';
 import type { JobView } from './JobPrimitives';
 
 export default function ResponsibilityEditor({ job, onSaved }: { job: JobView; onSaved: () => void }) {
@@ -25,7 +26,7 @@ export default function ResponsibilityEditor({ job, onSaved }: { job: JobView; o
     <button className="ui-button" onClick={() => { setTitle(job.design!.title); setInstructions(job.design!.instructions); setOpen(!open); }}>Edit work brief</button>
     {open && <form className="mt-3 space-y-3" onSubmit={e => { e.preventDefault(); void save(); }}>
       <label className="block text-xs">Title<input required minLength={3} maxLength={120} value={title} onChange={e => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm" /></label>
-      <label className="block text-xs">Instructions<textarea required minLength={20} maxLength={6000} rows={8} value={instructions} onChange={e => setInstructions(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm" /></label>
+      <label className="block text-xs">Instructions<textarea required minLength={20} maxLength={SAVED_INSTRUCTION_LIMIT} rows={8} value={instructions} onChange={e => setInstructions(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background p-2 text-sm" /></label>
       <p className="text-xs text-text-secondary">Saving stops future scheduled runs until you approve and test the revised brief. Finish any pending run or review first. Previous results remain available.</p>
       {error && <ErrorMessage className="text-sm text-amber-300">{error}</ErrorMessage>}
       <button className="ui-button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save for approval'}</button>
