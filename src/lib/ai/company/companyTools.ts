@@ -437,5 +437,7 @@ export async function buildAssistantTools(
     }).slice(0, def.toolParameters ? (outlines ? MAX_SEO_OUTPUT * 2 : MAX_SEO_OUTPUT) : MAX_TOOL_OUTPUT);
   }
 
-  return { toolSet: { definitions, execute }, invocationIds };
+  const replayableReads = ['list_companies', 'company_metrics', 'company_activity', 'nucleas_work_detail', 'nucleas_jobs',
+    'keyword_ideas', 'page_outline', ...offered.filter(def => def.kind === 'read').map(def => toolNameFor(def.id))];
+  return { toolSet: { definitions, execute, replayableReads }, invocationIds };
 }

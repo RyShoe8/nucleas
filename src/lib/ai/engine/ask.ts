@@ -71,7 +71,8 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     forcePlain: true,
     stopOnUpstreamFailure: true,
     // Bounded callers need one recorded attempt per model; the engine owns their fallback list.
-    standIn: input.maxAttempts === undefined ? undefined : false,
+    requireSharedAllowance: choice.sharedAllowance,
+    standIn: choice.sharedAllowance ? false : input.maxAttempts === undefined ? undefined : false,
     maxOutputTokensOverride: input.maxTokens,
     signal: signal ?? undefined,
   }).catch((error: unknown) => {
@@ -107,8 +108,8 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  */
 export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean }): Promise<EngineAnswer | null> {
   const settings = await readEngineSettings(input.organizationId);
-  const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings });
-  if (!pick.primary) {
+  const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
+  if (!pick.primary && !pick.sharedChoice) {
     input.onFailure?.({ model: 'none', reason: `No model is available for "${input.need}" work. Check AI settings.` });
     return null;
   }
@@ -136,6 +137,12 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   const tracked: AskInput = { ...input, onFailure: (failure) => { failures.set(failure.model, failure.reason); input.onFailure?.(failure); }, onCost: (micros) => { spent += micros; }, onStandIn: (model) => { standIn = model; } };
   const answered = (text: string, choice: ModelChoice, usedFallback: boolean): EngineAnswer => ({ text, model: standIn ?? choice.model, usedFallback: usedFallback || Boolean(standIn), ...(spent ? { costMicros: spent } : {}) });
   const refused = () => [...failures.values()].some(budgetRefusal);
+  if (pick.sharedChoice) {
+    const text = await attempt(pick.sharedChoice, tracked);
+    if (text) return answered(text, pick.sharedChoice, false);
+    if (failures.get(pick.sharedChoice.model)?.includes('shared_token_allowance')) remaining++;
+  }
+  if (!pick.primary) return null;
   const text = await attempt(pick.primary, tracked);
   if (text) return answered(text, pick.primary, false);
   let lastTried = pick.primary;

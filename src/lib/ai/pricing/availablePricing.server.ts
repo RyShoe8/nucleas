@@ -47,7 +47,7 @@ export async function loadAvailableModelPricing(): Promise<AvailablePricingSnaps
       provider,
       free,
       models: discovered.models.map((model) =>
-        priceAvailableModel(model.id, { free, referenceRows })
+        priceAvailableModel(model.id, { free: isFreeCredential({ provider, tier: row.tier, model: model.id }), referenceRows })
       ),
       error: discovered.error,
     };

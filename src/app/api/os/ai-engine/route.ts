@@ -1,3 +1,4 @@
+import { allowanceRemaining, openAiPool } from '@/lib/ai/control/openAiSharedTokens';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { Types } from 'mongoose';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
@@ -61,6 +62,10 @@ export async function GET(request: NextRequest) {
   );
   return NextResponse.json(
     {
+      sharedProfiles: [...new Map(models.filter(m => m.provider === 'openai' && openAiPool(m.model)).map(m => [m.profileId, { id: m.profileId, label: m.profileLabel }])).values()],
+      sharedProfile: settings.sharedProfile,
+      sharedFrom: settings.sharedFrom,
+      sharedRemaining: settings.sharedProfile ? await allowanceRemaining().catch(() => null) : null,
       defaultCostLevel: settings.defaultCostLevel,
       priceCeilings: settings.priceCeilings,
       benchmarks: { ...(await benchmarkStatus()), source: BENCHMARK_SOURCE },
@@ -109,7 +114,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   const viewer = await requireAdmin(request);
   if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { defaultCostLevel?: unknown; override?: { level?: unknown; need?: unknown; profileId?: unknown; model?: unknown }; clearOverride?: { level?: unknown; need?: unknown }; clearAll?: { level?: unknown } | true; benchmarkApiKey?: unknown; priceCeilings?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { sharedProfile?: unknown; defaultCostLevel?: unknown; override?: { level?: unknown; need?: unknown; profileId?: unknown; model?: unknown }; clearOverride?: { level?: unknown; need?: unknown }; clearAll?: { level?: unknown } | true; benchmarkApiKey?: unknown; priceCeilings?: unknown };
   if ('benchmarkApiKey' in body) {
     const key = typeof body.benchmarkApiKey === 'string' && body.benchmarkApiKey.trim() ? body.benchmarkApiKey : null;
     const saved = await saveBenchmarkKey(key);
@@ -120,6 +125,7 @@ export async function PUT(request: NextRequest) {
   const result = await saveEngineSettings(
     String(viewer.organizationId),
     {
+      sharedProfile: typeof body.sharedProfile === 'string' ? body.sharedProfile : undefined,
       defaultCostLevel: isCostLevel(body.defaultCostLevel) ? body.defaultCostLevel : undefined,
       priceCeilings:
         body.priceCeilings && typeof body.priceCeilings === 'object'

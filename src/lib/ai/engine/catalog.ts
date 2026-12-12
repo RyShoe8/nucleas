@@ -30,7 +30,7 @@ const snapshotSchema = new Schema(
     /** Context window per model as the provider reports it (e.g. vLLM max_model_len). */
     contextWindows: { type: [{ model: String, tokens: Number, _id: false }], default: [] },
     /** Price and features per model as the provider's own list reports them (refreshed with the list). */
-    providerInfo: { type: [{ model: String, inputPer1M: Number, outputPer1M: Number, tools: Boolean, reasoning: Boolean, vision: Boolean, _id: false }], default: [] },
+    providerInfo: { type: [{ model: String, inputPer1M: Number, outputPer1M: Number, tools: Boolean, reasoning: Boolean, vision: Boolean, textOutput: Boolean, _id: false }], default: [] },
     error: { type: String },
     fetchedAt: { type: Date, required: true },
   },
@@ -112,7 +112,9 @@ function pricingIdentity(id: string): string {
 }
 
 /** Models that cannot hold a text conversation (speech, images, video, embeddings, realtime, etc.). */
-export function isTextChatModel(id: string): boolean {
+export function isTextChatModel(id: string, textOutput?: boolean | null): boolean {
+  if (textOutput === false || /rerank|respan\/span-|fish-audio\//i.test(id)) return false;
+  if (textOutput === true && /nemotron.*omni/i.test(id)) return true;
   return !/(tts|transcribe|whisper|audio|image|imagen|dall-e|veo|lyria|embed|search-api|search-preview|realtime|[-_]live|robotics|computer-use|moderation|babbage|davinci|aqa|nano-banana|omni|translate|deep-research|sora|video|kling|hailuo|flux|stable-diffusion|sdxl|seedream|ideogram|recraft|midjourney)/i.test(id);
 }
 
@@ -265,7 +267,7 @@ export function describeModel(id: string, provider: string | undefined, free: bo
     if (rate) price = Math.round(((rate.inputMicrosPer1M * 3 + rate.outputMicrosPer1M) / 4 / 1_000_000) * 1000) / 1000;
   }
 
-  const textCapable = isTextChatModel(normalized) && !strengths.includes('image_gen') && !strengths.includes('embeddings');
+  const textCapable = isTextChatModel(normalized, info?.textOutput) && !strengths.includes('image_gen') && !strengths.includes('embeddings');
   const currentCapable = Boolean(curated) || Boolean(ref && (ref.supportsReasoning || ref.supportsVision || ref.supportsTools)) || Boolean(info && (info.tools || info.reasoning || info.vision));
   const autoEligible = textCapable && (free || (price !== null && price <= AUTO_PRICE_CAP && !isLegacy(normalized) && !isMovingAlias(normalized) && !isRoutingVariant(normalized) && currentCapable));
   const excludedReason = autoEligible
@@ -347,11 +349,11 @@ export async function listAvailableModels(options: { force?: boolean } = {}): Pr
   const checkRows = await modelCheckRows().catch(() => []);
   const out: AvailableModel[] = [];
   for (const profile of profiles) {
-    const free = isFreeCredential({ provider: profile.provider, tier: profile.tier });
     const { ids, contexts, infos } = await modelIdsFor(profile, Boolean(options.force));
     for (const id of withoutRemoved(profile, ids)) {
+      const free = isFreeCredential({ provider: profile.provider, tier: profile.tier, model: id });
       const described = describeModel(id, profile.provider, free, rows, infos[id]);
-      if (!isTextChatModel(normalizeModelId(id))) continue;
+      if (!isTextChatModel(normalizeModelId(id), infos[id]?.textOutput)) continue;
       // What the provider says it serves beats any listed or guessed window.
       const contextTokens = contexts[id] ?? described.contextTokens;
       out.push({ profileId: String(profile._id), profileLabel: profile.label, provider: profile.provider ?? 'custom', model: id, ...described, contextTokens, benchmark: matchCatalogBenchmark(id, profile.provider ?? 'custom', free, scores), checks: free ? checksFor(checkRows, String(profile._id), id) : null });

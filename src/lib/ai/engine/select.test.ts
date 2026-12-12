@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeAcrossCredentials, describeModel, findRegistryRow, type AvailableModel } from './catalog';
+import { isTextChatModel, dedupeAcrossCredentials, describeModel, findRegistryRow, type AvailableModel } from './catalog';
 import { DEFAULT_PRICE_CEILINGS, MAX_BACKUPS, backupsFrom, checkScore, mergeOverrides, selectFrom, selectEditorialFrom, selectModel, type CostLevel, type Need } from './select';
 import { buildModelMetaView } from '@/lib/ai/rolePipeline/modelMeta';
 
@@ -7,6 +7,12 @@ function model(id: string, free: boolean, price: number | null, profile = free ?
   const meta = buildModelMetaView({ id, free });
   return { profileId: profile, profileLabel: profile, provider: free ? 'custom' : 'openai', model: id, label: meta.label, free, strengths: meta.strengths, flagship: Boolean(meta.flagship), contextTokens: meta.contextTokens, blendedPricePer1M: free ? 0 : price, autoEligible: true, benchmark: null };
 }
+
+it('routes multimodal Nemotron text replies while excluding specialist scoring, audio and retrieval models', () => {
+  expect(isTextChatModel('nvidia/nemotron-3-nano-omni:free', true)).toBe(true);
+  for (const id of ['nvidia/nemotron-3.5-embed-8b:free', 'nvidia/nemotron-3.5-rerank-8b:free', 'respan/span-01-lite:free', 'fish-audio/s2.1:free']) expect(isTextChatModel(id)).toBe(false);
+  expect(isTextChatModel('future-specialist:free', false)).toBe(false);
+});
 
 const ROGLY = [
   model('google/gemma-4-12B-it-qat-w4a16-ct', true, 0),

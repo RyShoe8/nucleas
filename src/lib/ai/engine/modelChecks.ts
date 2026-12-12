@@ -390,7 +390,7 @@ async function gatewayCaller(profileId: string, model: string): Promise<CheckCal
   };
   async function call<T>(invoke: () => Promise<T>) {
     await pace();
-    if (profile.provider === 'orcarouter' || !isFreeCredential(profile)) return invoke();
+    if (profile.provider === 'orcarouter' || profile.provider === 'openrouter' || !isFreeCredential(profile)) return invoke();
     const token = randomUUID();
     await scheduleRogly(() => holdDispatchLock(token, STAGE_LOCK_MS, 'benchmark'),
       { company: 'benchmark', interactive: false });
@@ -427,7 +427,7 @@ export async function queueModelChecks(): Promise<number> {
   const existing = await AiModelCheck.find({}).select('profileId model status checkedAt').lean<{ profileId: Types.ObjectId; model: string; status: string; checkedAt?: Date | null }[]>();
   const byKey = new Map(existing.map((row) => [`${String(row.profileId)}:${row.model}`, row]));
   for (const m of free) {
-    if (m.provider === 'orcarouter') {
+    if (m.provider === 'orcarouter' || m.provider === 'openrouter') {
       const row = byKey.get(`${m.profileId}:${m.model}`);
       if (row && (row.status === 'queued' || row.status === 'running')) continue;
       if (row?.status === 'done' && row.checkedAt && now.getTime() - new Date(row.checkedAt).getTime() < ORCAROUTER_RECHECK_MS) continue;

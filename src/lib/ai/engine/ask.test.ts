@@ -19,6 +19,12 @@ beforeEach(() => {
 });
 
 describe('askEngine', () => {
+  it('falls back to the existing free worker if another call claims the daily pool first', async () => {
+    engine.selection = { sharedChoice: { ...paid, free: true, sharedAllowance: true }, primary: free, fallback: null };
+    chat.mockResolvedValueOnce({ role: 'status', text: 'shared_token_allowance', failureCategory: 'unavailable' }).mockResolvedValueOnce(ok('ready'));
+    expect(await askEngine({ ...input, level: 'free', maxAttempts: 1 })).toMatchObject({ model: free.model, text: 'ready' });
+    expect(chat.mock.calls[0][0]).toMatchObject({ requireSharedAllowance: true, standIn: false, forcePlain: true });
+  });
   it('reports every structured attempt and applies the existing fallback policy to malformed plans', async () => {
     engine.selection = { primary: free, fallback: paid };
     chat.mockResolvedValueOnce({ ...ok('null'), costMicros: 0 }).mockResolvedValueOnce({ ...ok('{"action":"handoff"}'), costMicros: 1200 });

@@ -33,6 +33,7 @@ const healthSchema = new Schema(
     message: { type: String, maxlength: 300 },
     failedAt: { type: Date, required: true },
     until: { type: Date, required: true },
+    rateLimitUntil: Date,
     failureCount: { type: Number, default: 1 },
     circuitOpen: { type: Boolean, default: true },
     category: { type: String, enum: ['credentials', 'rate_limit', 'upstream', 'invalid_response'] as const },
@@ -80,6 +81,12 @@ function freeTierPolicy(reason: string | undefined, retryAfterSeconds: number | 
 /** Authentication opens immediately; transient endpoint failures open only after repetition. */
 export function failurePolicy(input: { provider?: string; httpStatus?: number; code?: string; kind?: string; message?: string; reason?: string; retryAfterSeconds?: number }): FailurePolicy | null {
   const { httpStatus } = input;
+  if (input.kind === 'active_rate_cooldown' || input.kind === 'shared_token_allowance') return null;
+  if (input.provider === 'google' && httpStatus === 429 && !isCreditExhausted(input)) {
+    const seconds = input.retryAfterSeconds;
+    return { scope: 'credential', threshold: 1, category: 'rate_limit', exact: true,
+      baseCooldownMs: seconds !== undefined && Number.isFinite(seconds) ? Math.min(DAY_MS, Math.max(1, seconds) * 1000) : 120_000 };
+  }
   if (input.provider === 'orcarouter' && httpStatus === 429 && !isCreditExhausted(input)) {
     const seconds = input.retryAfterSeconds;
     return { scope: 'credential', threshold: 1, baseCooldownMs: seconds !== undefined && Number.isFinite(seconds) ? Math.min(DAY_MS, Math.max(1, seconds) * 1000) : 120_000, category: 'rate_limit', exact: true };
@@ -127,6 +134,14 @@ export async function recordModelFailure(input: { provider?: string; organizatio
     }, { upsert: true });
     return;
   }
+  if (input.provider === 'google' && policy.category === 'rate_limit') {
+    const until = new Date(now.getTime() + policy.baseCooldownMs);
+    await AiModelHealth.updateOne(key, {
+      $inc: { failureCount: 1 }, $max: { until, rateLimitUntil: until },
+      $set: { failedAt: now, httpStatus: 429, circuitOpen: true, category: policy.category, message: input.message?.slice(0, 300) },
+    }, { upsert: true });
+    return;
+  }
   const cutoff = new Date(now.getTime() - TRACKING_WINDOW_MS);
   // Reset stale streaks, then increment atomically so concurrent failures cannot undercount.
   await AiModelHealth.updateOne({ ...key, failedAt: { $lt: cutoff } }, { $set: { failureCount: 0, circuitOpen: false } });
@@ -149,7 +164,7 @@ export async function recordModelFailure(input: { provider?: string; organizatio
 
 export async function recordModelSuccess(profileId: string, model: string): Promise<void> {
   if (!Types.ObjectId.isValid(profileId) || !connected()) return;
-  await AiModelHealth.deleteMany({ profileId: new Types.ObjectId(profileId), model: { $in: ['', model] } });
+  await AiModelHealth.deleteMany({ profileId: new Types.ObjectId(profileId), model: { $in: ['', model] }, $or: [{ rateLimitUntil: { $exists: false } }, { rateLimitUntil: { $lte: new Date() } }] });
   await AiCreditAlert.deleteMany({ profileId: new Types.ObjectId(profileId) });
 }
 

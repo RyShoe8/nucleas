@@ -9,6 +9,14 @@ import { mapOpenAiModelsResponse } from '@/lib/ai/rolePipeline/discoverModels';
 import { isIdeChatMode, isIdeDirectMode, isIdeOrchestratedMode, normalizeIdeChatMode } from '@/lib/ide/modes';
 
 describe('catalog model metadata', () => {
+  it('uses the selected OpenRouter model to distinguish free and paid routes on the same key', () => {
+    const profile = { provider: 'openrouter', tier: 'commercial' };
+    expect(isFreeCredential({ ...profile, model: 'google/gemma-4-31b-it:free' })).toBe(true);
+    expect(isFreeCredential({ ...profile, model: 'openrouter/free' })).toBe(true);
+    expect(isFreeCredential({ ...profile, model: 'google/gemma-4-31b-it' })).toBe(false);
+    expect(isFreeCredential({ ...profile, model: 'google/gemma-4-31b-it:free:online' })).toBe(false);
+  });
+
   it('gives every catalog model bestAt and strengths', () => {
     for (const provider of MODEL_PROVIDERS) {
       for (const model of provider.models) {

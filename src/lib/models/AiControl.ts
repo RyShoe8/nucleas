@@ -51,6 +51,7 @@ const runSchema = new Schema({
   status: { type: String, enum: runStateSchema.options, default: 'queued', required: true },
   revision: { type: Number, default: 0, required: true },
   model: String, nodeId: Schema.Types.ObjectId, inputDigest: { type: String, required: true },
+  funding: { type: String, enum: ['openai_daily_allowance'] },
   provider: String, modelProfileId: Schema.Types.ObjectId,
   credentialLabel: String,
   /** Actual transport receipts. Absent on historical runs; never infer them from model labels. */

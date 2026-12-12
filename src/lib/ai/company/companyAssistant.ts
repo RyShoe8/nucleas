@@ -167,7 +167,7 @@ export async function askAssistant(
   const tools = await buildAssistantTools(viewer, context.companies);
   // Direct models can plan code changes and design jobs too, through the same approved processes.
   // A free Direct model keeps every step free: plans and jobs it starts run at the Free level too.
-  const directLevel: CostLevel = (await isFreeProfile(input.modelProfileId!)) ? 'free' : level;
+  const directLevel: CostLevel = (await isFreeProfile(input.modelProfileId!, input.model ?? undefined)) ? 'free' : level;
   const actionTools = await withActionTools(tools.toolSet, { viewer, companies: context.companies, level: directLevel, signal: input.signal, onProgress: input.onProgress });
   const history = prior.slice().reverse();
   const modelName = (input.model ?? '').split('/').pop();

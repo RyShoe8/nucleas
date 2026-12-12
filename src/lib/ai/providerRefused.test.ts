@@ -11,12 +11,12 @@ describe('when another provider should take over a call', () => {
     expect(providerRefusedAccount(status('OpenRouter returned HTTP 402: requires more credits.'))).toBe(true);
   });
 
-  it('leaves rate limits, timeouts, answers, and calls that already cost something to the usual handling', () => {
+  it('leaves rate limits, timeouts, answers, and local budget refusals to the usual handling', () => {
     expect(providerRefusedAccount(status('The remote provider rate-limited this request.', 'httpStatus=429'))).toBe(false);
     expect(providerRefusedAccount(status('gpt took longer than 120 seconds to answer and was stopped.', 'kind=timeout'))).toBe(false);
     expect(providerRefusedAccount({ requestId: 'r', role: 'assistant', text: 'Your credits are fine.' })).toBe(false);
-    expect(providerRefusedAccount(status('Google returned HTTP 402: credits depleted.', 'httpStatus=402', 1200))).toBe(false);
-    expect(providerRefusedAccount({ ...status('Google returned HTTP 402: credits depleted.', 'httpStatus=402'), costMicros: null })).toBe(false);
+    expect(providerRefusedAccount(status('Google returned HTTP 402: credits depleted.', 'httpStatus=402', 1200))).toBe(true);
+    expect(providerRefusedAccount({ ...status('Google returned HTTP 402: credits depleted.', 'httpStatus=402'), costMicros: null })).toBe(true);
     expect(providerRefusedAccount({ ...status('Monthly quota exceeded.'), failureCategory: 'budget_exhausted' })).toBe(false);
   });
 });

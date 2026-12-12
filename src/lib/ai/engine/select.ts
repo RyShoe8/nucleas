@@ -35,7 +35,10 @@ export const NEED_LABELS: Record<Need, { label: string; description: string }> =
   utility: { label: 'Utilities', description: 'Summaries, estimates, voice/palette intent.' },
 };
 
+import { allowanceRemaining, openAiPool } from '../control/openAiSharedTokens';
+
 export interface ModelChoice {
+  sharedAllowance?: true;
   profileId: string;
   model: string;
   free: boolean;
@@ -43,6 +46,7 @@ export interface ModelChoice {
 }
 
 export interface Selection {
+  sharedChoice?: ModelChoice;
   need: Need;
   level: CostLevel;
   primary: ModelChoice | null;
@@ -225,9 +229,17 @@ export const MAX_BACKUPS = 3;
 export function backupsFrom(models: AvailableModel[], need: Need, level: CostLevel, ceilings: PriceCeilings = DEFAULT_PRICE_CEILINGS, taken: (ModelChoice | null)[] = []): ModelChoice[] {
   if (level === 'free') return [];
   const used = new Set(taken.filter((c): c is ModelChoice => c !== null).map((c) => `${c.profileId}:${c.model}`));
-  const rest = paidFor(models, need).filter((m) => !used.has(`${m.profileId}:${m.model}`));
   const ceiling = ceilings[level];
-  const affordable = rankByPower(rest.filter((m) => ceiling === null || (m.blendedPricePer1M ?? Infinity) <= ceiling), need);
+  const profiles = new Map<string, AvailableModel[]>();
+  for (const model of models) {
+    if (used.has(`${model.profileId}:${model.model}`) || model.blendedPricePer1M === null ||
+      (ceiling !== null && model.blendedPricePer1M > ceiling)) continue;
+    const pool = profiles.get(model.profileId) ?? [];
+    pool.push(model);
+    profiles.set(model.profileId, pool);
+  }
+  // A benchmark at one account must not mask capable alternatives on another account.
+  const affordable = rankByPower([...profiles.values()].flatMap(pool => paidFor(pool, need)), need);
   // Reserve a route to every eligible billing credential, rather than letting several
   // models on one empty account occupy all fallback slots.
   const represented = new Set<string>();
@@ -291,6 +303,8 @@ const settingsSchema = new Schema(
     pins: { type: Schema.Types.Mixed, default: {} },
     /** level -> need -> chosen model, or null once a legacy choice has been cleared for that level. */
     overrides: { type: Schema.Types.Mixed, default: {} },
+    sharedProfile: String,
+    sharedFrom: Date,
     updatedByUserId: { type: Schema.Types.ObjectId },
   },
   { timestamps: true }
@@ -321,14 +335,18 @@ export function mergeOverrides(doc: { overrides?: Overrides; pins?: Pins } | nul
 }
 
 export interface EngineSettings {
+  sharedProfile?: string;
+  sharedFrom?: Date;
   defaultCostLevel: CostLevel;
   priceCeilings: PriceCeilings;
   overrides: Overrides;
 }
 
 export async function readEngineSettings(organizationId: string): Promise<EngineSettings> {
-  const doc = await AiEngineSettings.findOne({ organizationId }).lean<{ defaultCostLevel?: CostLevel; priceCeilings?: Partial<PriceCeilings>; pins?: Pins; overrides?: Overrides }>();
+  const doc = await AiEngineSettings.findOne({ organizationId }).lean<{ sharedProfile?: string; sharedFrom?: Date; defaultCostLevel?: CostLevel; priceCeilings?: Partial<PriceCeilings>; pins?: Pins; overrides?: Overrides }>();
   return {
+    sharedProfile: doc?.sharedProfile,
+    sharedFrom: doc?.sharedFrom,
     defaultCostLevel: doc?.defaultCostLevel ?? 'low',
     priceCeilings: { ...DEFAULT_PRICE_CEILINGS, ...(doc?.priceCeilings ?? {}) },
     overrides: mergeOverrides(doc),
@@ -356,7 +374,7 @@ export async function selectModel(
   organizationId: string,
   need: Need,
   level: CostLevel,
-  options: { models?: AvailableModel[]; settings?: Pick<EngineSettings, 'overrides' | 'priceCeilings'>; editorial?: boolean } = {}
+  options: { models?: AvailableModel[]; settings?: Omit<EngineSettings, 'defaultCostLevel'>; plainTokenBound?: number; editorial?: boolean } = {}
 ): Promise<Selection> {
   const models = await withContentScores(organizationId, options.models ?? (await listAvailableModels()), need);
   const settings = options.settings ?? (await readEngineSettings(organizationId));
@@ -367,12 +385,23 @@ export async function selectModel(
     if (pinned && (level !== 'free' || pinned.free)) return { need, level, primary: choice(pinned), fallback: null, backups: backupsFrom(models, need, level, settings.priceCeilings, [choice(pinned)]), source: 'pinned' };
   }
   const auto = options.editorial && need === 'write' ? selectEditorialFrom(models, level, settings.priceCeilings) : selectFrom(models, need, level, settings.priceCeilings);
+  const bound = options.plainTokenBound;
+  if (bound && (auto.primary?.free || level === 'free') && settings.sharedProfile && settings.sharedFrom && +new Date(settings.sharedFrom) <= Date.now()) {
+    const remaining = await allowanceRemaining().catch(() => null);
+    const candidates = models.filter(m => {
+      const pool = openAiPool(m.model);
+      return m.profileId === settings.sharedProfile && m.provider === 'openai' && !m.benched && pool && remaining && remaining[pool] >= bound;
+    });
+    const ranked = rankByPower(candidates, need);
+    const best = (need === 'utility' && ranked.find(m => openAiPool(m.model) === 'small')) || ranked[0];
+    if (best) auto.sharedChoice = { ...choice(best)!, free: true, sharedAllowance: true };
+  }
   return { ...auto, source: auto.primary ? 'auto' : 'none' };
 }
 
 export async function saveEngineSettings(
   organizationId: string,
-  input: { defaultCostLevel?: CostLevel; priceCeilings?: Partial<PriceCeilings>; override?: { level: CostLevel; need: Need; profileId: string; model: string } | null; clearOverride?: { level: CostLevel; need: Need } | null; clearAll?: { level?: CostLevel } | null },
+  input: { sharedProfile?: string; defaultCostLevel?: CostLevel; priceCeilings?: Partial<PriceCeilings>; override?: { level: CostLevel; need: Need; profileId: string; model: string } | null; clearOverride?: { level: CostLevel; need: Need } | null; clearAll?: { level?: CostLevel } | null },
   userId: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const update: Record<string, unknown> = { updatedByUserId: Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : undefined };
@@ -388,6 +417,17 @@ export async function saveEngineSettings(
   const unset: Record<string, ''> = {};
   // Move a legacy all-levels choice into per-level choices the first time settings are saved.
   const existing = await AiEngineSettings.findOne({ organizationId }).lean<{ pins?: Pins; overrides?: Overrides }>();
+  if (input.sharedProfile !== undefined) {
+    if (input.sharedProfile) {
+      const valid = (await listAvailableModels()).some(m => m.profileId === input.sharedProfile && m.provider === 'openai' && openAiPool(m.model));
+      if (!valid) return { ok: false, error: 'Choose an enabled direct OpenAI credential with an eligible model.' };
+      set.sharedProfile = input.sharedProfile;
+      set.sharedFrom = new Date((Math.floor(Date.now() / 86400000) + 1) * 86400000);
+    } else {
+      unset.sharedProfile = '';
+      unset.sharedFrom = '';
+    }
+  }
   const legacy = existing?.pins ?? {};
   for (const need of NEEDS) {
     if (!legacy[need]) continue;

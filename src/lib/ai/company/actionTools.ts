@@ -104,5 +104,5 @@ export async function withActionTools(
     });
   };
 
-  return { toolSet: { definitions: [...base.definitions, ...definitions], execute }, results, codeCompanies: withCode.map((c) => c.name) };
+  return { toolSet: { definitions: [...base.definitions, ...definitions], execute, replayableReads: base.replayableReads }, results, codeCompanies: withCode.map((c) => c.name) };
 }

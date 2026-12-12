@@ -100,7 +100,7 @@ export async function routeDirectRequest(input: {
   } catch {
     return null;
   }
-  if (!isFreeCredential({ provider, tier })) return null;
+  if (!isFreeCredential({ provider, tier, model: gateway.model })) return null;
 
   // Schema-guided JSON where the checks found the host supports it; otherwise any JSON object.
   const check =
@@ -112,7 +112,7 @@ export async function routeDirectRequest(input: {
   const token = randomUUID();
   try {
     // The free model is shared: wait for it like any chat.
-    if (provider !== 'orcarouter') {
+    if (provider !== 'orcarouter' && provider !== 'openrouter') {
       const company = String(input.ledger?.projectId ?? input.ledger?.organizationId ?? 'direct');
       await scheduleRogly(() => holdDispatchLock(token, 3 * 60 * 1000, company),
         { company, interactive: true, signal: input.signal });
@@ -138,7 +138,7 @@ export async function routeDirectRequest(input: {
         role: 'worker',
         status: 'completed',
         model: input.model,
-        provider: provider === 'orcarouter' ? provider : 'rogly',
+        provider: provider === 'openrouter' || provider === 'orcarouter' ? provider : 'rogly',
         ...(Types.ObjectId.isValid(input.modelProfileId) ? { modelProfileId: new Types.ObjectId(input.modelProfileId) } : {}),
         modelCalls,
         inputDigest: `router:${token}`,
@@ -155,13 +155,13 @@ export async function routeDirectRequest(input: {
   } catch {
     return null;
   } finally {
-    if (provider !== 'orcarouter') await releaseDispatchLock(token);
+    if (provider !== 'orcarouter' && provider !== 'openrouter') await releaseDispatchLock(token);
   }
 }
 
 /** True when the credential is a free (Rogly/local) one: Direct then keeps every step free. */
-export async function isFreeProfile(profileId: string): Promise<boolean> {
+export async function isFreeProfile(profileId: string, model?: string): Promise<boolean> {
   if (!Types.ObjectId.isValid(profileId) || mongoose.connection.readyState !== 1) return false;
   const row = await AiModelProfile.findById(profileId).select('provider tier').lean<{ provider?: string; tier?: string }>();
-  return Boolean(row && isFreeCredential({ provider: row.provider, tier: row.tier }));
+  return Boolean(row && isFreeCredential({ provider: row.provider, tier: row.tier, model }));
 }

@@ -217,6 +217,7 @@ import { companyChatAdmissionMessage } from '@/lib/ai/companyChatAdmission';
 import { recordModelFailure, recordModelSuccess } from '@/lib/ai/engine/health';
 import type { RepositoryEvidenceReceipt } from '@/lib/ai/evidenceReceipts';
 import { describeToolCall, type ProgressFn } from '@/lib/ai/progress';
+import { sharedTokenFetch, openAiPool } from './control/openAiSharedTokens';
 import { backupsFrom, selectFrom, withContentScores, readEngineSettings, type CostLevel, type Need } from '@/lib/ai/engine/select';
 import { contextBudgetChars, contextWindowFor, contextWindowFromProviderMessage, listAvailableModels, outputBudgetTokens, priceTokens, recordObservedContextWindow, type AvailableModel } from '@/lib/ai/engine/catalog';
 
@@ -238,7 +239,7 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   };
   const first = await once(input);
   const budgetFallback = Boolean(input.standIn) && canUseFreeBudgetRoute(first);
-  if (input.standIn === false || (!budgetFallback && !canUseStandIn(first)) || mongoose.connection.readyState !== 1) return first;
+  if (input.standIn === false || (!budgetFallback && !canUseStandIn(first, input.extraTools)) || mongoose.connection.readyState !== 1) return first;
   // Health tracking may already bench the refused credential, and provider aliases need not match
   // catalog IDs. Use the settled turn's billing policy to decide whether this was a paid call.
   // Free capacity failures can move to another free host, but never start paying here.
@@ -254,7 +255,7 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   let last = first;
   let totalCost = first.costMicros;
   // One replacement after a slow deployment; account refusals are immediate and can try more.
-  const limit = budgetFallback ? 1 : providerRefusedAccount(first) || freeCapacityFallback ? new Set(models.map(model => model.profileId)).size : 1;
+  const limit = budgetFallback ? 1 : new Set(models.map(model => model.profileId)).size;
   for (let attempt = 0; attempt < limit && !input.signal?.aborted; attempt += 1) {
     // Re-rank after each account refusal so sibling models on one empty account do not consume
     // all backup slots. Another credential at the same provider can still have its own credits.
@@ -271,24 +272,32 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
     input.onProgress?.(freeCapacityFallback ? `${last.model ?? input.model} is temporarily unavailable; continuing with ${choice.model} at no provider cost.` : `${last.model ?? input.model} could not answer. Trying ${choice.model} within your routing budget.`);
     const turn = await once({ ...input, modelProfileId: choice.profileId, model: choice.model });
     totalCost = typeof totalCost === 'number' && typeof turn.costMicros === 'number' ? totalCost + turn.costMicros : null;
-    if (!canUseStandIn(turn)) {
+    if (!canUseStandIn(turn, input.extraTools)) {
       if (turn.role === 'assistant') console.warn(`[companyChat] ${input.model} could not answer; ${choice.model} (${choice.label}) answered instead`);
       return { ...turn, model: turn.model ?? choice.model, standInFor: input.model, costMicros: totalCost };
     }
     failedProfiles.add(choice.profileId);
     last = turn;
+    if (!providerRefusedAccount(turn) && !providerRateLimited(turn)) break;
+  }
+  if (last === first && providerRefusedAccount(first) && !freeCapacityFallback && level !== 'free') {
+    return { ...first, text: first.text + ' No other eligible paid credential was available for this task within its routing settings.' };
   }
   return last === first ? first : { ...last, costMicros: totalCost, text: `${first.text} Nucleas also tried ${attempted.join(', ')}, which failed too.` };
 }
 
-/** A timeout can be retried only when no tool action was attempted. Never replay a partial workflow. */
-export function canUseStandIn(turn: TeamChatTurn | undefined): boolean {
-  if (providerRateLimited(turn) && Array.isArray(turn?.toolsUsed)) {
-    // Public research is safe to repeat; arbitrary tools may have external effects.
-    return turn.toolsUsed.every(tool => ['web_search','web_fetch','browser_navigate','image_search'].includes(tool));
+const replayableLookups = new Set([
+  'web_search', 'web_fetch', 'browser_navigate', 'image_search',
+  'repo_tree', 'repo_read', 'repo_search', 'repo_references', 'repo_history', 'repo_commit',
+]);
+
+export function canUseStandIn(turn: TeamChatTurn | undefined, extra?: ExtraToolSet): boolean {
+  if (providerRefusedAccount(turn) || providerRateLimited(turn)) {
+    return Array.isArray(turn?.toolsUsed) && turn.toolsUsed.every(tool =>
+      extra?.definitions.some(def => def.function.name === tool)
+        ? extra.replayableReads?.includes(tool) === true
+        : replayableLookups.has(tool));
   }
-  if (turn?.toolsUsed?.length) return false;
-  if (providerRefusedAccount(turn)) return true;
   return Boolean(turn?.role === 'status' && turn.failureCategory === 'unavailable'
     && Array.isArray(turn.toolsUsed) && turn.toolsUsed.length === 0
     && /(?:kind=timeout\b|httpStatus=504\b)/.test(turn.debugHint ?? ''));
@@ -315,17 +324,19 @@ function needOf(input: { toolProfile?: IdeToolProfile; includeRepoTools?: boolea
 }
 
 /**
- * The provider refused the account itself before doing anything: out of credits, an unpaid bill, a bad
+ * The provider refused the current request on this account. Earlier rounds may have incurred costs: out of credits, an unpaid bill, a bad
  * key. Another provider can do the same work; a rate limit or a timeout is left to the usual retries.
  */
 export function providerRefusedAccount(turn: TeamChatTurn | undefined): boolean {
-  if (!turn || turn.role !== 'status' || turn.costMicros !== 0 || turn.failureCategory === 'budget_exhausted') return false;
+  if (!turn || turn.role !== 'status' || turn.failureCategory === 'budget_exhausted') return false;
   const status = /httpStatus=(\d{3})/.exec(turn.debugHint ?? '')?.[1];
   if (status === '401' || status === '402') return true;
+  if (turn.costMicros !== 0) return false;
   return /\b(credits?|prepayment|quota|billing|insufficient (balance|funds)|payment required)\b/i.test(turn.text) && /\b40[123]\b|depleted|exceeded|insufficient|required/i.test(turn.text);
 }
 
 async function chatUncapped(input: {
+  requireSharedAllowance?: boolean;
   systemPrompt: string;
   organizationId: string;
   projectId: Types.ObjectId;
@@ -380,13 +391,23 @@ async function chatUncapped(input: {
     return statusTurn('Company credential or model id is unavailable.', 'configuration');
   }
 
-  const freeCredential = isFreeCredential({ provider: profile.provider, tier: profile.tier });
+  if (input.requireSharedAllowance) {
+    const settings = await readEngineSettings(input.organizationId);
+    if (settings.sharedProfile !== input.modelProfileId || !settings.sharedFrom || +new Date(settings.sharedFrom) > Date.now() ||
+        profile.provider !== 'openai' || !openAiPool(gateway.model) || !input.forcePlain || input.toolProfile !== 'none' ||
+        input.images?.length || input.extraTools || input.includeRepoTools !== false || input.includeImageTool !== false) {
+      return statusTurn('shared_token_allowance unavailable for this request.', 'unavailable');
+    }
+    gateway = { ...gateway, stream: false, fetcher: sharedTokenFetch(true) };
+  }
+  const freeCredential = isFreeCredential({ provider: profile.provider, tier: profile.tier, model: gateway.model });
   // The cap on a single piece of work stops further paid calls. Free models carry on.
-  const usesRogly = freeCredential && profile.provider !== 'orcarouter';
+  const usesRogly = freeCredential && profile.provider !== 'orcarouter' && profile.provider !== 'openrouter';
   const trace = workTrace.getStore();
   const company = trace?.companyId ?? String(input.projectId);
   const queuedAt = Date.now();
-  const capped = freeCredential ? null : await itemCapRefusal(String(input.organizationId));
+  const noProviderFee = freeCredential || Boolean(input.requireSharedAllowance);
+  const capped = noProviderFee ? null : await itemCapRefusal(String(input.organizationId));
   if (capped) return statusTurn(capped, 'budget_exhausted', undefined, { costMicros: 0, reservedMicros: 0, noProviderFee: false });
   const lockToken = randomUUID();
   let runId: Types.ObjectId;
@@ -400,9 +421,9 @@ async function chatUncapped(input: {
         input.organizationId,
         String(input.projectId),
         session,
-        { requirePositiveReservation: !freeCredential }
+        { requirePositiveReservation: !noProviderFee }
       );
-      reservationMicros = freeCredential ? 0 : policy.reservationMicros;
+      reservationMicros = noProviderFee ? 0 : policy.reservationMicros;
       const now = new Date();
       if (usesRogly) await assertDispatchLockClaimable(now, session);
       // Company credentials call the org's own provider (OpenAI, local host, etc.).
@@ -421,6 +442,7 @@ async function chatUncapped(input: {
             inputDigest: digestValue(input.userText.slice(0, 6000)),
             policyDigest: policy.digest,
             model: gateway.model,
+            ...(input.requireSharedAllowance ? { funding: 'openai_daily_allowance' } : {}),
             provider: usesRogly ? 'rogly' : profile.provider,
             modelProfileId: new Types.ObjectId(input.modelProfileId),
           },
@@ -479,7 +501,7 @@ async function chatUncapped(input: {
 
   // Company credentials: only free/local are truly no-fee. Platform Admin "no provider fee"
   // applies to the shared remote endpoint, not org OpenAI/Anthropic keys.
-  const noProviderFee = freeCredential;
+
   const stopWatchingAbort = usesRogly ? watchAbortReleaseDispatchLock(input.signal, lockToken) : () => {};
   const slotHeartbeat = usesRogly ? setInterval(() => {
     if (!input.signal?.aborted) void renewDispatchLock({ token: lockToken, expiresAt: new Date(Date.now() + LOCK_MS) })
@@ -582,7 +604,7 @@ async function chatUncapped(input: {
     OUTPUT_HARD_CAP,
     Math.max(256, input.maxOutputTokensOverride ?? standardCap)
   );
-  let maxOutputTokens = freeCredential
+  let maxOutputTokens = noProviderFee
     ? requestedCap
     : Math.min(OUTPUT_HARD_CAP, Math.max(requestedCap, policy.maxOutputTokens));
   // Prompts are sized to this model's real context window, not a fixed pilot cap.

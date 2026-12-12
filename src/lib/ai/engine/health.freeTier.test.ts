@@ -20,6 +20,12 @@ describe('OrcaRouter free-tier rejections', () => {
     expect(failurePolicy({ httpStatus: 400, reason: 'err_free_prompt_cap' })).toBeNull();
     expect(failurePolicy({ httpStatus: 429, reason: 'err_free_access_denied' })).toMatchObject({ scope: 'credential', category: 'credentials' });
   });
+  it('honors Google RetryInfo on a wrapped Gemini quota response', () => {
+    const details = [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '165.4s' }];
+    const metadata = providerErrorMetadata(JSON.stringify([{ error: { details } }]), '10');
+    expect(metadata.retryAfterSeconds).toBe(166);
+    expect(failurePolicy({ provider: 'google', httpStatus: 429, ...metadata })).toMatchObject({ scope: 'credential', baseCooldownMs: 166000, exact: true });
+  });
   it('leaves other 429s as before', () => {
     expect(failurePolicy({ httpStatus: 429 })).toMatchObject({ scope: 'credential', baseCooldownMs: 120_000 });
   });

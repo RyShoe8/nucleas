@@ -111,7 +111,7 @@ interface MediaRankView {
     total: number;
 }
 
-type EngineData = { editorial?: Record<Level, Pick>; checks: CheckRow[]; health: HealthIssue[]; defaultCostLevel: Level; priceCeilings: Ceilings; needs: NeedRow[]; models: ModelRow[]; benchmarks: BenchmarkStatus; rankings: Record<'plan' | 'code', RankRow[]>; mediaRankings: { image: MediaRankView; video: MediaRankView; error: string | null; fetchedAt: string | null } };
+type EngineData = { sharedProfiles?: { id: string; label: string }[]; sharedProfile?: string; sharedFrom?: string; sharedRemaining?: { small: number; standard: number } | null; editorial?: Record<Level, Pick>; checks: CheckRow[]; health: HealthIssue[]; defaultCostLevel: Level; priceCeilings: Ceilings; needs: NeedRow[]; models: ModelRow[]; benchmarks: BenchmarkStatus; rankings: Record<'plan' | 'code', RankRow[]>; mediaRankings: { image: MediaRankView; video: MediaRankView; error: string | null; fetchedAt: string | null } };
 
 const LEVELS: { key: Level; label: string; hint: string }[] = [
     { key: 'free', label: 'Free', hint: 'Rogly models only, for every step. Never calls or retries on a paid model.' },
@@ -604,6 +604,19 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
     return (
         <div className="engine-workspace h-full overflow-y-auto p-4 space-y-4 text-text-primary">
             <details className="surface-disclosure"><summary>Provider API keys<span>Connect accounts, enable credentials or replace keys</span></summary><div><AiCredentialsPanel /></div></details>
+            <details className="surface-disclosure">
+                <summary>OpenAI complimentary tokens<span>{data.sharedProfile ? 'Enabled' : 'Off'}</span></summary>
+                <div className="space-y-2">
+                    <p>Choose a credential after enabling input and output sharing for its project in OpenAI. Text sent on this route is shared with OpenAI for model improvement.</p>
+                    <label>Enrolled project credential <select value={data.sharedProfile ?? ''} onChange={e => void save({ sharedProfile: e.target.value })}>
+                        <option value="">Off</option>
+                        {data.sharedProfiles?.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </select></label>
+                    <p>Routing starts at the next midnight UTC reset. Usage from other apps sharing the OpenAI account can reduce the actual allowance.</p>
+                    {data.sharedRemaining && <p>Estimated remaining today · Standard {data.sharedRemaining.standard.toLocaleString()} / 250,000 · Smaller models {data.sharedRemaining.small.toLocaleString()} / 2,500,000</p>}
+                    {data.sharedFrom && Date.parse(data.sharedFrom) > Date.now() && <p>Starts {new Date(data.sharedFrom).toLocaleString()}</p>}
+                </div>
+            </details>
             <section className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-sm font-semibold">Cost levels</h2>

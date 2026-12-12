@@ -123,6 +123,7 @@ export class GatewayError extends Error {
 }
 
 export type GatewayConfiguration = {
+  fetcher?: typeof fetch;
   endpoint: string;
   bearerToken: string;
   model: string;
@@ -560,13 +561,25 @@ export function sanitizeProviderMessage(raw: string, secrets: string[] = []): st
 export function providerErrorMetadata(raw: string, retryAfterHeader?: string | null): { providerReason?: string; retryAfterSeconds?: number } {
   const out: { providerReason?: string; retryAfterSeconds?: number } = {};
   try {
-    const meta = (JSON.parse(raw) as { error?: { metadata?: { reason?: unknown; retry_after_seconds?: unknown } } })?.error?.metadata;
+    const parsed = JSON.parse(raw);
+    const error = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    const meta = error?.metadata;
+    if (Array.isArray(error?.details)) {
+      for (const detail of error.details) {
+        if (detail?.['@type'] !== 'type.googleapis.com/google.rpc.RetryInfo' || typeof detail.retryDelay !== 'string') continue;
+        if (/^\d+(?:\.\d+)?s$/.test(detail.retryDelay)) out.retryAfterSeconds = Math.ceil(parseFloat(detail.retryDelay));
+      }
+    }
     if (typeof meta?.reason === 'string' && /^[a-z0-9_]{1,64}$/i.test(meta.reason)) out.providerReason = meta.reason;
     if (typeof meta?.retry_after_seconds === 'number' && meta.retry_after_seconds >= 0) out.retryAfterSeconds = meta.retry_after_seconds;
   } catch {
     // Not JSON.
   }
-  if (out.retryAfterSeconds === undefined && retryAfterHeader && /^\d+$/.test(retryAfterHeader.trim())) out.retryAfterSeconds = Number(retryAfterHeader.trim());
+  if (retryAfterHeader) {
+    const value = retryAfterHeader.trim();
+    const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1000);
+    if (Number.isFinite(seconds) && seconds >= 0) out.retryAfterSeconds = Math.max(out.retryAfterSeconds ?? 0, seconds);
+  }
   return out;
 }
 
@@ -628,7 +641,7 @@ export async function invokeModel(
 ): Promise<ModelResult> {
   const endpoint = validateGatewayConfiguration(config);
   const input = parseOrInvalidResponse(() => modelRequestSchema.parse(request), 'request_schema');
-  const fetcher = tracedFetch(config, options.fetcher ?? fetch);
+  const fetcher = tracedFetch(config, options.fetcher ?? config.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (options.signal?.aborted) throw new GatewayError('cancelled');
@@ -761,7 +774,7 @@ export async function invokeModelWithTools(
 ): Promise<ModelToolResult> {
   const endpoint = validateGatewayConfiguration(config);
   const input = parseOrInvalidResponse(() => modelToolRequestSchema.parse(fitToolRequest(request)), 'request_schema');
-  const fetcher = tracedFetch(config, options.fetcher ?? fetch);
+  const fetcher = tracedFetch(config, options.fetcher ?? config.fetcher ?? fetch);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (options.signal?.aborted) throw new GatewayError('cancelled', { kind: 'cancelled' });

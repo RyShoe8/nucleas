@@ -157,6 +157,32 @@ describe('paid account stand-ins', () => {
     expect(health.recordModelFailure).toHaveBeenCalledWith(expect.objectContaining({provider:'orcarouter',httpStatus:429,retryAfterSeconds:37}));
   });
 
+  it('continues planning on direct OpenAI after OpenRouter refuses credits following a company lookup', async () => {
+    const id = 'd'.repeat(24);
+    const name = 'direct-planner';
+    vi.mocked(catalog.listAvailableModels).mockResolvedValue([
+      candidate('over-ceiling', 'c'.repeat(24), 99, 80),
+      { ...candidate(name, id, 80), provider: 'openai', benchmark: null },
+    ]);
+    mocks.gatewayFromProfile.mockImplementation(async (profileId: string, model: string) => {
+      const provider = profileId === id ? 'openai' : 'openrouter';
+      return { gateway: { endpoint: provider === 'openai' ? 'https://api.openai.com/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions',
+        bearerToken: 'fixture', model, protocol: 'openai-chat' }, profile: { provider, tier: 'paid' } };
+    });
+    mocks.toolLoop.mockReset().mockImplementationOnce(async options => {
+      options.onToolCall('company_metrics', '{}');
+      throw Object.assign(new GatewayError('unavailable', { kind: 'http', httpStatus: 402,
+        providerMessage: 'This request would exceed your available credits given your current in-flight requests.' }),
+        { usage: { inputTokens: 3, outputTokens: 4 } });
+    }).mockResolvedValueOnce({ content: 'Recovered plan', inputTokens: 4, outputTokens: 6, toolCallsMade: [], artifacts: [] });
+    const turn = await attemptCompanyCredentialChat({ ...input, forcePlain: false, forceToolLoop: true, extraTools: {
+      definitions: [{ type: 'function', function: { name: 'company_metrics', description: 'Read metrics', parameters: { type: 'object', properties: {} } } }],
+      replayableReads: ['company_metrics'], execute: vi.fn(),
+    } });
+    expect(turn).toMatchObject({ role: 'assistant', model: name, text: 'Recovered plan', costMicros: 20 });
+    expect(mocks.gatewayFromProfile.mock.calls.map(call => call[0])).toEqual([input.modelProfileId, id]);
+  });
+
   it('does not replay a tool action after a timeout', async () => {
     mocks.toolLoop.mockImplementationOnce(async (options) => {
       options.onToolCall('publish_post', '{}');

@@ -9,6 +9,7 @@ import { shortModelDisplayName, type ModelStrength } from '@/lib/ai/rolePipeline
 
 /** What a provider says about a model in its own list (OpenRouter sends price and supported features for every model). */
 export type ProviderModelInfo = {
+  textOutput?: boolean;
   /** USD per 1M input / output tokens; null when the provider gives none (or "-1" for routers). */
   inputPer1M: number | null;
   outputPer1M: number | null;
@@ -92,7 +93,9 @@ export function readProviderInfo(item: object): ProviderModelInfo | null {
   const list = Array.isArray(params) ? params.filter((p): p is string => typeof p === 'string') : null;
   const modalities = (item as { architecture?: { input_modalities?: unknown } }).architecture?.input_modalities;
   const caps = (item as {capabilities?: Record<string,{supported?:boolean}>}).capabilities;
+  const outputs = (item as { architecture?: { output_modalities?: unknown } }).architecture?.output_modalities;
   const info: ProviderModelInfo = {
+    ...(Array.isArray(outputs) ? { textOutput: outputs.includes('text') } : {}),
     inputPer1M,
     outputPer1M,
     tools: list ? list.includes('tools') : null,

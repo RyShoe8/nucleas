@@ -322,6 +322,7 @@ export function matchBenchmark(id: string, rows: BenchmarkRow[]): ModelBenchmark
 export function matchCatalogBenchmark(id: string, provider: string, free: boolean, rows: BenchmarkRow[]): ModelBenchmark | null {
   if (!free) return matchBenchmark(id, rows);
   // Local quantized deployments use measured checks, not invented benchmark discounts.
+  if (provider === 'openrouter' && id.endsWith(':free')) return matchBenchmark(id.slice(0, -5), rows);
   if (provider !== 'orcarouter' || !id.endsWith('-free')) return null;
   return matchBenchmark(id.slice(0, -5), rows);
 }

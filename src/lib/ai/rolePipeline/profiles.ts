@@ -1,4 +1,6 @@
 import 'server-only';
+import { AiModelHealth } from '../engine/health';
+import { openAiPool, sharedTokenFetch } from '../control/openAiSharedTokens';
 import type { GatewayConfiguration } from '@nucleas/ai-core/gateway';
 import { GatewayError, validateGatewayConfiguration } from '@nucleas/ai-core/gateway';
 import { decryptModelSecret } from '@/lib/ai/modelSecrets';
@@ -100,9 +102,10 @@ export async function gatewayFromModelProfile(
     throw new GatewayError('credentials');
   }
   if (!bearerToken.trim()) throw new GatewayError('credentials');
-  const free = isFreeCredential({ provider, tier: row.tier });
+  const free = isFreeCredential({ provider, tier: row.tier, model });
   const gateway: GatewayConfiguration = {
     endpoint: row.endpoint,
+    ...(provider === 'openai' && openAiPool(model.replace(/-\d{4}-\d{2}-\d{2}$/, '')) ? { fetcher: sharedTokenFetch(false) } : {}),
     model,
     protocol: 'openai-chat',
     bearerToken,
@@ -116,6 +119,13 @@ export async function gatewayFromModelProfile(
     // its native format, since the OpenAI-format endpoint ignores caching).
     ...(!free && ((/(^|\.)openrouter\.ai$/i.test(hostOf(row.endpoint)) && /^anthropic\//i.test(model)) || /^api\.anthropic\.com$/i.test(hostOf(row.endpoint))) ? { promptCache: true } : {}),
   };
+  if (provider === 'google') {
+    gateway.fetcher = async (url, init) => {
+      const cooling = await AiModelHealth.exists({ profileId: row._id, model: '', rateLimitUntil: { $gt: new Date() } });
+      if (cooling) throw new GatewayError('rate_limit', { httpStatus: 429, kind: 'active_rate_cooldown', providerMessage: 'Google rate-limit cooldown is active. No request was sent.' });
+      return fetch(url, init);
+    };
+  }
   validateGatewayConfiguration(gateway);
   // Free models take tools the way the model checks found works best (native or described in the prompt).
   if (free && mongoose.connection.readyState === 1) {

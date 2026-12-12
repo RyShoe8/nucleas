@@ -25,8 +25,9 @@ export type ModelMetaView = {
 };
 
 /** Whether this credential should show Free token pricing. */
-export function isFreeCredential(input: { provider?: string | null; tier?: string | null }): boolean {
+export function isFreeCredential(input: { provider?: string | null; tier?: string | null; model?: string | null }): boolean {
   const provider = input.provider ?? 'custom';
+  if (provider === 'openrouter') return Boolean(input.model?.endsWith(':free') || input.model === 'openrouter/free');
   if (provider === 'custom' || provider === 'orcarouter') return true;
   return input.tier === 'local_remote';
 }

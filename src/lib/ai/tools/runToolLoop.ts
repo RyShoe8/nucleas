@@ -42,6 +42,8 @@ type LoopMessage = {
  * scoped by the caller; the loop only offers them to the model and routes calls to execute().
  */
 export interface ExtraToolSet {
+  /** Read-only operations safe to repeat on another model after a provider refusal. */
+  replayableReads?: readonly string[];
   definitions: ToolDefinition[];
   execute: (name: string, argumentsJson: string, context: { runId: Types.ObjectId }) => Promise<string>;
 }

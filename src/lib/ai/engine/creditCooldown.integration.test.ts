@@ -36,6 +36,19 @@ it('keeps one organization-scoped refill notice through cooldown expiry and clea
   expect(await exhaustedCreditAttention('org')).toEqual([]);
 });
 
+it('keeps a Google cooldown through overlapping successes and shorter retry hints', async () => {
+  const profileId = String(new Types.ObjectId());
+  const input = { provider: 'google', profileId, model: 'gemini', httpStatus: 429 };
+  const start = Date.now();
+  await recordModelFailure({ ...input, retryAfterSeconds: 300 });
+  await recordModelSuccess(profileId, 'gemini');
+  await recordModelFailure({ ...input, retryAfterSeconds: 10 });
+  const row = await AiModelHealth.findOne({ profileId }).lean();
+  expect(row?.rateLimitUntil?.getTime()).toBeGreaterThanOrEqual(start + 300000);
+  expect(row?.until).toEqual(row?.rateLimitUntil);
+  expect(await AiCreditAlert.countDocuments()).toBe(0);
+});
+
 it('does not turn authentication failures into refill notices', async () => {
   await recordModelFailure({ organizationId: 'org', profileId: String(new Types.ObjectId()), model: 'model', httpStatus: 401 });
   expect(await AiCreditAlert.countDocuments()).toBe(0);
