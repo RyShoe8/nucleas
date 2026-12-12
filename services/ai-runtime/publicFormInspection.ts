@@ -37,7 +37,7 @@ export const ACCOUNT_EVIDENCE_SCRIPT = String.raw`(() => {
  const clean=text=>String(text||'').replace(/\s+/g,' ').trim();
  const messages=[...document.querySelectorAll(${JSON.stringify('h1,h2,h3,[role="status"],main p,form p,' + NOTICE_SELECTOR)})].filter(visible).map(el=>clean(el.innerText));
  const message=messages.join(' ').slice(0,12000);
- const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
+ const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText)) || /^create one$/i.test(clean(el.innerText)) && /\b(?:no account|need an account|have an account)\b/i.test(clean(el.parentElement?.innerText).slice(0,180))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
  const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&/^(?:sign ?out|log ?out)$/i.test(clean(el.innerText||el.value)));
  const requirement=messages.find(text=>/\b(?:register|sign ?up|sign ?in|log ?in|create (?:an? )?account)\b.{0,80}\b(?:to|before|in order to)\b.{0,60}\b(?:submit|continue|proceed|add|list|complete)\b/i.test(text))?.slice(0,300);
  const emailVerified=/(?:your )?(?:email(?: address)?|account)\s+(?:(?:has been|is|was)\s+)?(?:successfully\s+)?(?:verified|confirmed|activated)\b/i.test(message)&&!/(?:not|isn't|wasn't)\s+(?:yet\s+)?(?:verified|confirmed|activated)/i.test(message);
@@ -177,7 +177,7 @@ export const CLICKABLE_ELEMENTS_SCRIPT = String.raw`(() => {
  const all = document.body ? document.body.querySelectorAll('*') : [];
  for (let i = 0; i < all.length && i < 6000 && out.length < 40; i++) {
   const el = all[i];
-  if (/^(?:INPUT|SELECT|TEXTAREA|OPTION|SCRIPT|STYLE|SVG|PATH|HTML|BODY|IFRAME)$/i.test(el.tagName) || el.closest('[data-nucleas-public-field],[data-nucleas-public-submit],[data-nucleas-public-option],header,footer,nav,[aria-hidden="true"],.grecaptcha-badge')) continue;
+  if (/^(?:INPUT|SELECT|TEXTAREA|OPTION|SCRIPT|STYLE|SVG|PATH|HTML|BODY|IFRAME)$/i.test(el.tagName) || el.closest('[data-nucleas-public-field],[data-nucleas-public-submit],[data-nucleas-public-option],[aria-hidden="true"],.grecaptcha-badge')) continue;
   if (!(interactiveTag(el) || pointer(el) && !(el.parentElement && pointer(el.parentElement)))) continue;
   if ([...seen].some(parent => parent.contains(el))) continue;
   const style = getComputedStyle(el), rect = el.getBoundingClientRect();
@@ -187,6 +187,8 @@ export const CLICKABLE_ELEMENTS_SCRIPT = String.raw`(() => {
   const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
   if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) { const top = document.elementFromPoint(cx, cy); if (!top || !(el === top || el.contains(top) || top.contains(el))) continue; }
   const label = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector('img[alt]')?.alt).slice(0, 100);
+  // Listing entry links often live in the main navigation. Keep unrelated navigation out of the model's choices.
+  if (el.closest('header,footer,nav') && !(el.tagName === 'A' && /\b(?:submit|add|list|create|start|continue|edit)\b.{0,28}\b(?:project|product|company|community|listing|application|submission)\b/i.test(label))) continue;
   if (!label || risky.test(label) || el.type === 'submit' || el.tagName !== 'A' && sending.test(label)) continue;
   if (el.tagName === 'A') { try { const url = new URL(el.href, location.href); if (url.origin !== location.origin || /^(?:javascript|mailto|tel):/i.test(el.getAttribute('href')||'')) continue; } catch { continue; } }
   if (el.tagName === 'LABEL' && !(el.control && ['checkbox','radio'].includes(el.control.type) && !el.control.hasAttribute('data-nucleas-public-field'))) continue;

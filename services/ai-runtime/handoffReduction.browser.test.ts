@@ -24,6 +24,10 @@ describe.skipIf(!available)('fewer human handoffs', () => {
                 return;
             }
             const fields = '<label>Product name<input name="name" required></label><label>Website<input name="website" type="url" required></label>';
+            if (path === '/gate' || path === '/projects') {
+                res.end(page(path === '/gate' ? '<a href="/projects">My projects</a>' : '<nav><a href="/review">Submit project</a><a href="/billing">Billing</a></nav>'));
+                return;
+            }
             if (path === '/vanish') {
                 // Typing shows options after a delay; picking one replaces the search box with the chosen value.
                 res.end(page(`<form method="post" action="/done"><p>Free listing.</p>${fields}
@@ -55,6 +59,28 @@ describe.skipIf(!available)('fewer human handoffs', () => {
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const run = (path: string, decide: (o: FormObservation) => Promise<FormDecision>, extra: Record<string, unknown> = {}, humanHandoff?: NonNullable<Parameters<typeof submitPublicListing>[1]>['humanHandoff']) =>
         submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'Strategy guides for casino players.', fields: [], ...extra }, { allowInsecure: true, executablePath: chrome, decide, ...(humanHandoff ? { humanHandoff } : {}) });
+
+    it('continues from the page opened by the person and discovers the listing link in navigation', async () => {
+        let handoffs = 0;
+        let inspections = 0;
+        const count = posts.length;
+        const result = await run('/gate', async o => {
+            if (o.url.endsWith('/gate')) return { action: 'handoff', reason: 'Open your projects.' };
+            if (o.url.endsWith('/projects')) {
+                if (++inspections === 1) return { action: 'handoff', reason: 'Cannot find the form.' };
+                expect(o.elements?.map(e=>e.label)).toEqual(['Submit project']);
+                return { action: 'click', element: 0, reason: 'Open the listing form.' };
+            }
+            return { action: 'advance', form: 0, button: 0, mappings: [{field:0,source:0},{field:1,source:1}], reason:'Send listing' };
+        }, {}, async page => {
+            if (++handoffs > 1) return false;
+            await page.locator('a').click();
+            return true;
+        });
+        expect(result.status).toBe('submitted');
+        expect(handoffs).toBe(1);
+        expect(posts).toHaveLength(count+1);
+    });
 
     it('types into a key-event-only picker, suggests the closest option and accepts a choice that replaces the search box', async () => {
         const count = posts.length, seen: FormObservation[] = [];

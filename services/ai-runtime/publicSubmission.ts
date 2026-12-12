@@ -318,7 +318,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             if (steps.length >= (input.accountAccess ? 10 : 6) || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
             currentUrl = page.url();
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
-            const script = steps.length || input.accountAccess ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
+            const script = steps.length || input.accountAccess || context.keepHumanValues ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
             const forms = await page.evaluate<PublicForm[]>(script);
             const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
             const accountEvidence = input.accountAccess || account ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
@@ -334,7 +334,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     authenticationBlockedLookup = undefined;
                 }
             }
-            if (account && !listingSent && !returnedToListing && !forms.length && (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
+            // Runs after form inspection so listed fields, buttons and picker options are already tagged and skipped.
+            clickable = options.decide && !checkingReceipt ? await page.evaluate<ClickableElement[]>(CLICKABLE_ELEMENTS_SCRIPT).catch(() => []) : [];
+            if (account && !listingSent && !returnedToListing && !forms.length && !checkingReceipt && (!context.keepHumanValues || humanAccountWrote) && !clickable.length && (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
                 returnedToListing = true; armedAction = ''; clicking = false;
                 await page.goto(input.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
                 continue;
@@ -344,8 +346,6 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 candidateForms: forms.flatMap((form, index) => continuation!.candidates.includes(publicFormStepKey(form)) ? [index] : []),
             } } : {}) };
             if (accountEvidence) observation.account = { ...accountEvidence, enabled: true, ...(account ? { receipt: account } : {}) };
-            // Runs after form inspection so listed fields, buttons and picker options are already tagged and skipped.
-            clickable = options.decide && !checkingReceipt ? await page.evaluate<ClickableElement[]>(CLICKABLE_ELEMENTS_SCRIPT).catch(() => []) : [];
             if (clickable.length) observation.elements = clickable.map(({ index, label, role, state }) => ({ index, label, role, ...(state ? { state } : {}) }));
             if (checkingReceipt) {
                 const inspection = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
@@ -392,6 +392,11 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     if (humanFilled.length) {
                         humanHandoffRechecked = true;
                         feedback = `Do not hand off for something the person already did. These are already filled or chosen by the person: ${[...new Set(humanFilled)].slice(0, 12).join('; ')}. Treat any human check among them as answered. Answer any remaining radio questions with choose, then advance with the observed submit button, mapping only empty fields. Hand off only for a remaining empty required field you cannot fill.`;
+                        continue;
+                    }
+                    if (context.keepHumanValues && !humanHandoffRechecked && !checkingReceipt && (clickable.length || forms.length)) {
+                        humanHandoffRechecked = true;
+                        feedback = 'Inspect the current URL, headings, form fields and navigation after the human handoff. Use an observed listing entry link or continue the current form when the next action is supported. If still blocked, identify the exact outstanding requirement on this page.';
                         continue;
                     }
                     return handoff(decision.reason);
@@ -749,6 +754,10 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 }
                 const confirmation = submissionConfirmation(beforeHuman.text, fresh.text);
                 if (listingSent && confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
+                controlResult = undefined;
+                context = { ...context, keepHumanValues: true };
+                humanHandoffRechecked = false;
+                if (!humanWrote && !listingSent) continuation = undefined;
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
@@ -762,7 +771,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
                     : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes. Fields marked filled:true and checked choices were completed by the person (including any human check such as a math question or required questions); treat them as answered and do not hand off for them again. If the remaining required fields are filled or mappable, advance with the observed submit button, mapping only empty fields.';
-                context = { ...context, keepHumanValues: true }; humanHandoffRechecked = false;
+
             } finally { canHandoff = false; }
           }
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));
