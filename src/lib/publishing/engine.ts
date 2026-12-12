@@ -58,7 +58,11 @@ import { PublishError, publishToBluesky, publishToFacebook, type PostInput } fro
 /** More new items than this in one check is treated as a site change, not a release. */
 export const MAX_NEW_PER_RUN = 5;
 
+import { siteRequest, secretFor, siteSchema } from '@/lib/roundups/sources';
+import { launchEndpoint } from './gameLaunch';
+
 export interface PublishDeps {
+  publishedGames?: typeof siteRequest;
   fetcher?: FetchLike;
   write?: Writer;
   /** Independent review through the shared review route. */
@@ -87,6 +91,7 @@ interface SourceEntry {
   date: Date | null;
   /** Emails: who sent it and which offer it is, so a repeat of the same deal is recognized. */
   dedupe?: string | null;
+  publishedGame?: { description: string; text: string };
   roundup?: { description: string; text: string; requiredLinks?: string[] };
 }
 
@@ -132,6 +137,24 @@ export function readConfig(job: { publishing?: unknown }): PublishingConfig | nu
 async function listEntries(job: JobLike, config: PublishingConfig, deps: PublishDeps): Promise<SourceEntry[]> {
   if(config.source.type==='video')return [];
   if (config.source.type === 'site') {
+    if (config.source.publishedGames) {
+      const checkpoint = job.publishing as { baselineAt?: Date; launchCursor?: Date };
+      const since = checkpoint.launchCursor ?? checkpoint.baselineAt ?? new Date(Date.now() - 90 * 86400000);
+      const url = new URL(launchEndpoint);
+      url.searchParams.set('since', new Date(since).toISOString());
+      const end = new Date(Math.min(Date.now(), new Date(since).getTime() + 90 * 86400000));
+      url.searchParams.set('until', end.toISOString());
+      const secret = secretFor(String(job.companyId), launchEndpoint);
+      if (!secret) throw new Error('Connect the PlayBound publication integration first.');
+      const data = siteSchema.parse(await (deps.publishedGames ?? siteRequest)(url.href, secret, 'GET'));
+      return data.games.reverse().map(game => {
+        const page = new URL(game.url);
+        if (!['playbound.club','www.playbound.club'].includes(page.hostname) || page.protocol !== 'https:' || page.pathname !== '/games/' + game.slug || page.username || page.password || page.port) throw new Error('Invalid published game URL.');
+        return { key: game.id, url: page.href, title: game.title, date: new Date(game.publishedAt), publishedGame: {
+          description: game.description ?? game.tagline ?? '', text: [game.longDescription, game.tagline, ...(game.features ?? []), ...(game.genres ?? [])].filter(Boolean).join('\n'),
+        } };
+      });
+    }
     if (config.source.roundup) {
       const roundup = await readEventRoundup(config.source, deps.fetcher);
       return roundup ? [{ ...roundup, roundup }] : [];
@@ -171,6 +194,7 @@ export function dedupeKeyFor(fromEmail: string | undefined, deal: DealMetrics | 
 async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEntry, deps: PublishDeps): Promise<ItemFacts> {
   if(config.source.type==='video')throw Error('Video publications use their approved studio result.');
   if (config.source.type === 'site') {
+    if (entry.publishedGame) return { ...entry.publishedGame, title: entry.title, link: entry.url, extra: [], image: config.image?.url ?? null, images: [], video: null };
     if (entry.roundup && config.source.roundup?.imageRequired && !config.image) throw new Error('Upload the required image before running this roundup.');
     if (entry.roundup) return { title: entry.title, ...entry.roundup, extra: [], link: entry.url, image: config.image?.url ?? null, images: [], video: null };
     const page: PageFacts = await readPageFacts(entry.url!, deps.fetcher);
@@ -569,7 +593,7 @@ export async function takeBaseline(job: JobLike, deps: PublishDeps = {}): Promis
   const config = readConfig(job);
   if (!config) return 0;
   // An evergreen rotation posts the existing library one item at a time, so nothing counts as already seen.
-  if (config.source.type === 'site' && (config.source.rotation || config.source.roundup)) {
+  if (config.source.type === 'site' && (config.source.rotation || config.source.roundup || config.source.publishedGames)) {
     await Job.updateOne({ _id: job._id }, { $set: { 'publishing.baselineAt': new Date() } });
     return 0;
   }
@@ -609,6 +633,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   if(config.source.type==='video')return fail('This is a prepared video publication. Edit and post its existing cards; create another video in Video Studio.');
   const viewer = await loadCompanyViewer(String(job.createdByUserId));
   const profile = viewer ? await getCompanyProfile(viewer, String(job.companyId)) : null;
+  if (config.source.type === 'site' && config.source.publishedGames && !/^(?:https?:\/\/)?(?:www\.)?playbound\.club\/?$/i.test(profile?.domain ?? '')) return fail('Game publication events require the connected PlayBound property.');
   if (!profile) return fail('The company is no longer accessible.');
   const persona = await approvedPersona(job);
   // Social posts must sound like the brand; admin records use the Voice for descriptions when there is one.
@@ -619,6 +644,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   const noun = config.source.noun;
 
   await progress(run._id, owner, `Checking for new ${noun}s`, 'preparing', 10);
+  const checkedFrom = new Date();
   let entries: SourceEntry[];
   try {
     entries = await listEntries(job, config, deps);
@@ -667,7 +693,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
     const admin = config.channels.every((c) => c.platform === 'admin');
     const output: JobRunOutput = {
       records,
-      summary: config.source.type === 'site' && config.source.roundup ? `Weekly roundup preview: ${facts.title}. Nothing was posted. Verified schedule:\n${facts.text}` : admin
+      summary: config.source.type === 'site' && config.source.publishedGames ? `Preview using “${facts.title}”. Accept to prepare three reviewable drafts whenever a game is published.` : config.source.type === 'site' && config.source.roundup ? `Weekly roundup preview: ${facts.title}. Nothing was posted. Verified schedule:\n${facts.text}` : admin
         ? `A sample for the newest ${noun}, “${facts.title}”: the form was filled but not saved. Accept to switch the job on: it checks every hour, and only ${noun}s that arrive after that are added.`
         : rotation
           ? `A sample for the first ${noun} in the rotation, “${facts.title}”. Nothing was posted. Accept to switch the job on: it posts this ${noun} at the next scheduled run, then one ${noun} every ${cadenceLabel(rotation.everyDays)}, oldest first, starting over when it reaches the end.`
@@ -707,7 +733,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   }
 
   // Counted by email: one email with several packages is not a flood.
-  if (!rotation && new Set(fresh.filter((entry) => !retryKeys.has(entry.key)).map((entry) => sourceItemId(entry.key))).size > MAX_NEW_PER_RUN) {
+  if (!rotation && !(config.source.type === 'site' && config.source.publishedGames) && new Set(fresh.filter((entry) => !retryKeys.has(entry.key)).map((entry) => sourceItemId(entry.key))).size > MAX_NEW_PER_RUN) {
     const newEntries = fresh.filter((entry) => !retryKeys.has(entry.key));
     await PublishItem.bulkWrite(
       newEntries.map((e) => ({
@@ -860,7 +886,13 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
   const sourceNote = config.source.type === 'site' ? '' : ' This checks saved deals from the inbox scanner, not new email. The inbox scanner runs separately.';
   // Deliveries already produce their own notifications. Problems without a pending delivery
   // (unreadable source pages or warnings after a successful save) need a reviewable run as well.
-  await finishRun(run._id, owner, needsRunReview ? 'needs_review' : 'completed', { output: { records, summary: summary + sourceNote, gaps: problems.slice(0, 20) } });
+  const finished = await finishRun(run._id, owner, needsRunReview ? 'needs_review' : 'completed', { output: { records, summary: summary + sourceNote, gaps: problems.slice(0, 20) } });
+  if (finished && !problems.length && config.source.type === 'site' && config.source.publishedGames) {
+    const checkpoint = job.publishing as { baselineAt?: Date; launchCursor?: Date };
+    const start = new Date(checkpoint.launchCursor ?? checkpoint.baselineAt ?? checkedFrom);
+    const cursor = new Date(Math.min(checkedFrom.getTime(), start.getTime() + 90 * 86400000));
+    await Job.updateOne({ _id: job._id }, { $max: { 'publishing.launchCursor': cursor } });
+  }
 }
 
 // ---------- People acting on deliveries ----------
@@ -875,7 +907,7 @@ const HELD_PLATFORMS: readonly PublishPlatform[] = ['facebook', 'bluesky'];
 
 /** Posts about a new item with a Reddit card: the others wait for it, so the person's edits there reach them too. */
 function holdsForReddit(config: PublishingConfig, channels: PublishChannel[]): boolean {
-  return postMethod(config.source).strongWriting && !(config.source.type === 'site' && config.source.rotation) && channels.some((channel) => channel.platform === 'reddit') && channels.some((channel) => HELD_PLATFORMS.includes(channel.platform));
+  return !(config.source.type === 'site' && config.source.publishedGames) && postMethod(config.source).strongWriting && !(config.source.type === 'site' && config.source.rotation) && channels.some((channel) => channel.platform === 'reddit') && channels.some((channel) => HELD_PLATFORMS.includes(channel.platform));
 }
 
 /** A held post rewritten to take on the person's Reddit edits, or null if that could not be done. */

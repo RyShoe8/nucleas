@@ -29,6 +29,7 @@ export const siteSourceSchema = z.object({
   type: z.literal('site'),
   /** The sitemap or RSS/Atom feed that lists the pages. */
   feedUrl: z.string().url().max(2000),
+  publishedGames: z.literal(true).optional(),
   feedKind: z.enum(['sitemap', 'rss', 'atom', 'events']),
   roundup: z.object({
     randomWindow: z.object({ startHour: z.number().int().min(0).max(23), endHour: z.number().int().min(1).max(24) }).refine(v => v.endHour > v.startHour).optional(),
@@ -146,6 +147,7 @@ export function platformsFor(config: { admin?: unknown }): readonly PublishPlatf
 
 /** The plain sentence a job card shows for its source. */
 export function sourceLabel(source: PublishSource, host?: string | null): string {
+  if (source.type === 'site' && source.publishedGames) return 'Each game publication starts its own Facebook, Bluesky and Reddit drafts.';
   if(source.type==='video')return 'Approved video · one-time publication';
   if (source.type === 'mailbox') return `Watching the inbox for new ${source.noun}s`;
   if (source.roundup) return `Weekly scheduled-event roundup from ${source.roundup.landingUrl}`;

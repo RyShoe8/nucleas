@@ -159,7 +159,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
             {d && !manualArtifact(d.skill) && d.skill !== 'social_publish' && <GoalScheduleEditor key={`${job.id}:${JSON.stringify(d.schedule)}`} job={job} onChange={onChange} />}
             <div className="rounded-lg border border-border px-3">
                 {switchable ? (
-                    <SettingRow label="Schedule & execution" hint={job.status === 'paused' ? 'Paused: nothing runs until you switch it on.' : d && d.schedule.kind !== 'once' ? `Runs ${scheduleLabel(d.schedule).toLowerCase()}.` : undefined}>
+                    <SettingRow label="Schedule & execution" hint={job.status === 'paused' ? 'Paused: nothing runs until you switch it on.' : job.publishing?.source.type === 'site' && job.publishing.source.publishedGames ? 'A publication starts drafting immediately. An hourly check catches missed events.' : d && d.schedule.kind !== 'once' ? `Runs ${scheduleLabel(d.schedule).toLowerCase()}.` : undefined}>
                         <Segmented label="Work enabled or paused" value={job.status === 'paused' ? 'paused' : 'on'} disabled={!can || busy !== null} options={[{ value: 'on', label: 'On' }, { value: 'paused', label: 'Paused' }]} onChange={(v) => void save('state', { action: v === 'paused' ? 'pause' : 'resume' })} />
                     </SettingRow>
                 ) : null}

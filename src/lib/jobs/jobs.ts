@@ -47,6 +47,7 @@ import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
+import { launchProposal } from '@/lib/publishing/gameLaunch';
 import { editDelivery, markPosted, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
@@ -231,9 +232,11 @@ async function monthSpendByJob(ids: Types.ObjectId[]): Promise<Map<string, numbe
   return new Map(rows.map((row) => [String(row._id), row.total]));
 }
 
-async function toView(job: JobLean, company: { name: string; subreddit?: string }, canManage: boolean, runs: RunLean[], runSpendMicros?: number, focus?: {deliveryId?:string;opportunityId?:string}, includeHistory = false): Promise<JobView> {
+async function toView(job: JobLean, company: { name: string; domain?: string | null; subreddit?: string }, canManage: boolean, runs: RunLean[], runSpendMicros?: number, focus?: {deliveryId?:string;opportunityId?:string}, includeHistory = false): Promise<JobView> {
   const parsed = jobDesignSchema.safeParse(job.design);
-  const design = parsed.success ? parsed.data : null;
+  const launch = launchProposal(company.domain, job, parsed.success ? parsed.data : null);
+  if (launch) job = { ...job, ...launch };
+  const design = launch?.design ?? (parsed.success ? parsed.data : null);
   return {
     responsibilityId: job.responsibilityId ? String(job.responsibilityId) : undefined,
     workAgreement: job.workAgreement,
@@ -283,7 +286,7 @@ function event(viewer: CompanyViewer | null, action: string, note?: string) {
 
 export async function listJobs(viewer: CompanyViewer, options: { includeClosed?: boolean; companyId?: string } = {}): Promise<JobView[]> {
   const companies = await listCompanyProfiles(viewer);
-  const byCompany = new Map(companies.map((c) => [c.id, { name: c.name, subreddit: c.subreddit }]));
+  const byCompany = new Map(companies.map((c) => [c.id, { name: c.name, domain: c.domain, subreddit: c.subreddit }]));
   const allowed = companies.map((c) => new Types.ObjectId(c.id)).filter((id) => !options.companyId || String(id) === options.companyId);
   const cutoff = new Date(Date.now() - 3 * 86_400_000);
   // Older jobs predate completedAt. Their completion event keeps later edits from
@@ -341,7 +344,7 @@ export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: str
   const specialist = primary?.specialists?.find(m => String(m._id) === String(job.assignedMemberId));
   job.ownerName = specialist?.displayName || primary?.displayName || primary?.identityName || undefined;
   const attention = await jobAttentionStates(viewer, [{ id, latestRunId: runs[0]?._id.toString() }]);
-  return { ...await toView(job, { name: profile.name, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true), ...attention.get(id) };
+  return { ...await toView(job, { name: profile.name, domain: profile.domain, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true), ...attention.get(id) };
 }
 
 // ---------- Designing ----------
@@ -595,6 +598,8 @@ export async function answerQuestions(viewer: CompanyViewer, id: string, answers
 export async function approveJob(viewer: CompanyViewer, id: string, input: { completion: 'review' | 'automatic'; monthlyBudgetMicros?: number }): Promise<ActionResult & { dryRunId?: string }> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
+  const profile = await getCompanyProfile(viewer, String(found.job.companyId));
+  const launch = launchProposal(profile?.domain, found.job, jobDesignSchema.safeParse(found.job.design).data ?? null);
   const closed = await closedTargetBudget(viewer, id);
   if (closed) return closed;
   if (input.completion !== 'review' && input.completion !== 'automatic') return { ok: false, status: 400, error: 'Choose review or automatic completion.' };
@@ -612,7 +617,7 @@ export async function approveJob(viewer: CompanyViewer, id: string, input: { com
   const approved = await aiTransaction(async (session) => {
     const changed = await Job.updateOne(
       { _id: found.job._id, organizationId: viewer.organizationId, status: 'proposed' },
-      { $set: { status: 'testing', completion, monthlyBudgetMicros: budget, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
+      { $set: { status: 'testing', completion, monthlyBudgetMicros: budget, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
       { session }
     );
     if (!changed.modifiedCount) return false;
@@ -718,18 +723,19 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
     const next: JobStatus = decision === 'reject' ? 'proposed' : once && deliverable ? 'done' : 'ready';
     const rotation = publishingConfigSchema.safeParse(found.job.publishing);
     const firstRotation = rotation.success && rotation.data.source.type === 'site' && Boolean(rotation.data.source.rotation);
+    const activateLaunch = decision === 'accept' && rotation.success && rotation.data.source.type === 'site' && rotation.data.source.publishedGames;
     const nextRunAt = decision === 'accept' && design.success && deliverable ? (firstRotation ? new Date() : nextScheduledAt(design.data.schedule, new Date())) : null;
     await Job.updateOne(
       { _id: found.job._id, status: 'testing' },
       {
-        $set: { status: next, ...(next === 'done' ? { completedAt: new Date() } : {}), ...(nextRunAt ? { nextRunAt } : {}) },
+        $set: { status: next, ...(activateLaunch ? { 'publishing.baselineAt': new Date() } : {}), ...(next === 'done' ? { completedAt: new Date() } : {}), ...(nextRunAt ? { nextRunAt } : {}) },
         ...(!nextRunAt ? { $unset: { nextRunAt: '' } } : {}),
         $push: { events: event(viewer, decision === 'accept' ? 'dry_run_accepted' : 'dry_run_rejected', note) },
       }
     );
     // Switching a publishing job on records what already exists, so only later items are posted.
     // If the source cannot be read now, the first hourly run records it instead.
-    if (decision === 'accept' && design.success && design.data.skill === 'social_publish') {
+    if (!activateLaunch && decision === 'accept' && design.success && design.data.skill === 'social_publish') {
       await takeBaseline(found.job).catch((error: unknown) => console.error('[jobs/publishing] baseline failed', error instanceof Error ? error.message : 'unknown'));
     }
   } else {
@@ -941,8 +947,8 @@ export async function publishingAction(viewer: CompanyViewer, id: string, action
 export { executeJobRun };
 
 /** Claims due recurring jobs and creates their runs. Each job advances before its run starts, so cron retries cannot duplicate it. */
-export async function claimDueJobRuns(now = new Date(), limit = 2): Promise<string[]> {
-  const candidates = await Job.find({ status: { $in: ['ready', 'active'] }, 'design.skill': { $nin: ['brand_voice', 'marketing_plan'] }, nextRunAt: { $lte: now }, companyId: { $nin: await archivedCompanyIds() } })
+export async function claimDueJobRuns(now = new Date(), limit = 2, jobId?: Types.ObjectId): Promise<string[]> {
+  const candidates = await Job.find({ ...(jobId ? { _id: jobId } : {}), status: { $in: ['ready', 'active'] }, 'design.skill': { $nin: ['brand_voice', 'marketing_plan'] }, nextRunAt: { $lte: now }, companyId: { $nin: await archivedCompanyIds() } })
     .sort({ nextRunAt: 1 })
     .limit(Math.max(1, Math.min(limit, 10)))
     .lean<JobLean[]>();

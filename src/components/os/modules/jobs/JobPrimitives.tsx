@@ -235,7 +235,8 @@ export function workHeading(job: Pick<JobView, 'request' | 'design' | 'workAgree
     return firstLine.length <= 80 ? firstLine : firstLine.slice(0, 77).replace(/\s+\S*$/, '') + '…';
 }
 
-export function workCadence(job: Pick<JobView, 'design' | 'workAgreement'>): string {
+export function workCadence(job: Pick<JobView, 'design' | 'workAgreement'> & Partial<Pick<JobView, 'publishing'>>): string {
+    if (job.publishing?.source.type === 'site' && job.publishing.source.publishedGames) return 'On each game publication';
     const schedule = job.design?.schedule ?? job.workAgreement?.schedule;
     if (schedule) return schedule.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     return job.workAgreement?.mode === 'once' ? 'One-off' : job.workAgreement?.mode === 'ongoing' ? 'Ongoing' : job.workAgreement?.mode === 'repeating' ? 'Repeating' : 'Timing pending';
@@ -264,7 +265,7 @@ export function jobFacts(job: JobView, options: { showCompany: boolean }): JobFa
     const facts: JobFact[] = [];
     if (options.showCompany) facts.push({ label: 'Company', value: job.companyName });
     if (job.teamRole && options.showCompany) facts.push({ label: 'Owner', value: TEAM[job.teamRole].name });
-    if (d) facts.push({ label: 'Schedule', value: scheduleLabel(d.schedule) });
+    if (d) facts.push({ label: 'Schedule', value: workCadence(job) });
     if (d && d.schedule.kind !== 'once') {
         facts.push({ label: 'Last checked', value: job.lastRunAt ? new Date(job.lastRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not yet' });
     }
@@ -391,7 +392,7 @@ export function DesignSummary({ job }: { job: JobView }) {
                 <p className="mt-1 leading-6">{lead}</p>
             </div>
             <dl className="grid gap-2 sm:grid-cols-3">
-                <div className={tile}><dt className="text-[11px] uppercase tracking-wider text-text-secondary">How often</dt><dd className="mt-0.5">{scheduleLabel(d.schedule)}<span className="block text-xs text-text-secondary">{d.recordsPerRun} result{d.recordsPerRun === 1 ? '' : 's'} each time</span></dd></div>
+                <div className={tile}><dt className="text-[11px] uppercase tracking-wider text-text-secondary">How often</dt><dd className="mt-0.5">{workCadence(job)}<span className="block text-xs text-text-secondary">{job.publishing?.source.type === 'site' && job.publishing.source.publishedGames ? 'Three platform drafts per game' : d.recordsPerRun + (d.recordsPerRun === 1 ? ' result' : ' results') + ' each time'}</span></dd></div>
                 <div className={tile}><dt className="text-[11px] uppercase tracking-wider text-text-secondary">Where results go</dt><dd className="mt-0.5">{job.deliveryLabel}</dd></div>
                 <div className={tile}><dt className="text-[11px] uppercase tracking-wider text-text-secondary">Kind of work</dt><dd className="mt-0.5 capitalize">{d.category}</dd></div>
             </dl>
