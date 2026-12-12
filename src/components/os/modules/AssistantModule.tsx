@@ -522,7 +522,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                                         job={t.job}
                                         compact
                                         onChange={(next) => setTurns((list) => (list ?? []).map((x) => (x.job?.id === next.id ? { ...x, job: next } : x)))}
-                                        onOpenJobs={() => wm.open('team', { payload: { companyId: t.job!.companyId, companyName: t.job!.companyName } })}
+                                        onOpenJobs={() => wm.open('work', { payload: { jobId: t.job!.id, companyId: t.job!.companyId, navigationKey: String(Date.now()) } })}
                                     />
                                 </div>
                             ) : null}

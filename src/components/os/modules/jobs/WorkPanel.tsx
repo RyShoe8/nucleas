@@ -76,7 +76,10 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
     const previousResult = reviewRun?.status === 'running' ? job.runs.find(r => r.status !== 'running' && r.output) : undefined;
     const refresh = () => { void fetchJob(job.id).then((fresh) => { if (fresh) onChange(fresh); }); };
     // A publishing job being set up keeps its own step-by-step flow: approve, trial posts, switch on.
-    if (publishing && ['proposed', 'testing', 'designing'].includes(job.status)) return <PublishingJobBody job={job} onChange={onChange} />;
+    if (publishing && ['proposed', 'testing', 'designing'].includes(job.status)) return <>
+        {job.status === 'proposed' && <DesignSummary job={job} />}
+        <PublishingJobBody job={job} onChange={onChange} />
+    </>;
     const waiting = queueFor(job).length;
     const linkReview = d?.skill === 'link_building' && job.opportunities.length > 0
         && !(focus?.kind === 'run' && !job.opportunities.some(o => o.runId === focus.id));
@@ -84,7 +87,7 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
         <div className="space-y-4">
             {job.waitingForPlanBudget ? <p className="text-sm">Planning will resume from the saved request when budget is available.</p> : job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
-            {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
+            {job.status === 'proposed' && d ? <><DesignSummary job={job} />{reviewRun ? null : job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && ['running', 'failed'].includes(reviewRun.status) ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
             {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
@@ -302,7 +305,8 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         }
         catch (e) { setError(e instanceof Error ? e.message : 'Could not start a run.'); } finally { setBusy(false); }
     };
-    const blockedPlan = job.status === 'failed' && job.runs.length === 0;
+    const missingProposal = job.status === 'proposed' && !job.design;
+    const blockedPlan = (job.status === 'failed' || missingProposal) && job.runs.length === 0;
     const retryPlan = async () => {
         setBusy(true); setError(null); setNotice('');
         try {
@@ -327,11 +331,11 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
     const schedule = job.design?.schedule;
     const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
-    return <WorkSurface embedded={embedded} title={job.design?.title ?? 'Preparing work'} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+    return <WorkSurface embedded={embedded} title={job.design?.title ?? (missingProposal ? job.request : 'Preparing work')} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
         actions={<div className="flex flex-wrap items-center gap-2">{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && job.error !== job.runs[0]?.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
-            {blockedPlan && <div className="space-y-2"><p className="text-sm">Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
+            {blockedPlan && <div className="space-y-2"><p className="text-sm">{missingProposal ? 'The saved approach could not be loaded. Rebuild it from the original request and answers.' : 'Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.'}</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
             {job.runs.length > 1 && <label className="flex flex-wrap items-center gap-2 text-sm">Run results<select className="ui-control max-w-full" aria-label="Choose run results" value={resultFocus?.kind === 'run' ? resultFocus.id : ''} onChange={e => { setResultRunId(e.target.value || job.runs[0]?.id); setViewRunId(null); }}><option value="">Latest run</option>{job.runs.map(run => <option key={run.id} value={run.id}>{new Date(run.startedAt).toLocaleString()} · {run.status.replaceAll('_', ' ')}{run.output?.records.length ? ` · ${run.output.records.length} results` : ''}</option>)}</select></label>}
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}

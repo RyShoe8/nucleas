@@ -1,8 +1,10 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { JobView } from '../JobCard';
 import PublishingJobBody from './PublishingJobBody';
+
+vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: vi.fn() }) }));
 
 function render(canManage: boolean, failed = false, sample = false) {
     const job = {

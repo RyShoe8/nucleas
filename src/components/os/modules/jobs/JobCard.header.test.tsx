@@ -17,15 +17,27 @@ function render(headerShownAbove: boolean, overrides: Partial<JobView> = {}) {
 const count = (html: string, text: string) => html.split(text).length - 1;
 
 describe('the job card header', () => {
+  it('opens the proposed approach with a focusable review target and saved plan', () => {
+    const html = render(false, { status: 'proposed' });
+    expect(html).toMatch(/<button[^>]*aria-controls="[^"]+-result"[^>]*>Review the approach<\/button>/);
+    expect(html).toContain('The plan');
+  });
+
+  it('offers recovery for an unreadable proposal before its first run', () => {
+    const html = render(false, { status: 'proposed', design: null });
+    expect(html).toContain('Retry planning');
+    expect(html).toContain('The saved approach could not be loaded');
+  });
+
   it('shows the name when nothing above it does', () => {
     expect(count(render(false), 'Tailnote signature spotlight')).toBeGreaterThan(0);
-    expect(render(false)).toContain('Work settings');
+    expect(render(false)).toContain('>Settings</span>');
   });
 
   it('uses the same detail navigation from a legacy job entry point', () => {
     const html = render(true);
     expect(html).not.toContain('font-medium leading-snug');
-    expect(html).toContain('Work settings');
+    expect(html).toContain('>Settings</span>');
     expect(html).toContain('Schedule');
     expect(html).not.toContain('Company</dt>');
   });

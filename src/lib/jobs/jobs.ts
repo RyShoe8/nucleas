@@ -560,12 +560,13 @@ async function transition(viewer: CompanyViewer, job: JobLean, from: JobStatus[]
 export async function retryDesign(viewer: CompanyViewer, id: string): Promise<ActionResult> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
-  if (found.job.status !== 'failed' || await JobRun.exists({ jobId: found.job._id })) {
+  const missingProposal = found.job.status === 'proposed' && !jobDesignSchema.safeParse(found.job.design).success;
+  if ((found.job.status !== 'failed' && !missingProposal) || await JobRun.exists({ jobId: found.job._id })) {
     return { ok: false, status: 409, error: 'Only a blocked planning step can be retried here.' };
   }
   const closed = await closedTargetBudget(viewer, id);
   if (closed) return closed;
-  return transition(viewer, found.job, ['failed'], { status: 'designing', error: null }, 'design_retried');
+  return transition(viewer, found.job, [found.job.status], { status: 'designing', error: null }, 'design_retried');
 }
 
 /** Answers the designer's questions; the job is redesigned with them (in the background). */
