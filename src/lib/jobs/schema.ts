@@ -82,11 +82,11 @@ export type JobSchedule = z.infer<typeof jobScheduleSchema>;
 /** What the designer must return. */
 export const jobDesignSchema = z.object({
   /** First-party skill/template that owns this design, when applicable. */
-  skill: z.enum(['signature_outreach', 'casino_discovery', 'link_building', 'seo_brief', 'marketing_plan', 'brand_voice', 'social_media', 'ai_citations', 'property_overview', 'social_publish']).optional(),
+  skill: z.enum(['signature_outreach', 'casino_discovery', 'link_building', 'seo_brief', 'marketing_plan', 'brand_voice', 'social_media', 'ai_citations', 'property_overview', 'social_publish']).nullish().transform(value => value ?? undefined),
   title: z.string().min(3).max(120),
   category: z.enum(JOB_CATEGORIES).catch('research'),
   /** Evidence and editorial standards are independent of the model spending level. */
-  quality: z.enum(['standard', 'in_depth']).optional(),
+  quality: z.enum(['standard', 'in_depth']).nullish().transform(value => value ?? undefined),
   /** Exact, self-contained instructions for each run. */
   instructions: z.string().min(20).max(SAVED_INSTRUCTION_LIMIT),
   fields: z.array(jobFieldSchema).min(1).max(30),

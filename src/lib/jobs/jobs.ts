@@ -106,6 +106,7 @@ export interface JobView {
   status: JobStatus;
   request: string;
   design: JobDesign | null;
+  designIssues?: string[];
   answers: Record<string, { option?: string; text?: string }>;
   completion: 'review' | 'automatic' | null;
   linkBuilding?: LinkBuildingSettings;
@@ -249,6 +250,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     status: job.status,
     request: job.request,
     design,
+    ...(!parsed.success && job.design ? { designIssues: parsed.error.issues.slice(0, 8).map(issue => issue.path.join('.') + ' — ' + issue.message) } : {}),
     answers: job.answers ?? {},
     completion: job.completion ?? null,
     submissionContact: job.submissionContact,
@@ -496,11 +498,17 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
     const agreement = workAgreementSchema.safeParse(job.workAgreement);
     if (agreement.success) result.design = constrainDesign(result.design, agreement.data, { responsibility: Boolean(job.responsibilityId) });
   }
-  const status: JobStatus = result.design.questions.length ? 'needs_answers' : 'proposed';
+  const finalDesign = jobDesignSchema.safeParse(result.design);
+  if (!finalDesign.success) {
+    const reason = finalDesign.error.issues.map(issue => issue.path.join('.') + ' (' + issue.message + ')').join('; ').slice(0, 450);
+    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: 'The final approach needs revision: ' + reason }, $push: { events: event(null, 'design_failed', reason) } });
+    return;
+  }
+  const status: JobStatus = finalDesign.data.questions.length ? 'needs_answers' : 'proposed';
   await Job.updateOne(
     { _id: job._id, status: 'designing' },
     {
-      $set: { status, design: result.design, error: null },
+      $set: { status, design: finalDesign.data, error: null },
       $push: { events: event(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
     }
   );

@@ -117,6 +117,7 @@ export interface JobView {
     status: JobStatus;
     request: string;
     design: JobDesign | null;
+  designIssues?: string[];
     answers: Record<string, { option?: string; text?: string }>;
     completion: 'review' | 'automatic' | null;
     linkBuilding?: import('@/lib/jobs/linkSettings').LinkBuildingSettings;
@@ -225,6 +226,19 @@ export function scheduleLabel(s: JobDesign['schedule'] | undefined): string {
     if (s.kind === 'daily') return `${s.everyDays && s.everyDays > 1 ? `Every ${s.everyDays} days` : 'Every day'}${at}`;
     if (s.kind === 'weekly') return `Every ${(s.weekdays ?? [s.weekday ?? 1]).map(day => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]).join(', ')}${at}`;
     return `Monthly on day ${s.dayOfMonth ?? 1}${at}`;
+}
+
+export function workHeading(job: Pick<JobView, 'request' | 'design' | 'workAgreement'>): string {
+    if (job.design?.title) return job.design.title;
+    const firstLine = (job.workAgreement?.outcome || job.request || '').split(/\r?\n|Carry out this agreed plan:|Definition of done:/i)[0].trim();
+    if (!firstLine) return 'Work proposal';
+    return firstLine.length <= 80 ? firstLine : firstLine.slice(0, 77).replace(/\s+\S*$/, '') + '…';
+}
+
+export function workCadence(job: Pick<JobView, 'design' | 'workAgreement'>): string {
+    const schedule = job.design?.schedule ?? job.workAgreement?.schedule;
+    if (schedule) return schedule.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
+    return job.workAgreement?.mode === 'once' ? 'One-off' : job.workAgreement?.mode === 'ongoing' ? 'Ongoing' : job.workAgreement?.mode === 'repeating' ? 'Repeating' : 'Timing pending';
 }
 
 export function JobLastChecked({ job }: { job: JobView }) {

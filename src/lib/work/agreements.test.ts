@@ -10,6 +10,11 @@ describe('work agreements', () => {
         expect(bounded.schedule.kind).toBe('once'); expect(bounded.skill).toBeUndefined(); expect(bounded.delivery.method).toBe('nucleas'); expect(bounded.recommendedCompletion).toBe('review');
         expect(bounded.instructions).toContain(base.standard); expect(jobDesignSchema.safeParse(bounded).success).toBe(true);
     });
+    it('reads existing generic proposals with empty optional fields from storage', () => {
+        const saved = { title: 'Weekly game launch campaign', skill: null, quality: null, instructions: 'Prepare launch drafts for the approved games.', fields: [{ key: 'draft', label: 'Draft', type: 'text' }], delivery: { method: 'nucleas' }, schedule: { kind: 'goal', goal: { quantity: 10, period: 'week' }, timezone: 'America/Chicago', workWindow: { weekdays: [1,2,3,4,5], start: '10:00', end: '19:00' } } };
+        expect(jobDesignSchema.parse(saved)).toMatchObject({ title: saved.title, schedule: saved.schedule });
+        expect(jobDesignSchema.safeParse({ ...saved, skill: 'unrecognized' }).success).toBe(false);
+    });
     it('preserves the agreed repeating schedule and rejects invalid clock/timezone inputs', () => {
         const schedule = { kind: 'weekly', weekdays: [1, 3, 5], time: '09:00', timezone: 'America/Chicago' };
         expect(workAgreementSchema.parse({ ...base, mode: 'repeating', schedule }).schedule).toEqual(schedule);

@@ -39,9 +39,10 @@ export function agreementRequirements(agreement: Pick<WorkAgreement, 'standard' 
 export function constrainDesign(design: JobDesign, agreement: WorkAgreement, context: { responsibility?: boolean } = {}): JobDesign {
     // The planner leaves space for the full approved standard and checks.
     const requirements = agreementRequirements(agreement);
-    return { ...design, quality: context.responsibility || agreement.mode === 'ongoing' || design.category === 'content' ? 'in_depth' : design.quality, schedule: agreement.mode === 'repeating' ? agreement.schedule! : { kind: 'once' },
+    const { skill: _skill, quality, ...draft } = design;
+    const approvedQuality = context.responsibility || agreement.mode === 'ongoing' || design.category === 'content' ? 'in_depth' : quality;
+    return { ...draft, ...(approvedQuality ? { quality: approvedQuality } : {}), schedule: agreement.mode === 'repeating' ? agreement.schedule! : { kind: 'once' },
         instructions: `${requirements}\n\n${design.instructions}`,
         recommendedCompletion: 'review', delivery: { method: 'nucleas', detail: 'Save the draft and evidence for review. External application is a separate decision.', setupSteps: [] },
-        skill: undefined,
         safeguards: ['Never publish or alter external systems.', 'A draft is not proof that the live target meets the standard.', ...design.safeguards].slice(0, 10) };
 }

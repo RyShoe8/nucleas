@@ -25,7 +25,7 @@ import RotationEditor from './publishing/RotationEditor';
 import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
 import { NotifyPicker } from './publishing/Pickers';
-import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, usd, type JobRunView, type JobView } from './JobPrimitives';
+import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading, usd, type JobRunView, type JobView } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
 import { useReviewPresence } from '../office/useReviewPresence';
@@ -329,12 +329,18 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
         finally { setBusy(false); }
     };
     const schedule = job.design?.schedule;
-    const cadence = schedule?.kind === 'once' ? 'One-off' : scheduleLabel(schedule);
+    const cadence = workCadence(job);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
-    return <WorkSurface embedded={embedded} title={job.design?.title ?? (missingProposal ? job.request : 'Preparing work')} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+    return <WorkSurface embedded={embedded} title={workHeading(job)} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
         actions={<div className="flex flex-wrap items-center gap-2">{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && job.error !== job.runs[0]?.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
+            {!job.design && job.workAgreement && <section className="space-y-2 text-sm">
+                <h3 className="font-semibold">Agreed definition of done</h3>
+                <p className="whitespace-pre-wrap">{job.workAgreement.standard}</p>
+                {job.workAgreement.gates?.length > 0 && <ul className="list-disc pl-5">{job.workAgreement.gates.map((gate, i) => <li key={i}>{gate}</li>)}</ul>}
+            </section>}
+            {missingProposal && !!job.designIssues?.length && <details className="text-sm"><summary className="cursor-pointer">Why the approach needs repair</summary><ul className="list-disc pl-5">{job.designIssues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></details>}
             {blockedPlan && <div className="space-y-2"><p className="text-sm">{missingProposal ? 'The saved approach could not be loaded. Rebuild it from the original request and answers.' : 'Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.'}</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
             {job.runs.length > 1 && <label className="flex flex-wrap items-center gap-2 text-sm">Run results<select className="ui-control max-w-full" aria-label="Choose run results" value={resultFocus?.kind === 'run' ? resultFocus.id : ''} onChange={e => { setResultRunId(e.target.value || job.runs[0]?.id); setViewRunId(null); }}><option value="">Latest run</option>{job.runs.map(run => <option key={run.id} value={run.id}>{new Date(run.startedAt).toLocaleString()} · {run.status.replaceAll('_', ' ')}{run.output?.records.length ? ` · ${run.output.records.length} results` : ''}</option>)}</select></label>}
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}

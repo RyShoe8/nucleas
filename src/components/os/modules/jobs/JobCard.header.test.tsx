@@ -23,6 +23,14 @@ describe('the job card header', () => {
     expect(html).toContain('The plan');
   });
 
+  it('keeps the brief out of the heading and displays the agreed goal while planning', () => {
+    const request = 'Prepare the game launch campaign. Carry out this agreed plan: ' + 'Full instructions. '.repeat(100);
+    const html = render(false, { status: 'proposed', request, design: null, workAgreement: { outcome: request, standard: 'Prepare three platform-specific drafts.', mode: 'repeating', schedule: { kind: 'goal', goal: { quantity: 10, period: 'week' }, workWindow: { weekdays: [1], start: '10:00', end: '19:00' }, timezone: 'America/Chicago' } } } as Partial<JobView>);
+    expect(html.match(/<h2[^>]*>(.*?)<\/h2>/)?.[1]).toBe('Prepare the game launch campaign.');
+    expect(html).toContain('Goal: 10 per week');
+    expect(html).toContain('Prepare three platform-specific drafts.');
+  });
+
   it('offers recovery for an unreadable proposal before its first run', () => {
     const html = render(false, { status: 'proposed', design: null });
     expect(html).toContain('Retry planning');
