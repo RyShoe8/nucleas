@@ -329,7 +329,7 @@ export async function executeIdeTool(input: {
     const urls = [...new Set(args.urls.filter((u): u is string => typeof u === 'string'))].slice(0, MAX_FETCH_URLS);
     if (urls.length === 0) throw new Error('web_fetch needs at least one URL.');
     const perPage = Math.floor(10000 / urls.length);
-    const settled = await Promise.allSettled(urls.map((u) => webFetch(u, { signal: input.signal })));
+    const settled = await Promise.allSettled(urls.map((u) => webFetch(u, { signal: input.signal, includeLinkAttributes: args.includeLinkAttributes === true })));
     const pages = settled.map((outcome, i) =>
       outcome.status === 'fulfilled'
         ? {
@@ -350,7 +350,7 @@ export async function executeIdeTool(input: {
 
   if (input.name === 'web_fetch') {
     const url = typeof args.url === 'string' ? args.url : '';
-    const result = await webFetch(url, { signal: input.signal });
+    const result = await webFetch(url, { signal: input.signal, includeLinkAttributes: args.includeLinkAttributes === true });
     const routing = chooseBrowseTool({
       intent: 'browse',
       url: result.url,

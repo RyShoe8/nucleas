@@ -173,6 +173,7 @@ export function ideChatToolDefinitions(options: {
           type: 'object',
           properties: {
             url: { type: 'string', description: 'HTTPS URL to fetch' },
+            includeLinkAttributes: { type: 'boolean', description: 'Show observed rel attributes beside links. null means the anchor has no rel attribute.' },
             urls: {
               type: 'array',
               items: { type: 'string' },

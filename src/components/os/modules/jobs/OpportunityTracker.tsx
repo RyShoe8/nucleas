@@ -9,6 +9,7 @@ import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import RemoveWorkResult from './RemoveWorkResult';
 import SubmissionBrowser from './SubmissionBrowser';
+import { linkRelevance } from '@/lib/jobs/linkRelevance';
 import { QuickFields } from './QuickFields';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Approved · live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
@@ -52,6 +53,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const destination = manualSubmissionPage(packet.page, stop?.url);
     const run = job.runs.find(r => r.id === o.runId);
     const evidence = run ? opportunityEvidence(run, o) : undefined;
+    const relevance = linkRelevance(o.values);
     const checks = evidence?.issues.length ?? 0;
     const oldWorkerNotice = /worker.*(?:update|listing-submission)/i.test(o.submission?.message ?? '');
     const mutate = async (label: string, body: Record<string, unknown>) => {
@@ -123,6 +125,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             <span className={`rounded-full border px-2 py-1 text-xs ${tone}`}>{status}</span>
             {more.length > 0 && <details className="relative"><summary className="ui-button cursor-pointer list-none" aria-label={`More actions for ${host}`}>More ▾</summary><div className="absolute right-0 z-20 mt-1 flex w-48 flex-col gap-1 rounded-lg border border-border bg-background p-2 shadow-xl [&_.ui-button]:w-full [&_.ui-button]:justify-start">{more}</div></details>}
         </header>
+        {relevance.needsDirectoryReview && !done && <p className="text-sm text-text-secondary">Audience fit: {relevance.score}/100. Review the fit before submitting.</p>}
         {next && <section aria-label={`Next step for ${host}`} className="space-y-3 rounded-lg border border-border bg-background-elevated/40 p-3 sm:p-4">
             {next}
             {checks > 0 && !done && !inflight && <p className="text-xs text-amber-300">{checks} research check{checks === 1 ? '' : 's'} did not pass. See Details before submitting.</p>}

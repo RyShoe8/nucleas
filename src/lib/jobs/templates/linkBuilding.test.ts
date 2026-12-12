@@ -22,6 +22,8 @@ describe('link-building skill', () => {
     const saved = { ...design, instructions: 'Original brief. QUALITY BAR.', };
     const upgraded = withLinkDiscoveryFocus(saved);
     expect(upgraded.instructions).toContain(LINK_DISCOVERY_FOCUS);
+    expect(upgraded.instructions).toContain("prioritize verified followed links");
+    expect(upgraded.instructions).toContain("https://www.submission.directory/");
     expect(upgraded.schedule).toEqual(saved.schedule);
     expect(withLinkDiscoveryFocus(upgraded)).toBe(upgraded);
     expect(upgraded.instructions).toContain(LINK_SUBMISSION_BRIEF);

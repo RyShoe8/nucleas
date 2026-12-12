@@ -33,6 +33,7 @@ import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } 
 import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
 import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { voiceInstructions } from './templates/brandVoice';
+import { linkRelevance } from './linkRelevance';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
 import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput } from './output';
@@ -1124,14 +1125,13 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       newlyRuledOut = 0;
       issues.push(...await priorPlacementProblems(job, output.records));
       output.records.forEach((record, index) => {
-        const score = Number(record.values.relevance_score);
+        const relevance = linkRelevance(record.values);
         const targetProblem = linkTargetProblem(record.values.target_url, propertyHost);
         if (targetProblem) issues.push({ record: index, field: 'target_url', problem: targetProblem });
         const strategicReason = String(record.values.strategic_reason ?? '');
         const strategyEvidence = String(record.values.strategy_evidence ?? '');
         const competitorEvidence = String(record.values.competitor_evidence ?? '');
-        if (!Number.isFinite(score)) issues.push({ record: index, field: 'relevance_score', problem: 'Relevance score is not a valid number.' });
-        else if (score < 75) issues.push({ record: index, field: 'relevance_score', problem: 'Direct audience/topic relevance must score at least 75/100.' });
+        if (relevance.problem) issues.push({ record: index, field: 'relevance_score', problem: relevance.problem });
         if (String(record.values.relevance_evidence ?? '').trim().length < 80) issues.push({ record: index, field: 'relevance_evidence', problem: 'Relevance evidence must specifically prove audience and topical overlap.' });
         if (strategyEvidence.trim().length < 80) issues.push({ record: index, field: 'strategy_evidence', problem: 'The chosen strategy needs specific sourced evidence, not a generic diagnosis.' });
         if (/competitor\s*[x0-9]|example competitor|placeholder|competitor name/i.test(competitorEvidence)) issues.push({ record: index, field: 'competitor_evidence', problem: 'Competitor evidence contains a placeholder; identify a real competitor and URL or leave it empty.' });
@@ -1759,7 +1759,8 @@ Open the primary pages. Return JSON with records, sources on the record, summary
     // Dry runs always wait for a person; real runs complete by themselves only when automatic and clean.
     const clean = issues.length === 0 && verdict?.verdict !== 'fail';
     // A signature concept is reviewed and posted from its card, so a real run has nothing further to accept.
-    const status = activeDesign.skill === 'signature_outreach' ? (signatureQueued && !run.dryRun ? 'completed' : 'needs_review') : !manualArtifact(activeDesign.skill) && !run.dryRun && job.completion === 'automatic' && clean ? 'completed' : 'needs_review';
+    const needsDirectoryReview = activeDesign.skill === 'link_building' && output.records.some(record => linkRelevance(record.values).needsDirectoryReview);
+    const status = activeDesign.skill === 'signature_outreach' ? (signatureQueued && !run.dryRun ? 'completed' : 'needs_review') : !manualArtifact(activeDesign.skill) && !run.dryRun && job.completion === 'automatic' && clean && !needsDirectoryReview ? 'completed' : 'needs_review';
     await progress(run._id, owner, 'Saving results and recommendations', { stage: 'saving', percent: 95 });
     const saved = await JobRun.updateOne(
       { _id: run._id, status: 'running', leaseOwner: owner },

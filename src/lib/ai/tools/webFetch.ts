@@ -42,7 +42,7 @@ function extractLinks(raw: string, base: URL): string[] {
 
 export async function webFetch(
   rawUrl: string,
-  options: { fetcher?: typeof fetch; signal?: AbortSignal } = {}
+  options: { fetcher?: typeof fetch; signal?: AbortSignal; includeLinkAttributes?: boolean } = {}
 ): Promise<WebFetchResult> {
   const url = assertSafePublicHttpsUrl(rawUrl);
   const controller = new AbortController();
@@ -97,7 +97,7 @@ export async function webFetch(
       title = titleMatch?.[1] ? stripHtml(titleMatch[1]).slice(0, 200) : null;
       let markdown = '';
       try {
-        markdown = htmlToMarkdown(raw, { baseUrl: url.toString() });
+        markdown = htmlToMarkdown(raw, { baseUrl: url.toString(), includeLinkAttributes: options.includeLinkAttributes });
       } catch {
         // Fall back to plain text below.
       }

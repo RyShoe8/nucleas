@@ -16,6 +16,16 @@ describe('webFetch markdown', () => {
 });
 
 describe('webFetch links', () => {
+  it('shows observed link attributes only when requested', async () => {
+    const html = '<a href="https://brand.example.org/">Website</a> <a rel="ugc nofollow" href="/user">Profile</a>';
+    const fetcher = async () => new Response(html, { headers: { 'content-type': 'text/html' } });
+    const read = (includeLinkAttributes: boolean) => webFetch('https://public.example.org/listing', { fetcher, includeLinkAttributes });
+    const result = await read(true);
+    expect(result.text).toContain('[Website](https://brand.example.org/) [rel=null]');
+    expect(result.text).toContain('[rel="ugc nofollow"]');
+    expect((await read(false)).text).not.toContain('[rel=');
+  });
+
   it('returns normalized public HTTPS anchor targets for link verification', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response('<html><title>Listing</title><a href="/target">Target</a><a href="javascript:void(0)">No</a></html>', { headers: { 'content-type': 'text/html' } })
