@@ -5,7 +5,7 @@ vi.mock('server-only', () => ({}));
 const chat = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/companyChat', () => ({ attemptCompanyCredentialChat: (input: unknown) => chat(input) }));
 vi.mock('@/lib/ai/engine/catalog', () => ({ listAvailableModels: async () => [] }));
-vi.mock('@/lib/ai/engine/select', () => ({ selectModel: async () => ({ primary: { profileId: 'p'.repeat(24), model: 'openai/gpt-6-sol', free: false, label: 'OpenAI' }, fallback: null }) }));
+vi.mock('@/lib/ai/engine/select', () => ({ selectModel: async () => ({ primary: { profileId: 'p'.repeat(24), model: 'openai/gpt-6-sol', free: false, label: 'OpenAI' }, backups: [{ model: 'backup-planner', profileId: 'b'.repeat(24), free: false }], fallback: null }) }));
 vi.mock('@/lib/ai/company/companyTools', () => ({ buildAssistantTools: async () => ({ toolSet: { definitions: [], execute: vi.fn() }, invocationIds: [] }) }));
 vi.mock('@/lib/companies/companyProfile', () => ({
   getCompanyProfile: async () => ({ id: 'c'.repeat(24), name: 'Playbound.club', relationship: 'owned', domain: 'playbound.club' }),
@@ -73,6 +73,21 @@ describe('job designer', () => {
     expect(text).toContain('# What Nucleas can do (job kinds)');
     expect(text).toMatch(/not connected yet: .*Google AdSense/);
     expect(designerPrompt('2026-10-29')).toContain('Use what Nucleas already does');
+  });
+
+  it.each(['null', '', 'Here is the plan in prose.'])('recovers from an unreadable plan %j with the routed backup', async (text) => {
+    chat.mockResolvedValueOnce({ role: 'assistant', text, costMicros: 11 })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify(DESIGN), costMicros: 12 });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });
+    expect(result).toMatchObject({ ok: true, model: 'backup-planner', costMicros: 23 });
+    expect(chat.mock.calls[1][0]).toMatchObject({ model: 'backup-planner', toolProfile: 'none' });
+  });
+
+  it('returns a readable error after two unusable replies', async () => {
+    chat.mockResolvedValue({ role: 'assistant', text: 'null', costMicros: 10 });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });
+    expect(result).toMatchObject({ ok: false, costMicros: 20, error: 'The planner did not return a readable plan object.' });
+    expect(chat).toHaveBeenCalledTimes(2);
   });
 
   it('recovers once from a planner output limit even when no draft text survived', async () => {
