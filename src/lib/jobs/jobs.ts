@@ -47,7 +47,7 @@ import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
-import { launchProposal } from '@/lib/publishing/gameLaunch';
+import { launchProposal, refreshLaunchGuidance } from '@/lib/publishing/gameLaunch';
 import { editDelivery, markPosted, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
@@ -236,10 +236,18 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
   const parsed = jobDesignSchema.safeParse(job.design);
   const launch = launchProposal(company.domain, job, parsed.success ? parsed.data : null);
   if (launch) job = { ...job, ...launch };
-  const design = launch?.design ?? (parsed.success ? parsed.data : null);
+  let design = launch?.design ?? (parsed.success ? parsed.data : null);
+  let workAgreement = job.workAgreement;
+  if (!launch && design?.skill === 'social_publish') {
+    const source = publishingConfigSchema.safeParse(job.publishing).data?.source;
+    if (source?.type === 'site' && source.publishedGames) {
+      design = { ...design, instructions: refreshLaunchGuidance(design.instructions) };
+      if (workAgreement) workAgreement = { ...workAgreement, standard: refreshLaunchGuidance(workAgreement.standard) };
+    }
+  }
   return {
     responsibilityId: job.responsibilityId ? String(job.responsibilityId) : undefined,
-    workAgreement: job.workAgreement,
+    workAgreement,
     ownerName: job.ownerName,
     assignedMemberId: job.assignedMemberId ? String(job.assignedMemberId) : undefined,
     teamRole: teamRoleFor(job),

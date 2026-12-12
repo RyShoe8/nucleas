@@ -4,7 +4,14 @@ import type { JobDesign } from '@/lib/jobs/schema';
 import { SOCIAL_PLATFORMS, type PublishingConfig } from './config';
 
 export const launchEndpoint = 'https://playbound.club/api/integrations/nucleas/roundup';
-const brief = 'Prepare one campaign as soon as a game is published. Use the existing canonical game URL. Lead with gameplay and mention at most one verified PlayBound benefit. Draft a Facebook hook and player question, a concise Bluesky discovery post, and a Reddit discussion or practical tip for an eligible subreddit. Keep each draft in the approved brand voice for human review.';
+const benefitGuidance = 'Lead with gameplay. Include all verified PlayBound benefits that apply to this game and help the player.';
+
+// Approved campaigns carry a saved copy of the original generated instructions.
+export function refreshLaunchGuidance(text: string): string {
+  return text.replace('Lead with gameplay and mention at most one verified PlayBound benefit.', benefitGuidance);
+}
+
+const brief = 'Prepare one campaign as soon as a game is published. Use the existing canonical game URL. ' + benefitGuidance + ' Draft a Facebook hook and player question, a concise Bluesky discovery post, and a Reddit discussion or practical tip for an eligible subreddit. Keep each draft in the approved brand voice for human review.';
 
 /** Recognize the previously proposed launch responsibility before its first approval. */
 export function launchProposal(domain: string | null | undefined, job: { status: string; request?: string; publishing?: unknown; workAgreement?: WorkAgreement }, design: JobDesign | null) {

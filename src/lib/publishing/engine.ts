@@ -59,7 +59,7 @@ import { PublishError, publishToBluesky, publishToFacebook, type PostInput } fro
 export const MAX_NEW_PER_RUN = 5;
 
 import { siteRequest, secretFor, siteSchema } from '@/lib/roundups/sources';
-import { launchEndpoint } from './gameLaunch';
+import { launchEndpoint, refreshLaunchGuidance } from './gameLaunch';
 
 export interface PublishDeps {
   publishedGames?: typeof siteRequest;
@@ -127,6 +127,7 @@ export function readConfig(job: { publishing?: unknown }): PublishingConfig | nu
   if (!parsed.success) return null;
   // Jobs set up before "news" was recognised stored the section's name wrongly singularised ("new"): use the right word.
   const source = parsed.data.source;
+  if (source.type === 'site' && source.publishedGames) return { ...parsed.data, brief: refreshLaunchGuidance(parsed.data.brief) };
   if (source.type === 'site' && source.noun === 'new' && /^\/news\/?$/i.test(source.pathPrefix)) return { ...parsed.data, source: { ...source, noun: 'article' } };
   if (source.type === 'mailbox' && parsed.data.channels.some((channel) => channel.platform === 'reddit') && parsed.data.minimumSocialValuePct !== undefined && !parsed.data.redditDealPolicy) return { ...parsed.data, redditDealPolicy: { timezone: parsed.data.adminTimezone ?? 'UTC' } };
   return parsed.data;
