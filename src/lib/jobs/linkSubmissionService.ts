@@ -14,7 +14,7 @@ import { publicSubmissionSchema, type PublicSubmissionResult } from '@/lib/submi
 import { linkSubmissionPacket } from './linkSubmission';
 import { settleLinkRunReview } from './linkOpportunities';
 import { linkSubmissionSupport } from './linkSubmissionSupport';
-import { guidedFormSubmission } from '@/lib/submissions/formPlanner';
+import { guidedFormSubmission, listingInputDigest } from '@/lib/submissions/formPlanner';
 import { FORM_TIMING } from '@/lib/submissions/timing';
 import { withWorkBudget } from '@/lib/work/budgets';
 import { validateSubmissionContact } from '@/lib/submissions/inboxes';
@@ -156,13 +156,18 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
         const fields=withCompanyFacts(packet.fields.filter(field => field.value), company);
-        if(!row.submission?.receipt?.handoff && fields.length<40 && !fields.some(field=>/screen[ -]?shot/i.test(field.label)&&isSafePublicHttpsUrl(field.value))){
-            const screenshot=await findListingScreenshot(String(row.organizationId),String(row.companyId),row.targetUrl);
-            if(screenshot)fields.push({label:'Platform screenshot',value:screenshot});
-        }
+        const handoff:PublicSubmissionResult['handoff']=row.submission?.receipt?.handoff;
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description,
             fields,
             ...(job.linkBuilding?.review === 'before_submit' ? { reviewBeforeSubmit: true } : {}) });
+        let repositoryScreenshot=handoff?.repositoryScreenshot;
+        // Older receipts kept only a digest. Try the plain package first. Rediscover an asset
+        // only if needed; the planner still requires the original digest before resuming.
+        if(repositoryScreenshot===undefined && (!handoff || listingInputDigest({...input,accountAccess:true})!==handoff.inputDigest)
+            && input.fields.length<40 && !input.fields.some(field=>/screen[ -]?shot/i.test(field.label)&&isSafePublicHttpsUrl(field.value))){
+            repositoryScreenshot=await findListingScreenshot(String(row.organizationId),String(row.companyId),row.targetUrl);
+        }
+        if(repositoryScreenshot && input.fields.length<40)input.fields.push({label:'Platform screenshot',value:repositoryScreenshot});
         if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
@@ -175,6 +180,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         }); });
         if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
         receipt = {...returned,submissionContact:identity.contact};
+        if(receipt.handoff)receipt.handoff={...receipt.handoff,repositoryScreenshot:repositoryScreenshot??null};
     } catch (error) {
         const refused = error instanceof BrowserWorkerError && [400, 401, 403, 404, 405, 413, 422].includes(error.status);
         const uncertain = dispatched && !refused;

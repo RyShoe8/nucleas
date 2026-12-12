@@ -38,7 +38,7 @@ export interface PublicForm {
 }
 export interface PublicSubmissionResult {
     /** Opaque worker capability; only authorized submission endpoints may use it. */
-    handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string };
+    handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string; repositoryScreenshot?: string | null };
     progress?: 'details_entered' | 'account_created' | 'awaiting_moderation' | 'receipt_confirmed';
     status: 'submitted' | 'manual' | 'uncertain';
     message: string;

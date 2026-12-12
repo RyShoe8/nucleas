@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
+const screenshot=vi.hoisted(()=>vi.fn());
+vi.mock('./listingScreenshot',()=>({findListingScreenshot:screenshot}));
 const support = vi.hoisted(() => vi.fn());
 const ask = vi.hoisted(() => vi.fn());
 const actor = vi.hoisted(() => vi.fn());
@@ -33,6 +35,7 @@ beforeEach(async () => {
     await WatchMailbox.create({ _id: mailboxId, organizationId: org, emailAddress: 'inbox@business.org', refreshTokenSealed: 'synthetic-test-token', status: 'connected' });
     worker.mockReset().mockResolvedValue({ state:'finished', result:{ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' } });
     support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
+    screenshot.mockReset().mockResolvedValue(null);
     ask.mockReset();
     actor.mockReset().mockResolvedValue(viewer);
     profile.mockReset().mockResolvedValue({ name: 'Business', websites: ['https://business.org/'] });
@@ -262,6 +265,21 @@ describe('durable link submission delivery', () => {
         expect(worker).toHaveBeenCalledTimes(1);
         expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ status: 'submitted', submission: { state: 'submitted', receipt: { confirmation: 'Your listing has been submitted' } } });
         expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: false, status: 409 });
+    });
+    it.each([false,true])('resumes the original session with the same screenshot (legacy=%s)',async legacy=>{
+        const f=await fixture();
+        const image='https://business.org/platform.png';
+        screenshot.mockResolvedValue(image);
+        worker.mockResolvedValueOnce({state:'finished',result:{status:'manual',message:'Human review',url:'https://directory.org/add',handoff:{sessionId:'original-session',revision:3,expiresAt:new Date(Date.now()+900000).toISOString()}}});
+        await requestLinkSubmission(viewer,f.jobId,f.id);
+        await executeLinkSubmission(f.id);
+        expect(worker.mock.calls[0][1].fields).toContainEqual({label:'Platform screenshot',value:image});
+        await LinkOpportunity.updateOne({_id:f.id},{$set:{'submission.state':'queued'},...(legacy?{$unset:{'submission.receipt.handoff.repositoryScreenshot':''}}:{})});
+        if(!legacy)screenshot.mockResolvedValue('https://business.org/replacement.png');
+        await executeLinkSubmission(f.id);
+        expect(worker.mock.calls[1][1]).toEqual({mode:'guided_step',sessionId:'original-session',revision:3,resume:true});
+        expect(screenshot).toHaveBeenCalledTimes(legacy?2:1);
+        expect((await LinkOpportunity.findById(f.id))?.submission?.state).toBe('submitted');
     });
     it('persists form-model decisions and costs on the existing run before performing the browser action', async () => {
         const f = await fixture();

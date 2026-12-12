@@ -89,10 +89,10 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     else if (needsHuman && retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={humanStep(stop?.reasons, stop?.nextAction)} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
     else if (needsHuman) next = manualFlow(`${humanStep(stop?.reasons, stop?.nextAction)} Then fill the form and submit it.`);
     else if (retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={stop ? humanStep(stop.reasons, stop.nextAction) : 'Finish the step the site is waiting on.'} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
-    else if (uncertain) next = <Steps>
+    else if (uncertain) next = <><p role="status" className="text-sm">{o.submission?.message}</p><Steps>
         <Step n={1} title="Check whether the site already has this entry">{destination && <a className="ui-button" href={destination} target="_blank" rel="noopener noreferrer">Open {host} ↗</a>}</Step>
         <Step n={2} title={canAllowRetry ? 'If it is not there, let the bot try again' : 'If it is there, record it'}>{canAllowRetry ? <button type="button" className="ui-button-primary" disabled={!!busy} onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing…' : 'Allow another attempt'}</button> : markSubmitted}</Step>
-    </Steps>;
+    </Steps></>;
     else if (paid) next = manualFlow('Pay and fill the form on the site (paid listing)');
     else if (state === 'manual' || (canSend && support && !support.available)) next = <div className="space-y-3">
         <p className="text-sm text-text-secondary">{oldWorkerNotice || !o.submission ? support?.available ? 'Automatic submission is available again.' : support?.message ?? 'Automatic submission is unavailable right now.' : o.submission?.message || 'The bot could not finish this one.'}{!support?.available && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>
@@ -174,6 +174,7 @@ export default function OpportunityTracker({ job, onChange, focusId, runId }: { 
         void fetch('/api/os/link-submission', { signal: controller.signal, cache: 'no-store' }).then(async response => { if (!response.ok) throw Error(); return response.json(); }).then(data => { if (!controller.signal.aborted) setSupport(data); }).catch(() => { if (!controller.signal.aborted) setSupport({ available: false, message: 'Automatic submission is unavailable. You can prepare the entry manually.' }); });
         return () => controller.abort();
     }, [check]);
+    useEffect(()=>{if(filter==='needs' && !needsYou)setFilter('current');},[filter,needsYou]);
     const current = job.opportunities.filter(o => filter === 'needs' ? o.id === focusId || o.submission?.state === 'needs_human' && ACTIONABLE.includes(o.status) : opportunityInView(o, filter, { runId, focusId }));
     current.sort((a, b) => Number(b.id === focusId) - Number(a.id === focusId));
     return <section className="space-y-3" aria-label="Link opportunities">

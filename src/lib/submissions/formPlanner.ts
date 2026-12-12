@@ -76,6 +76,8 @@ function modelContext(input: PublicSubmissionInput, observation: FormObservation
 }
 
 /** Reusable inspect → reason → bounded action loop. Model routing, credentials and accounting stay in the existing engine. */
+export function listingInputDigest(input:PublicSubmissionInput){return createHash('sha256').update(JSON.stringify(input)).digest('hex');}
+
 export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
     const modelPath: ModelStep[] = [];
     const learning={reused:0,learned:0,unavailable:false};
@@ -93,7 +95,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
     input = { ...input };
     if (accountScope) input.accountAccess = true;
     else delete input.accountAccess;
-    const inputDigest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const inputDigest = listingInputDigest(input);
     const call = (body: Record<string,unknown>) => browserWorkerCall<GuidedSubmissionReply>('/submissions/listing', body, { timeoutMs: 40_000, signal });
     const finish = async (result: PublicSubmissionResult) => {
         if (accountScope) await recordDirectoryAccount(accountScope, result.account).catch(() => undefined);
