@@ -1,3 +1,4 @@
+import { workReliability } from './workReliability';
 import { editResponsibility } from './jobs';
 import { NextRequest } from 'next/server';
 import { GET as runHistory } from '@/app/api/os/jobs/[id]/runs/route';
@@ -53,9 +54,9 @@ import { brandVoiceContext, getBrandVoice, updateBrandVoice } from '@/lib/brandV
 import { ArtifactRevision, artifactHistory } from './artifactHistory';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { updateJobBudget, publishingAction, answerQuestions, retryDesign, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
+import { updateJobBudget, publishingAction, answerQuestions, resumeBudgetWaitingPlan, retryDesign, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
 import type { JobDesign } from './schema';
-import { listLinkOpportunities, removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, syncLinkOpportunities } from './linkOpportunities';
+import { listLinkOpportunities, removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, recoverPendingLinkResults, syncLinkOpportunities } from './linkOpportunities';
 import { completePropertyOverviewJob, createPropertyOverviewJob, startPropertyOverviewJob, updatePropertyOverviewJob } from '@/lib/propertyOverview/job';
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
 import { replaceCompanyOverview } from '@/lib/propertyOverview/storage';
@@ -156,6 +157,25 @@ async function proposed(design: JobDesign = DESIGN) {
 }
 
 describe('ongoing job settings', () => {
+  it('compares equal release periods and separates research progress from delivery', async () => {
+    const job = await proposed();
+    const release = new Date('2026-12-08T10:00:00Z');
+    const end = new Date('2026-12-09T10:00:00Z');
+    const base = { organizationId: org, jobId: job.id, companyId };
+    await JobRun.insertMany([
+      { ...base, startedAt: new Date('2026-12-07T10:00:00Z'), status: 'failed', costUnknown: true },
+      { ...base, startedAt: new Date('2026-12-07T09:59:59Z'), status: 'failed' },
+      { ...base, startedAt: release, status: 'completed', outcomeKind: 'research_progress', costMicros: 500 },
+      { ...base, startedAt: release, status: 'completed', decidedByUserId: new Types.ObjectId(), costMicros: 200 },
+      { ...base, startedAt: release, status: 'completed', dryRun: true },
+    ]);
+    await PublishDelivery.create({ ...base, itemId: new Types.ObjectId(), platform: 'facebook', mode: 'auto', status: 'posted', body: 'Published.', postedAt: release });
+    const report = await workReliability(org, end, release);
+    expect(report.rows.find(r => r.jobId === job.id)?.comparison).toMatchObject({
+      before: { attempts: 1, failed: 1, unknownCosts: 1, posted: 0 },
+      after: { attempts: 2, researchProgress: 1, completed: 1, accepted: 1, costMicros: 700, posted: 1 },
+    });
+  });
   it.each(['saved', 'rejected'] as const)('removes a %s opportunity from work views while retaining its decision and submission receipt', async status => {
     const job = await proposed({ ...DESIGN, skill: 'link_building' });
     const row = await LinkOpportunity.create({ organizationId: org, companyId, jobId: job.id, runId: new Types.ObjectId(), fingerprint: 'removal-test', opportunityUrl: 'https://directory.example/listing', status, values: {}, submission: { state: 'uncertain', key: 'keep-dedupe-key', receipt: { message: 'Earlier write unconfirmed' } } });
@@ -436,6 +456,19 @@ describe('designing', () => {
     expect(await getJob(admin, id)).toMatchObject({ id, status: 'proposed', runs: [] });
   });
 
+  it('keeps an unsent budget-blocked plan and atomically resumes its original request', async () => {
+    mocks.design.mockResolvedValueOnce({ ok: false, error: 'AI budget cannot reserve $2.00: $1.14 available', costMicros: 0 });
+    const created = await createJob(admin, { companyId, request: 'Plan the PlayBound catalog research' });
+    if (!created.ok) throw Error(created.error);
+    expect(created.job).toMatchObject({ waitingForPlanBudget: true, status: 'designing', error: null });
+    const later = new Date(Date.now() + 3600000);
+    await sweepJobs(later);
+    mocks.design.mockResolvedValueOnce({ ok: true, design: DESIGN, model: 'planner', costMicros: 10 });
+    await Promise.all([resumeBudgetWaitingPlan(later), resumeBudgetWaitingPlan(later)]);
+    expect(mocks.design).toHaveBeenCalledTimes(2);
+    expect(await getJob(admin, created.job.id)).toMatchObject({ status: 'proposed', waitingForPlanBudget: false });
+  });
+
   it('records a failed design instead of leaving it hanging', async () => {
     mocks.design.mockResolvedValue({ ok: false, error: 'No model is available for designing jobs.', costMicros: 0 });
     const created = await createJob(admin, { companyId, request: 'Research Deadlock and add it to the catalog' });
@@ -634,7 +667,7 @@ describe('approving and the dry run', () => {
     }));
     let calls = 0;
     const result = (url: string) => JSON.stringify({ ...JSON.parse(GOOD), records: [{ values: {
-      ...JSON.parse(GOOD).records[0].values, opportunity_url: url, relevance_score: 90,
+      ...JSON.parse(GOOD).records[0].values, target_url: 'https://playbound.club/games', opportunity_url: url, relevance_score: 90,
       relevance_evidence: 'A directly relevant gaming resource for players with a visible free submission flow and clear evidence.',
       strategy_evidence: 'The approved strategy prioritizes the games directory and this resource serves the same player audience.',
     }, sources: [url] }] });
@@ -653,13 +686,13 @@ describe('approving and the dry run', () => {
     expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(1);
   });
 
-  it('never escalates malformed link research to a paid model and stops after two free attempts', async () => {
+  it('bounds free formatting recovery without escalating malformed link research to a paid model', async () => {
     const job = await proposed({ ...DESIGN, skill: 'link_building' });
     mocks.select.mockImplementation(async (_org: string, need: string) => ({ primary: { profileId: (need === 'review' ? 'p' : 'w').repeat(24), model: need === 'review' ? 'paid-reviewer' : 'free-researcher', free: need !== 'review', label: 'Test' }, fallback: { profileId: 'f'.repeat(24), model: 'paid-researcher', free: false, label: 'Paid fallback' } }));
     mocks.chat.mockResolvedValue({ requestId: 'bad', role: 'assistant', text: 'No valid result JSON.', costMicros: 0 });
     const approved = await approveJob(admin, job.id, { completion: 'review' });
     await executeJobRun(approved.dryRunId!);
-    expect(mocks.chat.mock.calls.map(([input]) => input.model)).toEqual(['free-researcher', 'free-researcher']);
+    expect(mocks.chat.mock.calls.map(([input]) => input.model)).toEqual(['free-researcher', 'free-researcher', 'free-researcher']);
     expect(await JobRun.findById(approved.dryRunId).lean()).toMatchObject({ status: 'failed', costMicros: 0 });
   });
 
@@ -770,6 +803,36 @@ describe('approving and the dry run', () => {
         await queueIfBusy(existing.run._id);
       }
     });
+    it('starts one run when two people ask to run the same work together', async () => {
+      const job = await proposed(DESIGN);
+      await Job.updateOne({ _id: job.id }, { $set: { status: 'active' } });
+      const results = await Promise.all([runNow(admin, job.id), runNow(admin, job.id)]);
+      expect(results.filter(r => r.ok)).toHaveLength(1);
+      expect(await JobRun.countDocuments({ jobId: job.id, status: 'running' })).toBe(1);
+    });
+
+    it('requeues the same interrupted research with its evidence before spending on another attempt', async () => {
+      const expired = await running(new Date(), { leaseExpiresAt: new Date(0), researchCheckpoint: { key: 'draft', output: { summary: 'Retained evidence' } } });
+      await sweepJobs();
+      expect(await JobRun.findById(expired.run._id)).toMatchObject({ status: 'running', attempt: 2, researchCheckpoint: { key: 'draft' } });
+      expect(await nextQueuedRunId()).toBe(String(expired.run._id));
+      expect(await heartbeatJobRun(expired.run._id, 'x')).toBe(false);
+      await sweepJobs();
+      expect((await JobRun.findById(expired.run._id))?.attempt).toBe(2);
+    });
+
+    it('rebuilds saved link results without another model call or duplicate row', async () => {
+      const { run } = await running(new Date());
+      await JobRun.updateOne({ _id: run._id }, { $set: { status: 'needs_review', linkResultPending: true,
+        output: { records: [{ values: { opportunity_url: 'https://directory.test/submit', target_url: 'https://playbound.club/' }, sources: [] }], gaps: [], summary: '' },
+      } });
+      const calls = mocks.chat.mock.calls.length;
+      await recoverPendingLinkResults();
+      await recoverPendingLinkResults();
+      expect(await LinkOpportunity.countDocuments({ runId: run._id })).toBe(1);
+      expect(mocks.chat.mock.calls).toHaveLength(calls);
+    });
+
     it('admits three research runs and queues the fourth', async () => {
       await JobRun.deleteMany({});
       const results: boolean[] = [];
@@ -1004,7 +1067,7 @@ describe('approving and the dry run', () => {
     const paid = { profileId: 'p'.repeat(24), model: 'paid-reviewer', free: false, label: 'OpenAI', blendedPricePer1M: 0.1 };
     mocks.models.mockResolvedValue([free, paid]);
     mocks.select.mockImplementation(async (_org: string, need: string, level: string) => ({ primary: need === 'review' && level !== 'free' ? paid : free, fallback: null }));
-    const values = { ...JSON.parse(GOOD).records[0].values, opportunity_url: 'https://directory.example/page', relevance_score: 90,
+    const values = { ...JSON.parse(GOOD).records[0].values, target_url: 'https://playbound.club/games', opportunity_url: 'https://directory.example/page', relevance_score: 90,
       relevance_evidence: 'A directly relevant gaming directory with a visible free submission flow and exact evidence on the page.',
       strategy_evidence: 'The approved strategy prioritizes games directories that reach this same audience and match the target page.' };
     const models: string[] = [];
@@ -1034,7 +1097,7 @@ describe('approving and the dry run', () => {
     const freeRun = await approveJob(admin, freeJob.id, { completion: 'review' });
     await executeJobRun(freeRun.dryRunId!);
     expect(models).not.toContain(paid.model);
-    expect((await JobRun.findById(freeRun.dryRunId).lean())?.status).toBe('failed');
+    expect(await JobRun.findById(freeRun.dryRunId).lean()).toMatchObject({status: 'needs_review', outcomeKind: 'research_progress', output: {records: []}});
   });
 
   it('surfaces a budget-blocked link retry once, preserving the failed evidence without recommending it', async () => {
@@ -1078,8 +1141,8 @@ describe('approving and the dry run', () => {
       const started = await runNow(admin, job.id);
       await executeJobRun(started.runId!);
       const run = await JobRun.findById(started.runId).lean();
-      expect(run).toMatchObject({ status: 'failed', error: expect.stringContaining('No verified link-building opportunity') });
-      expect(run?.output?.summary).toBe('Claimed live.'); // Failed evidence remains inspectable.
+      expect(run).toMatchObject({ status: 'completed', outcomeKind: 'research_progress', output: { records: [] } });
+      expect(run?.output?.summary).toContain('No link was submitted');
       expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(0);
       const parent = await Job.findById(job.id).lean();
       expect(parent!.nextRunAt!.getTime() - Date.now()).toBeGreaterThan(0);
@@ -1097,7 +1160,7 @@ describe('approving and the dry run', () => {
     mocks.select.mockImplementation(async (_org: string, need: string) => ({ primary: need === 'review' ? paid : free, fallback: null }));
     const job = await proposed({ ...DESIGN, skill: 'link_building', fields: [...DESIGN.fields,
       { key: 'opportunity_url', label: 'Opportunity', type: 'url', required: true, description: '' }] });
-    const found = { ...JSON.parse(GOOD).records[0].values, opportunity_url: 'https://directory.example/submit', relevance_score: 90,
+    const found = { ...JSON.parse(GOOD).records[0].values, target_url: 'https://playbound.club/games', opportunity_url: 'https://directory.example/submit', relevance_score: 90,
       relevance_evidence: 'A suitable directory with a free submission flow for game discovery communities and a relevant category.',
       strategy_evidence: 'The selected company is a games community whose actual catalog fits the available category in this directory.' };
     let paidAttempts = 0;

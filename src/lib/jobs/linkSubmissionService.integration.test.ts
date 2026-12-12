@@ -4,15 +4,17 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
 const support = vi.hoisted(() => vi.fn());
 const ask = vi.hoisted(() => vi.fn());
+const actor = vi.hoisted(() => vi.fn());
 const profile = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: ask }));
 vi.mock('./linkSubmissionSupport', () => ({ linkSubmissionSupport: support }));
 vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ai/tools/browserClient')>(), browserWorkerCall: worker }));
 vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
-vi.mock('@/lib/companies/companyProfile', () => ({ isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: profile }));
+vi.mock('@/lib/companies/companyProfile', () => ({ loadCompanyViewer: actor, isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: profile }));
 import { Job, JobRun } from '@/lib/models/Job';
 import { WatchMailbox } from '@/lib/models/Watch';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
+import { LinkProspect } from '@/lib/models/LinkProspect';
 import { allowLinkSubmissionRetry, executeLinkSubmission, processLinkSubmissions, requestLinkSubmission } from './linkSubmissionService';
 import { listLinkOpportunities, updateLinkOpportunity } from './linkOpportunities';
 import { linkBuildingConfigSchema, linkBuildingDesign } from './templates/linkBuilding';
@@ -27,11 +29,12 @@ const viewer: CompanyViewer = { organizationId: org, userId: String(user), emplo
 beforeAll(async () => { database = await MongoMemoryServer.create(); await mongoose.connect(database.getUri('link_submission_test')); await LinkOpportunity.init(); }, 120_000);
 afterAll(async () => { await mongoose.disconnect(); await database.stop(); });
 beforeEach(async () => {
-    await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({}), WatchMailbox.deleteMany({})]);
+    await Promise.all([Job.deleteMany({}), JobRun.deleteMany({}), LinkOpportunity.deleteMany({}), LinkProspect.deleteMany({}), WatchMailbox.deleteMany({})]);
     await WatchMailbox.create({ _id: mailboxId, organizationId: org, emailAddress: 'inbox@business.org', refreshTokenSealed: 'synthetic-test-token', status: 'connected' });
     worker.mockReset().mockResolvedValue({ state:'finished', result:{ status: 'submitted', message: 'Receipt confirmed.', url: 'https://directory.org/thanks', confirmation: 'Your listing has been submitted' } });
     support.mockReset().mockResolvedValue({ available: true, message: 'Available' });
     ask.mockReset();
+    actor.mockReset().mockResolvedValue(viewer);
     profile.mockReset().mockResolvedValue({ name: 'Business', websites: ['https://business.org/'] });
 });
 async function fixture(options: { mode?: string; dryRun?: boolean; status?: string; cost?: string; target?: string; old?: boolean; issues?: unknown[] } = {}) {
@@ -42,6 +45,14 @@ async function fixture(options: { mode?: string; dryRun?: boolean; status?: stri
 }
 
 describe('durable link submission delivery', () => {
+    it('stops a queued submission when its requester loses manager access', async () => {
+        const f = await fixture();
+        await requestLinkSubmission(viewer, f.jobId, f.id);
+        actor.mockResolvedValueOnce({ ...viewer, role: 'Employee' });
+        await executeLinkSubmission(f.id);
+        expect(worker).not.toHaveBeenCalled();
+        expect((await LinkOpportunity.findById(f.id))?.submission?.message).toContain('permission has changed');
+    });
     async function uncertainFixture(options: Parameters<typeof fixture>[0] = {}) {
         const f = await fixture(options);
         await requestLinkSubmission(viewer, f.jobId, f.id);

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Nucleas Form Assistant",
+  "version": "0.1.0",
+  "description": "Open prepared Nucleas entries in your browser and fill matching fields for review.",
+  "minimum_chrome_version": "116",
+  "icons": {"128":"icon.png"},
+  "permissions": ["storage", "scripting", "alarms", "activeTab"],
+  "host_permissions": ["https://nucleas.app/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {"default_title": "Nucleas · fill this step", "default_popup": "panel.html", "default_icon":"icon.png"},
+  "content_scripts": [{"matches": ["https://nucleas.app/desktop/form-fill/index.html*"], "js": ["bridge.js"], "run_at": "document_start"}]
+}

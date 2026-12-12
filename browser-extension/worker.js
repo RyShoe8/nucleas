@@ -1,0 +1,54 @@
+import {validPacket,originPattern} from './packet.js';
+import {fillPrepared} from './fill.js';
+const TTL=30*60*1000;
+const taskKey=id=>'task:'+id;
+async function stored(key){const data=(await chrome.storage.session.get(key))[key];if(!data||data.expiresAt<Date.now()){await chrome.storage.session.remove(key);return null;}return data;}
+async function fill(tabId){
+  const task=await stored(taskKey(tabId));if(!task)throw Error('No prepared entry for this tab. Open it from Nucleas.');
+  const tab=await chrome.tabs.get(tabId);
+  if(new URL(tab.url).origin!==new URL(task.packet.url).origin)throw Error('This page is on another site. Return to the submission site to fill it.');
+  if(!await chrome.permissions.contains({origins:[originPattern(task.packet)]}))throw Error('Allow this site from the Nucleas extension first.');
+  const result=await chrome.scripting.executeScript({target:{tabId},func:fillPrepared,args:[task.packet,task.expiresAt]});
+  const report=result[0]?.result??{filled:0,message:'No readable page was found.'};
+  await chrome.storage.session.set({[taskKey(tabId)]:{...task,report}});
+  await chrome.action.setBadgeText({tabId,text:String(report.filled||'')});return report;
+}
+async function launch(task){
+  const tab=await chrome.tabs.create({url:'about:blank',active:true});
+  await chrome.storage.session.set({[taskKey(tab.id)]:task});
+  await chrome.tabs.update(tab.id,{url:task.packet.url});return {ok:true};
+}
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+  (async()=>{
+    if(message?.type==='open'){
+      if(sender.frameId!==0||!sender.url||new URL(sender.url).origin!=='https://nucleas.app'||new URL(sender.url).pathname!=='/desktop/form-fill/index.html'||!validPacket(message.packet))throw Error('Invalid Nucleas entry.');
+      const task={packet:message.packet,expiresAt:Date.now()+TTL};
+      if(await chrome.permissions.contains({origins:[originPattern(task.packet)]}))return launch(task);
+      const id=crypto.randomUUID();await chrome.storage.session.set({['pending:'+id]:task});
+      await chrome.tabs.create({url:chrome.runtime.getURL('panel.html')+'#'+id});return {ok:true,permissionNeeded:true};
+    }
+    if(!sender.url?.startsWith(chrome.runtime.getURL('')))throw Error('Invalid extension request.');
+    if(message.type==='pending')return {task:await stored('pending:'+message.id)};
+    if(message.type==='allow'){
+      const key='pending:'+message.id,task=await stored(key);if(!task)throw Error('Entry expired. Open it again from Nucleas.');
+      if(!await chrome.permissions.contains({origins:[originPattern(task.packet)]}))throw Error('Site permission was not granted.');
+      await chrome.storage.session.remove(key);return launch(task);
+    }
+    if(message.type==='status')return {task:await stored(taskKey(message.tabId))};
+    if(message.type==='fill')return {report:await fill(message.tabId)};
+    if(message.type==='clear'){
+      await chrome.storage.session.remove(taskKey(message.tabId));
+      await chrome.scripting.executeScript({target:{tabId:message.tabId},func:()=>document.getElementById('nucleas-form-assistant')?.dispatchEvent(new CustomEvent('nucleas-forget'))}).catch(()=>{});
+      await chrome.action.setBadgeText({tabId:message.tabId,text:''});return {ok:true};
+    }
+    throw Error('Unknown request.');
+  })().then(reply,error=>reply({error:error.message}));return true;
+});
+chrome.tabs.onUpdated.addListener((id,change)=>{if(change.status==='complete')void fill(id).catch(()=>chrome.action.setBadgeText({tabId:id,text:''}).catch(()=>{}));});
+chrome.tabs.onRemoved.addListener(id=>void chrome.storage.session.remove(taskKey(id)));
+chrome.runtime.onInstalled.addListener(async()=>{
+  const tabs=await chrome.tabs.query({url:'https://nucleas.app/desktop/form-fill/index.html*'});
+  for(const tab of tabs)await chrome.scripting.executeScript({target:{tabId:tab.id},files:['bridge.js']}).catch(()=>{});
+});
+chrome.alarms.create('expire-entries',{periodInMinutes:5});
+chrome.alarms.onAlarm.addListener(async alarm=>{if(alarm.name!=='expire-entries')return;const entries=await chrome.storage.session.get(null);await chrome.storage.session.remove(Object.entries(entries).filter(([,value])=>value.expiresAt<Date.now()).map(([key])=>key));});

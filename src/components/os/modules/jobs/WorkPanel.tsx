@@ -82,7 +82,7 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
         && !(focus?.kind === 'run' && !job.opportunities.some(o => o.runId === focus.id));
     return (
         <div className="space-y-4">
-            {job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
+            {job.waitingForPlanBudget ? <p className="text-sm">Planning will resume from the saved request when budget is available.</p> : job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
             {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}

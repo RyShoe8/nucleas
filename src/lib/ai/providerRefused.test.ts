@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { canUseStandIn, providerRefusedAccount } from './companyChat';
+import { canUseFreeBudgetRoute, canUseStandIn, providerRefusedAccount } from './companyChat';
 
 const status = (text: string, debugHint = '', costMicros = 0) => ({ requestId: 'r', role: 'status' as const, text, debugHint, costMicros });
 
@@ -41,4 +41,12 @@ describe('safe timeout recovery', () => {
     expect(canUseStandIn({ ...timeout, debugHint: 'kind=http httpStatus=400' })).toBe(false);
     expect(canUseStandIn({ ...status('Account refused', 'httpStatus=402'), toolsUsed: ['publish_post'] })).toBe(false);
   });
+});
+
+it('moves only an unspent reservation refusal to a free route', () => {
+  const denied = { ...status('AI budget cannot reserve $2.00'), reservedMicros: 0, failureCategory: 'budget_exhausted', noProviderFee: false };
+  expect(canUseFreeBudgetRoute(denied)).toBe(true);
+  expect(canUseFreeBudgetRoute({ ...denied, text: 'Processing is disabled' })).toBe(false);
+  expect(canUseFreeBudgetRoute({ ...denied, toolsUsed: ['publish_post'] })).toBe(false);
+  expect(canUseFreeBudgetRoute({ ...denied, costMicros: null })).toBe(false);
 });

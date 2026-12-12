@@ -5,8 +5,8 @@ vi.mock('server-only', () => ({}));
 const chat = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/companyChat', () => ({ attemptCompanyCredentialChat: (...args: unknown[]) => chat(...args) }));
 vi.mock('@/lib/ai/company/assistantLedger', () => ({ assistantLedgerProjectId: () => new Types.ObjectId() }));
-import { ContentEvaluation, contentModelScores, gradeContentEvaluation, runContentEvaluation } from './contentEvaluations';
-import { CONTENT_CASES, CONTENT_SUITE_VERSION } from '@/lib/ai/eval/contentCases';
+import { ContentEvaluation, contentModelScores, gradeContentEvaluation, recentContentEvaluations, runContentEvaluation } from './contentEvaluations';
+import { CONTENT_CASES, CONTENT_SUITE_VERSION, WORK_CASES, WORK_SUITE_VERSION } from '@/lib/ai/eval/contentCases';
 import { CompanyTeamBoard, addToBoard, readBoard, reviseBoardEvidence, teamBoardContext } from '@/lib/companies/teamBoard';
 
 let db: MongoMemoryReplSet;
@@ -26,6 +26,18 @@ const grades = () => CONTENT_CASES.map(c => ({ caseId: c.id, factuality: 4, cove
 const create = (status = 'running') => ContentEvaluation.create({ organizationId: org, profileId: profile, model: 'test-model', need: 'write', suite: CONTENT_SUITE_VERSION, status, createdBy: user, results: CONTENT_CASES.map(c => ({ caseId: c.id, text: 'Draft', model: 'test-model' })) });
 
 describe('reviewed content evaluations', () => {
+  it('keeps both matched baselines available after newer evaluations fill the history', async () => {
+    const worker = await create('reviewed');
+    await ContentEvaluation.updateOne({ _id: worker._id }, { model: 'free-worker', freeAtRun: true });
+    const paid = await create('reviewed');
+    for (let i = 0; i < 20; i++) await create('failed');
+    const revision = await create('awaiting_review');
+    await ContentEvaluation.updateOne({ _id: revision._id }, { draftRunId: worker._id });
+    const history = await recentContentEvaluations(new Types.ObjectId(org));
+    expect(history.runs).toHaveLength(20);
+    expect(history.runs.map(r => r.id)).not.toContain(String(worker._id));
+    expect(history.baselines.map(r => r.id).sort()).toEqual([String(worker._id), String(paid._id)].sort());
+  });
   it('does not affect routing before a complete human review, and isolates organizations', async () => {
     const run = await create('awaiting_review');
     expect((await contentModelScores(org)).size).toBe(0);
@@ -54,6 +66,41 @@ describe('reviewed content evaluations', () => {
     expect(chat).toHaveBeenCalledTimes(3);
     expect(chat.mock.calls[0][0]).toMatchObject({ toolProfile: 'none', forcePlain: true, standIn: false, disableLookupAssist: true });
     expect(await ContentEvaluation.findById(run._id).lean()).toMatchObject({ status: 'awaiting_review', costMicros: 300, costUnknown: false });
+    expect((await contentModelScores(org)).size).toBe(0);
+  });
+  it('replays the matching free answers and keeps the combined score out of single-model routing', async () => {
+    const source = await create('reviewed');
+    await ContentEvaluation.updateOne({ _id: source._id }, { $set: { freeAtRun: true,
+      results: CONTENT_CASES.map(c => ({ caseId: c.id, text: 'Worker answer for ' + c.id })) } });
+    const run = await create();
+    await ContentEvaluation.updateOne({ _id: run._id }, { $set: { draftRunId: source._id } });
+    await runContentEvaluation(String(run._id), user);
+    CONTENT_CASES.forEach((c, index) => {
+      const prompt = chat.mock.calls[index][0].userText;
+      expect(prompt).toContain(c.source);
+      expect(prompt).toContain('Worker answer for ' + c.id);
+    });
+    expect(await gradeContentEvaluation(org, String(run._id), user, grades())).toBe(true);
+    expect((await contentModelScores(org)).size).toBe(0);
+  });
+  it('rejects a draft from a different organization before any paid call', async () => {
+    const source = await create('reviewed');
+    await ContentEvaluation.updateOne({ _id: source._id }, { $set: { freeAtRun: true, organizationId: new Types.ObjectId() } });
+    const run = await create();
+    await ContentEvaluation.updateOne({ _id: run._id }, { $set: { draftRunId: source._id } });
+    await runContentEvaluation(String(run._id), user);
+    expect(chat).not.toHaveBeenCalled();
+    expect((await ContentEvaluation.findById(run._id))?.status).toBe('failed');
+  });
+  it('scores operating decisions against the work fixtures separately from writing ability', async () => {
+    const run = await create();
+    await ContentEvaluation.updateOne({ _id: run._id }, { $set: { suite: WORK_SUITE_VERSION } });
+    await runContentEvaluation(String(run._id), user);
+    const scores = WORK_CASES.map((item, index) => {
+      expect(chat.mock.calls[index][0].userText).toContain(item.source);
+      return { ...grades()[index], caseId: item.id };
+    });
+    expect(await gradeContentEvaluation(org, String(run._id), user, scores)).toBe(true);
     expect((await contentModelScores(org)).size).toBe(0);
   });
   it('keeps partial results and unknown cost visible after a provider failure', async () => {

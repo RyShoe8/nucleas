@@ -7,7 +7,7 @@ import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity, LINK_OPPORTUNITY_STATUSES, type LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
-import { jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
+import { jobRunOutputSchema, jobDesignSchema, deliveryRunnable, type JobRunOutput } from './schema';
 import { nextScheduledAt } from './schedule';
 import type { LinkSubmissionView, PreviousLinkSubmissionView } from './linkSettings';
 import { webSearch } from '@/lib/ai/tools/webSearch';
@@ -165,6 +165,22 @@ export async function syncLinkOpportunities(input: {
       },
       { upsert: true }
     );
+  }
+}
+
+// A saved result can outlive the worker that was populating the review queue.
+// Replaying the insert-only projection preserves decisions already made by reviewers.
+export async function recoverPendingLinkResults(limit = 10) {
+  const runs = await JobRun.find({ linkResultPending: true }).sort({ updatedAt: 1 }).limit(limit)
+    .select('organizationId companyId jobId status output').lean();
+  for (const run of runs) {
+    const job = await Job.findOne({ _id: run.jobId, companyId: run.companyId, organizationId: run.organizationId }).select('projectId status').lean();
+    const parsed = jobRunOutputSchema.safeParse(run.output);
+    if (job && !['archived', 'rejected'].includes(job.status) && parsed.success && ['completed', 'needs_review'].includes(run.status)) {
+      await syncLinkOpportunities({ organizationId: run.organizationId, companyId: run.companyId, projectId: job.projectId ?? undefined,
+        jobId: run.jobId, runId: run._id, output: parsed.data, approved: run.status === 'completed' });
+    }
+    await JobRun.updateOne({ _id: run._id, status: run.status, linkResultPending: true }, { $unset: { linkResultPending: '' } });
   }
 }
 

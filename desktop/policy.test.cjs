@@ -6,6 +6,7 @@ test('native bridge trusts only the exact Nucleas origin', () => {
   for (const url of ['http://nucleas.app', 'https://nucleas.app.evil.example', 'file:///C:/secret', 'javascript:alert(1)']) assert.equal(trustedRemote(url), false);
 });
 test('only Nucleas pages open in their own app window', () => {
+  assert.equal(appPage('https://nucleas.app/desktop/form-fill/index.html#handoff'),false);
   for (const url of ['https://nucleas.app/recordings/abc', 'https://nucleas.app/assets?projectId=p1']) assert.equal(appPage(url), true, url);
   for (const url of ['https://nucleas.app/api/os/content/gmail/start', 'https://nucleas.app/login', 'https://nucleas.app/', 'https://nucleas.app/desktop/download', 'https://example.com/recordings/abc', 'http://nucleas.app/assets', 'javascript:alert(1)']) assert.equal(appPage(url), false, url);
 });

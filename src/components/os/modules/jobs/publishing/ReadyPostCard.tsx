@@ -148,7 +148,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 ) : (
                     <div className="flex flex-wrap gap-1.5">
                         {formUrl ? <a href={formUrl} target="_blank" rel="noreferrer" className="ui-button">Open the form ↗</a> : null}
-                        <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Adding…' : 'Add it for me'}</button>
+                        <button type="button" className="ui-button" disabled={busy !== null || delivery.status !== 'ready'} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Adding…' : 'Add it for me'}</button>
                         <button type="button" className="ui-button-primary" onClick={() => setMarking(true)}>Mark as added</button>
                         {delivery.editableFields?.length ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => { setFieldValues(Object.fromEntries(delivery.editableFields!.map(field => [field.key, field.value]))); setEditing(true); }}>Edit deal</button> : null}
                         <span className="flex-1" />
@@ -226,7 +226,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     {isReddit && delivery.title ? <button type="button" className="ui-button" onClick={() => void copy('title', delivery.title!)}>{copied === 'title' ? 'Copied' : 'Copy title'}</button> : null}
                     <button type="button" className="ui-button" onClick={() => void copy('body', fullText)}>{copied === 'body' ? 'Copied' : isReddit ? 'Copy body' : 'Copy post'}</button>
                     {open ? <a href={open} target="_blank" rel="noreferrer" className="ui-button">{isReddit ? `Open r/${subreddit}` : `Open ${PLATFORM_LABEL[delivery.platform]}`} ↗</a> : null}
-                    {canPostNow ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Posting…' : 'Post it for me'}</button> : null}
+                    {canPostNow ? <button type="button" className="ui-button" disabled={busy !== null || delivery.status !== 'ready'} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Posting…' : 'Post it for me'}</button> : null}
                     <button type="button" className="ui-button-primary" onClick={() => setMarking(true)}>Mark as posted</button>
                     <span className="flex-1" />
                     <button type="button" className="ui-button" onClick={() => setEditing(true)}>Edit</button>

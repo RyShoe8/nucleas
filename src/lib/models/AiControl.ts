@@ -44,6 +44,7 @@ planSchema.index({ organizationId: 1, projectId: 1, createdAt: -1, _id: -1 });
 
 const runSchema = new Schema({
   ...scope,
+  workId: Schema.Types.ObjectId, workRunId: Schema.Types.ObjectId,
   taskId: Schema.Types.ObjectId, parentRunId: Schema.Types.ObjectId,
   role: { type: String, enum: ['architect', 'worker', 'reviewer'], required: true },
   status: { type: String, enum: runStateSchema.options, default: 'queued', required: true },
@@ -59,7 +60,7 @@ const runSchema = new Schema({
   }, { _id: false })], default: undefined },
   policyDigest: { type: String, required: true },
   createdByUserId: { type: Schema.Types.ObjectId, required: true },
-  startedAt: Date, completedAt: Date,
+  reservationHeartbeatAt: Date, startedAt: Date, completedAt: Date,
   objectiveId: Schema.Types.ObjectId, planId: Schema.Types.ObjectId,
   currentArtifactId: Schema.Types.ObjectId, currentReviewId: Schema.Types.ObjectId,
   failureCode: String, inputTokens: Number, outputTokens: Number, latencyMs: Number,

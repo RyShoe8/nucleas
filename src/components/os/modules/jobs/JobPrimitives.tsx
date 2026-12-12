@@ -75,6 +75,7 @@ export interface LinkOpportunityView {
 }
 
 export interface JobRunView {
+    outcomeKind?: 'research_progress';
     editorRevision?: number;
     editHistory?: ({ revision: number; output: NonNullable<JobRunView['output']>; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
     quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
@@ -125,6 +126,7 @@ export interface JobView {
     spentThisMonthMicros: number;
     deliveryLabel: string | null;
     deliveryRunnable: boolean;
+    waitingForPlanBudget?: boolean;
     createdAt: string;
     updatedAt: string;
     lastRunAt: string | null;

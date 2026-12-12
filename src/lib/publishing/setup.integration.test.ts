@@ -5,7 +5,7 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/services/email', () => ({ sendEmail: vi.fn(async () => undefined) }));
 vi.mock('@/lib/ai/engine/ask', () => ({
-  askEngine: vi.fn(async ({ system }: { system: string }) => ({ text: system.includes('{"title"') ? '{"title":"New Game Release: Factorio","body":"Body"}' : '{"body":"Factorio is here."}', model: 'm', usedFallback: false })),
+  askEngine: vi.fn(async ({ system }: { system: string }) => ({ text: system.includes('{"verdict"') ? '{"verdict":"pass","problems":[]}' : system.includes('{"title"') ? '{"title":"New Game Release: Factorio","body":"Body"}' : '{"body":"Factorio is here."}', model: 'm', usedFallback: false })),
 }));
 vi.mock('@/lib/ai/engine/select', () => ({ readEngineSettings: async () => ({ defaultCostLevel: 'low' }), isCostLevel: () => true }));
 

@@ -18,7 +18,11 @@ import { generatedVoice, saveGeneratedVoice } from '@/lib/brandVoice/service';
 import { Types } from 'mongoose';
 import { aiTransaction } from '@/lib/ai/control/transaction';
 import { Job, JobRun, type JobRunProgressStage, type JobRunStatus, type JobStatus } from '@/lib/models/Job';
-import { getCompanyProfile, isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { resolveCompanyRepository } from '@/lib/building/companyCode';
+import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
+import { workTrace } from './workTrace';
+import { AiBudget } from '@/lib/models/AiControl';
+import { loadCompanyViewer, getCompanyProfile, isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { archivedCompanyIds } from '@/lib/companies/archive';
 import { readEngineSettings, type CostLevel } from '@/lib/ai/engine/select';
 import type { ProgressFn } from '@/lib/ai/progress';
@@ -57,6 +61,7 @@ const OPEN: JobStatus[] = ['designing', 'needs_answers', 'proposed', 'testing', 
 const STUCK_MS = 20 * 60 * 1000;
 
 export interface JobRunView {
+  outcomeKind?: 'research_progress';
   editorRevision?: number;
   editHistory?: ({ revision: number; output: JobRunOutput; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
   quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
@@ -111,6 +116,7 @@ export interface JobView {
   deliveryLabel: string | null;
   /** The chosen delivery method can run today (others need their one-time setup first). */
   deliveryRunnable: boolean;
+  waitingForPlanBudget?: boolean;
   createdAt: string;
   updatedAt: string;
   lastRunAt: string | null;
@@ -147,6 +153,7 @@ type JobLean = {
   submissionContact?: SubmissionContact;
   level?: CostLevel;
   monthlyBudgetMicros?: number;
+  planningBudgetWait?: { requiredMicros: number; checkAt: Date };
   designCostMicros?: number;
   createdAt: Date;
   updatedAt: Date;
@@ -157,6 +164,7 @@ type JobLean = {
 };
 
 type RunLean = {
+  outcomeKind?: 'research_progress';
   quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
   decisionNote?: string;
   _id: Types.ObjectId;
@@ -200,6 +208,7 @@ function runView(r: RunLean, includeHistory = false): JobRunView {
     editorRevision: r.editorRevision ?? 0,
     editHistory: includeHistory ? r.editHistory?.map(h => ({ revision: h.revision, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality, editedAt: new Date(h.editedAt).toISOString() })) : undefined,
     quality: r.quality,
+    outcomeKind: r.outcomeKind,
     issues: r.issues ?? [],
     review: r.review?.verdict ? r.review : null,
     costMicros: r.costMicros ?? 0,
@@ -254,6 +263,7 @@ async function toView(job: JobLean, company: { name: string; subreddit?: string 
     lastRunAt: job.lastRunAt?.toISOString() ?? null,
     nextRunAt: job.nextRunAt?.toISOString() ?? null,
     ...(design?.schedule.kind === 'goal' ? { goalProgress: await readGoalProgress(job._id, design) } : {}),
+    waitingForPlanBudget: job.status === 'designing' && !!job.planningBudgetWait,
     error: job.error ?? null,
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
@@ -433,7 +443,7 @@ export function teamLogWriter(jobId: Types.ObjectId): (event: TeamEvent) => void
 /** Designs (or redesigns with the person's answers) a job that is in 'designing'. */
 /** One plan: every paid call it makes counts toward the cap on a single piece of work. */
 export async function runDesign(...args: Parameters<typeof runDesignUncapped>): ReturnType<typeof runDesignUncapped> {
-  try { return await withWorkBudget(args[1], 'plan', () => runDesignUncapped(...args)); }
+  try { return await withWorkBudget(args[1], 'plan', () => workTrace.run({workId:args[1]}, () => runDesignUncapped(...args))); }
   catch (error) {
     if (!(error instanceof WorkBudgetUnavailable)) throw error;
     if (!error.retryLater) await Job.updateOne({ _id: args[1], status: 'designing' }, { $set: { status: 'failed', error: error.message } });
@@ -469,6 +479,15 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
   // A plan already in flight still costs money, but must never revive deleted work.
   await Job.updateOne({ _id: job._id }, { $inc: { designCostMicros: result.costMicros } });
   if (!result.ok) {
+    const refusal = /^AI budget cannot reserve \$(\d+\.\d{2}):/.exec(result.error);
+    if (refusal) {
+      const requiredMicros = Math.round(Number(refusal[1]) * 1e6);
+      await Job.updateOne({ _id: job._id, status: 'designing' }, {
+        $set: { planningBudgetWait: { requiredMicros, checkAt: new Date(Date.now() + 10 * 60_000) }, error: null },
+        $push: { events: event(null, 'design_waiting_budget', result.error) },
+      });
+      return;
+    }
     await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: result.error }, $push: { events: event(null, 'design_failed', result.error) } });
     return;
   }
@@ -485,6 +504,27 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
       $push: { events: event(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
     }
   );
+}
+
+// A compare-and-swap claim keeps overlapping cron ticks from waking the same plan.
+export async function resumeBudgetWaitingPlan(now = new Date()) {
+  const waiting = await Job.findOneAndUpdate({ status: 'designing', 'planningBudgetWait.checkAt': { $lte: now } },
+    { $set: { 'planningBudgetWait.checkAt': new Date(now.getTime() + 10 * 60_000) } },
+    { sort: { 'planningBudgetWait.checkAt': 1 }, new: true }).lean<JobLean>();
+  if (!waiting?.planningBudgetWait) return;
+  const claim = { _id: waiting._id, status: 'designing', 'planningBudgetWait.checkAt': waiting.planningBudgetWait.checkAt };
+  const viewer = await loadCompanyViewer(String(waiting.createdByUserId));
+  if (!viewer || String(viewer.organizationId) !== String(waiting.organizationId) || !await getCompanyProfile(viewer, String(waiting.companyId))) {
+    await Job.updateOne(claim, { $set: { status: 'failed', error: 'Company access changed while planning was waiting.' }, $unset: { planningBudgetWait: '' } });
+    return;
+  }
+  const repo = await resolveCompanyRepository(viewer, String(waiting.companyId));
+  const project = repo?.projectId ?? assistantLedgerProjectId(String(waiting.organizationId));
+  const scopes = await AiBudget.find({ organizationId: String(waiting.organizationId), period: now.toISOString().slice(0, 7),
+    scopeKey: { $in: ['organization', 'project:' + String(project)] } }).select('limitMicros spentMicros reservedMicros').lean();
+  if (scopes.some(b => b.limitMicros - b.spentMicros - b.reservedMicros < waiting.planningBudgetWait!.requiredMicros)) return;
+  const resumed = await Job.updateOne(claim, { $unset: { planningBudgetWait: '' }, $push: { events: event(null, 'design_resumed') } });
+  if (resumed.modifiedCount) await runDesign(viewer, String(waiting._id));
 }
 
 // ---------- Decisions ----------
@@ -594,12 +634,22 @@ export async function runNow(viewer: CompanyViewer, id: string): Promise<ActionR
   if (!deliveryRunnable(design.data)) {
     return { ok: false, status: 409, error: `${DELIVERY_LABEL[design.data.delivery.method]} needs its one-time setup first: ${design.data.delivery.setupSteps.join('; ') || 'see the design'}.` };
   }
-  if (await JobRun.exists({ jobId: found.job._id, status: 'running' })) return { ok: false, status: 409, error: 'A run is already in progress.' };
+  const runId = new Types.ObjectId();
   const startedAt = new Date();
-  const run = await JobRun.create({ organizationId: found.job.organizationId, jobId: found.job._id, companyId: found.job.companyId, dryRun: false, trigger: 'manual', status: 'running', startedAt, ...initialRunLease(undefined, startedAt), progress: ['Starting'], progressState: { stage: 'preparing', label: 'Preparing the run', percent: 5, updatedAt: startedAt } });
-  await Job.updateOne({ _id: found.job._id }, { $set: { lastRunAt: new Date() }, $push: { events: event(viewer, 'run_started') } });
+  const claimed = await aiTransaction(async session => {
+    if (await JobRun.exists({ jobId: found.job._id, status: 'running' }).session(session)) return false;
+    const claim = await Job.updateOne({ _id: found.job._id, status: { $in: ['ready', 'active'] } },
+      { $set: { lastRunAt: startedAt }, $push: { events: event(viewer, 'run_started') } }, { session });
+    if (!claim.modifiedCount) return false;
+    await JobRun.create([{ _id: runId, organizationId: found.job.organizationId, jobId: found.job._id, companyId: found.job.companyId,
+      dryRun: false, trigger: 'manual', status: 'running', startedAt, ...initialRunLease(undefined, startedAt),
+      progress: ['Starting'], progressState: { stage: 'preparing', label: 'Preparing the run', percent: 5, updatedAt: startedAt },
+    }], { session });
+    return true;
+  });
+  if (!claimed) return { ok: false, status: 409, error: 'Work has already started or is no longer active.' };
   const view = await done(viewer, id);
-  return view.ok ? { ...view, runId: String(run._id) } : view;
+  return view.ok ? { ...view, runId: String(runId) } : view;
 }
 
 /** Accepts or rejects a run that is waiting for review. Accepting the dry run readies the job. */
@@ -925,14 +975,22 @@ export async function claimDueJobRuns(now = new Date(), limit = 2): Promise<stri
 /** Reconciles expired run leases and legacy runs that predate leases. */
 export async function sweepJobs(now = new Date()): Promise<{ runsFailed: number; designsFailed: number }> {
   const cutoff = new Date(now.getTime() - STUCK_MS);
-  const stale = await JobRun.find({
+  // Only the read-only research phase opts in. Requeue the same run, fenced
+  // against a concurrent heartbeat, and stop recovery after two interruptions.
+  await JobRun.updateMany({ status: 'running', 'researchCheckpoint.key': { $exists: true },
+    leaseExpiresAt: { $lte: now }, attempt: { $lt: 3 }, executionStartedAt: { $exists: true } }, {
+    $inc: { attempt: 1 }, $set: { queuedAt: now, leaseExpiresAt: new Date(now.getTime() + 86400000) },
+    $unset: { executionStartedAt: '', leaseOwner: '', queueSlot: '' },
+  });
+  const expired = {
     status: 'running',
     leaseOwner: { $ne: PROPERTY_OVERVIEW_QUEUE_OWNER },
     $or: [
       { leaseExpiresAt: { $lte: now } },
       { leaseExpiresAt: { $exists: false }, updatedAt: { $lt: cutoff } },
     ],
-  }).select('_id jobId dryRun propertyOverviewId leaseOwner attempt').lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; propertyOverviewId?: Types.ObjectId; leaseOwner?: string; attempt?: number }[]>();
+  };
+  const stale = await JobRun.find(expired).select('_id jobId dryRun propertyOverviewId leaseOwner attempt').lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; propertyOverviewId?: Types.ObjectId; leaseOwner?: string; attempt?: number }[]>();
   const external = stale.filter((run) => run.propertyOverviewId);
   if (external.length) {
     // Partial crawl pages are not a usable report. Delete them before status writes so a crawl that
@@ -945,7 +1003,7 @@ export async function sweepJobs(now = new Date()): Promise<{ runsFailed: number;
   }
   const runs = stale.length
     ? await JobRun.updateMany(
-        { _id: { $in: stale.map((run) => run._id) }, status: 'running' },
+        { ...expired, _id: { $in: stale.map((run) => run._id) } },
         { $set: { status: 'failed', error: 'The worker stopped reporting progress and its run lease expired. You can retry it.', finishedAt: now, progressState: { stage: 'complete', label: 'Worker lease expired', percent: 100, updatedAt: now } }, $unset: { leaseExpiresAt: '' } }
       )
     : { modifiedCount: 0 };
@@ -957,6 +1015,6 @@ export async function sweepJobs(now = new Date()): Promise<{ runsFailed: number;
       PropertyOverview.updateMany({ _id: { $in: external.map((run) => run.propertyOverviewId!) }, status: { $in: ['dispatching', 'crawling'] } }, { $set: { status: 'failed', completedAt: now, progress: 'Timed out', error: 'The VPS crawl stopped reporting progress.' } }),
     ]);
   }
-  const designs = await Job.updateMany({ status: 'designing', updatedAt: { $lt: cutoff } }, { $set: { status: 'failed', error: 'Designing the job timed out. Try again.' } });
+  const designs = await Job.updateMany({ status: 'designing', planningBudgetWait: { $exists: false }, updatedAt: { $lt: cutoff } }, { $set: { status: 'failed', error: 'Designing the job timed out. Try again.' } });
   return { runsFailed: runs.modifiedCount ?? 0, designsFailed: designs.modifiedCount ?? 0 };
 }

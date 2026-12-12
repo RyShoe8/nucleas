@@ -5,7 +5,9 @@
   "scripts": {
     "animation:build": "npm --prefix vendor/rigby ci --omit=dev --ignore-scripts --no-audit --no-fund && vite build --config scripts/rigby-vite.config.mjs",
     "animation:cli": "node vendor/rigby/bin/rigby.js",
-    "prebuild": "node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare && npm run three-d:prepare",
+    "prebuild": "npm run extension:package && node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare && npm run three-d:prepare",
+    "extension:package": "node scripts/package-browser-extension.cjs",
+    "extension:test": "node --test browser-extension/packet.test.cjs browser-extension/worker.test.cjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

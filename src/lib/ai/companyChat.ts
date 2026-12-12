@@ -1,3 +1,4 @@
+import { workTrace } from '@/lib/jobs/workTrace';
 import { completeReceiptUsage } from '@/lib/ai/control/receiptUsage';
 import { itemCapRefusal, recordItemSpend } from '@/lib/ai/control/itemCap';
 import 'server-only';
@@ -235,11 +236,12 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
     }
   };
   const first = await once(input);
-  if (input.standIn === false || !canUseStandIn(first) || mongoose.connection.readyState !== 1) return first;
+  const budgetFallback = Boolean(input.standIn) && canUseFreeBudgetRoute(first);
+  if (input.standIn === false || (!budgetFallback && !canUseStandIn(first)) || mongoose.connection.readyState !== 1) return first;
   // Health tracking may already bench the refused credential, and provider aliases need not match
   // catalog IDs. Use the settled turn's billing policy to decide whether this was a paid call.
   // Free capacity failures can move to another free host, but never start paying here.
-  const freeCapacityFallback = first.noProviderFee === true && providerRateLimited(first);
+  const freeCapacityFallback = budgetFallback || (first.noProviderFee === true && providerRateLimited(first));
   if ((!freeCapacityFallback && first.noProviderFee !== false) || input.signal?.aborted) return first;
   const failedProfiles = new Set([input.modelProfileId]);
   let models = await listAvailableModels().catch(() => [] as AvailableModel[]);
@@ -251,7 +253,7 @@ export async function attemptCompanyCredentialChat(input: Parameters<typeof chat
   let last = first;
   let totalCost = first.costMicros;
   // One replacement after a slow deployment; account refusals are immediate and can try more.
-  const limit = providerRefusedAccount(first) || freeCapacityFallback ? new Set(models.map(model => model.profileId)).size : 1;
+  const limit = budgetFallback ? 1 : providerRefusedAccount(first) || freeCapacityFallback ? new Set(models.map(model => model.profileId)).size : 1;
   for (let attempt = 0; attempt < limit && !input.signal?.aborted; attempt += 1) {
     // Re-rank after each account refusal so sibling models on one empty account do not consume
     // all backup slots. Another credential at the same provider can still have its own credits.
@@ -289,6 +291,13 @@ export function canUseStandIn(turn: TeamChatTurn | undefined): boolean {
   return Boolean(turn?.role === 'status' && turn.failureCategory === 'unavailable'
     && Array.isArray(turn.toolsUsed) && turn.toolsUsed.length === 0
     && /(?:kind=timeout\b|httpStatus=504\b)/.test(turn.debugHint ?? ''));
+}
+
+/** Only an unsent paid reservation refusal on an explicitly routed request can move to free capacity. */
+export function canUseFreeBudgetRoute(turn: TeamChatTurn | undefined): boolean {
+  return turn?.role === 'status' && turn.failureCategory === 'budget_exhausted' && turn.noProviderFee === false
+    && turn.costMicros === 0 && turn.reservedMicros === 0 && !turn.toolsUsed?.length
+    && turn.text.startsWith('AI budget cannot reserve ');
 }
 
 function providerRateLimited(turn: TeamChatTurn | undefined): boolean {
@@ -399,6 +408,7 @@ async function chatUncapped(input: {
           {
             organizationId: input.organizationId,
             projectId: input.projectId,
+            ...workTrace.getStore(),
             role: 'architect',
             status: 'queued',
             createdByUserId: new Types.ObjectId(input.userId),
@@ -439,7 +449,7 @@ async function chatUncapped(input: {
       }
       await AiRun.updateOne(
         { _id: run._id },
-        { $set: { status: 'running', startedAt: now }, $inc: { revision: 1 } },
+        { $set: { status: 'running', startedAt: now, ...(reservationMicros > 0 ? { reservationHeartbeatAt: now } : {}) }, $inc: { revision: 1 } },
         { session }
       );
       return { runId: run._id, policy, reservationMicros };
@@ -465,6 +475,12 @@ async function chatUncapped(input: {
   // applies to the shared remote endpoint, not org OpenAI/Anthropic keys.
   const noProviderFee = freeCredential;
   const stopWatchingAbort = watchAbortReleaseDispatchLock(input.signal, lockToken);
+
+  const heartbeat = reservationMicros > 0 ? setInterval(() => {
+    void AiRun.updateOne({ _id: runId, status: 'running' }, { $set: { reservationHeartbeatAt: new Date() } })
+      .catch(error => console.error('[companyChat] reservation heartbeat failed', error?.name));
+  }, 10 * 60_000) : null;
+  heartbeat?.unref();
 
   async function finish(args: {
     actualMicros: number | null;
@@ -1330,5 +1346,7 @@ async function chatUncapped(input: {
       debugHint: hint,
       toolsUsed: [...attemptedTools],
     });
+  } finally {
+    if (heartbeat) clearInterval(heartbeat);
   }
 }

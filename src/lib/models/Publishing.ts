@@ -54,7 +54,7 @@ export const PublishItem: Model<PublishItemDoc> = (mongoose.models.PublishItem a
  * ready: waiting for a person to post it by hand. publishing: Nucleas is posting it right now (never
  * retried automatically, so a crash cannot double-post). posted, failed, skipped are final.
  */
-export const PUBLISH_DELIVERY_STATUSES = ['ready', 'publishing', 'posted', 'failed', 'skipped'] as const;
+export const PUBLISH_DELIVERY_STATUSES = ['ready', 'publishing', 'uncertain', 'posted', 'failed', 'skipped'] as const;
 export type PublishDeliveryStatus = (typeof PUBLISH_DELIVERY_STATUSES)[number];
 
 const assetSchema = new Schema(

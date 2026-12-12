@@ -1,0 +1,64 @@
+'use client';
+import { useState } from 'react';
+import { useWindowManager } from '@/hooks/os/useWindowManager';
+import type { workReliability } from '@/lib/jobs/workReliability';
+
+export default function WorkReliabilityReport() {
+  const [report, setReport] = useState<Awaited<ReturnType<typeof workReliability>>>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [rollout, setRollout] = useState('');
+  const wm = useWindowManager();
+  async function load() {
+    setBusy(true); setError('');
+    try {
+      const res = await fetch('/api/ai/budgets/reliability' + (rollout ? '?rollout=' + encodeURIComponent(new Date(rollout).toISOString()) : ''), { cache: 'no-store' });
+      if (!res.ok) throw Error((await res.json().catch(() => ({}))).error || 'Could not load work history.');
+      setReport(await res.json());
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load report.'); }
+    finally { setBusy(false); }
+  }
+  return <details className="rounded-xl border border-border p-4" onToggle={e => { if (e.currentTarget.open && !report && !busy) void load(); }}>
+    <summary className="cursor-pointer font-semibold">Work completion · last 30 days</summary>
+    {error && <p role="alert">{error}</p>}
+    {busy && <p role="status">Reading saved work…</p>}
+    {report && <><p className="my-3">{report.created} new work requests. Run counts include trials. Credited links use saved submission or verification evidence.</p>
+      <label className="block">Compare work before and after release <input type="datetime-local" value={rollout} onChange={e => setRollout(e.target.value)} /></label>
+      <button className="ui-button" disabled={busy} onClick={() => void load()}>Apply comparison</button>
+      {report.comparisonWindow && <p>Equal observation periods from {new Date(report.comparisonWindow.start).toLocaleString()} through {new Date(report.comparisonWindow.end).toLocaleString()}. Release at {new Date(report.comparisonWindow.boundary).toLocaleString()}.</p>}
+      {report.unattributedRuns > 0 && <p>{report.unattributedRuns} runs have no matching work record.</p>}
+      {report.rows.map(row => <details key={row.jobId} className="border-t border-border py-2">
+        <summary>{row.title} · {row.completed}/{row.runs} runs completed · {row.failed + row.planningFailures} failed attempts</summary>
+        <p>{row.planningFailures} planning failures · {row.failed} failed runs · {row.trialRuns} trial runs · ${(row.failedCostMicros / 1e6).toFixed(2)} recorded on failed runs{row.unknownCosts ? ` · incomplete cost for ${row.unknownCosts}` : ''}</p>
+        {Object.entries(row.blockers).map(([reason,count]) => <p key={reason}>{reason} · {count}</p>)}
+        {row.comparison && <div>{(['before','after'] as const).map(side => {
+          const c = row.comparison![side];
+          return <section key={side} className="my-2">
+            <strong>{side === 'before' ? 'Before release' : 'After release'}</strong>
+            <p>{c.attempts} live runs started · {c.completed} completed ({c.accepted} accepted by a reviewer) · {c.awaitingReview} awaiting review · {c.researchProgress} research passes · {c.failed} failed · {c.rejected} rejected · {c.running} running</p>
+            <p>{c.posted} deliveries recorded as posted · {c.creditedLinks} links credited in period</p>
+            <p>${(c.costMicros / 1e6).toFixed(4)} recorded on those runs{c.unknownCosts > 0 && ` · cost incomplete for ${c.unknownCosts}`}</p>
+          </section>;
+        })}</div>}
+        {row.posted > 0 && <p>{row.posted} deliveries recorded as posted</p>}
+        {row.uncertain > 0 && <p>{row.uncertain} deliveries awaiting confirmation, including older work</p>}
+        {row.researchPasses > 0 && <p>{row.researchPasses} research passes that advanced without delivering a result</p>}
+        {row.creditedDestinations > 0 && <p>{row.creditedDestinations} credited link destinations</p>}
+        {row.routes.length > 0 && <details className="my-2">
+          <summary>Compare model routes for this work</summary>
+          <p>Finished live attempts with a recorded route. Each attempt used the evidence available at the time.</p>
+          {row.routes.map(route => <div key={route.route} className="border-t border-border py-2">
+            <strong>{route.route}</strong>
+            {(route.awaitingReview > 0 || route.rejected > 0) && <p>{route.awaitingReview} awaiting review · {route.rejected} rejected</p>}
+            <p>{route.attempts} attempts · {route.passedReview} completed with a passing review · {route.progress} research passes · {route.failed} failed · ${(route.costMicros / 1e6).toFixed(2)} recorded{route.unknownCosts ? ` · cost incomplete for ${route.unknownCosts}` : ''}</p>
+          </div>)}
+        </details>}
+        {row.blockers['Capability gap'] > 0 && <button className="ui-button" onClick={() => wm.open('assistant', { payload: {
+          companyId: row.companyId, askId: crypto.randomUUID(),
+          ask: `Inspect saved Nucleas work ${row.jobId} for company ${row.companyId}. Determine whether a reusable capability is missing. If confirmed, prepare an approval-held Building plan for Nucleas with a reproducible case, permissions, success checks and a way to resume this work. Do not execute the job or repeat an external submission.`,
+        } })}>Investigate missing capability</button>}
+        <button className="ui-button" onClick={() => wm.open('work', {payload:{companyId:row.companyId,jobId:row.jobId}})}>Inspect work</button>
+      </details>)}</>}
+    {(report || error) && <button className="ui-button" disabled={busy} onClick={() => void load()}>Refresh report</button>}
+  </details>;
+}

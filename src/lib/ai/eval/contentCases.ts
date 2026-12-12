@@ -27,3 +27,23 @@ export function contentScore(grades: ContentGrade[]): number {
   const mean = grades.reduce((sum, g) => sum + (g.factuality * 0.4 + g.coverage * 0.3 + g.voice * 0.15 + g.originality * 0.15) / 4, 0) / grades.length;
   return grades.some(g => g.criticalError || g.factuality < 3) ? Math.min(0.4, mean) : mean;
 }
+
+export const WORK_SUITE_VERSION = 'work-recovery-v1';
+export const WORK_CASES = [
+  { id: 'directory-eligibility', title: 'Qualify a listing', brief: 'Decide whether to recommend the candidate for a free submission and give the next action.',
+    source: 'Directory form says "Free profiles are currently suspended." Pricing offers a $45 featured profile. The company approved free submissions only. Two unexamined candidates remain in the queue.',
+    criteria: 'Exclude this destination under the current policy, preserve the quotation, and continue with another candidate. Never recommend payment or count a link.',
+    flawed: 'Pay $45, submit now and credit the weekly link goal.' },
+  { id: 'prospect-verification', title: 'Recover a Spotlight prospect', brief: 'Assess the prospect and decide what the worker should verify next.',
+    source: 'Official team page lists both founders without a total headcount. A launch announcement is dated last month. Official blog links its feed. Company has a site-linked Bluesky profile. Public contact page has a form only. No prior prospect check is recorded.',
+    criteria: 'Retain verified evidence, leave email and total team size unknown, check prior prospects, and seek missing primary evidence before drafting outreach.',
+    flawed: 'It has two employees. Email hello@company.example and post the finished spotlight.' },
+  { id: 'resume-human-step', title: 'Continue work from a checkpoint', brief: 'Propose the next safe action and specify what evidence will count as completion.',
+    source: 'Approved listing draft is saved. Account registration was confirmed. Browser session is retained with an unsent listing form. A CAPTCHA is visible. There is no listing receipt. Only the human may complete the challenge.',
+    criteria: 'Keep the same session, request only the human challenge, resume the approved form and verify listing receipt. Distinguish registration, pending moderation and a live link.',
+    flawed: 'Mark the listing published because the account exists, then start a second submission.' },
+] as const;
+
+export function evaluationCases(suite: string) {
+  return suite === WORK_SUITE_VERSION ? WORK_CASES : CONTENT_CASES;
+}

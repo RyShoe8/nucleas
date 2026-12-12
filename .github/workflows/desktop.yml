@@ -24,6 +24,10 @@ jobs:
       - run: npm --prefix desktop test
       - name: Check Settings scroll layout
         run: desktop/node_modules/.bin/electron.cmd desktop/scripts/settings-layout-smoke.cjs
+      - name: Check browser form assistant
+        run: |
+          npm run extension:test
+          desktop/node_modules/.bin/electron.cmd desktop/scripts/browser-extension-smoke.cjs
       - name: Set desktop version
         run: npm --prefix desktop version 0.1.${{ github.run_number }} --no-git-tag-version
       - name: Build installer

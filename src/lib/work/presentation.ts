@@ -1,9 +1,11 @@
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 
 /** Execution and review state, deliberately independent from the recurring schedule. */
-export function workState(job: Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing'>): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
+export function workState(job: Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'>): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
     if (job.status === 'archived' || job.status === 'rejected') return { label: job.status === 'archived' ? 'Archived' : 'Declined', tone: 'quiet' };
+    if (job.waitingForPlanBudget) return { label: 'Waiting for budget', tone: 'quiet' };
     if (job.runs.some(r => r.status === 'running') || job.status === 'designing' || job.opportunities?.some(o => ['queued', 'submitting'].includes(o.submission?.state ?? '')) || job.publishing?.ready?.some(d => d.status === 'publishing')) return { label: 'Working', tone: 'working' };
+    if (job.publishing?.ready?.some(d => d.status === 'uncertain')) return { label: 'Check delivery confirmation', tone: 'attention' };
     if (job.status === 'needs_answers') return { label: 'Needs your answers', tone: 'attention' };
     if (job.runs.some(r => r.status === 'needs_review' && !job.opportunities?.some(o => o.runId === r.id)) || job.publishing?.ready?.some(d => d.status === 'ready')) return { label: 'Needs your review', tone: 'attention' };
     if (job.error || job.status === 'failed') return { label: 'Blocked · needs attention', tone: 'attention' };

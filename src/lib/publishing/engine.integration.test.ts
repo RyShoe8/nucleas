@@ -591,7 +591,9 @@ describe('publishing jobs', () => {
     const stuck = await PublishDelivery.create({ organizationId: org, jobId: job._id, companyId, itemId: item._id, platform: 'bluesky', mode: 'auto', status: 'publishing', body: 'x' });
     await PublishDelivery.collection.updateOne({ _id: stuck._id }, { $set: { updatedAt: new Date(Date.now() - 30 * 60_000) } });
     expect(await recoverStuckDeliveries()).toBe(1);
-    expect(await PublishDelivery.findById(stuck._id).lean()).toMatchObject({ status: 'ready', error: expect.stringContaining('may already be live') });
+    expect(await PublishDelivery.findById(stuck._id).lean()).toMatchObject({ status: 'uncertain', error: expect.stringContaining('confirmation is missing') });
+    expect(await postDeliveryNow(job, String(stuck._id), String(userId))).toMatchObject({ ok: false });
+    expect(await markPosted(job, String(stuck._id), String(userId), 'https://bsky.app/profile/example/post/1')).toMatchObject({ ok: true });
   });
 });
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { interactWithRetainedBrowser } from '@/lib/work/retainedBrowser';
 import { Types } from 'mongoose';
 import { CompanyAdminAccount } from '@/lib/models/CompanyAdminAccount';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -173,7 +174,7 @@ export async function loginFrame(viewer: CompanyViewer, companyId: string, handl
   const h = openHandle(viewer, companyId, handle);
   if (!h) return EXPIRED;
   try {
-    return { ok: true, ...(await browserWorkerCall<{ image: string; url: string; title: string }>('/login/frame', { sessionId: h.s })) };
+    return { ok: true, ...(await interactWithRetainedBrowser<{ image: string; url: string; title: string }>({ kind: 'login', sessionId: h.s }, { action: 'frame' })) };
   } catch {
     return EXPIRED;
   }
@@ -183,7 +184,7 @@ export async function loginInput(viewer: CompanyViewer, companyId: string, handl
   const h = openHandle(viewer, companyId, handle);
   if (!h) return EXPIRED;
   try {
-    await browserWorkerCall('/login/input', { sessionId: h.s, input });
+    await interactWithRetainedBrowser({ kind: 'login', sessionId: h.s }, { action: 'input', input });
     return { ok: true };
   } catch {
     return EXPIRED;
@@ -209,7 +210,7 @@ export async function loginFinish(viewer: CompanyViewer, companyId: string, hand
 
 export async function loginCancel(viewer: CompanyViewer, companyId: string, handle: string): Promise<void> {
   const h = openHandle(viewer, companyId, handle);
-  if (h) await browserWorkerCall('/login/cancel', { sessionId: h.s }).catch(() => undefined);
+  if (h) await interactWithRetainedBrowser({ kind: 'login', sessionId: h.s }, { action: 'close' }).catch(() => undefined);
 }
 
 export async function clearAdminAccount(viewer: CompanyViewer, companyId: string): Promise<AdminAccountResult> {

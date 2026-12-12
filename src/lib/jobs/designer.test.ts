@@ -83,6 +83,13 @@ describe('job designer', () => {
     expect(chat.mock.calls[1][0]).toMatchObject({ model: 'backup-planner', toolProfile: 'none' });
   });
 
+  it('repairs a missing field while preserving the original approved inputs', async () => {
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ ...DESIGN, title: null }) })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ title: 'Recovered plan', instructions: 'Replace everything' }) });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });
+    expect(result).toMatchObject({ ok: true, design: { ...DESIGN, title: 'Recovered plan' } });
+  });
+
   it('returns a readable error after two unusable replies', async () => {
     chat.mockResolvedValue({ role: 'assistant', text: 'null', costMicros: 10 });
     const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'medium' });

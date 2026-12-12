@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
 import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
-import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { getCompanyProfile, loadCompanyViewer, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { Job, JobRun } from '@/lib/models/Job';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { publicSubmissionSchema, type PublicSubmissionResult } from '@/lib/submissions/publicForm';
@@ -22,7 +22,7 @@ import { directoryHold, recordDirectoryOutcome } from './directoryTracking';
 import { isChallengeStop } from './directoryScore';
 
 /** Extra questions (logo, social profiles, about) come from the company record, never invented. Prepared fields win. */
-export function withCompanyFacts(fields: { label: string; value: string }[], company: { description?: string; logo?: string; socialLinks: { network: string; url: string }[] }): { label: string; value: string }[] {
+export function withCompanyFacts(fields: { label: string; value: string }[], company: { description?: string; logo?: string; socialLinks?: { network: string; url: string }[] }): { label: string; value: string }[] {
     const out = [...fields];
     const add = (label: string, value: string | undefined) => {
         if (!value || out.length >= 40 || out.some(field => field.label.toLowerCase() === label.toLowerCase())) return;
@@ -31,7 +31,7 @@ export function withCompanyFacts(fields: { label: string; value: string }[], com
     add('Company description', company.description);
     if (company.logo && isSafePublicHttpsUrl(company.logo)) add('Logo', company.logo);
     const names: Record<string, string> = { twitter: 'Twitter / X', x: 'Twitter / X', facebook: 'Facebook', linkedin: 'LinkedIn', instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', github: 'GitHub', reddit: 'Reddit', bluesky: 'Bluesky', pinterest: 'Pinterest', discord: 'Discord' };
-    for (const link of company.socialLinks) if (isSafePublicHttpsUrl(link.url)) add(names[link.network.toLowerCase()] ?? link.network, link.url);
+    for (const link of company.socialLinks ?? []) if (isSafePublicHttpsUrl(link.url)) add(names[link.network.toLowerCase()] ?? link.network, link.url);
     return out;
 }
 
@@ -143,7 +143,9 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const packet = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values, sources: row.sources },identity.contact.email);
         if (!packet.page || !row.targetUrl || !isSafePublicHttpsUrl(packet.page) || !isSafePublicHttpsUrl(row.targetUrl)) throw Error('A public submission page and company target URL are required.');
         // Use the canonical company, never an inferred business identity from the destination page.
-        const company = await getCompanyProfile({ organizationId: row.organizationId, userId: String(job.createdByUserId), employeeId: null, role: 'Administrator' }, String(row.companyId));
+        const actor = await loadCompanyViewer(String(row.submission?.requestedBy ?? job.createdByUserId));
+        if (!actor || String(actor.organizationId) !== String(row.organizationId) || !isCompanyManager(actor)) throw Error('Submission permission has changed. A current company manager must approve this action.');
+        const company = await getCompanyProfile(actor, String(row.companyId));
         if (!company) throw Error('The company is no longer available.');
         const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });

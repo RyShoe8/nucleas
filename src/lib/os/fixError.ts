@@ -1,6 +1,7 @@
 import type { JobView, JobRunView } from '@/components/os/modules/jobs/JobPrimitives';
 export type ErrorTarget = { runId?: string; deliveryId?: string; opportunityId?: string; error?: string };
 export function needsErrorHelp(run: JobRunView, skill?: string): boolean {
+ if (run.status === 'completed' && run.outcomeKind === 'research_progress' && !run.error && !run.issues.length) return false;
  return run.status !== 'running' && run.status !== 'rejected' && (run.status === 'failed' || Boolean(run.error) || run.review?.verdict === 'fail' || run.issues.length > 0 || Boolean(run.output?.gaps.length) || Boolean(run.output && !run.output.records.length && !(skill === 'social_publish' && run.status === 'completed')));
 }
 const clip = (text: unknown, max=1200) => typeof text === 'string' ? text.slice(0,max) : undefined;

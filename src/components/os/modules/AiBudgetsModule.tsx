@@ -4,6 +4,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 import { dollarsToMicros, microsToDollars } from '@/lib/ai/settingsSchema';
 import ProviderBalances from './ProviderBalances';
+import WorkReliabilityReport from './WorkReliabilityReport';
 import BudgetReservations from './BudgetReservations';
 
 const DEFAULT_ITEM_CAP_MICROS = 2_000_000;
@@ -81,6 +82,7 @@ export default function AiBudgetsModule() {
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${usd(view.usage.spentMicros)} of ${usd(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
                 <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} reserved or awaiting cost confirmation` : ''}</p>
             </div>
+            <WorkReliabilityReport />
             <BudgetReservations onReconciled={async () => {
                 const response = await fetch('/api/ai/budgets', { cache: 'no-store' });
                 if (!response.ok) throw new Error('Reservation saved. Refresh budgets to update totals.');

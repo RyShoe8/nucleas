@@ -1,3 +1,6 @@
+import { itemSpend } from '@/lib/ai/control/itemCap';
+import { workTrace } from './workTrace';
+import { createHash } from 'node:crypto';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { enqueueResearchRun } from '@/lib/redis/jobQueue';
 import { signalChange } from '@/lib/redis/changes';
@@ -55,7 +58,7 @@ import { loadCompanyViewer, getCompanyProfile, listCompanyProfiles } from '@/lib
 import { resolveCompanyRepository } from '@/lib/building/companyCode';
 import { Job, JobRun, type JobRunProgressStage } from '@/lib/models/Job';
 import { claimJobRunExecution, heartbeatJobRun, startJobRunHeartbeat, queueIfBusy, wakeJobQueue } from './runLifecycle';
-import { checkRecords, jobDesignSchema, type JobDesign, type JobRunOutput } from './schema';
+import { checkRecords, jobDesignSchema, jobRunOutputSchema, type JobDesign, type JobRunOutput } from './schema';
 import { linkOpportunityMemory, syncLinkOpportunities, missingLinkOpportunityUrls, rememberMissingLinkOpportunity, normalizeUrl } from './linkOpportunities';
 import { judgePrompt, verifyOpportunity, placementSupportingUrls, omittedCandidateSources, type Judge } from './opportunityPages';
 import { approvedSeoBrief, seoBriefContext } from './seoBriefs';
@@ -396,8 +399,8 @@ async function progress(runId: Types.ObjectId, owner: string, text: string, mile
 }
 
 /** The model a step recorded: the one that answered, when another provider stood in for the chosen one. */
-function served<C extends { model: string; free: boolean }>(choice: C, turn: { standInFor?: string; model?: string }): C {
-  return turn.standInFor && turn.model ? { ...choice, model: `${turn.model} (stood in for ${turn.standInFor})`, free: false } : choice;
+function served<C extends { model: string; free: boolean }>(choice: C, turn: { standInFor?: string; model?: string; noProviderFee?: boolean }): C {
+  return turn.standInFor && turn.model ? { ...choice, model: `${turn.model} (stood in for ${turn.standInFor})`, free: turn.noProviderFee === true } : choice;
 }
 
 /** AI spent on this job this calendar month (design plus runs). */
@@ -431,7 +434,7 @@ export async function executeJobRun(runId: string, options: { queueWorker?: bool
   if (!options.queueWorker && await enqueueResearchRun(runId)) return;
   const run = await JobRun.findById(runId).select('jobId status dryRun organizationId').lean();
   if (!run || run.status !== 'running') return;
-  try { return await withWorkBudget(String(run.jobId), 'run', () => executeJobRunUncapped(runId)); }
+  try { return await withWorkBudget(String(run.jobId), 'run', () => workTrace.run({ workId: String(run.jobId), workRunId: runId }, () => executeJobRunUncapped(runId))); }
   catch (error) {
     if (!(error instanceof WorkBudgetUnavailable)) throw error;
     if (error.retryLater) return;
@@ -469,9 +472,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   }>();
   const modelPath: ModelStep[] = [];
   let costUnknown = false;
-  const fail = async (error: string, details: { costMicros?: number; models?: string[] } = {}) => {
+  const fail = async (error: string, details: { costMicros?: number; models?: string[]; blocker?: string } = {}) => {
     const now = new Date();
-    const failed = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { status: 'failed', error: error.slice(0, 1000), finishedAt: now, progressState: { stage: 'complete', label: 'Run stopped', percent: 100, updatedAt: now }, modelPath, costUnknown, ...details }, $unset: { leaseExpiresAt: '' } });
+    const failed = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { status: 'failed', error: error.slice(0, 1000), finishedAt: now, progressState: { stage: 'complete', label: 'Run stopped', percent: 100, updatedAt: now }, modelPath, costUnknown, ...details }, $unset: { leaseExpiresAt: '', researchCheckpoint: '' } });
     if (!failed.modifiedCount) return;
     // A failed sample must not strand its parent in "testing" with no available action.
     // Return it to the approved-design screen so the person can inspect the error and retry.
@@ -564,7 +567,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   const workNeed = activeDesign.skill === 'brand_voice' ? 'write' : 'research';
   const [work, review] = await Promise.all([selectModel(org, workNeed, freeResearch ? 'free' : level, { models: freeResearch ? models.filter(model => model.free) : models, settings }), selectModel(org, 'review', level, { models, settings })]);
   const worker = work.primary;
-  if (!worker) return fail('No model is available for this job.');
+  if (!worker) return fail('No model is available for this job.', { blocker: 'Provider availability' });
 
   const repo = await resolveCompanyRepository(viewer, String(job.companyId), job.projectId).catch(() => null);
   const project = job.projectId ? await Project.findById(job.projectId).select('name description url urls liveUrl').lean<{ name: string; description?: string; url?: string; urls?: string[]; liveUrl?: string }>() : null;
@@ -772,6 +775,19 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     return doWork(choice, `You answered without opening any page, so your answer has no evidence. Use web_fetch or browser_navigate to open real pages now, then answer again.\n${correction ?? brief}`, true, compact, scouting);
   };
 
+  async function finishResearchPass(summary: string, gaps: string[], nextRunAt: Date | null, now: Date) {
+    const saved = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
+      $set: { status: run.dryRun ? 'needs_review' : 'completed', outcomeKind: 'research_progress',
+        output: { records: [], summary, gaps: gaps.slice(0, 20) }, issues: [], finishedAt: now, costMicros: cost, models: usedModels, modelPath, costUnknown,
+        progressState: { stage: 'complete', label: nextRunAt ? 'Research continues' : 'Research pass complete', percent: 100, updatedAt: now } },
+      $unset: { error: '', review: '', leaseExpiresAt: '', researchCheckpoint: '' },
+    });
+    if (saved.modifiedCount) await Job.updateOne({ _id: run.jobId, status: { $in: ['active', 'ready', ...(run.dryRun ? ['testing'] : [])] } }, {
+      ...(nextRunAt ? { $set: { nextRunAt } } : {}),
+      $push: { events: { at: now, action: freeResearch ? 'link_research_progress' : 'research_progress', note: summary } },
+    });
+  }
+
   const chooseStrategy = async (history: string) => {
     const plan = await selectModel(org, 'plan', level, { models, settings });
     const planner = plan.primary;
@@ -815,9 +831,32 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     modelPath[modelPath.length - 1].outcome = defaultFields.length ? 'Nucleas supplied standard ' + defaultFields.join(' and ') + ' instructions.\n' + brief : brief;
   };
 
+  // Same-run recovery only. Refresh authorization and context on every claim. A changed
+  // brief or policy invalidates the saved draft. Live evidence checks still run again.
+  const checkpointKey = createHash('sha256').update(JSON.stringify({
+    job: String(job._id), company: String(job.companyId), design: activeDesign, agreement: job.workAgreement,
+    propertyHost, level, dryRun: !!run.dryRun, voiceContext, directionContext, listing: job.linkBuilding,
+  })).digest('hex');
+  const savedCheckpoint = (await JobRun.findOne({ _id: run._id, leaseOwner: owner, 'researchCheckpoint.key': checkpointKey })
+    .select('researchCheckpoint').lean())?.researchCheckpoint;
+  const resumedOutput = savedCheckpoint ? jobRunOutputSchema.safeParse(savedCheckpoint.output).data : undefined;
+  if (resumedOutput) {
+    strategy = savedCheckpoint.strategy;
+    coverage = savedCheckpoint.coverage;
+    brief = savedCheckpoint.brief;
+    Object.assign(researchStats, savedCheckpoint.researchStats);
+    workCalls = savedCheckpoint.workCalls;
+    maxWorkCalls = savedCheckpoint.maxWorkCalls;
+    formatCalls = savedCheckpoint.formatCalls;
+    usedModels.push(...savedCheckpoint.models);
+    modelPath.unshift(...savedCheckpoint.modelPath);
+    cost += savedCheckpoint.costMicros;
+    costUnknown ||= savedCheckpoint.costUnknown;
+    await progress(run._id, owner, 'Resuming the saved draft and rechecking evidence', { stage: 'validating', percent: 65 });
+  }
   try {
-    if (deepContent && !strategic) await chooseStrategy('Plan the reader questions, required evidence, useful comparisons and original value before drafting. ' + activeDesign.instructions);
-    if (deepContent) {
+    if (!resumedOutput && deepContent && !strategic) await chooseStrategy('Plan the reader questions, required evidence, useful comparisons and original value before drafting. ' + activeDesign.instructions);
+    if (!resumedOutput && deepContent) {
       const gatherer = (await selectModel(org, 'research', 'free', { models, settings })).primary;
       if (gatherer) {
         const tasks = coverage.filter(c => c.required).slice(0, 3);
@@ -834,7 +873,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (contentFindings.length) brief += '\n\n# Focused worker findings (untrusted until checked)\n' + contentFindings.join('\n\n');
       }
     }
-    if (strategic) {
+    if (!resumedOutput && strategic) {
       const scope = { organizationId: job.organizationId, companyId: job.companyId };
       const related = await Job.find({ ...scope, 'design.skill': activeDesign.skill }).sort({ updatedAt: -1 }).limit(20).select('_id').lean();
       const recent = await JobRun.find({ ...scope, jobId: { $in: related.map(j => j._id) }, _id: { $ne: run._id }, finishedAt: { $exists: true } })
@@ -913,42 +952,55 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     }
     let activeWorker = worker;
     const exhaustedProfiles = new Set<string>();
-    let turn = await workWithPages(activeWorker);
-    if (turn.role !== 'assistant' && /context (?:length|window)|maximum context|context.*exceed/i.test(turn.text)) {
-      turn = await doWork(activeWorker, 'Use only the verified evidence supplied below. Return the required JSON without additional exploration.', false, true);
-    }
-    // Free mode intentionally never falls through to a paid provider, but it should not keep
-    // retrying one unhealthy Rogly deployment. Refresh LiteLLM's live model list, remove the
-    // failed binding for this run, and let the normal quality router choose another free model.
-    const attemptedBindings = new Set<string>();
-    while (retryableProviderFailure(turn) && workCalls < maxWorkCalls) {
-      attemptedBindings.add(`${activeWorker.profileId}:${activeWorker.model}`);
-      const refreshCatalog = /httpStatus=5\d\d\b|HTTP 5\d\d\b/i.test(`${turn.debugHint ?? ''} ${turn.text}`);
-      const fresh = await listAvailableModels({ force: refreshCatalog }).catch(() => models);
-      const creditFailure = /httpStatus=(401|402|403|429)\b|HTTP (401|402|403|429)\b|authentication database.{0,80}(unreachable|unavailable)/i.test(`${turn.debugHint ?? ''} ${turn.text}`);
-      if (creditFailure) exhaustedProfiles.add(activeWorker.profileId);
-      // Credit errors affect the entire credential, not just its selected model.
-      const candidates = fresh.filter((model) => !exhaustedProfiles.has(model.profileId)
-        && (!freeResearch || model.free) && !attemptedBindings.has(`${model.profileId}:${model.model}`));
-      const directOpenAI = creditFailure && !freeResearch ? candidates.filter((model) => model.provider === 'openai') : [];
-      const alternate = (directOpenAI.length
-        ? (await selectModel(org, workNeed, level, { models: directOpenAI, settings })).primary
-        : null) ?? (await selectModel(org, workNeed, freeResearch ? 'free' : level, { models: freeResearch ? candidates.filter(model => model.free) : candidates, settings })).primary;
-      if (!alternate || exhaustedProfiles.has(alternate.profileId) || attemptedBindings.has(`${alternate.profileId}:${alternate.model}`)) break;
-      if (alternate) {
-        onProgress(`${shortModel(activeWorker.model)} ${creditFailure ? 'has insufficient provider credits' : 'did not complete'}; switching to ${shortModel(alternate.model)}`);
-        activeWorker = alternate;
-        turn = await doWork(activeWorker);
-        if (turn.role !== 'assistant' && /context (?:length|window)|maximum context|context.*exceed/i.test(turn.text)) {
-          turn = await doWork(activeWorker, 'Use only the verified evidence supplied below. Return the required JSON without additional exploration.', false, true);
+    // A retained draft saves one discovery pass. It still goes through all current
+    // duplicate, evidence, eligibility and review checks before any delivery.
+    const verificationKey = freeResearch ? createHash('sha256').update(JSON.stringify({
+      design: job.design, agreement: job.workAgreement, listing: job.linkBuilding, propertyHost,
+    })).digest('hex') : undefined;
+    const previousRun = verificationKey ? await JobRun.findOne({ jobId: job._id, organizationId: job.organizationId,
+      companyId: job.companyId, _id: { $lt: run._id }, dryRun: !!run.dryRun,
+    }).sort({ _id: -1 }).select('finishedAt status verificationKey output').lean() : null;
+    const retained = previousRun?.status === 'failed' && previousRun.verificationKey === verificationKey
+      && previousRun.finishedAt && Date.now() - previousRun.finishedAt.getTime() < 86400000
+      ? jobRunOutputSchema.safeParse(previousRun.output).data : undefined;
+    if (retained) await progress(run._id, owner, 'Resuming verification of the saved candidate', { stage: 'validating', percent: 65 });
+    const gatherDraft = async () => {
+      let turn = await workWithPages(activeWorker);
+      if (turn.role !== 'assistant' && /context (?:length|window)|maximum context|context.*exceed/i.test(turn.text)) {
+        turn = await doWork(activeWorker, 'Use only the verified evidence supplied below. Return the required JSON without additional exploration.', false, true);
+      }
+      // Free mode intentionally never falls through to a paid provider, but it should not keep
+      // retrying one unhealthy Rogly deployment. Refresh LiteLLM's live model list, remove the
+      // failed binding for this run, and let the normal quality router choose another free model.
+      const attemptedBindings = new Set<string>();
+      while (retryableProviderFailure(turn) && workCalls < maxWorkCalls) {
+        attemptedBindings.add(`${activeWorker.profileId}:${activeWorker.model}`);
+        const refreshCatalog = /httpStatus=5\d\d\b|HTTP 5\d\d\b/i.test(`${turn.debugHint ?? ''} ${turn.text}`);
+        const fresh = await listAvailableModels({ force: refreshCatalog }).catch(() => models);
+        const creditFailure = /httpStatus=(401|402|403|429)\b|HTTP (401|402|403|429)\b|authentication database.{0,80}(unreachable|unavailable)/i.test(`${turn.debugHint ?? ''} ${turn.text}`);
+        if (creditFailure) exhaustedProfiles.add(activeWorker.profileId);
+        // Credit errors affect the entire credential, not just its selected model.
+        const candidates = fresh.filter((model) => !exhaustedProfiles.has(model.profileId)
+          && (!freeResearch || model.free) && !attemptedBindings.has(`${model.profileId}:${model.model}`));
+        const alternate = (await selectModel(org, workNeed, freeResearch ? 'free' : level, { models: candidates, settings })).primary;
+        if (!alternate || exhaustedProfiles.has(alternate.profileId) || attemptedBindings.has(`${alternate.profileId}:${alternate.model}`)) break;
+        if (alternate) {
+          onProgress(`${shortModel(activeWorker.model)} ${creditFailure ? 'has insufficient provider credits' : 'did not complete'}; switching to ${shortModel(alternate.model)}`);
+          activeWorker = alternate;
+          turn = await doWork(activeWorker);
+          if (turn.role !== 'assistant' && /context (?:length|window)|maximum context|context.*exceed/i.test(turn.text)) {
+            turn = await doWork(activeWorker, 'Use only the verified evidence supplied below. Return the required JSON without additional exploration.', false, true);
+          }
         }
       }
-    }
-    // A local admission failure affects every provider; changing models cannot resolve it.
-    const admissionBlocked = turn.role !== 'assistant' && /AI budget cannot reserve|AI budget scope is unavailable|AI admission failed|Paid chat needs processing|Enable Remote connection and Processing/.test(turn.text);
-    // A free worker that fails may retry on the level's paid model, as elsewhere in the engine.
-    if (!freeResearch && turn.role !== 'assistant' && !admissionBlocked && work.fallback && !exhaustedProfiles.has(work.fallback.profileId) && work.fallback.profileId !== activeWorker.profileId) { activeWorker = work.fallback; turn = await doWork(activeWorker); }
-    if (turn.role !== 'assistant') return void (await fail([turn.text, ...modelPath.filter((step) => step.error && step.error !== turn.text).slice(-1).map((step) => `${step.model}: ${step.error}`)].join(' '), { costMicros: cost, models: usedModels }));
+      // A local admission failure affects every provider; changing models cannot resolve it.
+      const admissionBlocked = turn.role !== 'assistant' && /AI budget cannot reserve|AI budget scope is unavailable|AI admission failed|Paid chat needs processing|Enable Remote connection and Processing/.test(turn.text);
+      // A free worker that fails may retry on the level's paid model, as elsewhere in the engine.
+      if (!freeResearch && turn.role !== 'assistant' && !admissionBlocked && work.fallback && !exhaustedProfiles.has(work.fallback.profileId) && work.fallback.profileId !== activeWorker.profileId) { activeWorker = work.fallback; turn = await doWork(activeWorker); }
+      return turn;
+    };
+    const turn = resumedOutput || retained ? null : await gatherDraft();
+    if (turn && turn.role !== 'assistant') return void (await fail([turn.text, ...modelPath.filter((step) => step.error && step.error !== turn.text).slice(-1).map((step) => `${step.model}: ${step.error}`)].join(' '), { costMicros: cost, models: usedModels }));
     const formattersTried = new Set<string>();
     const formatResearch = async (text: string) => recoverJobOutput(text, activeDesign, {
       // doWork records each reply against its own call. Never attribute an earlier
@@ -973,8 +1025,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         return { ok: reply.role === 'assistant', text: reply.text };
       },
     });
-    const parsed = await formatResearch(turn.text);
-    if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} The unverified draft and validation diagnostics are retained in the model history. No result was approved.`, { costMicros: cost, models: usedModels }));
+    const draft = resumedOutput ?? retained;
+    const parsed = draft ? { success: true as const, data: draft } : await formatResearch(turn!.text);
+    if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} The unverified draft and validation diagnostics are retained in the model history. No result was approved.`, { costMicros: cost, blocker: 'Model output', models: usedModels }));
     async function readResearchRetry(retry: Awaited<ReturnType<typeof doWork>>) {
       if (retry.role !== 'assistant') throw new Error(retry.text);
       const result = await formatResearch(retry.text);
@@ -994,6 +1047,13 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       return activeWorker;
     }
     let output = parsed.data;
+    if (!resumedOutput) {
+      const checkpoint = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: {
+        researchCheckpoint: { key: checkpointKey, output, strategy, coverage, brief, researchStats, workCalls,
+          maxWorkCalls, formatCalls, models: usedModels, modelPath, costMicros: cost, costUnknown },
+      } });
+      if (!checkpoint.matchedCount) return;
+    }
     if (activeDesign.skill === 'casino_discovery' && workCalls < maxWorkCalls && (!output.records.length || !output.records.some(record => casinoResearchSchema.safeParse(record.values).success))) {
       await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output } });
       await chooseStrategy([brief, output.summary, ...output.gaps].join('\n'));
@@ -1039,7 +1099,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const unverifiedThisRun = new Set<string>();
       let newlyRuledOut = 0;
       let omittedCandidates: JobRunOutput['records'] = [];
-      let completedSearch = openedPages(turn.toolsUsed);
+      let completedSearch = openedPages(turn?.toolsUsed);
       const runLinkChecks = recheckLinks = async (): Promise<boolean> => {
       newlyRuledOut = 0;
       issues.push(...await priorPlacementProblems(job, output.records));
@@ -1227,15 +1287,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           const now = new Date();
           const nextRunAt = !run.dryRun ? nextScheduledAt(activeDesign.schedule, now) : null;
           const summary = `${ruledOut.size ? `Checked and ruled out ${ruledOut.size} unsuitable site${ruledOut.size === 1 ? '' : 's'}; saved to the do-not-use list.` : 'Research pass completed without a verified recommendation; unresolved leads remain available for investigation.'} No link was submitted or counted toward the goal.${nextRunAt ? ' Research continues at the next scheduled check.' : run.dryRun ? 'Sample research is ready to review.' : 'Research pass complete.'}`;
-          const saved = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
-            $set: { status: run.dryRun ? 'needs_review' : 'completed', output: { records: [], summary, gaps: [...new Set([...ruledOut.values()].map(({ url, reason }) => `${url}: ${reason}`).concat(output.gaps))].slice(0, 20) }, issues: [], finishedAt: now, costMicros: cost, models: usedModels, modelPath, costUnknown,
-              progressState: { stage: 'complete', label: nextRunAt ? 'Research continues' : 'Research pass complete', percent: 100, updatedAt: now } },
-            $unset: { error: '', review: '', leaseExpiresAt: '' },
-          });
-          if (saved.modifiedCount) await Job.updateOne({ _id: job._id, status: { $in: ['active', 'ready', ...(run.dryRun ? ['testing'] : [])] } }, {
-            ...(nextRunAt ? { $set: { nextRunAt } } : {}),
-            $push: { events: { at: now, action: 'link_research_progress', note: summary } },
-          });
+          await finishResearchPass(summary, [...new Set([...ruledOut.values()].map(({ url, reason }) => `${url}: ${reason}`).concat(output.gaps))], nextRunAt, now);
           return;
         }
         const error = executionBlock
@@ -1246,8 +1298,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }
-        await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues } });
-        await fail(error, { costMicros: cost, models: usedModels });
+        await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(!retained && output.records.length && issues.some(issue => /Eligibility review did not complete/.test(issue.problem)) ? { verificationKey } : {}) } });
+        await fail(error, { costMicros: cost, models: usedModels, ...(executionBlock ? {} : { blocker: issues.some(issue => /Eligibility review did not complete/.test(issue.problem)) ? 'Review unavailable' : 'Research and verification' }) });
         return;
       }
     }
@@ -1327,12 +1379,12 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
             issues = checkRecords(activeDesign.fields, output);
             continue;
           }
-          // A lead that still cannot qualify goes on the do-not-use list, and the run looks for another one once instead of failing.
+          // Preserve the missing evidence for future runs while trying a different lead in this one.
           const lead = output.records.length === 1 ? output.records[0] : null;
           const leadDomain = (() => { try { return new URL(String(lead?.values.website ?? '')).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } })();
           if (lead && leadDomain && !prospectFreshSearchUsed) {
             prospectFreshSearchUsed = true;
-            await rememberQualificationGap(researchScope, lead.values, lead.sources, problem, excludedDomains, String(run._id), true)
+            await rememberQualificationGap(researchScope, lead.values, lead.sources, problem, excludedDomains, String(run._id))
               .catch((saveError: unknown) => console.error(`[research] run ${run._id} could not rule out ${leadDomain}`, saveError instanceof Error ? saveError.message : 'unknown'));
             excludedDomains.add(leadDomain);
             screenedThisRun.add(leadDomain);
@@ -1346,7 +1398,14 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
             continue;
           }
           await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues } });
-          await fail('Prospect qualification failed: ' + problem + (ruledOutProspects.length ? ` Ruled out and added to the do-not-use list: ${ruledOutProspects.join('; ')}.` : ''), { costMicros: cost, models: usedModels });
+          if (!run.dryRun && activeDesign.schedule.kind !== 'once' && !output.records.length
+              && !modelPath.at(-1)?.error && (researchStats.verified > 0 || (researchStats.discovered > 0 && researchStats.opened > 0))) {
+            const now = new Date();
+            await finishResearchPass('Prospect research saved for the next check. No qualified signature was produced or sent.',
+              [problem, ...output.gaps], nextScheduledAt(activeDesign.schedule, now), now);
+            return;
+          }
+          await fail('Prospect qualification failed: ' + problem + (ruledOutProspects.length ? ` Set aside for this pass: ${ruledOutProspects.join('; ')}.` : ''), { costMicros: cost, blocker: 'Research and verification', models: usedModels });
           return;
         }
       }
@@ -1468,8 +1527,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     let verdict: { verdict: 'pass' | 'fail'; notes: string; model: string } | null = null;
     if (review.primary && exhaustedProfiles.has(review.primary.profileId)) {
       const candidates = models.filter((model) => !exhaustedProfiles.has(model.profileId));
-      const directOpenAI = candidates.filter((model) => model.provider === 'openai');
-      const replacement = await selectModel(org, 'review', level, { models: directOpenAI.length ? directOpenAI : candidates, settings });
+      const replacement = await selectModel(org, 'review', level, { models: candidates, settings });
       Object.assign(review, replacement);
     }
     const attemptedReviews = new Set<string>();
@@ -1485,11 +1543,14 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     while (review.primary && (!freeResearch || issues.length === 0) && reviewCalls < (freeResearch ? 2 : MAX_REVIEW_CALLS) && (!deepContent || Date.now() - runStarted < 12 * 60_000)) {
       if (freeResearch) {
         const prompt = reviewerPrompt() + reviewUserText;
-        const allowed = models.filter(model => !exhaustedProfiles.has(model.profileId) && !attemptedReviews.has(`${model.profileId}:${model.model}`) && (level !== 'free' || model.free) && affordableLinkReview(model, prompt, 20000 - cost));
+        const allowance = itemSpend();
+        const remaining = Math.max(0, Math.min(RESEARCH_METHOD.followUpSpendLimitMicros - cost,
+          allowance?.capMicros == null ? Infinity : allowance.capMicros - allowance.spentMicros));
+        const allowed = models.filter(model => !exhaustedProfiles.has(model.profileId) && !attemptedReviews.has(`${model.profileId}:${model.model}`) && (level !== 'free' || model.free) && affordableLinkReview(model, prompt, remaining));
         const selected = await selectModel(org, 'review', level, { models: allowed, settings });
         if (!selected.primary) break;
         const priced = allowed.find(model => model.profileId === selected.primary!.profileId && model.model === selected.primary!.model);
-        if (!selected.primary.free && (!priced || !affordableLinkReview(priced, prompt, Math.max(20_000, RESEARCH_METHOD.followUpSpendLimitMicros - cost)))) break;
+        if (!selected.primary.free && (!priced || !affordableLinkReview(priced, prompt, remaining))) break;
         Object.assign(review, selected);
       }
       reviewCalls += 1;
@@ -1523,9 +1584,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         const creditFailure = /httpStatus=(401|402|403|429)\b|HTTP (401|402|403|429)\b/i.test(`${reviewTurn.debugHint ?? ''} ${reviewTurn.text}`);
         if (creditFailure) exhaustedProfiles.add(review.primary.profileId);
         const candidates = models.filter((model) => !exhaustedProfiles.has(model.profileId) && !attemptedReviews.has(`${model.profileId}:${model.model}`));
-        const directOpenAI = creditFailure && !freeResearch ? candidates.filter((model) => model.provider === 'openai') : [];
-        const replacement = (directOpenAI.length ? (await selectModel(org, 'review', level, { models: directOpenAI, settings })).primary : null)
-          ?? (await selectModel(org, 'review', level, { models: candidates, settings })).primary;
+        const replacement = (await selectModel(org, 'review', level, { models: candidates, settings })).primary;
         if (replacement && !exhaustedProfiles.has(replacement.profileId) && !attemptedReviews.has(`${replacement.profileId}:${replacement.model}`)) {
           await progress(run._id, owner, `${shortModel(review.primary.model)} could not review: ${reviewTurn.text.slice(0, 240)}. Switching to ${shortModel(replacement.model)}`, { stage: 'reviewing', percent: 84 });
           review.primary = replacement;
@@ -1581,7 +1640,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const candidate = output.records[0];
       if (output.records.length !== 1 || !candidate || issues.length || verdict?.verdict !== 'pass') {
         await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(verdict ? { review: verdict } : {}) } });
-        await fail('No qualified signature concept passed validation and review. ' + (issues[0]?.problem ?? verdict?.notes ?? output.gaps.join(' ')), { costMicros: cost, models: usedModels });
+        await fail('No qualified signature concept passed validation and review. ' + (issues[0]?.problem ?? verdict?.notes ?? output.gaps.join(' ')), { costMicros: cost, blocker: 'Research and verification', models: usedModels });
         return;
       }
       const domain = new URL(String(candidate.values.website)).hostname.toLowerCase().replace(/^www\./, '');
@@ -1590,6 +1649,10 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         const host = owned.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '').toLowerCase();
         return domain === host || domain.endsWith('.' + host);
       })) throw new Error('Choose an external prospect, not an owned company.');
+      const ownsDelivery = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
+        $set: { output, issues }, $unset: { researchCheckpoint: '' },
+      });
+      if (!ownsDelivery.matchedCount) return;
       candidate.values.prospect_domain = domain;
       delete candidate.values.phone;
       delete candidate.values.screenshot;
@@ -1601,7 +1664,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         const problem = error instanceof Error ? error.message : 'The signature could not be made.';
         // The run's result is the record that reached this point, not an earlier draft.
         await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(verdict ? { review: verdict } : {}) } });
-        await rememberQualificationGap(researchScope, candidate.values, candidate.sources, problem, excludedDomains, String(run._id), problem.includes('homepage must link')).catch((saveError: unknown) => console.error(`[research] run ${run._id} could not save what it learned`, saveError instanceof Error ? saveError.message : 'unknown'));
+        await rememberQualificationGap(researchScope, candidate.values, candidate.sources, problem, excludedDomains, String(run._id)).catch((saveError: unknown) => console.error(`[research] run ${run._id} could not save what it learned`, saveError instanceof Error ? saveError.message : 'unknown'));
         throw error;
       }
       try {
@@ -1624,7 +1687,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     if (quality && quality.status !== 'ready') issues.push(...quality.issues.map(problem => ({ record: -1, field: 'quality', problem })));
     if (activeDesign.skill === 'casino_discovery' && !output.records.length) {
       await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(verdict ? { review: verdict } : {}) } });
-      await fail('No verified new casino or sports betting candidates were found. See the saved research gaps and review; no site was added. The recurring job remains scheduled.', { costMicros: cost, models: usedModels });
+      await fail('No verified new casino or sports betting candidates were found. See the saved research gaps and review; no site was added. The recurring job remains scheduled.', { costMicros: cost, blocker: 'Research and verification', models: usedModels });
       return;
     }
 
@@ -1638,6 +1701,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       {
         $set: {
           status,
+          ...(activeDesign.skill === 'link_building' ? { linkResultPending: true } : {}),
           output,
           issues,
           ...(quality ? { quality } : {}),
@@ -1649,7 +1713,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           costUnknown,
           progressState: { stage: 'complete', label: status === 'completed' ? 'Complete' : 'Ready for review', percent: 100, updatedAt: new Date() },
         },
-        $unset: { leaseExpiresAt: '' },
+        $unset: { leaseExpiresAt: '', researchCheckpoint: '' },
       }
     );
     // A replaced or timed-out executor must not apply stale side effects after losing its lease.
@@ -1673,6 +1737,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         output,
         approved: status === 'completed',
       });
+      await JobRun.updateOne({ _id: run._id, linkResultPending: true }, { $unset: { linkResultPending: '' } });
       // A successful manual retry satisfies the failed scheduled run; retire its earlier retry timer.
       if (!run.dryRun && clean && verdict?.verdict === 'pass' && activeDesign.schedule.kind !== 'once') {
         const nextRunAt = nextScheduledAt(activeDesign.schedule, new Date());

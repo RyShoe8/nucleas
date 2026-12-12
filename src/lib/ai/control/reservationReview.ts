@@ -1,6 +1,6 @@
 import 'server-only';
 import { Types } from 'mongoose';
-import { AiBudget, AiBudgetReservation, AiRun, AiRunEvent } from '@/lib/models/AiControl';
+import { AiBudget, AiBudgetReservation, AiPlanningJob, AiDispatchLock, AiRun, AiRunEvent } from '@/lib/models/AiControl';
 import { aiTransaction } from './transaction';
 import { releaseRunBudgetWithoutCost, settleRunBudget } from './budgets';
 import { AiHttpError } from './access';
@@ -23,12 +23,13 @@ export async function listReservations(organizationId: string) {
     AiBudgetReservation.countDocuments(filter),
   ]);
   const runs = await AiRun.find({ organizationId, _id: { $in: holds.map(h => h.runId) } })
-    .select('status model provider costMicros createdAt completedAt modelCalls').lean();
+    .select('status model provider costMicros createdAt completedAt modelCalls workId workRunId failureCode').lean();
   return { period, total, rows: holds.map(hold => {
     const run = runs.find(r => String(r._id) === String(hold.runId));
     return { runId: String(hold.runId), reservedMicros: hold.amountMicros,
       createdAt: hold.createdAt, status: run?.status ?? 'unavailable', model: run?.model ?? 'Unknown model',
       provider: run?.provider ?? 'Unavailable', costMicros: run ? reservationCost(run) : null,
+      workId: run?.workId?.toString(), workRunId: run?.workRunId?.toString(), failure: run?.failureCode,
       terminal: !!run && FINISHED_RUN_STATUSES.includes(run.status),
       receipts: (run?.modelCalls ?? []).map(c => ({ host: c.endpointHost, status: c.httpStatus, state: c.state, requestId: c.requestId })),
     };
@@ -60,6 +61,26 @@ export async function reconcileReservation(organizationId: string, actor: string
     }], { session });
     return { actualMicros: actual, alreadySettled: false };
   });
+}
+
+/** Background settlement requires a final run with an actual recorded amount. Age alone is insufficient. */
+export async function reconcileRecordedHolds(limit = 30) {
+  const eligible = await AiBudgetReservation.aggregate<{ organizationId: string; runId: Types.ObjectId }>([
+    { $match: { state: { $in: ['reserved', 'released'] } } },
+    { $group: { _id: { organizationId: '$organizationId', runId: '$runId' } } },
+    { $lookup: { from: AiRun.collection.name, localField: '_id.runId', foreignField: '_id', as: 'run' } },
+    { $unwind: '$run' },
+    { $match: { 'run.status': { $in: FINISHED_RUN_STATUSES }, 'run.costMicros': { $type: 'number', $gte: 0 },
+      $expr: { $eq: ['$run.organizationId', '$_id.organizationId'] } } },
+    { $limit: limit },
+    { $project: { _id: 0, runId: '$_id.runId', organizationId: '$_id.organizationId' } },
+  ]);
+  let settled = 0;
+  for (const row of eligible) {
+    const result = await reconcileReservation(row.organizationId, 'scheduled reconciliation', String(row.runId));
+    if (!result.alreadySettled) settled++;
+  }
+  return settled;
 }
 
 export const STALE_HOLD_DEFAULT_HOURS = 24;
@@ -133,4 +154,55 @@ export async function releaseStaleHolds(organizationId: string, actor: string, o
     if (outcome === null) skipped += 1; else { released += 1; releasedMicros += outcome; }
   }
   return { released, releasedMicros, skipped };
+}
+
+/** Release capacity while retaining receipts and allowing a later verified charge to settle both scopes. */
+export async function expireUnknownHold(organizationId: string, runId: Types.ObjectId, cutoff: Date,
+  options?: { reviewedAt: Date; legacyInterrupted?: boolean }) {
+  return aiTransaction(async session => {
+    const run = await AiRun.findOne({ _id: runId, organizationId, costMicros: null }).session(session);
+    if (!run) return false;
+    const interrupted = run.status === 'running';
+    if (interrupted) {
+      const lastSeen = run.reservationHeartbeatAt ?? (options?.legacyInterrupted ? run.updatedAt : undefined);
+      if (!run.modelProfileId || !lastSeen || lastSeen > cutoff) return false;
+      if (await AiPlanningJob.exists({ organizationId, runId, active: true }).session(session)) return false;
+      if (await AiDispatchLock.exists({ runId, expiresAt: { $gt: new Date() } }).session(session)) return false;
+    } else if (!FINISHED_RUN_STATUSES.includes(run.status) || run.updatedAt > (options?.reviewedAt ?? cutoff)) return false;
+
+    const release = await releaseRunBudgetWithoutCost(organizationId, runId, session);
+    if (!release.count) return false;
+    if (interrupted) {
+      run.status = 'blocked';
+      run.failureCode = 'interrupted';
+      run.completedAt = new Date();
+    }
+    run.revision++;
+    await run.save({ session });
+    await AiRunEvent.create([{ organizationId, projectId: run.projectId, runId, sequence: run.revision,
+      type: 'budget.released', summary: `${options ? 'Operator reconciliation' : 'Scheduled reconciliation'} released a reservation for ${interrupted ? 'an interrupted call' : 'a finished call'}. Provider cost remains unknown. Receipts retained for later settlement.`,
+    }], { session });
+    return true;
+  });
+}
+
+export async function expireUnknownHolds(now = new Date(), limit = 30) {
+  const cutoff = new Date(now.getTime() - 24 * 3_600_000);
+  const rows = await AiBudgetReservation.aggregate<{ organizationId: string; runId: Types.ObjectId }>([
+    { $match: { state: 'reserved', createdAt: { $lte: cutoff } } },
+    { $group: { _id: { organizationId: '$organizationId', runId: '$runId' } } },
+    { $lookup: { from: AiRun.collection.name, localField: '_id.runId', foreignField: '_id', as: 'run' } },
+    { $unwind: '$run' },
+    { $match: { 'run.costMicros': null, $expr: { $eq: ['$run.organizationId', '$_id.organizationId'] }, $or: [
+      { 'run.status': { $in: FINISHED_RUN_STATUSES }, 'run.updatedAt': { $lte: cutoff } },
+      { 'run.status': 'running', 'run.modelProfileId': { $type: 'objectId' }, 'run.reservationHeartbeatAt': { $lte: cutoff } },
+    ] } },
+    { $sort: { 'run.updatedAt': 1 } }, { $limit: limit },
+    { $project: { _id: 0, runId: '$_id.runId', organizationId: '$_id.organizationId' } },
+  ]);
+  let released = 0;
+  for (const row of rows) {
+    if (await expireUnknownHold(row.organizationId, row.runId, cutoff)) released++;
+  }
+  return released;
 }

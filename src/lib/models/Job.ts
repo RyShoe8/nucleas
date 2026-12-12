@@ -57,6 +57,7 @@ const jobSchema = new Schema(
     level: { type: String, enum: ['free', 'low', 'medium', 'high'] },
     /** Hard cap on AI spend per calendar month (micro-USD). */
     monthlyBudgetMicros: { type: Number, default: 2_000_000 },
+    planningBudgetWait: { type: new Schema({ requiredMicros: Number, checkAt: Date }, { _id: false }), default: undefined },
     designCostMicros: { type: Number, default: 0 },
     lastRunAt: { type: Date },
     /** When the whole job completed; separate from later edits to its history. */
@@ -71,6 +72,7 @@ const jobSchema = new Schema(
 jobSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });
 jobSchema.index({ organizationId: 1, companyId: 1, createdAt: -1 });
 jobSchema.index({ status: 1, nextRunAt: 1 });
+jobSchema.index({ 'planningBudgetWait.checkAt': 1 }, { sparse: true });
 
 export type JobDoc = InferSchemaType<typeof jobSchema>;
 export const Job: Model<JobDoc> = (mongoose.models.Job as Model<JobDoc> | undefined) ?? mongoose.model<JobDoc>('Job', jobSchema);
@@ -131,6 +133,11 @@ const runSchema = new Schema(
     models: { type: [String], default: [] },
     /** Every model call in order with why it was chosen and what it cost (null cost = unknown price). */
     researchProgress: { type: new Schema({ discovered: Number, opened: Number, recalled: Number, needsCheck: Number, verified: Number, searchDown: Boolean }, { _id: false }) },
+    blocker: String,
+    linkResultPending: Boolean,
+    researchCheckpoint: Schema.Types.Mixed,
+    outcomeKind: { type: String, enum: ['research_progress'] },
+    verificationKey: String,
     researchSkill: String,
     researchFamily: String,
     modelPath: { type: Schema.Types.Mixed, default: [] },
@@ -142,6 +149,7 @@ const runSchema = new Schema(
   },
   { timestamps: true }
 );
+runSchema.index({ updatedAt: 1 }, { partialFilterExpression: { linkResultPending: true }, name: 'pending_link_projection' });
 runSchema.index({ organizationId: 1, researchSkill: 1, finishedAt: -1 }, { partialFilterExpression: { researchSkill: { $exists: true } } });
 runSchema.index({ jobId: 1, createdAt: -1 });
 runSchema.index({ organizationId: 1, status: 1, updatedAt: -1 });

@@ -109,6 +109,13 @@ describe('cross-job structural recovery', () => {
     const text = 'Tool {"query":"example"} Final ' + JSON.stringify({ records: [record] }) + ' Trace {"done":true}';
     expect(parseJobOutput(text, skill)).toMatchObject({ success: true, data: { records: [record] } });
   });
+  it('repairs a single malformed gap without replacing sourced records', async () => {
+    const draft = JSON.stringify({ records: [record], gaps: ['x'.repeat(620)] });
+    const result = await recoverJobOutput(draft, { fields: [] }, {
+      onInvalid: () => {}, repair: async () => ({ ok: true, text: JSON.stringify({ records: [], gaps: ['Terms need verification.'] }) }),
+    });
+    expect(result).toMatchObject({ success: true, data: { records: [record], gaps: ['Terms need verification.'] } });
+  });
   it('retains exact field errors even when unrelated objects follow the draft', () => {
     const text = JSON.stringify({ records: [record], gaps: ['x'.repeat(501)] }) + ' Trace {"done":true}';
     expect(outputDiagnostics(text, { fields: [] })).toContain('gaps.0');

@@ -32,7 +32,7 @@ export function middleware(request: NextRequest) {
     return response;
   }
   // Installers and update metadata must be reachable before a desktop session exists.
-  if (pathname === '/desktop/download' || pathname.startsWith('/desktop/releases/windows/')) return NextResponse.next();
+  if (pathname === '/desktop/download' || pathname.startsWith('/desktop/releases/windows/') || pathname.startsWith('/desktop/form-fill/')) return NextResponse.next();
   // Self-hosted animation editor and public office art must retain the parent's origin.
   if (pathname.startsWith('/animation-studio/') || pathname.startsWith('/video-studio/') || pathname.startsWith('/three-d/') || pathname.startsWith('/ffmpeg/') || pathname.startsWith('/office/')) return NextResponse.next();
   // The main domain is now the OS entry point. Keep API/auth callbacks on their

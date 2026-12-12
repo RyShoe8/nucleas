@@ -2,7 +2,7 @@ import { beforeAll, afterAll, beforeEach, expect, it } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { AiBudget, AiBudgetReservation, AiRun, AiRunEvent } from '@/lib/models/AiControl';
-import { listReservations, previewStaleHolds, reconcileReservation, releaseStaleHolds, staleHoldBlocker } from './reservationReview';
+import { listReservations, reconcileRecordedHolds, previewStaleHolds, reconcileReservation, releaseStaleHolds, staleHoldBlocker } from './reservationReview';
 
 let repl: MongoMemoryReplSet;
 beforeAll(async () => {
@@ -105,4 +105,42 @@ it('still records a cost verified after the hold was released', async () => {
   await reconcileReservation('org', 'admin', id, { actualMicros: 777, evidence: 'Provider usage record request-9 confirms this cost.' });
   for (const budget of await AiBudget.find().lean()) expect(budget).toMatchObject({ reservedMicros: 0, spentMicros: 777 });
   expect(staleHoldBlocker({ status: 'blocked' }, new Date(), new Date(Date.now() - 1))).toBe('recent');
+});
+
+it('automatically settles recorded terminal costs once and leaves all uncertain or active holds intact', async () => {
+  await fixture('completed', 123);
+  await fixture('blocked');
+  await fixture('running', 456);
+  expect(await reconcileRecordedHolds()).toBe(1);
+  expect(await reconcileRecordedHolds()).toBe(0);
+  expect((await listReservations('org')).total).toBe(2);
+  expect((await AiBudget.findOne({scopeKey:'organization'}))?.spentMicros).toBe(123);
+});
+
+it('expires unknown terminal holds once, preserves receipts, and later books a verified charge exactly once', async () => {
+  const { expireUnknownHolds } = await import('./reservationReview');
+  const id = await fixture('blocked');
+  await AiRun.updateOne({ _id: id }, { $set: { modelCalls: [{ httpStatus: 200, state: 'response_received' }] } });
+  expect(await expireUnknownHolds()).toBe(0);
+  const counts = await Promise.all([expireUnknownHolds(later()), expireUnknownHolds(later())]);
+  expect(counts.reduce((a,b) => a+b)).toBe(1);
+  const run = await AiRun.findById(id);
+  expect(run?.modelCalls?.[0].httpStatus).toBe(200);
+  expect(run?.costMicros).toBeUndefined();
+  await AiRun.updateOne({ _id: id }, { $set: { costMicros: 2200 } });
+  expect(await reconcileRecordedHolds()).toBe(1);
+  expect(await reconcileRecordedHolds()).toBe(0);
+  for (const budget of await AiBudget.find()) expect(budget).toMatchObject({ reservedMicros: 0, spentMicros: 2200 });
+});
+
+it('expires only interrupted credential calls with an expired heartbeat', async () => {
+  const { expireUnknownHolds } = await import('./reservationReview');
+  const expired = await fixture('running'), live = await fixture('running'), legacy = await fixture('running');
+  const now = later(), profile = new Types.ObjectId();
+  for (const [id, heartbeat] of [[expired, new Date()], [live, now]] as const) {
+    await AiRun.updateOne({ _id: id }, { $set: { modelProfileId: profile, reservationHeartbeatAt: heartbeat } });
+  }
+  expect(await expireUnknownHolds(now)).toBe(1);
+  expect((await AiRun.findById(expired))?.failureCode).toBe('interrupted');
+  for (const id of [live, legacy]) expect((await AiRun.findById(id))?.status).toBe('running');
 });

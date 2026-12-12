@@ -5,6 +5,7 @@ import { selectModel, type CostLevel } from '@/lib/ai/engine/select';
 import { WHAT_COUNTS_GUIDANCE } from '@/lib/ai/research/standard';
 import { listAvailableModels } from '@/lib/ai/engine/catalog';
 import { buildAssistantTools } from '@/lib/ai/company/companyTools';
+import { fieldRepair } from './fieldRepair';
 import { extractJson } from '@/lib/ai/json';
 import { shortModel, type ProgressFn } from '@/lib/ai/progress';
 import { assistantLedgerProjectId } from '@/lib/ai/company/assistantLedger';
@@ -161,9 +162,10 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
   const primary = pick.primary;
   const repairModel = pick.fallback ?? (!primary.free ? pick.backups?.[0] : undefined) ?? primary;
   let costMicros = 0;
-  const attempt = async (correction?: string, outputTokens = DESIGN_MAX_TOKENS, model = primary) => {
+  const attempt = async (correction?: string, outputTokens = DESIGN_MAX_TOKENS, model = primary, repair?: ReturnType<typeof fieldRepair>) => {
     say(correction ? `Correcting the job design with ${shortModel(model.model)}` : `Designing the job with ${shortModel(model.model)}`);
     const turn = await attemptCompanyCredentialChat({
+      standIn: { need: 'plan', level: input.level },
       systemPrompt: designerPrompt(today),
       organizationId: org,
       projectId,
@@ -187,12 +189,12 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
     costMicros += turn.costMicros ?? 0;
     if (turn.role !== 'assistant') return { error: turn.text || 'The designer failed.', text: '' };
     const object = extractJson(turn.text);
-    const parsed = jobDesignSchema.safeParse(object);
-    if (parsed.success) return { design: parsed.data, model: model.model };
+    const parsed = jobDesignSchema.safeParse(repair ? repair.merge(object) : object);
+    if (parsed.success) return { design: parsed.data, model: turn.model ?? model.model };
     const issue = parsed.error.issues[0];
     const error = object === null ? 'The planner did not return a readable plan object.'
       : `The plan was incomplete at ${issue.path.join('.') || 'the top level'} (${issue.message}).`;
-    return { error, text: turn.text, invalidDesign: true };
+    return { error, text: turn.text, invalidDesign: true, repair: fieldRepair(object, parsed.error.issues) };
   };
 
   let result = await attempt();
@@ -200,11 +202,11 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
   if (!result.design && (result.invalidDesign || hitLimit) && !input.signal?.aborted) {
     const correction = [
       `Your previous reply was not a valid design. ${result.error}`,
-      'Build the plan from the saved request and answers above. Return one JSON object. Use this shape and replace the example values with the actual plan. Include the requested schedule, delivery details, evidence requirements and any necessary questions.',
-      '{"title":"Work title","category":"research","instructions":"Describe exactly how to carry out the requested work.","fields":[{"key":"result","label":"Result","type":"text","required":true}],"delivery":{"method":"nucleas","detail":"Save for review"},"schedule":{"kind":"once"},"questions":[]}',
+      result.repair?.prompt ?? 'Build the plan from the saved request and answers above. Return one JSON object. Use this shape and replace the example values with the actual plan. Include the requested schedule, delivery details, evidence requirements and any necessary questions.',
+      result.repair ? '' : '{"title":"Work title","category":"research","instructions":"Describe exactly how to carry out the requested work.","fields":[{"key":"result","label":"Result","type":"text","required":true}],"delivery":{"method":"nucleas","detail":"Save for review"},"schedule":{"kind":"once"},"questions":[]}',
       result.text?.trim() ? `Previous reply (unverified):\n${result.text.slice(0, 12000)}` : '',
     ].filter(Boolean).join('\n');
-    result = await attempt(correction, hitLimit ? DESIGN_MAX_TOKENS * 2 : DESIGN_MAX_TOKENS, repairModel);
+    result = await attempt(correction, hitLimit ? DESIGN_MAX_TOKENS * 2 : DESIGN_MAX_TOKENS, repairModel, result.repair);
   }
   if (!result.design) return { ok: false, error: result.error ?? 'The designer did not return a usable design.', costMicros };
   return { ok: true, design: result.design, costMicros, model: result.model };

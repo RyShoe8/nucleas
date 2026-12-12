@@ -10,7 +10,7 @@ import { hasDraftWrapper } from './compose';
 export type PublishErrorCode = 'needs_reauth' | 'needs_permission' | 'rejected' | 'unreachable';
 
 export class PublishError extends Error {
-  constructor(readonly code: PublishErrorCode, message: string) {
+  constructor(readonly code: PublishErrorCode, message: string, readonly uncertain = false) {
     super(message);
     this.name = 'PublishError';
   }
@@ -63,14 +63,14 @@ async function xrpc<T>(fetcher: FetchLike, url: string, init: RequestInit): Prom
   try {
     res = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
-    throw new PublishError('unreachable', 'Bluesky did not respond. It will be tried again.');
+    throw new PublishError('unreachable', 'Bluesky did not respond.', url.endsWith('/com.atproto.repo.createRecord'));
   }
   const body = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
   if (res.status === 401 || body.error === 'AuthenticationRequired' || body.error === 'ExpiredToken' || body.error === 'InvalidToken') {
     throw new PublishError('needs_reauth', 'Bluesky rejected the app password. Reconnect Bluesky in the company’s integrations.');
   }
   if (!res.ok) {
-    if (res.status >= 500 || res.status === 429) throw new PublishError('unreachable', `Bluesky returned ${res.status}. It will be tried again.`);
+    if (res.status >= 500 || res.status === 429) throw new PublishError('unreachable', `Bluesky returned ${res.status}.`, res.status >= 500 && url.endsWith('/com.atproto.repo.createRecord'));
     throw new PublishError('rejected', `Bluesky refused the post${body.message ? `: ${body.message.slice(0, 200)}` : ` (${res.status})`}.`);
   }
   return body;
@@ -141,7 +141,8 @@ export async function publishToBluesky(credential: string, input: PostInput, fet
     headers: { ...auth, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ repo: session.did, collection: 'app.bsky.feed.post', record }),
   });
-  const rkey = created.uri.split('/').pop();
+  const rkey = typeof created?.uri === 'string' && created.uri.startsWith(`at://${session.did}/app.bsky.feed.post/`) ? created.uri.split('/').pop() : null;
+  if (!rkey) throw new PublishError('unreachable', 'Bluesky returned no verifiable post address.', true);
   return { url: `https://bsky.app/profile/${session.handle}/post/${rkey}` };
 }
 
@@ -150,12 +151,13 @@ export async function publishToBluesky(credential: string, input: PostInput, fet
 type GraphError = { error?: { code?: number; message?: string; error_subcode?: number } };
 
 function facebookError(status: number, body: GraphError): PublishError {
+  if (status >= 200 && status < 300) return new PublishError('unreachable', 'Facebook accepted the request but returned no post ID.', true);
   const code = body.error?.code;
   if (code === 190 || status === 401) return new PublishError('needs_reauth', 'Facebook rejected the Page token. Reconnect Facebook in the company’s integrations.');
   if (code === 200 || code === 10 || code === 3 || (code !== undefined && code >= 200 && code < 300)) {
     return new PublishError('needs_permission', 'The Facebook connection is not allowed to post. Reconnect Facebook and allow posting to the Page.');
   }
-  if (status >= 500 || code === 1 || code === 2 || code === 4 || code === 17 || code === 32) return new PublishError('unreachable', 'Facebook is busy or rate-limited. It will be tried again.');
+  if (status >= 500 || code === 1 || code === 2 || code === 4 || code === 17 || code === 32) return new PublishError('unreachable', 'Facebook is busy or rate-limited.', status >= 500);
   return new PublishError('rejected', `Facebook refused the post${body.error?.message ? `: ${body.error.message.slice(0, 200)}` : ` (${status})`}.`);
 }
 
@@ -174,7 +176,7 @@ ${input.link}` : input.text;
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    throw new PublishError('unreachable', 'Facebook did not respond. It will be tried again.');
+    throw new PublishError('unreachable', 'Facebook did not respond.', true);
   }
   const body = (await res.json().catch(() => ({}))) as GraphError & { id?: string; post_id?: string };
   if (res.ok && (body.post_id || body.id)) return { url: `https://www.facebook.com/${body.post_id ?? body.id}` };
@@ -188,8 +190,15 @@ export async function publishToFacebook(token: string, input: PostInput, fetcher
   if (hasDraftWrapper(input.text)) throw new PublishError('rejected', 'This draft contains a body label or JSON wrapper. Edit or regenerate the post before publishing. Nothing was posted.');
   if(input.videoUrl){
     const target=new URL(input.videoUrl);if(target.origin!=='https://s3.rogly.net'||!target.pathname.startsWith('/playbound/nucleas/creative/organizations/'))throw new PublishError('rejected','Only an approved Nucleas video can be uploaded.');
-    const response=await fetcher(`${FACEBOOK_GRAPH}/me/videos`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({file_url:input.videoUrl,title:input.linkTitle??'',description:input.text,published:'true'}).toString(),redirect:'error',signal:AbortSignal.timeout(120000)});
-    const result=await response.json() as GraphError&{id?:string};if(!response.ok||!result.id)throw facebookError(response.status,result);return {url:`https://www.facebook.com/${result.id}`};
+    const response = await fetcher(`${FACEBOOK_GRAPH}/me/videos`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ file_url: input.videoUrl, title: input.linkTitle ?? '', description: input.text, published: 'true' }),
+      redirect: 'error', signal: AbortSignal.timeout(120000),
+    }).catch(() => { throw new PublishError('unreachable', 'Facebook did not confirm receipt of the video.', true); });
+    const result = (await response.json().catch(() => ({})) ?? {}) as GraphError & { id?: string };
+    if (!response.ok || !result.id) throw facebookError(response.status, result);
+    return { url: `https://www.facebook.com/${result.id}` };
   }
   if (input.imageUrl) {
     const photo = await publishFacebookPhoto(token, { ...input, imageUrl: input.imageUrl }, fetcher);
@@ -208,7 +217,7 @@ export async function publishToFacebook(token: string, input: PostInput, fetcher
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    throw new PublishError('unreachable', 'Facebook did not respond. It will be tried again.');
+    throw new PublishError('unreachable', 'Facebook did not respond.', true);
   }
   const body = (await res.json().catch(() => ({}))) as GraphError & { id?: string };
   if (!res.ok || !body.id) throw facebookError(res.status, body);

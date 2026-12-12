@@ -12,6 +12,13 @@ export function linkGoalCredit(row: { values?: Record<string, unknown>; history?
     if (directory && row.submission?.receipt?.confirmation && row.submittedAt) dates.push(new Date(row.submittedAt));
     return dates.filter(d => Number.isFinite(d.getTime())).sort((a,b)=>a.getTime()-b.getTime())[0] ?? null;
 }
+export function linkGoalKey(row: { opportunityUrl: string; values?: Record<string, unknown> }) {
+    try {
+        const url = new URL(row.opportunityUrl);
+        return /directory|listing/i.test(String(row.values?.opportunity_type ?? row.values?.type ?? ''))
+            ? url.hostname.replace(/^www\./, '') : url.origin + url.pathname.replace(/\/$/, '');
+    } catch { return row.opportunityUrl; }
+}
 export async function readGoalProgress(jobId: Types.ObjectId, design: JobDesign, now = new Date()) {
     const period = goalPeriod(design.schedule, now);
     let completed = 0, pending = 0;
@@ -19,8 +26,7 @@ export async function readGoalProgress(jobId: Types.ObjectId, design: JobDesign,
         const rows = await LinkOpportunity.find({ jobId }).select('runId values history submission submittedAt opportunityUrl dismissedAt status').lean();
         const credited = new Map<string,Date>(), pendingKeys = new Set<string>();
         for (const row of rows) {
-            let key = row.opportunityUrl;
-            try { const u = new URL(key); key = /directory|listing/i.test(String(row.values?.opportunity_type ?? '')) ? u.hostname.replace(/^www\./,'') : u.origin+u.pathname.replace(/\/$/,''); } catch { /* Keep saved URL. */ }
+            const key = linkGoalKey(row);
             const date = linkGoalCredit(row);
             if (date && (!credited.has(key) || date < credited.get(key)!)) credited.set(key,date);
             if (!row.dismissedAt && ['recommended','approved','saved','submitted'].includes(row.status)) pendingKeys.add(key);

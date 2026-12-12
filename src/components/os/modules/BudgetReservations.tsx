@@ -1,13 +1,15 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { dollarsToMicros } from '@/lib/ai/settingsSchema';
 
-type Row = { runId: string; reservedMicros: number; createdAt: string; status: string; model: string; provider: string; costMicros: number | null; terminal: boolean; receipts: { host?: string; status?: number; state: string; requestId?: string }[] };
+type Row = { workId?: string; workRunId?: string; failure?: string; runId: string; reservedMicros: number; createdAt: string; status: string; model: string; provider: string; costMicros: number | null; terminal: boolean; receipts: { host?: string; status?: number; state: string; requestId?: string }[] };
 type StalePreview = { olderThanHours: number; count: number; totalMicros: number; runIds: string[]; more: boolean; skipped: Record<'missing' | 'active' | 'recent' | 'receipts' | 'recorded_cost', number> };
 // Mirrors STALE_HOLD_DEFAULT_HOURS on the server; the server re-validates every age.
 const STALE_DEFAULT_HOURS = 24;
 const usd = (value: number) => `$${(value / 1_000_000).toFixed(6)}`;
 export default function BudgetReservations({ onReconciled }: { onReconciled: () => Promise<void> }) {
+  const wm = useWindowManager();
   const [rows, setRows] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
@@ -91,8 +93,9 @@ export default function BudgetReservations({ onReconciled }: { onReconciled: () 
     {total > rows.length && <p>Showing the oldest {rows.length} of {total}; more appear as these are reconciled.</p>}
     <div className="mt-3 space-y-3">{rows.map(row => <article key={row.runId} className="rounded-lg border border-border p-3 space-y-2 break-words">
       <div className="flex flex-wrap justify-between gap-2"><strong>{row.model}</strong><span>{usd(row.reservedMicros)} reserved</span></div>
-      <p className="text-text-secondary">{row.provider} · {row.status} · {new Date(row.createdAt).toLocaleString()}</p>
+      <p className="text-text-secondary">{row.provider} · {row.status}{row.failure ? ` · ${row.failure}` : ''} · {new Date(row.createdAt).toLocaleString()}</p>
       <p>Recorded cost: {row.costMicros === null ? 'Unavailable' : usd(row.costMicros)}</p>
+      {row.workId && <button type="button" className="ui-button" onClick={() => wm.open('work', {payload:{jobId:row.workId!, ...(row.workRunId ? {runId:row.workRunId} : {})}})}>Open originating work</button>}
       <details><summary className="cursor-pointer">Run & receipt evidence</summary><p className="break-all">Run {row.runId}</p>{row.receipts.length ? row.receipts.map((receipt, i) => <p key={i}>{receipt.host ?? 'Unknown endpoint'} · HTTP {receipt.status ?? 'unknown'} · {receipt.state} · {receipt.requestId ?? 'No request ID'}</p>) : <p>No saved transport receipts. Check the provider’s usage records before entering a cost.</p>}</details>
       {!row.terminal ? <p className="text-text-secondary">This run can still execute. Its reservation is protected.</p> : row.costMicros !== null ?
         <button type="button" className="ui-button" disabled={!!busy} onClick={() => void reconcile(row)}>{busy === row.runId ? 'Reconciling…' : 'Reconcile recorded cost'}</button> :

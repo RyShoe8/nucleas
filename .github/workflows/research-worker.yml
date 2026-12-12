@@ -24,13 +24,15 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Type check
         run: npx tsc --noEmit -p .
+      - name: Replay work recovery and delivery cases
+        run: npx vitest run src/lib/ai/engine/contentEvaluations.integration.test.ts src/lib/companies/adminAccountLogin.test.ts services/ai-runtime/publicSubmission.handoff.test.ts src/lib/jobs/designer.test.ts src/lib/jobs/output.test.ts src/lib/jobs/jobs.integration.test.ts src/lib/jobs/linkSubmissionService.integration.test.ts src/lib/publishing/engine.integration.test.ts src/lib/ai/control/reservationReview.integration.test.ts
       - name: Deploy to the VPS
         env:
           KEY: ${{ secrets.VPS_DEPLOY_KEY }}
           HOST: ${{ secrets.VPS_HOST }}
           KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          if [ -z "$KEY" ] || [ -z "$HOST" ] || [ -z "$KNOWN" ]; then echo "::warning::VPS deploy secrets are not set; skipping."; exit 0; fi
+          if [ -z "$KEY" ] || [ -z "$HOST" ] || [ -z "$KNOWN" ]; then echo "::error::Research worker deployment configuration is incomplete."; exit 1; fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
