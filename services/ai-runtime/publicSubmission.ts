@@ -623,7 +623,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const control = page.locator(field.selector);
                 operating = `fill “${field.label || field.name}”`;
                 if (await control.count() !== 1) return handoff('The form changed while preparing the submission.');
-                if(field.type==='file')await control.setInputFiles(await submissionAsset(field.value,publicUrl,form.fields.find(item=>item.selector===field.selector)?.accept),{timeout:10000});
+                if(field.type==='file')await control.setInputFiles(await submissionAsset(field.value,publicUrl,form.fields.find(item=>item.selector===field.selector)?.accept,fetch,/screen[ _-]?shot|banner|cover/i.test(field.label+" "+field.name)),{timeout:10000});
                 else if (field.type === 'select') await control.selectOption({ value: field.value }, { timeout: 5000 });
                 else await control.fill(field.value, { timeout: 5000 });
             }

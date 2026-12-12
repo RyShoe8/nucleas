@@ -15,6 +15,7 @@ import type http from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket, type RawData } from 'ws';
 import { humanSessionPage, touchHumanSession } from './formSessions';
+import { prepareRemoteSelect } from './remoteSelect';
 import { onHumanNotice } from './humanNotices';
 
 type Cdp = { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; on: (event: string, handler: (payload: never) => void) => void; detach: () => Promise<void> };
@@ -125,8 +126,10 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
         }
         touch();
         if (m.t === 'mouse' && MOUSE_TYPES.has(String(m.e)) && BUTTONS.has(String(m.b ?? 'none'))) {
+            if (m.e === 'mousePressed' && m.b === 'left') await prepareRemoteSelect(page, Number(m.x), Number(m.y));
             await cdp.send('Input.dispatchMouseEvent', { type: m.e, x: clamp(m.x, 0, size.width, 0), y: clamp(m.y, 0, size.height, 0), button: m.b ?? 'none', buttons: clamp(m.bs, 0, 7, 0), clickCount: clamp(m.c, 0, 3, 0), modifiers });
         } else if (m.t === 'wheel') {
+            if (m.e === 'mousePressed' && m.b === 'left') await prepareRemoteSelect(page, Number(m.x), Number(m.y));
             await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: clamp(m.x, 0, size.width, 0), y: clamp(m.y, 0, size.height, 0), deltaX: clamp(m.dx, -3000, 3000, 0), deltaY: clamp(m.dy, -3000, 3000, 0), modifiers });
         } else if (m.t === 'key' && KEY_TYPES.has(String(m.e)) && typeof m.key === 'string' && m.key.length <= 32) {
             const text = typeof m.text === 'string' && Array.from(m.text).length === 1 && !(modifiers & 2) && !(modifiers & 4) ? m.text : undefined;

@@ -1,4 +1,5 @@
 import 'server-only';
+import {findListingScreenshot} from './listingScreenshot';
 import { insideWorkWindow } from './schedule';
 import { jobScheduleSchema } from './schema';
 import { Types } from 'mongoose';
@@ -29,7 +30,11 @@ export function withCompanyFacts(fields: { label: string; value: string }[], com
         out.push({ label, value: value.slice(0, 10000) });
     };
     add('Company description', company.description);
-    if (company.logo && isSafePublicHttpsUrl(company.logo)) add('Logo', company.logo);
+    if (company.logo && isSafePublicHttpsUrl(company.logo)) {
+        const placeholder = out.find(field => field.label.trim().toLowerCase() === 'logo' && !isSafePublicHttpsUrl(field.value));
+        if (placeholder) out[out.indexOf(placeholder)] = {label:'Logo',value:company.logo};
+        else add('Logo', company.logo);
+    }
     const names: Record<string, string> = { twitter: 'Twitter / X', x: 'Twitter / X', facebook: 'Facebook', linkedin: 'LinkedIn', instagram: 'Instagram', youtube: 'YouTube', tiktok: 'TikTok', github: 'GitHub', reddit: 'Reddit', bluesky: 'Bluesky', pinterest: 'Pinterest', discord: 'Discord' };
     for (const link of company.socialLinks ?? []) if (isSafePublicHttpsUrl(link.url)) add(names[link.network.toLowerCase()] ?? link.network, link.url);
     return out;
@@ -150,8 +155,13 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
+        const fields=withCompanyFacts(packet.fields.filter(field => field.value), company);
+        if(!row.submission?.receipt?.handoff && fields.length<40 && !fields.some(field=>/screen[ -]?shot/i.test(field.label)&&isSafePublicHttpsUrl(field.value))){
+            const screenshot=await findListingScreenshot(String(row.organizationId),String(row.companyId),row.targetUrl);
+            if(screenshot)fields.push({label:'Platform screenshot',value:screenshot});
+        }
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description,
-            fields: withCompanyFacts(packet.fields.filter(field => field.value), company),
+            fields,
             ...(job.linkBuilding?.review === 'before_submit' ? { reviewBeforeSubmit: true } : {}) });
         if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {

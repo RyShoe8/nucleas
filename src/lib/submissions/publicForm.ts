@@ -58,6 +58,13 @@ export interface PublicSubmissionResult {
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+function imagePurpose(label:string) {
+    const words = label.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ').toLowerCase();
+    if (/\bscreen\s*shots?\b/.test(words)) return 'screenshot';
+    if (/\b(?:cover|banner|header image)\b/.test(words)) return 'cover';
+    if (/\b(?:logo|brand mark|product icon|app icon)\b/.test(words)) return 'logo';
+    return '';
+}
 /** Identify the step, not its filled values, picker results, DOM indexes or transient messages. */
 export function publicFormStepKey(form: PublicForm): string {
     return JSON.stringify({ action: form.action, method: form.method,
@@ -132,9 +139,16 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
     let linksToCompany = false;
     for (const field of form.fields) {
         if(field.type==='file'){
-            const sources=input.fields.filter(candidate=>norm(candidate.label)===norm(field.label)||norm(candidate.label)===norm(field.name));
-            const value=context.mappedValues?.[field.selector]??sources[0]?.value;
-            if(value && /^https:\/\/\S+$/i.test(value) && !form.transport && sources.length<=1){values.push({selector:field.selector,label:field.label,name:field.name,type:field.type,value});continue;}
+            if(field.filled)continue;
+            const purpose=imagePurpose(field.label+' '+field.name);
+            const matches=input.fields.filter(candidate=>{
+                if(!/^https:\/\/\S+$/i.test(candidate.value))return false;
+                return purpose ? imagePurpose(candidate.label)===purpose : norm(candidate.label)===norm(field.label)||norm(candidate.label)===norm(field.name);
+            });
+            const valuesForSlot=[...new Set(matches.map(candidate=>candidate.value))];
+            const mapped=context.mappedValues?.[field.selector];
+            const value=mapped && valuesForSlot.includes(mapped) ? mapped : valuesForSlot.length===1 ? valuesForSlot[0] : undefined;
+            if(value && !form.transport){values.push({selector:field.selector,label:field.label,name:field.name,type:field.type,value});continue;}
             if(field.required)problems.push(`${field.label||field.name}: requires a person (${form.transport?'reactive upload':'no prepared public image URL'}).`);
             continue;
         }
@@ -156,7 +170,7 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
             continue;
         }
         // After a person took over, what they typed stands (for example a "What is 2+3?" check). Never overwrite it.
-        if (context.keepHumanValues && field.filled && field.type !== 'select') {
+        if (context.keepHumanValues && field.filled) {
             if (['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(norm(field.label)) || ['website', 'websiteurl', 'siteurl', 'url'].includes(norm(field.name))) linksToCompany = true;
             continue;
         }

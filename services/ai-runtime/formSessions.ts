@@ -1,3 +1,4 @@
+import { prepareRemoteSelect } from './remoteSelect';
 import { randomUUID } from 'node:crypto';
 import { humanInputSchema } from '../../src/lib/submissions/humanInput';
 import { formDecisionSchema, type FormDecision, type FormObservation, type GuidedSubmissionReply } from '../../src/lib/submissions/formAgent';
@@ -95,7 +96,11 @@ export async function interactFormSession(id: string, revision: number, input?: 
         const viewport = await page.evaluate<{ width: number; height: number }>('({width:innerWidth,height:innerHeight})');
         if (input) {
             const parsed = humanInputSchema.parse(input);
-            if (parsed.type === 'click') await page.mouse.click(Math.min(parsed.x, viewport.width - 1), Math.min(parsed.y, viewport.height - 1));
+            if (parsed.type === 'click') {
+                const x=Math.min(parsed.x,viewport.width-1), y=Math.min(parsed.y,viewport.height-1);
+                await prepareRemoteSelect(page,x,y);
+                await page.mouse.click(x,y);
+            }
             else if (parsed.type === 'text') await page.keyboard.type(parsed.text);
             else if (parsed.type === 'key') await page.keyboard.press(parsed.key);
             else if(parsed.type==='drag') {

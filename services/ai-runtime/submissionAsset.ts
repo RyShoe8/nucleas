@@ -1,6 +1,6 @@
 /** Download only a prepared public asset; redirects are checked before fetching them.
  * Re-encode images so active SVG/HTML and metadata never reach the destination. */
-export async function submissionAsset(raw:string, safe:(url:string)=>Promise<boolean>, accept='', fetcher:typeof fetch=fetch) {
+export async function submissionAsset(raw:string, safe:(url:string)=>Promise<boolean>, accept='', fetcher:typeof fetch=fetch,wide=false) {
     const {default:sharp}=await import('sharp');
     let url=raw;
     for(let hop=0;hop<4;hop++){
@@ -20,11 +20,11 @@ export async function submissionAsset(raw:string, safe:(url:string)=>Promise<boo
         const jpeg=/image\/jpeg|\.jpe?g/i.test(accept);
         if(!png&&!jpeg)throw Error('This upload requires a different file type; a person must supply it.');
         const source=Buffer.concat(chunks);
-        for(const side of [512,256,128]){
+        for(const side of wide?[1600,1280,960,640,512,256]:[512,256,128]){
             let image=sharp(source,{limitInputPixels:16_000_000}).rotate().resize(side,side,{fit:'inside',withoutEnlargement:true});
             image=png?image.png({palette:true,compressionLevel:9}):image.flatten({background:'#ffffff'}).jpeg({quality:85});
             const buffer=await image.toBuffer();
-            if(buffer.length<=100_000)return {name:png?'company-logo.png':'company-logo.jpg',mimeType:png?'image/png':'image/jpeg',buffer};
+            if(buffer.length<=100_000)return {name:(wide?'platform-screenshot':'company-logo')+(png?'.png':'.jpg'),mimeType:png?'image/png':'image/jpeg',buffer};
         }
         throw Error('The prepared image cannot fit the upload limit.');
     }
