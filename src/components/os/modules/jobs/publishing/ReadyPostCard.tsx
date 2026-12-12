@@ -1,4 +1,5 @@
 'use client';
+import {useWindowManager} from '@/hooks/os/useWindowManager';
 import FixErrorButton from '../FixErrorButton';
 
 import { useState } from 'react';
@@ -29,6 +30,7 @@ function openUrl(delivery: DeliveryView, subreddit: string | null): string | nul
  * platform, and "Mark as posted" so the rest of the team sees it is done.
  */
 export default function ReadyPostCard({ jobId, companyName, delivery, subreddit, formUrl = null, onChange }: { jobId: string; companyName?: string; delivery: DeliveryView; subreddit: string | null; formUrl?: string | null; onChange: (job: JobView) => void }) {
+    const wm = useWindowManager();
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
@@ -193,6 +195,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 </div>
             )}
 
+            {delivery.promoProject && <button type="button" className="ui-button" onClick={()=>wm.open('video',{payload:{...delivery.promoProject!}})}>Open launch video</button>}
             {delivery.videoDownload&&<div className="space-y-2 text-xs"><a className="ui-button" href={delivery.videoDownload} target="_blank" rel="noreferrer">Download approved video</a><p>Upload this video with the reviewed copy below. Mark it posted after the platform confirms it.</p></div>}{images.length || video ? (
                 <div className="flex flex-wrap items-end gap-2">
                     {images.map((image) => (

@@ -59,6 +59,7 @@ import { PublishError, publishToBluesky, publishToFacebook, type PostInput } fro
 export const MAX_NEW_PER_RUN = 5;
 
 import { siteRequest, secretFor, siteSchema } from '@/lib/roundups/sources';
+import { queueLaunchPromo, launchProjectId } from '@/lib/video/launchPromo';
 import { launchEndpoint, refreshLaunchGuidance } from './gameLaunch';
 
 export interface PublishDeps {
@@ -195,7 +196,10 @@ export function dedupeKeyFor(fromEmail: string | undefined, deal: DealMetrics | 
 async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEntry, deps: PublishDeps): Promise<ItemFacts> {
   if(config.source.type==='video')throw Error('Video publications use their approved studio result.');
   if (config.source.type === 'site') {
-    if (entry.publishedGame) return { ...entry.publishedGame, title: entry.title, link: entry.url, extra: [], image: config.image?.url ?? null, images: [], video: null };
+    if (entry.publishedGame) {
+      const image = config.image?.url ?? (entry.url ? await readPageFacts(entry.url, deps.fetcher).then(page => page.image).catch(() => null) : null);
+      return { ...entry.publishedGame, title: entry.title, link: entry.url, extra: [], image, images: [], video: null };
+    }
     if (entry.roundup && config.source.roundup?.imageRequired && !config.image) throw new Error('Upload the required image before running this roundup.');
     if (entry.roundup) return { title: entry.title, ...entry.roundup, extra: [], link: entry.url, image: config.image?.url ?? null, images: [], video: null };
     const page: PageFacts = await readPageFacts(entry.url!, deps.fetcher);
@@ -666,6 +670,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
     } catch (error) {
       return fail(`Could not read ${newest.url ?? 'the newest item'}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
+    const promoId = newest.publishedGame && newest.url ? await queueLaunchPromo(job, facts.title, newest.url) : undefined;
     const drafts = await draftAll(job, config, facts, context, write, deps);
     const records: JobRunOutput['records'] = [];
     const gaps: string[] = [];
@@ -687,7 +692,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
           screenshot = filled.screenshot;
         }
       }
-      records.push(record(c.platform, prepared.draft, facts, { mode, ...(screenshot ? { screenshot } : {}) }));
+      records.push(record(c.platform, prepared.draft, facts, { mode, ...(promoId ? { promo_project_id: promoId } : {}), ...(screenshot ? { screenshot } : {}) }));
       if (prepared.problem) gaps.push(prepared.problem);
       else if (!prepared.written) gaps.push(`No model could write the ${PLATFORM_LABEL[c.platform]} post; a plain version from the page is shown.`);
     }
@@ -723,6 +728,10 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
     }
     fresh = turn.entry ? [turn.entry] : [];
   } else {
+    // Enqueue before deduplication so an interrupted publication can recover its video project.
+    if (config.source.type === 'site' && config.source.publishedGames) {
+      for (const entry of entries) if (entry.url && entry.publishedGame) await queueLaunchPromo(job, entry.title, entry.url);
+    }
     const seen = await PublishItem.find({ jobId: job._id, key: { $in: entries.map((e) => e.key) } })
       .select('key status skipReason').lean<{ key: string; status: string; skipReason?: string }[]>();
     const byKey = new Map(seen.map((row) => [row.key, row]));
@@ -810,6 +819,15 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       continue;
     }
     await PublishItem.updateOne({ _id: itemId }, { $set: { title: facts.title.slice(0, 500), facts: { title: facts.title, description: facts.description, text: facts.text, image: facts.image ?? undefined, images: facts.images, video: facts.video ?? undefined } } });
+    // A promo approved during the trial can already be ready when these delivery cards are created.
+    let approvedVideoId: Types.ObjectId | undefined;
+    if (entry.publishedGame && entry.url) {
+      const { VideoProject, VideoFile } = await import('@/lib/models/VideoStudio');
+      const projectId = launchProjectId(String(job._id),entry.url);
+      const scope = {organizationId:job.organizationId,companyId:job.companyId};
+      const project = await VideoProject.findOne({...scope,_id:projectId}).select('sourceId').lean();
+      if(project?.sourceId) approvedVideoId = (await VideoFile.findOne({...scope,projectId,sourceId:project.sourceId,kind:'render',state:'complete',extension:'mp4',approvedAt:{$exists:true}}).sort({approvedAt:-1}).select('_id').lean())?._id;
+    }
     const channels = isBestOffer(entry.key) ? config.channels : config.channels.filter((c) => c.platform === 'admin');
     const drafts = await draftAll(job, { ...config, channels }, facts, context, write, deps);
     const waitsForReddit = holdsForReddit(config, channels);
@@ -826,6 +844,7 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
         companyId: job.companyId,
         itemId,
         platform: channel.platform,
+        ...(approvedVideoId ? { videoFileId: approvedVideoId } : {}),
         mode: channel.mode,
         status: auto ? 'publishing' : 'ready',
         ...(draft.title ? { title: draft.title } : {}),
@@ -1183,6 +1202,7 @@ export async function recoverStuckDeliveries(now = new Date()): Promise<number> 
 // ---------- Views ----------
 
 export interface DeliveryView {
+  promoProject?:{companyId:string;projectId:string};
   videoDownload?:string;
   id: string;
   platform: PublishPlatform;
@@ -1258,6 +1278,7 @@ export async function publishingView(job: { _id: Types.ObjectId; publishing?: un
     body: d.body,
     link: d.link ?? null,
     assets: d.assets ?? [],
+    ...(config.source.type==='site' && config.source.publishedGames && d.link ? {promoProject:{companyId:String(d.companyId),projectId:launchProjectId(String(job._id),d.link)}} : {}),
     ...(d.videoFileId?{videoDownload:`/api/os/video-projects?companyId=${d.companyId}&fileId=${d.videoFileId}&download=1`}:{}),
     postedUrl: d.postedUrl ?? null,
     postedAt: d.postedAt?.toISOString() ?? null,

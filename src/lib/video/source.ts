@@ -1,3 +1,4 @@
+import {isBundledBumper} from './bumperAssets';
 /** Validate portable project metadata before it can pin storage references. */
 export function videoSourceReferences(raw:string,extension:string):string[]{
   const value=JSON.parse(raw);
@@ -10,7 +11,7 @@ export function videoSourceReferences(raw:string,extension:string):string[]{
     if(depth>80)throw Error('Project metadata is too deeply nested.');
     if(!node||typeof node!=='object')return;
     for(const[key,item]of Object.entries(node)){
-      if(typeof item==='string'&&/^(path|file|filename|uri|url|src)$/i.test(key)&&media.test(item)&&!immutable.test(item)){
+      if(typeof item==='string'&&/^(path|file|filename|uri|url|src)$/i.test(key)&&media.test(item)&&!immutable.test(item)&&!isBundledBumper(item)){
         throw Error('This edit uses media imported outside Video Studio. Import those files with Nucleas’s Import media button and relink them before saving. Your open edit is unchanged.');
       }
       if(item&&typeof item==='object')visit(item,depth+1);

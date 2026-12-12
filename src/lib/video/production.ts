@@ -65,7 +65,15 @@ export async function productionCallback(id:string,token:string,raw:unknown){
     if(!run.direction)throw Error('Plan the story first.');
     if(input.action==='compose'){
       if(run.draft)return {composed:true};
-      const check=(value:unknown)=>validateStory(storySchema.parse(value),evidence,options);
+      const check=(value:unknown)=>{
+        const story=validateStory(storySchema.parse(value),evidence,options);
+        if(project.launchPromo){
+          const duration=4+story.cuts.reduce((total,cut)=>total+cut.duration,0);
+          if(duration<30||duration>60)throw Error('The launch promo must run 30–60 seconds including title cards.');
+          story.closing='Discover ' + (project.launchPromo.gameTitle ?? 'the game').slice(0,70) + ' on PlayBound · playbound.club';
+        }
+        return story;
+      };
       const draft=check(json(await ask('write','Select exact cuts, hook and ending',{brief:project.brief,plan:run.direction,context,evidence:observed,options,instruction:'Return {hook,closing,summary,cuts:[{mediaId,start,duration,reason}],audio?:[{mediaId,start,at,duration,gainDb}],captions,colour,notes}. Include only observed media IDs; selected cuts must fit the source duration and together fit requested duration minus 4 seconds for opening/closing cards. Do not invent speech. Use the company Voice. Colour is #RRGGBB. Use only visual footage for cuts. Optionally place imported narration or licensed music with audio (at is timeline seconds; gainDb -30..0). Avoid overlapping speech; lower music below narration. audioRole identifies generated narration, instrumental music and sound effects; do not treat music or effects as dialogue. Never invent audio. Prefer purposeful cuts; captions will be assembled from actual timed speech.'},undefined,check)));
       await VideoRender.updateOne(scope,{$set:{draft}});return {composed:true};
     }
@@ -90,6 +98,7 @@ export async function productionCallback(id:string,token:string,raw:unknown){
     await authorizeVideoRender(id,token);await VideoRender.updateOne(scope,{$set:{sourceId:current.sourceId,revision:current.revision,editSaved:true}});return {saved:true};
   }
   const data=z.object({frames:z.array(frameEvidenceSchema).min(1).max(4),duration:z.number().positive(),audio:z.object({peak:z.number(),rms:z.number()}).optional()}).strict().parse(input.data);
+  if(project.launchPromo && (data.duration < 29.9 || data.duration > 60.1))throw Error('Rendered launch promo is outside the 30–60 second delivery range.');
   const qualitySchema=z.object({summary:z.string().min(1).max(2500),concerns:z.array(z.string().max(500)).max(20)});
   const quality=await ask('vision','Inspect the rendered video before human review',{story:run.story,frames:data.frames.map(f=>f.time),duration:data.duration,audio:data.audio,instruction:'Inspect these sampled output frames for framing, titles, blank screens, clipping and visual coherence. Audio measurements are not a listening review. Return {summary:string,concerns:string[]}. A person must still watch/listen and approve.'},data.frames.map(f=>f.image),value=>qualitySchema.parse(value));
   const parsed=qualitySchema.parse(json(quality));

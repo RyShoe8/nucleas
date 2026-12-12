@@ -1,4 +1,5 @@
 'use client';
+import { useWindowManager } from '@/hooks/os/useWindowManager';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker';
@@ -35,6 +36,16 @@ const ago = (iso: string | null) => {
     return hours < 24 ? `${hours} h ago` : new Date(iso).toLocaleDateString();
 };
 
+function SampleArtwork({ savedUrl, target, gameLaunch, alt }: { savedUrl: unknown; target: unknown; gameLaunch: boolean; alt: string }) {
+    // Older saved launch samples have the canonical page but no stored cover.
+    const slug = gameLaunch && typeof target === 'string' && /^https:\/\/(?:www\.)?playbound\.club\/games\/([a-z0-9-]+)\/?$/i.exec(target)?.[1];
+    const url = typeof savedUrl === 'string' && savedUrl ? savedUrl : slug ? '/api/os/publishing/game-art/' + slug : null;
+    const [failed, setFailed] = useState<string | null>(null);
+    if (!url || failed === url) return gameLaunch ? <p className="mt-2 text-xs text-text-secondary">Game artwork unavailable.</p> : null;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt={alt} loading="lazy" onError={() => setFailed(url)} className="mt-2 max-h-64 w-full rounded object-contain" />;
+}
+
 /** The sample posts from a dry run, shown the way they will read, with one decision. */
 export function SampleReview({ job, run, onChange }: { job: JobView; run: JobRunView; onChange: (j: JobView) => void }) {
     const [busy, setBusy] = useState<string | null>(null);
@@ -53,11 +64,25 @@ export function SampleReview({ job, run, onChange }: { job: JobView; run: JobRun
         try { await navigator.clipboard.writeText(manualPostText(platform, body, link)); setCopied(index); }
         catch { setError('Could not copy the post. Copy the text and game link below manually.'); }
     };
+    const wm = useWindowManager();
     const records = run.output?.records ?? [];
+    const promoId = records[0]?.values.promo_project_id;
+    const launch = job.publishing?.source.type === 'site' && job.publishing.source.publishedGames;
+    const openPromo = async () => {
+        setBusy('video');
+        try {
+            const res = await fetch('/api/os/jobs/' + job.id + '/launch-promo', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runId:run.id})});
+            const result = await res.json();
+            if (!res.ok) throw Error(result.error || 'Could not open the video project.');
+            wm.open('video',{payload:{companyId:job.companyId,projectId:result.projectId}});
+        } catch(e) { setError(e instanceof Error ? e.message : 'Could not open the video project.'); }
+        finally { setBusy(null); }
+    };
     return (
         <section className="space-y-2">
             <p className="text-xs text-text-secondary">{run.output?.summary}</p>
             {job.publishing?.source.type === 'site' && job.publishing.source.rotation ? <p className="text-xs text-text-secondary">This sample is only an example of the format, written before any changes to the list above. What posts is the list as it stands now: if you removed or moved an article, the sample may still show the old first one, and it will not be posted.</p> : null}
+            {launch && (typeof promoId === 'string' || job.canManage) ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => typeof promoId === 'string' ? wm.open('video',{payload:{companyId:job.companyId,projectId:promoId}}) : void openPromo()}>{typeof promoId === 'string' ? 'Open launch video' : 'Prepare launch video'}</button> : null}
             {job.publishing?.admin ? <p className="rounded border border-amber-400/40 p-2 text-xs text-amber-300">Preview only — no admin record has been saved. Accepting starts monitoring future emails; use “Prepare admin card” on an existing email to add that item separately.</p> : null}
             {run.output?.gaps.length ? <p className="text-xs text-amber-300">{run.output.gaps.join(' ')}</p> : null}
             <div className={`grid gap-2 ${records.length > 1 ? 'sm:grid-cols-2' : ''}`}>
@@ -70,10 +95,7 @@ export function SampleReview({ job, run, onChange }: { job: JobView; run: JobRun
                         {r.values.post_title && !r.values.screenshot ? <p className="font-semibold leading-snug">{String(r.values.post_title)}</p> : null}
                         <p className="whitespace-pre-wrap break-words leading-relaxed">{String(r.values.post_copy ?? '')}</p>
                         <p className="mt-1 text-xs text-text-secondary">{charCount(String(r.values.post_copy ?? ''))} characters{String(r.values.platform).toLowerCase() === 'bluesky' ? ' / 300' : ''}</p>
-                        {typeof r.values.image_url === 'string' ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={r.values.image_url} alt={job.publishing?.image?.alt ?? 'Social post image'} className="mt-2 max-h-64 w-full rounded object-contain" />
-                        ) : null}
+                        <SampleArtwork savedUrl={r.values.image_url} target={r.values.target_url} gameLaunch={job.publishing?.source.type === 'site' && job.publishing.source.publishedGames === true} alt={job.publishing?.image?.alt ?? `Image for the ${String(r.values.platform ?? 'social')} draft`} />
                         {typeof r.values.target_url === 'string' && !r.values.screenshot ? <a href={r.values.target_url} target="_blank" rel="noreferrer" className="mt-2 block break-all text-xs text-primary underline">{r.values.target_url}</a> : null}
                         {!r.values.screenshot ? <button type="button" className="ui-button mt-2" onClick={() => void copySample(i, String(r.values.platform ?? ''), String(r.values.post_copy ?? ''), typeof r.values.target_url === 'string' ? r.values.target_url : null)}>{copied === i ? 'Copied' : 'Copy post with link'}</button> : null}
                         {typeof r.values.screenshot === 'string' ? (

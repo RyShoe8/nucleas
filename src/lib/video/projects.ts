@@ -113,7 +113,12 @@ export async function approveVideoRender(viewer:CompanyViewer,companyId:string,i
   const project=await getVideoProject(viewer,companyId,String(file.projectId));
   if(String(project.sourceId)!==String(file.sourceId))throw Error('This preview belongs to an older edit. Export and review the current version.');
   const updated=await VideoFile.updateOne({...scope,_id:id,state:'complete'},{$set:{checks,approvedBy:viewer.userId,approvedAt:new Date()}});
-  if(!updated.matchedCount)throw Error('This preview is no longer available.');return {approved:true,published:false};
+  if(!updated.matchedCount)throw Error('This preview is no longer available.');
+  if(project.launchPromo?.jobId && file.extension==='mp4'){
+    const {PublishDelivery}=await import('@/lib/models/Publishing');
+    await PublishDelivery.updateMany({organizationId:viewer.organizationId,companyId,jobId:project.launchPromo.jobId,link:project.launchPromo.gameUrl,status:'ready'},{$set:{videoFileId:file._id}});
+  }
+  return {approved:true,published:false};
 }
 /** Shared Ask/employee tool: current metadata + bounded proposals, never fabricated render receipts. */
 export async function companyVideo(viewer:CompanyViewer,companyId:string,input:{projectId?:string;create?:unknown;proposal?:unknown;renderSaved?:boolean;production?:unknown;audio?:unknown;cancelRenderId?:string;prepareFileId?:string;channels?:unknown}){

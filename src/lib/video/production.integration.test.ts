@@ -55,3 +55,28 @@ it('rejects missing speech evidence before spending on a plan',async()=>{
  await VideoRender.updateOne({_id:f.id},{$set:{'options.captions':true,evidence:[{id:String(f.media._id),audio:'unavailable'}]}});
  await expect(productionCallback(f.id,token,{action:'plan'})).rejects.toThrow(/Audio analysis/);expect(mocks.ask).not.toHaveBeenCalled();
 });
+
+it('queues one promo from existing company footage and attaches its approved MP4 to the matching release',async()=>{
+  const {queueLaunchPromo,prepareNextLaunchPromo}=await import('./launchPromo');
+  const {approveVideoRender}=await import('./projects');
+  const job={_id:new Types.ObjectId(),companyId:new Types.ObjectId(company),organizationId:viewer.organizationId,createdByUserId:new Types.ObjectId(viewer.userId)};
+  const link='https://playbound.club/games/poolsim';
+  const id=await queueLaunchPromo(job,'PoolSim',link);
+  expect(await queueLaunchPromo(job,'PoolSim',link)).toBe(id);
+  const origin=await VideoProject.create({...job,_id:new Types.ObjectId(),userId:viewer.userId,title:'PoolSim',editor:'filmcraft'});
+  await VideoFile.create({...job,_id:new Types.ObjectId(),projectId:origin._id,userId:viewer.userId,kind:'media',extension:'mp4',state:'complete',size:500,sha256:'a'.repeat(64),name:'PoolSim game footage.mp4'});
+  mocks.verify.mockResolvedValue({etag:'verified'});
+  await prepareNextLaunchPromo();
+  const render=await VideoRender.findOne({projectId:id});
+  expect(render).toMatchObject({mode:'produce',status:'queued',options:{duration:60,aspect:'landscape'}});
+  expect(render!.mediaIds).toHaveLength(1);
+  await prepareNextLaunchPromo();
+  expect(await VideoRender.countDocuments({projectId:id})).toBe(1);
+  const sourceId=new Types.ObjectId();
+  await VideoProject.updateOne({_id:id},{$set:{sourceId}});
+  const file=await VideoFile.create({...job,_id:new Types.ObjectId(),userId:viewer.userId,projectId:id,sourceId,name:'preview.mp4',kind:'render',extension:'mp4',state:'complete',size:500,sha256:'b'.repeat(64)});
+  const itemId=new Types.ObjectId();
+  await PublishDelivery.create(['facebook','bluesky','reddit'].map(platform=>({organizationId:job.organizationId,companyId:company,jobId:job._id,itemId,link,platform,mode:'manual',status:'ready',body:'Reviewed copy'})));
+  await approveVideoRender(viewer,company,String(file._id),{visual:true,audio:true,rights:true,captions:true,brand:true});
+  expect(await PublishDelivery.countDocuments({jobId:job._id,videoFileId:file._id,status:'ready'})).toBe(3);
+});

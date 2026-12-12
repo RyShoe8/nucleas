@@ -2,7 +2,7 @@ import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import 'server-only';
 import {createHash,randomBytes} from 'node:crypto';
 import {z} from 'zod';
-import {getCompanyProfile,type CompanyViewer} from '@/lib/companies/companyProfile';
+import {getCompanyProfile,loadCompanyViewer,type CompanyViewer} from '@/lib/companies/companyProfile';
 import {assertSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
 import {VideoProject,VideoFile,VideoRender} from '@/lib/models/VideoStudio';
 import {getVideoProject,videoScope} from './projects';
@@ -86,7 +86,17 @@ export async function videoRenderManifest(id:string,token:string){
     const files=await VideoFile.find({organizationId:run.organizationId,companyId:run.companyId,projectId:run.projectId,_id:{$in:[run.sourceId,...run.mediaIds]},state:'complete'}).lean();
     if(files.length!==run.mediaIds.length+(run.sourceId?1:0))throw Error('Source media are unavailable.');
     const signed=await Promise.all(files.map(async f=>{const a=f.analysis;const reusable=a?.version===2&&a.sha256===f.sha256&&(!run.options?.captions||!['unchecked','unavailable'].includes(a.audio));return {id:String(f._id),name:`${f._id}.${f.extension}`,size:f.size,sha256:f.sha256,silent:Boolean(f.captureSources?.length),audioRole:f.generatedAudio?.kind,...(reusable?{analysis:{id:String(f._id),duration:a.duration,width:a.width,height:a.height,frames:[],audioRole:f.generatedAudio?.kind,audio:a.audio,transcript:a.transcript,warnings:a.warnings}}:{}),url:await videoUrl(client,String(run.companyId),String(f._id),f.extension)};}));
-    return {editor:run.editor,mode:run.mode,editSaved:run.editSaved,capture:run.captureSaved?undefined:run.options?.captureUrls,options:run.options,source:signed.find(f=>f.id===String(run.sourceId)),media:signed.filter(f=>f.id!==String(run.sourceId))};
+    let playBoundBrand=false;
+    if(run.mode==='produce'&&!run.editSaved){
+      const project=await VideoProject.findById(run.projectId).select('launchPromo').lean();
+      if(project?.launchPromo)playBoundBrand=true;
+      else {
+        const viewer=await loadCompanyViewer(String(run.userId));
+        const company=viewer&&String(viewer.organizationId)===String(run.organizationId)?await getCompanyProfile(viewer,String(run.companyId)):null;
+        playBoundBrand=/^(?:https?:\/\/)?(?:www\.)?playbound\.club(?:\/|$)/i.test(company?.domain??'');
+      }
+    }
+    return {playBoundBrand,editor:run.editor,mode:run.mode,editSaved:run.editSaved,capture:run.captureSaved?undefined:run.options?.captureUrls,options:run.options,source:signed.find(f=>f.id===String(run.sourceId)),media:signed.filter(f=>f.id!==String(run.sourceId))};
   }finally{client.destroy();}
 }
 const technicalSchema=z.object({width:z.number().int().min(1).max(3840),height:z.number().int().min(1).max(3840),duration:z.number().positive().max(1200),frameDecoded:z.literal(true)}).strict();

@@ -6,12 +6,12 @@ import {videoStorage,videoUrl,verifyVideoObject} from './storage';
 import {Types} from 'mongoose';
 import {videoStorageLease} from './storageLease';
 /** Copy only within one company. Each project owns its media and retention graph independently. */
-export async function importVideoRender(viewer:CompanyViewer,companyId:string,projectId:string,fileId:string){
+export async function importVideoRender(viewer:CompanyViewer,companyId:string,projectId:string,fileId:string, sourceKind: "render" | "media" = "render"){
  const project=await getVideoProject(viewer,companyId,projectId),release=await videoStorageLease(project._id,viewer.organizationId,companyId);
  let client:Awaited<ReturnType<typeof videoStorage>>|undefined;
  try{
   client=await videoStorage(viewer.organizationId);
-  const source=await VideoFile.findOne({_id:fileId,organizationId:viewer.organizationId,companyId,kind:'render',state:'complete'}).lean();if(!source)throw Error('Choose a rendered asset from this company.');
+  const source=await VideoFile.findOne({_id:fileId,organizationId:viewer.organizationId,companyId,kind:sourceKind,state:'complete'}).lean();if(!source)throw Error('Choose a rendered asset from this company.');
   const existing=await VideoFile.findOne({projectId:project._id,importedFrom:source._id,state:'complete'}).lean();if(existing)return {id:String(existing._id)};
   const id=new Types.ObjectId(),target=await videoUrl(client,companyId,String(id),source.extension,true,source.size);
   const download=await fetch(await videoUrl(client,companyId,String(source._id),source.extension),{redirect:'error',signal:AbortSignal.timeout(240000)});if(!download.ok||!download.body)throw Error('Asset could not be read.');

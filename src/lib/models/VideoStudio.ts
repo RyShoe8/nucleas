@@ -13,7 +13,11 @@ const projectSchema=new Schema({
   storageLease:String,storageLeaseUntil:Date,
   latestRenderId:Schema.Types.ObjectId,
   productionOptions:Schema.Types.Mixed,
+  launchPromo: {type:new Schema({jobId:Schema.Types.ObjectId, gameUrl:String, gameTitle:String,
+    state:{type:String,enum:['pending','preparing','queued','needs_footage','failed']}, nextAttemptAt:Date, attempts:{type:Number,default:0}, note:String, sources:[String]
+  },{_id:false})},
 },{timestamps:true});
+projectSchema.index({'launchPromo.state':1,'launchPromo.nextAttemptAt':1},{partialFilterExpression:{'launchPromo.state':{$exists:true}}});
 projectSchema.index({organizationId:1,companyId:1,updatedAt:-1});
 const fileSchema=new Schema({
   organizationId:{type:Schema.Types.ObjectId,required:true},companyId:{type:Schema.Types.ObjectId,required:true},projectId:{type:Schema.Types.ObjectId,required:true},userId:{type:Schema.Types.ObjectId,required:true},

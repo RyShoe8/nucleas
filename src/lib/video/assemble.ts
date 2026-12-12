@@ -1,11 +1,14 @@
 import {editorSnapshot,type CraftApi} from './client';
 import {editedCaptions,type MediaEvidence,type ProductionOptions,type VideoStory} from './productionContract';
+import {bumperName,type BumperPart} from './bumperAssets';
+import {loadPlayBoundBumpers} from './bumpers';
 const TICKS=254016000000;
 /** Compile a reviewed story to real editor commands; IDs are read from the imported project. */
-export async function assembleStory(api:CraftApi,story:VideoStory,evidence:MediaEvidence[],options:ProductionOptions){
+export async function assembleStory(api:CraftApi,story:VideoStory,evidence:MediaEvidence[],options:ProductionOptions,playBoundBrand=false){
   const [width,height]=options.aspect==='portrait'?[1080,1920]:options.aspect==='square'?[1080,1080]:[1920,1080];
   await api.execute('file.newSequence',{name:'Produced edit',width,height,fps:30});
   const snapshot=async()=>JSON.parse(await(await editorSnapshot(api,'filmcraft')).text());
+  if(playBoundBrand)await loadPlayBoundBumpers(api,[bumperName('intro',options.aspect),bumperName('outro',options.aspect)]);
   const initial=await snapshot();
   const mediaItems=Object.values(initial.project.items) as {id:number;name:string;kind:{Footage?:{path?:string}}}[];
   const clips=async()=>{const p=await snapshot();return p.project.items[String(p.view.active_sequence)].kind.Sequence.video_tracks.flatMap((t:{items:{id:number;start:number}[]})=>t.items) as {id:number;start:number}[];};
@@ -23,7 +26,14 @@ export async function assembleStory(api:CraftApi,story:VideoStory,evidence:Media
     await api.execute('graphics.set',{clip:title.id,layer:0,props:{opacity:0,position:[width*.1,height*.35]},time,keyframe:true});
     await api.execute('graphics.set',{clip:title.id,layer:0,props:{opacity:100,position:[width*.1,height*.32]},time:time+Math.round(.3*TICKS),keyframe:true});
   };
-  await card(story.hook,0);let cursor=2;
+  const bookend=async(part:BumperPart,text:string,start:number)=>{
+    if(!playBoundBrand)return card(text,start);
+    const name=bumperName(part,options.aspect);
+    const item=mediaItems.find(m=>m.name===name||m.kind.Footage?.path?.endsWith('/'+name));
+    if(!item)throw Error('Could not place the PlayBound '+part+'.');
+    await api.execute('timeline.place',{item:item.id,track:'V1',audioTrack:'A1',seconds:start,duration:{seconds:2},matchSequence:false});
+  };
+  await bookend('intro',story.hook,0);let cursor=2;
   for(const cut of story.cuts){
     const item=mediaItems.find(m=>m.kind.Footage?.path?.includes(cut.mediaId)||m.name.includes(cut.mediaId));if(!item)throw Error(`Imported footage ${cut.mediaId} was not found in the editor.`);
     await api.execute('timeline.place',{item:item.id,track:'V1',audioTrack:'A1',seconds:cursor,sourceIn:{seconds:cut.start},duration:{seconds:cut.duration},matchSequence:false});
@@ -34,7 +44,7 @@ export async function assembleStory(api:CraftApi,story:VideoStory,evidence:Media
     if(clip)await api.execute('sequence.applyVideoTransition',{clip:clip.id,effect:'cross_dissolve',frames:Math.min(10,Math.floor(cut.duration*15)),edge:'in',align:'start'});
     cursor+=cut.duration;
   }
-  await card(story.closing,cursor);
+  await bookend('outro',story.closing,cursor);
   for(const [audioIndex,bed] of (story.audio??[]).entries()){
     const item=mediaItems.find(m=>m.kind.Footage?.path?.includes(bed.mediaId)||m.name.includes(bed.mediaId));if(!item)throw Error('The planned audio source was not imported.');
     await api.execute('timeline.place',{item:item.id,track:`A${audioIndex+2}`,seconds:bed.at,sourceIn:{seconds:bed.start},duration:{seconds:bed.duration},matchSequence:false});

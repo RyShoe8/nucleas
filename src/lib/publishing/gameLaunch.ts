@@ -6,12 +6,15 @@ import { SOCIAL_PLATFORMS, type PublishingConfig } from './config';
 export const launchEndpoint = 'https://playbound.club/api/integrations/nucleas/roundup';
 const benefitGuidance = 'Lead with gameplay. Include all verified PlayBound benefits that apply to this game and help the player.';
 
+export const launchVideoBrief = 'Prepare one 30–60 second PlayBound-branded promo per game from existing gameplay footage. Cut together a gameplay hook, distinct moments and a PlayBound end card. Use company footage or reusable public clips. No recording is required. Send the video for review alongside the social drafts.';
+
 // Approved campaigns carry a saved copy of the original generated instructions.
 export function refreshLaunchGuidance(text: string): string {
-  return text.replace('Lead with gameplay and mention at most one verified PlayBound benefit.', benefitGuidance);
+  const updated = text.replace('Lead with gameplay and mention at most one verified PlayBound benefit.', benefitGuidance);
+  return updated.includes(launchVideoBrief) ? updated : updated.replace('Keep each draft in the approved brand voice for human review.', 'Keep each draft in the approved brand voice for human review. ' + launchVideoBrief);
 }
 
-const brief = 'Prepare one campaign as soon as a game is published. Use the existing canonical game URL. ' + benefitGuidance + ' Draft a Facebook hook and player question, a concise Bluesky discovery post, and a Reddit discussion or practical tip for an eligible subreddit. Keep each draft in the approved brand voice for human review.';
+const brief = refreshLaunchGuidance('Prepare one campaign as soon as a game is published. Use the existing canonical game URL. ' + benefitGuidance + ' Draft a Facebook hook and player question, a concise Bluesky discovery post, and a Reddit discussion or practical tip for an eligible subreddit. Keep each draft in the approved brand voice for human review.');
 
 /** Recognize the previously proposed launch responsibility before its first approval. */
 export function launchProposal(domain: string | null | undefined, job: { status: string; request?: string; publishing?: unknown; workAgreement?: WorkAgreement }, design: JobDesign | null) {

@@ -113,16 +113,25 @@ describe('publishing jobs', () => {
     try {
       const job = await newJob();
       const url = 'https://playbound.club/games/original-slug';
+      pages.push('original-slug');
       const publishing = { ...config, baselineAt: new Date(Date.now() - 60000),
         source: { ...config.source, publishedGames: true }, channels: config.channels.map(channel => ({ ...channel, mode: 'manual' })) };
       await Job.updateOne({ _id: job._id }, { $set: { publishing } });
       const catalog = async () => ({ games: [{ id: 'a'.repeat(24), title: 'A different display title', slug: 'original-slug', url, publishedAt: new Date().toISOString(), description: 'An arcade racing game.' }] });
+      const sample = await newRun(job._id, true);
+      await runPublishing(sample, 'owner', (await Job.findById(job._id).lean())!, { ...deps(), publishedGames: catalog });
+      const preview = await JobRun.findById(sample._id);
+      expect(preview?.output?.records.map((record: { values: Record<string, unknown> }) => record.values.image_url)).toEqual(Array(3).fill('https://playbound.club/original-slug.jpg'));
       for (let signal = 0; signal < 2; signal++) {
         const current = (await Job.findById(job._id).lean())!;
         await runPublishing(await newRun(job._id, false), 'owner', current, { ...deps(), publishedGames: catalog });
       }
+      const {VideoProject} = await import('@/lib/models/VideoStudio');
+      expect(await VideoProject.countDocuments({'launchPromo.jobId':job._id})).toBe(1);
+      expect(preview?.output?.records[0].values.promo_project_id).toBe(String((await VideoProject.findOne({'launchPromo.jobId':job._id}))?._id));
       const cards = await PublishDelivery.find({ jobId: job._id });
       expect(cards.map(card => card.platform).sort()).toEqual(['bluesky','facebook','reddit']);
+      expect(cards.every(card => card.assets?.[0]?.url === 'https://playbound.club/original-slug.jpg')).toBe(true);
       expect(cards.every(card => card.link === url && card.status === 'ready')).toBe(true);
       expect(published).toHaveLength(0);
     } finally { vi.unstubAllEnvs(); }

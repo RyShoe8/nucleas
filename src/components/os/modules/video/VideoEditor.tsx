@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import {editorUrl,type CraftApi,editorSnapshot,importEditorFile,videoEndpoint} from '@/lib/video/client';
 import type {VideoEditor as EditorKind} from '@/lib/video/contracts';
 import type {VideoOutput} from '@/lib/video/render';
+import {loadPlayBoundBumpers} from '@/lib/video/bumpers';
+import {savedBumpers} from '@/lib/video/bumperAssets';
 import {videoSourceReferences} from '@/lib/video/source';
 export default function VideoEditor({editor,companyId,projectId,sourceId,mediaIds,active,onReady,onError}:{editor:EditorKind;companyId:string;projectId:string;sourceId?:string;mediaIds:string[];active:boolean;onReady:(api:CraftApi|null)=>void;onError:(message:string)=>void}){
   const frame=useRef<HTMLIFrameElement>(null),apiRef=useRef<CraftApi|null>(null),checkpoint=useRef<File|null>(null);
@@ -33,7 +35,7 @@ export default function VideoEditor({editor,companyId,projectId,sourceId,mediaId
       if(!source){if(editor==='filmcraft'){await api.execute('file.newProject',{name:'Nucleas video'});await api.execute('file.newSequence',{name:'Main edit',width:1920,height:1080,fps:30});}else await api.execute('comp.new',{name:'Bumper',width:1920,height:1080,frameRate:30,duration:5,background:'#15191d'});}
       // Restore private media by immutable id. Never reuse another company's browser session.
       for(const id of media.current){if(cancelled)return;await importEditorFile(api,editor,await load(id));}
-      if(source){await importEditorFile(api,editor,source);const existing=new Set(videoSourceReferences(await source.text(),editor==='filmcraft'?'fcproj':'ecproj'));for(const id of media.current)if(!existing.has(id)){if(cancelled)return;await importEditorFile(api,editor,await load(id));}}
+      if(source){if(editor==='filmcraft')await loadPlayBoundBumpers(api,savedBumpers(await source.text()));await importEditorFile(api,editor,source);const existing=new Set(videoSourceReferences(await source.text(),editor==='filmcraft'?'fcproj':'ecproj'));for(const id of media.current)if(!existing.has(id)){if(cancelled)return;await importEditorFile(api,editor,await load(id));}}
       if(editor==='effectcraft')await api.execute('playback.cacheWhenIdle',{value:false});
       if(cancelled)return;
       (api as CraftApi&{output?:VideoOutput}).output=(frame.current?.contentWindow as unknown as {nucleasVideoOutput:VideoOutput}).nucleasVideoOutput;

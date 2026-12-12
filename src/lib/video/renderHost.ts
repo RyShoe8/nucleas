@@ -5,8 +5,10 @@ import {inspectMedia} from './mediaAnalysis';
 import {assembleStory} from './assemble';
 import {movieHasNoAudio} from './mediaAudio';
 import type {MediaEvidence,ProductionOptions,VideoStory} from './productionContract';
+import {savedBumpers} from './bumperAssets';
+import {loadPlayBoundBumpers} from './bumpers';
 type InputFile={id:string;name:string;size:number;sha256:string;url:string;silent?:boolean;audioRole?:'narration'|'music'|'sound_effect';analysis?:MediaEvidence};
-type Manifest={editor:'filmcraft'|'effectcraft';source?:InputFile;media:InputFile[];mode?:'render'|'produce';editSaved?:boolean;options?:ProductionOptions};
+type Manifest={playBoundBrand?:boolean;editor:'filmcraft'|'effectcraft';source?:InputFile;media:InputFile[];mode?:'render'|'produce';editSaved?:boolean;options?:ProductionOptions};
 const state:{status:string;progress:string;error?:string;size?:number;sha256?:string;technical?:{width:number;height:number;duration:number;frameDecoded:true}}={status:'idle',progress:''};
 let output:File|null=null;
 let sourceOutput:File|null=null,evidence:MediaEvidence|undefined,quality:unknown;
@@ -43,10 +45,14 @@ async function run(manifest:Manifest){
       if(silent)evidence.audio='silent';if(nonSpeech){evidence.audio='non_speech';evidence.transcript=[];}evidence.audioRole=file.audioRole;analyses.push(evidence);await stage('analyze');state.status='running';
     }
   }
-  if(manifest.source&&!assemble)await importEditorFile(api,manifest.editor,await inputFile(manifest.source));
+  if(manifest.source&&!assemble){
+    const source=await inputFile(manifest.source);
+    if(manifest.editor==='filmcraft')await loadPlayBoundBumpers(api,savedBumpers(await source.text()));
+    await importEditorFile(api,manifest.editor,source);
+  }
   if(assemble){
     state.progress='Directing the story';await stage('plan');state.progress='Selecting the cuts';await stage('compose');state.progress='Reviewing the edit';const {story}=await stage('review') as {story:VideoStory};state.status='running';
-    sourceOutput=await assembleStory(api,story,analyses,manifest.options!);state.size=sourceOutput.size;state.sha256=await hashVideo(sourceOutput);await stage('save-source');state.status='running';
+    sourceOutput=await assembleStory(api,story,analyses,manifest.options!,manifest.playBoundBrand);state.size=sourceOutput.size;state.sha256=await hashVideo(sourceOutput);await stage('save-source');state.status='running';
   }
   if(manifest.editor==='effectcraft')await api.execute('playback.cacheWhenIdle',{value:false});
   output=await renderVideoPreview(api,realm.nucleasVideoOutput,manifest.editor,message=>{state.progress=message;},controller.signal);
