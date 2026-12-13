@@ -17,9 +17,9 @@ export function keyText(e: { key: string; ctrlKey: boolean; metaKey: boolean; al
 }
 
 /** Live, directly controlled view of the retained browser on the worker. Falls back to snapshots if it cannot connect. */
-export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnded }: { opportunityId: string; expanded: boolean; onFallback: (reason: string) => void; onEnded: () => void }) {
+export default function LiveBrowser({ opportunityId, expanded, startAtActualSize = false, onFallback, onEnded }: { opportunityId: string; expanded: boolean; startAtActualSize?: boolean; onFallback: (reason: string) => void; onEnded: () => void }) {
     const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), socket = useRef<WebSocket | null>(null);
-    const [meta, setMeta] = useState<Meta>(), [status, setStatus] = useState('Connecting to the live browser…'), [sharp, setSharp] = useState(true), [attempt, setAttempt] = useState(0), [notice, setNotice] = useState('');
+    const [meta, setMeta] = useState<Meta>(), [status, setStatus] = useState('Connecting to the live browser…'), [sharp, setSharp] = useState(true), [nativeSize, setNativeSize] = useState(startAtActualSize), [attempt, setAttempt] = useState(0), [notice, setNotice] = useState('');
     const fallback = useRef(onFallback), ended = useRef(onEnded), metaRef = useRef<Meta | undefined>(undefined);
     useEffect(() => { fallback.current = onFallback; ended.current = onEnded; }, [onFallback, onEnded]);
     const send = useCallback((message: Record<string, unknown>) => { const ws = socket.current; if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); }, []);
@@ -124,6 +124,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
             <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${status ? 'bg-amber-400' : 'bg-emerald-400'}`} />
             <span className="min-w-0 flex-1 truncate" title={meta?.url}>{title}</span>
             <button type="button" className="ui-button" aria-pressed={sharp} title="Sharp streams higher-quality frames; Fast uses less bandwidth on slow connections." onClick={() => setSharp(value => !value)}>{sharp ? 'Sharp' : 'Fast'}</button>
+            <button type="button" className="ui-button" aria-pressed={nativeSize} onClick={() => setNativeSize(value => !value)}>{nativeSize ? 'Fit to window' : 'Actual size'}</button>
             {status && !status.startsWith('Connecting') && <button type="button" className="ui-button" onClick={() => { setStatus('Reconnecting…'); setAttempt(n => n + 1); }}>Reconnect</button>}
         </p>
         {status && <p role="status" className="text-xs text-text-secondary">{status}</p>}
@@ -132,7 +133,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
             {/* Frames and typed text are transient; never stored or sent to a model. */}
             <canvas ref={canvas} tabIndex={0} aria-label={`Live browser: ${title}. Click to control it with your mouse and keyboard.`}
                 className="block h-auto w-full cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-                style={meta ? { aspectRatio: `${meta.width} / ${meta.height}` } : undefined}
+                style={meta ? { aspectRatio: `${meta.width} / ${meta.height}`, ...(nativeSize ? {width: meta.width, maxWidth: 'none'} : {}) } : undefined}
                 onContextMenu={e => e.preventDefault()}
                 onPointerMove={e => {
                     moving.current = { ...point(e), bs: e.buttons, m: cdpModifiers(e) };

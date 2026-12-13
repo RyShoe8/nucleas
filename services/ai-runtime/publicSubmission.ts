@@ -117,7 +117,7 @@ async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapsho
         const button = document.querySelector('[data-nucleas-activated]') || document.querySelector(${JSON.stringify(button)});
         const busy = document.readyState === 'loading' || !!(button && visible(button) && (button.disabled || button.getAttribute('aria-busy') === 'true'))
             || [...document.querySelectorAll('form[aria-busy="true"],[role="progressbar"]')].some(visible);
-        return { url: location.href, text: document.body.innerText.slice(0, 100000), forms: ${IN_FLOW_SCRIPT}, ...${PAGE_EVIDENCE_SCRIPT}, busy };
+        return { url: location.href, text: (document.body?.innerText || '').slice(0, 100000), forms: ${IN_FLOW_SCRIPT}, ...${PAGE_EVIDENCE_SCRIPT}, busy };
     })()`);
 }
 /** Read the retained tab after a handback. Redirects can replace the document while it is being inspected. */
@@ -337,6 +337,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             try {
             canHandoff = true;
             if (steps.length >= (input.accountAccess ? 10 : 6) || Date.now() > deadline - 15_000) return handoff('Reached the step or time limit. Finish the remaining steps manually.');
+            operating = 'inspect the current form';
             currentUrl = page.url();
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
             const script = steps.length || input.accountAccess || context.keepHumanValues ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
@@ -759,21 +760,38 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 }
                 handoffAccountPage = beforeHuman.url;
                 handoffAccountActions = humanAccountActions(beforeHuman.forms);
-                humanPage = page;
-                humanControl = true; humanWrote = false; humanAccountWrote = false;
-                let resumed = false;
-                try { resumed = await options.humanHandoff(page, error.receipt); }
-                finally { humanControl = false; humanPage = undefined; }
-                if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
-                deadline = Date.now() + FORM_TIMING.sessionMs;
-                operating = 'read the page selected during handoff';
-                currentUrl = page.url();
-                const fresh = await handbackSnapshot(page);
+                let receipt = error.receipt;
+                let fresh: StepSnapshot | undefined;
+                humanWrote = false;
+                humanAccountWrote = false;
+                while (!fresh) {
+                    humanPage = page;
+                    humanControl = true;
+                    let resumed = false;
+                    try { resumed = await options.humanHandoff(page, receipt); }
+                    finally { humanControl = false; humanPage = undefined; }
+                    if (!resumed) return { ...receipt, handoff: undefined, message: 'The retained browser closed or its handoff limit was reached. ' + receipt.message };
+                    deadline = Date.now() + FORM_TIMING.sessionMs;
+                    operating = 'read the page selected during handoff';
+                    currentUrl = page.url();
+                    try {
+                        fresh = await handbackSnapshot(page);
+                    } catch (cause) {
+                        const message = cause instanceof Error ? cause.message : '';
+                        if (/target.*closed|browser.*closed/i.test(message)) return handoff('The browser closed during handback. Listing receipt could not be verified.');
+                        const issue = /navigation|execution context|frame was detached/i.test(message)
+                            ? 'The page changed during inspection.'
+                            : 'The form reader could not inspect this document.';
+                        observation = undefined;
+                        receipt = handoff(issue + ' The read did not send any data. Let the selected page finish loading, then continue from this session.');
+                    }
+                }
                 currentUrl = fresh.url;
                 if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The selected page is outside the approved destination.');
                 // Never reuse the stop reason from before the person took control.
                 observation = { step: steps.length + 1, url: currentUrl, title: fresh.title, forms: fresh.forms, headings: fresh.headings, alerts: fresh.alerts, blockers: fresh.blockers };
                 stop = undefined;
+                operating = 'inspect account status on the selected page';
                 const authentication = input.accountAccess || humanAccountWrote ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
                 if (authentication && input.contactEmail && (humanAccountWrote || authentication.signedIn || authentication.emailVerified)) {
                     account = { email: input.contactEmail, origin: new URL(input.url).origin, passwordManaged: false,

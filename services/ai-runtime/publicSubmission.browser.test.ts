@@ -240,6 +240,34 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(resumed?.forms.length).toBeGreaterThan(0);
         expect(resumed?.receiptCheck).toBeUndefined();
     });
+    it('retains the selected page through an unreadable handback and reads forms with shadowed properties', async () => {
+        let visits = 0;
+        const observations: FormObservation[] = [];
+        const count = posts.length;
+        await submitPublicListing({ url: base + '/human-register', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', fields: [], accountAccess: true, contactEmail: 'listing@business.org' }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async observation => { observations.push(observation); return { action: 'handoff', reason: 'Fixture inspection only.' }; },
+            humanHandoff: async (page, receipt) => {
+                visits++;
+                if (visits === 1) {
+                    await page.goto(base + '/contact-email', { waitUntil: 'domcontentloaded', timeout: 5000 });
+                    await page.evaluate(`document.querySelector('form').insertAdjacentHTML('beforeend','<input name="action"><input name="method"><input name="elements">');window.originalWalker=document.createTreeWalker;document.createTreeWalker=()=>{throw Error('Fixture read interruption')}`);
+                    return true;
+                }
+                if (visits === 2) {
+                    expect(receipt.message).toContain('read did not send any data');
+                    expect(page.url()).toBe(base + '/contact-email');
+                    await page.evaluate('document.createTreeWalker=window.originalWalker');
+                    return true;
+                }
+                return false;
+            },
+        });
+        const form = observations.find(o => o.url === base + '/contact-email')?.forms[0];
+        expect(form?.method).toBe('post');
+        expect(form?.fields.map(field => field.name)).toEqual(expect.arrayContaining(['action','method','elements']));
+        expect(posts).toHaveLength(count);
+    });
     it('fills the job email in the live form even if the model maps an older research value', async () => {
         const count = posts.length;
         const result = await submitPublicListing({ url: base + '/contact-email', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', contactEmail: 'listings@business.org', fields: [{ label: 'Reply address', value: 'old@business.org' }] }, {

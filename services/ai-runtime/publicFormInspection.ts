@@ -115,9 +115,12 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const reactive=[...document.querySelectorAll('[wire\\:id]')].filter(el=>!el.closest('form')&&!el.querySelector('form')&&el.querySelector('input,textarea,select,button'));
  return [...document.forms,...reactive].flatMap((form,index) => {
   const componentId=form.getAttribute('wire:id');
-  let action=form.action,method=form.method;
+  // Named controls such as "action", "method" and "elements" shadow native form properties.
+  const nativeForm=form instanceof HTMLFormElement;
+  const formProperty=name=>Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,name).get.call(form);
+  let action=nativeForm?formProperty('action'):'',method=nativeForm?formProperty('method'):'post';
   if(componentId){if(!endpoint)return [];try{action=new URL(endpoint,location.href).href;if(new URL(action).origin!==location.origin)return [];}catch{return [];}method='post';}
-  const elements=form.elements?[...form.elements]:[...form.querySelectorAll('input,textarea,select,button')];
+  const elements=nativeForm?[...formProperty('elements')]:[...form.querySelectorAll('input,textarea,select,button')];
   const text = heading + ' ' + clean(form.innerText).slice(0,16000);
   const purpose = clean([form.id,form.name,form.getAttribute('aria-label')].join(' '));
   // A product form may advertise newsletter promotion. That does not make it a newsletter signup.
