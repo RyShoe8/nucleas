@@ -23,6 +23,7 @@ import { usePageVisible } from '@/hooks/os/usePageVisible';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { ShellRail, PhoneTabs, type Go } from './ShellNav';
 import { navKeyFor } from '@/lib/os/shellNav';
+import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 
 /** A focused web workspace. The native desktop owns its independent OS windows. */
 export default function OsShell({ children }: { children?: ReactNode }) {
@@ -50,13 +51,15 @@ export default function OsShell({ children }: { children?: ReactNode }) {
         else wm.focus(id);
     };
     const waiting = usePersonalAttention().length;
+    const activity = useActivity(0, pageVisible);
+    const working = (activity?.items ?? []).filter(i => i.group === 'working');
     const current = navKeyFor(atHome, active);
     const go: Go = {
         home: () => { setError(null); setHomeFor(wm.activeWindowId); },
         open: (moduleId, payload) => { setHomeFor(null); setError(null); wm.open(moduleId, payload ? { payload } : undefined); },
         ask: () => { setHomeFor(null); setAssistantFocus(null); wm.open('assistant'); },
     };
-    return <Activity mode={pageVisible || captureOwner ?'visible':'hidden'}><div className={styles.frame}><ShellRail current={current} go={go} admin={admin} count={waiting} /><div className={`${styles.workspace} ${atHome?styles.officeMode:''}`}>
+    return <Activity mode={pageVisible || captureOwner ?'visible':'hidden'}><div className={styles.frame}><ShellRail current={current} go={go} admin={admin} count={waiting} working={working} /><div className={`${styles.workspace} ${atHome?styles.officeMode:''}`}>
         <header className={styles.workspaceHeader}>
             <button type="button" className={styles.wordmark} onClick={() => setHomeFor(wm.activeWindowId)} aria-label="Nucleas home">nucleas<span>.</span></button>
             {atHome ? <div id={TITLE_SLOT_ID} data-window-id="web-office" className="flex min-w-0 flex-1 items-center justify-end"/> : <div className={styles.breadcrumb}>{title}</div>}
@@ -95,6 +98,6 @@ export default function OsShell({ children }: { children?: ReactNode }) {
                 </button>)}</div>}
             </nav>
         </div>}
-        <PhoneTabs current={current} go={go} admin={admin} count={waiting} />
+        <PhoneTabs current={current} go={go} admin={admin} count={waiting} working={working} />
     </div></div></Activity>;
 }

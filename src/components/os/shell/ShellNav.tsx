@@ -5,6 +5,16 @@ import { TEAM_SPACES, teamSpacePayload, type NavKey, type TeamSpaceId } from '@/
 import styles from './ShellNav.module.css';
 
 export type Go = { home: () => void; open: (moduleId: string, payload?: Record<string, string>) => void; ask: () => void };
+export interface WorkingNow { id: string; title: string; companyName: string | null; open: { window: string; payload?: Record<string, string> } }
+
+/** Presence stream: what the AI teammates are doing right now. Tapping one opens it. */
+function Working({ items, go }: { items: WorkingNow[]; go: Go }) {
+  if (!items.length) return null;
+  return <div className={styles.working} aria-label="Working now"><p className={styles.heading}><span className={styles.pulse} aria-hidden />Working now</p>
+    {items.slice(0, 3).map(i => <button key={i.id} type="button" className={styles.workingItem} onClick={() => go.open(i.open.window, i.open.payload)}><span>{i.title}</span>{i.companyName && <small>{i.companyName}</small>}</button>)}
+    {items.length > 3 && <button type="button" className={styles.workingItem} onClick={() => go.open('work')}><small>{items.length - 3} more in Work</small></button>}
+  </div>;
+}
 type Entry = { key: Exclude<NavKey, null>; label: string; icon: SurfaceIconName; run: (go: Go) => void };
 
 const needs: Entry = { key: 'needs', label: 'Needs you', icon: 'needs', run: go => go.open('work', { view: 'review' }) };
@@ -22,7 +32,7 @@ function Item({ entry, current, count, go, compact = false }: { entry: Entry; cu
 }
 
 /** Left rail on wider screens: where you are and every team space, one click away. */
-export function ShellRail({ current, go, admin, count }: { current: NavKey; go: Go; admin: boolean; count: number }) {
+export function ShellRail({ current, go, admin, count, working = [] }: { current: NavKey; go: Go; admin: boolean; count: number; working?: WorkingNow[] }) {
   return <nav className={styles.rail} aria-label="Nucleas">
     <Item entry={office} current={current} go={go} />
     <Item entry={needs} current={current} go={go} count={count} />
@@ -32,12 +42,13 @@ export function ShellRail({ current, go, admin, count }: { current: NavKey; go: 
     <Item entry={companies} current={current} go={go} />
     <Item entry={comms} current={current} go={go} />
     {admin && <Item entry={settings} current={current} go={go} />}
+    <Working items={working} go={go} />
     <button type="button" className={`${styles.item} ${styles.ask}`} onClick={go.ask}><span className={styles.icon}><SurfaceIcon name="ask" /></span><span className={styles.label}>Ask Nucleas</span></button>
   </nav>;
 }
 
 /** Bottom tabs on phones. Teams and More open a sheet so every destination stays two taps away. */
-export function PhoneTabs({ current, go, admin, count }: { current: NavKey; go: Go; admin: boolean; count: number }) {
+export function PhoneTabs({ current, go, admin, count, working = [] }: { current: NavKey; go: Go; admin: boolean; count: number; working?: WorkingNow[] }) {
   const [sheet, setSheet] = useState<'teams' | 'more' | null>(null);
   useEffect(() => {
     if (!sheet) return;
@@ -50,6 +61,7 @@ export function PhoneTabs({ current, go, admin, count }: { current: NavKey; go: 
   return <>
     {sheet && <div className={styles.scrim} onClick={() => setSheet(null)} />}
     {sheet && <div className={styles.sheet} role="dialog" aria-label={sheet === 'teams' ? 'Teams' : 'More'}>
+      {sheet === 'teams' && <Working items={working} go={{ ...go, open: (m, p) => { setSheet(null); go.open(m, p); } }} />}
       {(sheet === 'teams' ? teams : [companies, ...(admin ? [settings] : []), { key: 'office', label: 'Ask Nucleas', icon: 'ask', run: g => g.ask() } as Entry])
         .map(e => <button type="button" key={e.label} className={styles.sheetItem} aria-current={current === e.key && e.icon !== 'ask' ? 'page' : undefined} onClick={() => pick(e.run)}><SurfaceIcon name={e.icon} width={22} height={22} />{e.label}</button>)}
     </div>}

@@ -15,3 +15,9 @@ it('hides Settings from members and keeps phone tabs to five', () => {
     expect(tabs.match(/<button/g)).toHaveLength(5);
     for (const label of ['Office', 'Needs you', 'Teams', 'Comms', 'More']) expect(tabs).toContain(label);
 });
+it('shows what teammates are working on now, three at most', () => {
+    const working = [1, 2, 3, 4].map(n => ({ id: String(n), title: `Task ${n}`, companyName: 'PlayBound', open: { window: 'work', payload: { jobId: String(n) } } }));
+    const html = renderToStaticMarkup(<ShellRail current="office" go={go} admin={false} count={0} working={working} />);
+    expect(html).toContain('Working now'); expect(html).toContain('Task 3'); expect(html).not.toContain('Task 4'); expect(html).toContain('1 more in Work');
+    expect(renderToStaticMarkup(<ShellRail current="office" go={go} admin={false} count={0} />)).not.toContain('Working now');
+});
