@@ -14,10 +14,10 @@ const GiveWork = dynamic(() => import('./GiveWork'));
 type Assignment = { id: string; teamRole?: TeamRole; assignedMemberId?: string; responsibilityId?: string; status: string };
 type PeopleData = { board?: import('@/lib/companies/teamBoard').TeamBoardView; members: Specialist[]; specialists?: Specialist[]; reviewers: { id: string; name: string }[]; canManage: boolean; jobs: Assignment[]; builds?: Assignment[]; responsibilities?: Assignment[] };
 type View = 'team' | 'manage' | 'profile' | 'meeting' | 'prepare';
-export default function CompanyPeople({ companyId, companyName }: { companyId: string; companyName: string }) {
+export default function CompanyPeople({ companyId, companyName, initialView }: { companyId: string; companyName: string; initialView?: 'meeting' }) {
     const wm = useWindowManager();
     const [data, setData] = useState<PeopleData | null>(null), [error, setError] = useState(''), [revision, setRevision] = useState(0);
-    const [view, setView] = useState<View>('team'), [editing, setEditing] = useState<Specialist>(), [returnTo, setReturnTo] = useState<View>('team');
+    const [view, setView] = useState<View>(initialView ?? 'team'), [editing, setEditing] = useState<Specialist>(), [returnTo, setReturnTo] = useState<View>('team');
     const [proposal, setProposal] = useState('');
     useEffect(() => {
         const c = new AbortController();
