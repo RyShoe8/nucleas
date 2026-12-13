@@ -5,11 +5,13 @@ const AiRoutingModule = dynamic(() => import('./AiRoutingModule'));
 const AiBudgetsModule = dynamic(() => import('./AiBudgetsModule'));
 const AiSpendModule = dynamic(() => import('./AiSpendModule'));
 const OrganizationProfile = dynamic(() => import('./OrganizationSettings').then(m => m.OrganizationProfile));
+const TeammateSettings = dynamic(() => import('./TeammateSettings'));
 const OrganizationPeople = dynamic(() => import('./OrganizationSettings').then(m => m.OrganizationPeople));
 export default function SettingsModule() {
     return <AppSections layout="settings" title="Settings" sections={[
         { id: 'organization', label: 'Organization', icon: 'companies', detail: 'Name and email domain', scroll: 'module', render: () => <OrganizationProfile /> },
         { id: 'people', label: 'People', icon: 'people', detail: 'Members, access and invitations', scroll: 'module', render: () => <OrganizationPeople /> },
+        { id: 'teammates', label: 'Teammates', icon: 'ask', detail: 'Names and office behaviour', scroll: 'module', render: () => <TeammateSettings /> },
         { id: 'engine', label: 'AI Engine', icon: 'settings', detail: 'Models and routing', scroll: 'module', render: () => <AiRoutingModule embedded /> },
         { id: 'budgets', label: 'Budgets', icon: 'work', detail: 'Limits and balances', scroll: 'module', render: () => <AiBudgetsModule /> },
         { id: 'spend', label: 'Spend', icon: 'analytics', detail: 'Usage and daily costs', scroll: 'module', render: () => <AiSpendModule embedded /> },

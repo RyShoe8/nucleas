@@ -6,6 +6,7 @@ import { lowBalanceAttention, exhaustedCreditAttention } from '@/lib/ai/billing/
 import { jobAttentionStates } from './jobDismissal';
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import 'server-only';
+import { teammateNames } from '@/lib/companies/teammates';
 import { Types } from 'mongoose';
 import { listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { CompanyTeam } from '@/lib/models/CompanyTeam';
@@ -42,6 +43,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     CapabilityApproval.find({...scope,status:'pending',expiresAt:{$gt:new Date()}}).select('companyId capabilityId createdAt').lean(),
   ]);
   const userByEmployee = new Map(people.map(p => [String(p._id), String(p.userId)]));
+  const names = await teammateNames(viewer.organizationId);
   const items: AttentionItem[] = [];
   const add = (id: string, companyId: string, role: TeamRole, title: string, detail: string, since: Date | string, moduleId: string, extra: Record<string, string> = {}, notifyUserIds: unknown = []) => {
     const company = byCompany.get(companyId); if (!company) return;
@@ -54,7 +56,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const explicitlyNotified = Array.isArray(notifyUserIds) && notifyUserIds.includes(viewer.userId);
     if (!recipients.includes(viewer.userId) && !explicitlyNotified) return;
     const payload = { companyId, companyName: company.name, role, ...extra };
-    items.push({ id, companyId, companyName: company.name, employeeName: member?.displayName || member?.identityName || TEAM[role].name,
+    items.push({ id, companyId, companyName: company.name, employeeName: specialist ? specialist.displayName : names[role] ?? TEAM[role].name,
       title: title.slice(0, 180), detail: detail.slice(0, 500), since: new Date(since).toISOString(), moduleId, payload, href: attentionLink(moduleId, payload) });
   };
   const ids = jobs.map(j => j._id), byJob = new Map(jobs.map(j => [String(j._id), j]));

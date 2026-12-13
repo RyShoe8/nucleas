@@ -1,4 +1,5 @@
 import 'server-only';
+import { teammateNames } from '@/lib/companies/teammates';
 import { independentChecks } from '@/lib/ai/control/resourceLimits';
 import { Types } from 'mongoose';
 import { z } from 'zod';
@@ -86,10 +87,11 @@ export async function memberProfiles(organizationId: Types.ObjectId | string, co
   const saved = companyId && roles.length
     ? await CompanyTeam.find({ organizationId, companyId: new Types.ObjectId(companyId), role: { $in: roles } }).select('role remit lessons displayName identityName specialty').lean().catch(() => [])
     : [];
+  const names = await teammateNames(new Types.ObjectId(String(organizationId))).catch(() => null);
   return new Map(roles.map((role) => {
     const own = saved.find((profile) => profile.role === role);
     return [role, [
-      `You are ${own?.displayName || own?.identityName || TEAM[role].name} on this company's team. ${own?.remit ?? TEAM[role].remit}`,
+      `You are ${names?.[role] ?? TEAM[role].name}, the organization's ${TEAM[role].name} teammate, working for this company. ${own?.remit ?? TEAM[role].remit}`,
       own?.specialty ? `Specialty: ${own.specialty}` : '',
       playbookText(role, 'full'),
       own?.lessons ? `Guidance your manager gave you for this company (preferences, not facts): ${own.lessons.slice(0, 1500)}` : '',
