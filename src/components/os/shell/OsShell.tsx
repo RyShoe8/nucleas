@@ -20,6 +20,9 @@ import styles from './DesktopShell.module.css';
 import { TITLE_SLOT_ID } from '@/lib/os/titleSlot';
 import { useActiveCapture } from '@/lib/os/activeCapture';
 import { usePageVisible } from '@/hooks/os/usePageVisible';
+import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
+import { ShellRail, PhoneTabs, type Go } from './ShellNav';
+import { navKeyFor } from '@/lib/os/shellNav';
 
 /** A focused web workspace. The native desktop owns its independent OS windows. */
 export default function OsShell({ children }: { children?: ReactNode }) {
@@ -46,11 +49,18 @@ export default function OsShell({ children }: { children?: ReactNode }) {
         if (target?.poppedOut) wm.focusPopout(id);
         else wm.focus(id);
     };
-    return <Activity mode={pageVisible || captureOwner ?'visible':'hidden'}><div className={`${styles.workspace} ${atHome?styles.officeMode:''}`}>
+    const waiting = usePersonalAttention().length;
+    const current = navKeyFor(atHome, active);
+    const go: Go = {
+        home: () => { setError(null); setHomeFor(wm.activeWindowId); },
+        open: (moduleId, payload) => { setHomeFor(null); setError(null); wm.open(moduleId, payload ? { payload } : undefined); },
+        ask: () => { setHomeFor(null); setAssistantFocus(null); wm.open('assistant'); },
+    };
+    return <Activity mode={pageVisible || captureOwner ?'visible':'hidden'}><div className={styles.frame}><ShellRail current={current} go={go} admin={admin} count={waiting} /><div className={`${styles.workspace} ${atHome?styles.officeMode:''}`}>
         <header className={styles.workspaceHeader}>
             <button type="button" className={styles.wordmark} onClick={() => setHomeFor(wm.activeWindowId)} aria-label="Nucleas home">nucleas<span>.</span></button>
             {atHome ? <div id={TITLE_SLOT_ID} data-window-id="web-office" className="flex min-w-0 flex-1 items-center justify-end"/> : <div className={styles.breadcrumb}>{title}</div>}
-            <div className={styles.headerActions}>{!atHome && <button type="button" className="ui-button" onClick={() => wm.open('work',{payload:{view:'review'}})}>Needs you</button>}{captureOwner && <button className="ui-button" onClick={() => select(captureOwner)}>● Recording</button>}
+            <div className={styles.headerActions}>{captureOwner && <button className="ui-button" onClick={() => select(captureOwner)}>● Recording</button>}
                 {!atHome && active && <div className={styles.viewActions}>
                     {definition?.canPopout && <button type="button" onClick={() => { if (!wm.popOut(active.id)) setError('Allow pop-ups for Nucleas to open this app in a separate window.'); }} aria-label="Open in a separate window" title="Open in a separate window">↗</button>}
                     <button type="button" onClick={() => wm.close(active.id)} aria-label={'Close ' + title} title="Close app">×</button>
@@ -85,5 +95,6 @@ export default function OsShell({ children }: { children?: ReactNode }) {
                 </button>)}</div>}
             </nav>
         </div>}
-    </div></Activity>;
+        <PhoneTabs current={current} go={go} admin={admin} count={waiting} />
+    </div></div></Activity>;
 }

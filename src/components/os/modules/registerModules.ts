@@ -1,3 +1,4 @@
+import { TEAM_SPACES } from '@/lib/os/shellNav';
 import { createElement } from 'react';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import type { ModuleDefinition } from '@/lib/os/types';
@@ -80,6 +81,7 @@ export function registerOsModules(): void {
             minSize: { width: 480, height: 360 },
             canPopout: true,
             permissions: 'member',
+            windowTitle: (payload) => payload?.view === 'review' ? 'Needs you' : TEAM_SPACES.find(s => s.id === payload?.space)?.label ?? undefined,
             render: (ctx) => createElement(WorkModule, ctx),
         },
         {

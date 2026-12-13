@@ -1,4 +1,5 @@
 'use client';
+import { roleMatches } from '@/lib/os/shellNav';
 import SurfaceIcon from '../../shell/SurfaceIcon';
 import SnoozeAttention from './SnoozeAttention';
 import AttentionAnswer from './AttentionAnswer';
@@ -32,7 +33,7 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
     return () => { stop(); c.abort(); ATTENTION_CHANGE_EVENTS.forEach(event => window.removeEventListener(event, refresh)); window.removeEventListener('focus', refresh); window.removeEventListener('nucleas:attention-dismissed', dismissed); };
   }, [load]);
   const pending=(i:AttentionItem)=>[i.payload.jobId&&`job:${i.payload.jobId}`,i.payload.responsibilityId&&`responsibility:${i.payload.responsibilityId}`].some(k=>k&&(changedAt[k]??0)>fetchedAt);
-  const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&(!role||i.payload.role===role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));
+  const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&roleMatches(role,i.payload.role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));
   const groups=[...new Set(visible.map(i=>i.companyId))].map(id=>({id,name:visible.find(i=>i.companyId===id)!.companyName,items:visible.filter(i=>i.companyId===id)}));
   return <div className="space-y-4"><p className="attention-intro">{visible.length ? `${visible.length} ${visible.length === 1 ? 'decision' : 'decisions'} waiting for you. Answer here, or open one to see everything.` : 'Your personal review queue.'}</p>{error && <ErrorMessage>{error}</ErrorMessage>}{notice && <p role="status" className="text-sm text-text-secondary">{notice}</p>}
     {!loaded && !error ? <p role="status">Loading your requests…</p> : !visible.length && !error ? <div className="attention-empty"><span className="surface-icon"><SurfaceIcon name="result" /></span><strong>You’re all caught up</strong><p>New decisions will appear here when the team needs you.</p></div> : <div className="space-y-4">{groups.map(group=><details key={group.id} open className="work-group"><summary>{group.name}<span>{group.items.length} need you</span></summary><ul>{group.items.map(item=><li key={item.id} className="attention-item"><button type="button" className="work-row" onClick={()=>onOpen(item)}><span className="work-row-copy"><small>{item.employeeName}</small><strong>{item.title}</strong><small>{item.detail}</small></span><SurfaceIcon name="chevron" width={16} /></button><AttentionAnswer item={item} onAnswered={message => { setItems(old => old.filter(i => i.id !== item.id)); setNotice(message); }} /><SnoozeAttention itemId={item.id} onSnoozed={() => setItems(old => old.filter(i => i.id !== item.id))} /></li>)}</ul></details>)}</div>}

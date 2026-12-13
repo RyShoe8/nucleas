@@ -1,0 +1,33 @@
+/* Rail on wider screens, bottom tabs on phones. Targets stay at least 44px tall. */
+.rail { display: flex; flex-direction: column; gap: 2px; width: 208px; flex-shrink: 0; padding: 10px 8px max(10px, env(safe-area-inset-bottom)); overflow-y: auto; scrollbar-width: thin; border-right: 1px solid var(--border); background: var(--background-card); }
+.heading { margin: 12px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
+.item { display: flex; align-items: center; gap: 10px; min-height: 40px; width: 100%; padding: 6px 10px; border-radius: 10px; color: var(--text-secondary); font-size: 13px; text-align: left; white-space: nowrap; }
+.item:hover { background: #ffffff0a; color: var(--text-primary); }
+.item[aria-current=page] { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--text-primary); }
+.item[aria-current=page] .icon { color: var(--primary); }
+.icon { position: relative; display: grid; place-items: center; flex-shrink: 0; }
+.label { overflow: hidden; text-overflow: ellipsis; }
+.badge { position: absolute; top: -7px; right: -9px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #e9c27a; color: #20180c; font-size: 11px; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--background-card); }
+.ask { margin-top: auto; border: 1px solid var(--border); color: var(--text-primary); }
+.ask .icon { color: #f2cf8a; }
+.tabs, .sheet, .scrim { display: none; }
+
+/* Mid widths: icons only, labels on hover title. */
+@media (max-width: 1100px) and (min-width: 641px) {
+  .rail { width: 64px; align-items: center; }
+  .rail .label, .heading { display: none; }
+  .rail .item { justify-content: center; width: 44px; min-height: 44px; padding: 0; }
+  .rail .heading + .item { margin-top: 8px; }
+}
+
+@media (max-width: 640px) {
+  .rail { display: none; }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); flex-shrink: 0; z-index: 40; border-top: 1px solid var(--border); background: var(--background-card); padding: 2px max(4px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); }
+  .tabs .item { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 6px 2px; font-size: 11px; text-align: center; border-radius: 12px; }
+  .tabs .label { max-width: 100%; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 44; background: #0007; }
+  .sheet { display: grid; position: fixed; left: 8px; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 45; padding: 8px; gap: 2px; border: 1px solid var(--border); border-radius: 18px; background: var(--background-elevated, var(--background-card)); box-shadow: 0 16px 40px #0008; }
+  .sheetItem { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 14px; border-radius: 12px; font-size: 15px; color: var(--text-primary); text-align: left; }
+  .sheetItem[aria-current=page] { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) { .item { transition: background 120ms, color 120ms; } }

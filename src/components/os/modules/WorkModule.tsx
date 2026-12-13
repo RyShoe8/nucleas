@@ -20,6 +20,7 @@ import GiveWork from './workspace/GiveWork';
 import ResponsibilityDetail, { useResponsibilities, responsibilityNeedsYou } from './workspace/Responsibilities';
 import type { WorkDraft } from '@/lib/work/drafts';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
+import { roleMatches } from '@/lib/os/shellNav';
 
 type Focus = { id: string; runId?: string; deliveryId?: string; opportunityId?: string };
 /** The Work window lists every company. A link to one job or responsibility opens it there, so Back returns to all work
@@ -93,7 +94,7 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
         void load(); const stop = visibleInterval(() => void load(), 30_000); window.addEventListener('nucleas:jobs-changed', load); return () => { c.abort(); stop(); window.removeEventListener('nucleas:jobs-changed', load); };
     }, [payload?.companyId, view, listVisible, revision]);
     const matches = (s: string) => s.toLowerCase().includes(query.toLowerCase());
-    const memberMatches = (id: string | undefined, role: string) => (!payload?.role || role === payload.role) && (!payload?.assignedMemberId || id === payload.assignedMemberId || (!id && payload.ownerKind !== 'additional'));
+    const memberMatches = (id: string | undefined, role: string) => roleMatches(payload?.role, role) && (!payload?.assignedMemberId || id === payload.assignedMemberId || (!id && payload.ownerKind !== 'additional'));
     const rows = [
         ...(jobs ?? []).filter(j => !j.responsibilityId && memberMatches(j.assignedMemberId, teamRoleFor(j))).map(j => ({ key: 'job:' + j.id, companyId: j.companyId, company: j.companyName, title: workHeading(j), detail: `${j.ownerName ?? TEAM[teamRoleFor(j)].name} · ${workCadence(j)}`, state: j.attentionDismissed ? 'Dismissed until next run' : workState(j).label, needs: !j.attentionDismissed && (queueFor(j).length > 0 || workState(j).tone === 'attention'), closed: ['done', 'archived', 'rejected'].includes(j.status), completed: j.status === 'done', open: () => openJob({ id: j.id }) })),
         ...responsibilities.rows.filter(r => memberMatches(r.agreement.assignedMemberId, r.agreement.role)).map(r => ({ key: 'responsibility:' + r.id, companyId: r.companyId, company: r.companyName, title: r.agreement.outcome, detail: `${TEAM[r.agreement.role].name} · Ongoing · ${r.targets.filter(t => t.status === 'current').length}/${r.targets.length} pages meet the standard`, state: r.error ? 'Blocked' : r.status === 'proposed' ? 'Confirm approach' : r.targets.some(t => t.status === 'review') ? 'Needs review' : r.status === 'active' ? 'Work enabled' : r.status === 'monitoring' ? 'Monitoring' : r.status, needs: responsibilityNeedsYou(r), closed: r.status === 'archived', completed: false, open: () => openResponsibility(r.id) })),
