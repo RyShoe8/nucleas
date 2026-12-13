@@ -1,0 +1,37 @@
+import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+
+/**
+ * Team chat inside Comms: channels for the whole organization (or chosen people) and direct messages between two people.
+ * A channel with no members is open to everyone in the organization. Read positions live on the channel per person.
+ */
+export const TEAM_CHANNEL_KINDS = ['channel', 'dm'] as const;
+
+const readSchema = new Schema({ userId: { type: Schema.Types.ObjectId, required: true }, at: { type: Date, required: true } }, { _id: false });
+
+const channelSchema = new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true, index: true },
+  kind: { type: String, enum: TEAM_CHANNEL_KINDS, required: true, immutable: true },
+  name: { type: String, trim: true, maxlength: 60, default: '' },
+  topic: { type: String, trim: true, maxlength: 200, default: '' },
+  memberUserIds: { type: [Schema.Types.ObjectId], default: [] },
+  /** Sorted pair key for direct messages, so the same two people always share one conversation. */
+  dmKey: { type: String, maxlength: 60 },
+  reads: { type: [readSchema], default: [] },
+  lastMessageAt: { type: Date },
+  createdByUserId: { type: Schema.Types.ObjectId, required: true },
+}, { timestamps: true });
+channelSchema.index({ organizationId: 1, dmKey: 1 }, { unique: true, partialFilterExpression: { dmKey: { $type: 'string' } } });
+channelSchema.index({ organizationId: 1, kind: 1, name: 1 }, { unique: true, partialFilterExpression: { kind: 'channel' } });
+
+const messageSchema = new Schema({
+  organizationId: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  channelId: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  authorUserId: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  text: { type: String, required: true, maxlength: 4000 },
+}, { timestamps: true });
+messageSchema.index({ channelId: 1, createdAt: -1 });
+
+export type TeamChannelDoc = InferSchemaType<typeof channelSchema>;
+export type TeamMessageDoc = InferSchemaType<typeof messageSchema>;
+export const TeamChannel: Model<TeamChannelDoc> = mongoose.models.TeamChannel || mongoose.model<TeamChannelDoc>('TeamChannel', channelSchema);
+export const TeamMessage: Model<TeamMessageDoc> = mongoose.models.TeamMessage || mongoose.model<TeamMessageDoc>('TeamMessage', messageSchema);

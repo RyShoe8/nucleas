@@ -4,10 +4,11 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import styles from './Comms.module.css';
 
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { teamLabel, type TeamChatData } from './TeamChat';
 import { CHANNEL_LABEL, type InboxesResponse, type MailAccount, type Place, type Source } from './types';
 
 export const samePlace = (a: Place, b: Place) =>
-    a.kind === b.kind && (a as { folder?: string }).folder === (b as { folder?: string }).folder && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId;
+    a.kind === b.kind && (a as { folder?: string }).folder === (b as { folder?: string }).folder && (a as { accountId?: string }).accountId === (b as { accountId?: string }).accountId && (a as { sourceId?: string }).sourceId === (b as { sourceId?: string }).sourceId && (a as { channelId?: string }).channelId === (b as { channelId?: string }).channelId;
 
 function Row({ active, onClick, icon, label, hint, count, strong, indent, reorder }: { active: boolean; onClick: () => void; icon?: ReactNode; label: string; hint?: string; count?: number; strong?: boolean; indent?: boolean; reorder?: ButtonHTMLAttributes<HTMLButtonElement> }) {
     return (
@@ -49,7 +50,9 @@ export default function Sidebar({
     syncing,
     onSync,
     error,
+    team,
 }: {
+    team: TeamChatData | null;
     data: InboxesResponse;
     mail: MailAccount[] | null;
     place: Place;
@@ -131,6 +134,10 @@ export default function Sidebar({
                         {!mail.length ? <button type="button" onClick={go({ kind: 'setup' })} className={styles.action}>Connect Gmail</button> : null}
                     </>
                 ) : null}
+
+                <Heading>Team</Heading>
+                <Row active={at({ kind: 'team' })} onClick={go({ kind: 'team' })} icon="+" label="Channels and people" />
+                {team?.channels.map(c => <Row key={c.id} indent active={at({ kind: 'team', channelId: c.id })} onClick={go({ kind: 'team', channelId: c.id })} label={teamLabel(c, team)} count={c.unread ? 1 : undefined} strong={c.unread} hint={c.unread ? 'New messages' : undefined} />)}
 
                 <Heading>Social</Heading>
                 <Row active={at({ kind: 'social' })} onClick={go({ kind: 'social' })} icon="◎" label="All social" count={socialOpen} />

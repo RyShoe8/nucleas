@@ -12,6 +12,7 @@ import ConversationView from './comms/ConversationView';
 import FeedList from './comms/FeedList';
 import InboxSetup from './comms/InboxSetup';
 import PostsView from './comms/PostsView';
+import TeamChatView, { teamLabel, useTeamChat } from './comms/TeamChat';
 import Sidebar, { samePlace, sourceLabel } from './comms/Sidebar';
 import { api, post, type FeedEntry, type InboxesResponse, type MailAccount, type Place, type QueueItem, type ThreadSummary } from './comms/types';
 
@@ -47,7 +48,8 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(null);
     const [connectionNotice, setConnectionNotice] = useState<{ error: boolean; message: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [place, setPlaceState] = useState<Place>({ kind: payload?.view === 'setup' ? 'setup' : payload?.view === 'email' ? 'email' : 'needs' });
+    const [place, setPlaceState] = useState<Place>(payload?.view === 'team' ? { kind: 'team', ...(payload.channelId ? { channelId: String(payload.channelId) } : {}) } : { kind: payload?.view === 'setup' ? 'setup' : payload?.view === 'email' ? 'email' : 'needs' });
+    const team = useTeamChat();
     const [search, setSearch] = useState('');
     const [q, setQ] = useState('');
     const [hidden, setHidden] = useState<Set<string>>(() => new Set());
@@ -136,7 +138,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const hasEmail = Boolean(mail?.length);
 
     const plan = useMemo<Plan | null>(() => {
-        if (!data || place.kind === 'posts' || place.kind === 'setup') return null;
+        if (!data || place.kind === 'posts' || place.kind === 'setup' || place.kind === 'team') return null;
         const base = (extra: Record<string, string>) => {
             const p = new URLSearchParams({ limit: String(PAGE), ...extra });
             if (q) p.set('q', q);
@@ -286,6 +288,8 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         { label: 'All social', place: { kind: 'social' } },
         ...sources.map((s) => ({ label: `  ${sourceLabel(s)}`, place: { kind: 'social', sourceId: s.id } as Place })),
         { label: 'Our posts', place: { kind: 'posts' } },
+        { label: 'Team chat', place: { kind: 'team' } },
+        ...(team?.channels ?? []).map(c => ({ label: `  ${teamLabel(c, team!)}${c.unread ? ' •' : ''}`, place: { kind: 'team', channelId: c.id } as Place })),
         { label: 'Setup', place: { kind: 'setup' } },
     ];
     const mobileIndex = Math.max(0, mobilePlaces.findIndex((m) => samePlace(m.place, place)));
@@ -301,7 +305,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
 
     return (
         <div data-comms-layout className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
-            <Sidebar key={data.me} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
+            <Sidebar key={data.me} team={team} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
                 <div className={`${styles.mobileNav} sm:hidden p-2 border-b border-border`}>
@@ -310,7 +314,9 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                     </select>
                 </div>
 
-                {place.kind === 'setup' ? (
+                {place.kind === 'team' ? (
+                    <TeamChatView data={team} channelId={place.channelId} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
+                ) : place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (
                     <PostsView userId={data.me} inboxId={null} tick={tick} onOpenConversation={(item) => setSelected(socialEntry(item))} />
