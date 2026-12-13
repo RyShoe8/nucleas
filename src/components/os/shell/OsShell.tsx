@@ -22,6 +22,7 @@ import { useActiveCapture } from '@/lib/os/activeCapture';
 import { usePageVisible } from '@/hooks/os/usePageVisible';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { ShellRail, PhoneTabs, type Go } from './ShellNav';
+import NativeBridge from '../native/NativeBridge';
 import { navKeyFor } from '@/lib/os/shellNav';
 import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 
@@ -50,7 +51,7 @@ export default function OsShell({ children }: { children?: ReactNode }) {
         if (target?.poppedOut) wm.focusPopout(id);
         else wm.focus(id);
     };
-    const waiting = usePersonalAttention().length;
+    const attentionItems = usePersonalAttention(), waiting = attentionItems.length;
     const activity = useActivity(0, pageVisible);
     const working = (activity?.items ?? []).filter(i => i.group === 'working');
     const current = navKeyFor(atHome, active);
@@ -99,5 +100,6 @@ export default function OsShell({ children }: { children?: ReactNode }) {
             </nav>
         </div>}
         <PhoneTabs current={current} go={go} admin={admin} count={waiting} working={working} />
+        <NativeBridge items={attentionItems} />
     </div></div></Activity>;
 }
