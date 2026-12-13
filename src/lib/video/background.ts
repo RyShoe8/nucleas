@@ -10,12 +10,13 @@ import {videoStorageLease} from './storageLease';
 import {videoStorage,videoUrl,verifyVideoObject} from './storage';
 import {objectId,MAX_VIDEO_BYTES} from './contracts';
 import {productionOptionsSchema} from './productionContract';
+import {mediaWorkerConfig} from './mediaWorker';
 export const ACTIVE_RENDERS=['queued','running'];
 export const BACKGROUND_MEDIA_LIMIT=256*1024*1024;
 const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
-const workerConfig=()=>{const url=process.env.NUCLEAS_BROWSER_WORKER_URL?.replace(/\/+$/,'');const secret=process.env.NUCLEAS_BROWSER_WORKER_SECRET;return url&&secret?{url,secret}:null;};
+const workerConfig=()=>mediaWorkerConfig();
 export async function enqueueVideoRender(viewer:CompanyViewer,companyId:string,projectId:string,production?:unknown){
-  if(!workerConfig())throw Error('The existing browser worker is not connected. Use Render here until it is available.');
+  if(!workerConfig())throw Error('The render worker is not connected. Use Render here until it is available.');
   const p=await getVideoProject(viewer,companyId,projectId),release=await videoStorageLease(p._id,viewer.organizationId,companyId);
   try{
     if(production&&await AudioGeneration.exists({organizationId:viewer.organizationId,companyId,projectId,status:{$in:['queued','running']}}))throw Error('Finish generating and reviewing the project audio before producing the video.');
@@ -56,7 +57,7 @@ export async function dispatchVideoRenders(){
   try{
     const response=await fetch(`${config.url}/video/render`,{method:'POST',headers:{Authorization:`Bearer ${config.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id:String(run._id),callback:`https://nucleas.app/api/internal/video-renders/${run._id}`,token}),redirect:'error',signal:AbortSignal.timeout(12000)});
     if(response.status===409){await VideoRender.updateOne({_id:run._id,status:'running',tokenHash:tokenHash(token)},{$set:{status:'queued',progress:'Waiting for the current render to finish'},$inc:{attempts:-1},$unset:{tokenHash:1,leaseUntil:1}});return {dispatched:false};}
-    if(!response.ok)throw Error(response.status===404?'The browser worker needs the video-rendering update.':'The render worker could not accept this request.');
+    if(!response.ok)throw Error(response.status===404?'The render worker needs the video-rendering update.':'The render worker could not accept this request.');
     return {dispatched:true,id:String(run._id)};
   }catch(error){
     // A timeout may mean the worker accepted it. Revoke its token before retrying.

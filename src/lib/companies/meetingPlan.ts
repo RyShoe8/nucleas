@@ -22,3 +22,9 @@ export function draftRequest(topic: string): string {
 export function discussRequest(plan: string, note: string): string {
   return `Here is the current plan, including any edits I made:\n\n"""\n${plan.slice(0, 20_000)}\n"""\n\n${note}\n\nRespond to this as a team, then write the complete revised plan under a "## Plan" heading.`;
 }
+
+/** A discussion round that hands the team what a fresh-eyes reviewer, who saw only the plan, flagged. */
+export function freshEyesRequest(plan: string, issues: readonly { problem: string; fix?: string }[]): string {
+  const list = issues.map((i, n) => `${n + 1}. ${i.problem}${i.fix ? ` (suggested fix: ${i.fix})` : ''}`).join('\n');
+  return discussRequest(plan, `A reviewer who read only this plan, not our meeting, flagged these gaps:\n${list}\n\nFix the ones that are real. For any you think needs no change, say why in one line. Ask me about anything only I can decide.`);
+}

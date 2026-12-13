@@ -17,6 +17,8 @@ vi.mock('@/lib/building/companyCode', () => ({
 vi.mock('@/lib/companies/activityLog', () => ({ companyTimeline: async () => [], renderTimeline: () => '' }));
 vi.mock('@/lib/ai/repo/snapshot', () => ({ getRepoSnapshot: async () => ({ ok: false, reason: 'test' }) }));
 vi.mock('@/lib/companies/upstreamContext', () => ({ upstreamContext: async () => 'Approved Marketing Plan:\n- Positioning: the home of browser party games' }));
+const review = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/ai/freshEyes', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/ai/freshEyes')>()), freshEyesReview: (input: unknown) => review(input) }));
 vi.mock('./understand', () => ({ CAPABILITIES: '# What Nucleas can do (job kinds)\n- social_publish: posts new pages' }));
 
 import { designerPrompt, designJob } from './designer';
@@ -32,7 +34,36 @@ const DESIGN = {
   questions: [{ id: 'sender', question: 'Which address should outreach come from?', options: [{ id: 'brevo', label: 'Brevo' }], recommended: 'brevo' }],
 };
 
-beforeEach(() => chat.mockReset());
+beforeEach(() => { chat.mockReset(); review.mockReset(); review.mockResolvedValue({ issues: [], model: 'reviewer', costMicros: 0 }); });
+
+describe('fresh-eyes review of a design', () => {
+  it('shows the reviewer only what a run sees and lets the designer fix real gaps', async () => {
+    const complete = { ...DESIGN, questions: [], findings: ['Investigated the repo'] };
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify(complete), costMicros: 100 })
+      .mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ ...complete, instructions: `${complete.instructions} Skip sites already in earlier runs.` }), costMicros: 40 });
+    review.mockResolvedValueOnce({ issues: [{ problem: 'Nothing says how to avoid repeating sites', fix: 'Skip earlier sites' }], model: 'openai/goldfish', costMicros: 10 });
+    const result = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'low' });
+    const document = review.mock.calls[0][0].document as string;
+    expect(review.mock.calls[0][0]).toMatchObject({ kind: 'job' });
+    expect(document).toContain(complete.instructions);
+    expect(document).not.toContain('Investigated the repo');
+    expect(chat.mock.calls[1][0].userText).toContain('Nothing says how to avoid repeating sites');
+    expect(result).toMatchObject({ ok: true, costMicros: 150, design: { instructions: expect.stringContaining('Skip sites already in earlier runs.') } });
+    expect(result.ok && result.design.findings.at(-1)).toMatch(/^Fresh-eyes review .* flagged 1 possible gap; the instructions were revised/);
+  });
+  it('keeps the design when the review finds nothing, fails, or the design still has questions', async () => {
+    chat.mockResolvedValue({ role: 'assistant', text: JSON.stringify({ ...DESIGN, questions: [] }) });
+    await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'low' });
+    expect(chat).toHaveBeenCalledTimes(1);
+    review.mockRejectedValueOnce(new Error('no model'));
+    const failed = await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'low' });
+    expect(failed).toMatchObject({ ok: true });
+    review.mockClear();
+    chat.mockResolvedValue({ role: 'assistant', text: JSON.stringify(DESIGN) });
+    await designJob(viewer, { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'low' });
+    expect(review).not.toHaveBeenCalled();
+  });
+});
 
 describe('job designer', () => {
   it('retains a detailed run brief above 6000 characters without repeating the investigation', async () => {

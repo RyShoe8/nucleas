@@ -19,6 +19,7 @@ import { DELIVERY_METHODS, PLANNER_INSTRUCTION_LIMIT, jobDesignSchema, type JobD
 import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { INTEGRATION_PROVIDERS } from '@/lib/integrations/providers';
 import { CAPABILITIES } from './understand';
+import { freshEyesReview, renderFreshEyes } from '@/lib/ai/freshEyes';
 
 /** What the person confirmed in the understanding step: the designer builds exactly this. */
 export interface ConfirmedUnderstanding {
@@ -226,5 +227,36 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
     }
   }
   if (!result.design) return { ok: false, error: result.error ?? 'The designer did not return a usable design.', costMicros };
-  return { ok: true, design: result.design, costMicros, model: result.model };
+
+  // Fresh eyes: once the design is complete, a reviewer that sees only what each run will see reports
+  // what a worker would have to guess. The designer, who knows the investigation, fixes the real gaps.
+  let design = result.design;
+  if (!design.questions.length && !input.signal?.aborted) {
+    try {
+      say('Fresh-eyes review of the job instructions');
+      const review = await freshEyesReview({ organizationId: org, userId: viewer.userId, projectId: String(projectId), kind: 'job', document: runView(design), level: input.level, signal: input.signal });
+      costMicros += review?.costMicros ?? 0;
+      if (review?.issues.length && !input.signal?.aborted) {
+        const revised = await attempt([
+          `A reviewer who saw ONLY the design below, as each run will, flagged the gaps listed after it. You know the investigation and the person's answers, the reviewer does not.`,
+          'Fix the gaps that are real. Ignore any your investigation or the person already settled, and any that would change what the person asked for. If one needs a business decision only the person can make, add it as a question. Keep everything else unchanged. Return the complete design JSON.',
+          `# Your design\n${JSON.stringify({ ...design, questions: undefined }).slice(0, 12_000)}`,
+          `# Reviewer's gaps\n${renderFreshEyes(review.issues)}`,
+        ].join('\n\n'), DESIGN_MAX_TOKENS, primary);
+        if (revised.design) design = revised.design;
+        const outcome = revised.design ? 'the instructions were revised for the real ones' : 'the revision was unusable, so the original was kept';
+        const note = `Fresh-eyes review (${shortModel(review.model)}) flagged ${review.issues.length} possible gap${review.issues.length === 1 ? '' : 's'}; ${outcome}: ${review.issues.map((i) => i.problem).join(' · ')}`;
+        design = { ...design, findings: [...design.findings.slice(0, 11), note.slice(0, 500)] };
+      }
+    } catch (error) {
+      console.error('[jobs] fresh-eyes review skipped', error);
+    }
+  }
+  return { ok: true, design, costMicros, model: result.model };
+}
+
+/** The design as a run sees it: no findings or questions, which only the person reads. */
+function runView(design: JobDesign): string {
+  const { findings: _findings, questions: _questions, recommendedCompletion: _completion, ...run } = design;
+  return JSON.stringify(run, null, 1);
 }

@@ -9,13 +9,14 @@ import {videoStorage,videoUrl,verifyVideoObject} from './storage';
 import {videoStorageLease} from './storageLease';
 import {audioRequestSchema,audioMetricsSchema,audioEditSchema,AUDIO_MODELS} from './audioContract';
 import {directAudio} from './audioDirector';
+import {mediaWorkerConfig} from './mediaWorker';
 const active=['queued','running'];
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
-const config=()=>{const url=process.env.NUCLEAS_BROWSER_WORKER_URL?.replace(/\/+$/,'');const secret=process.env.NUCLEAS_BROWSER_WORKER_SECRET;return url&&secret?{url,secret}:null;};
+const config=()=>mediaWorkerConfig();
 const oid=z.string().regex(/^[a-f0-9]{24}$/);
 export async function audioCapabilities(){
   const worker=config();if(!worker)return {available:false,engines:{},message:'The creative worker is not connected.'};
-  try{const response=await fetch(`${worker.url}/audio/health`,{headers:{Authorization:`Bearer ${worker.secret}`},redirect:'error',signal:AbortSignal.timeout(70000)});if(!response.ok)throw Error('The browser worker needs the audio-generation update.');return await response.json();}
+  try{const response=await fetch(`${worker.url}/audio/health`,{headers:{Authorization:`Bearer ${worker.secret}`},redirect:'error',signal:AbortSignal.timeout(70000)});if(!response.ok)throw Error('The creative worker needs the audio-generation update.');return await response.json();}
   catch(error){return {available:false,engines:{},message:error instanceof Error?error.message:'Audio worker unavailable.'};}
 }
 export async function listAudio(viewer:CompanyViewer,companyId:string,projectId:string,focusId?:string){
