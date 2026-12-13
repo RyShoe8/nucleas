@@ -1,3 +1,4 @@
+export const INVALID_RELEVANCE_SCORE = 'Relevance score must be a number from 0 to 100.';
 const AUTO_RELEVANCE = 75;
 
 /** A verified directory can go to a reviewer even with a weak audience fit. */
@@ -9,7 +10,7 @@ export function linkRelevance(values: Record<string, unknown>) {
     return {
         score: valid ? score : null,
         needsDirectoryReview: valid && isDirectory && score < AUTO_RELEVANCE,
-        problem: !valid ? 'Relevance score must be a number from 0 to 100.'
+        problem: !valid ? INVALID_RELEVANCE_SCORE
             : !isDirectory && score < AUTO_RELEVANCE ? 'Direct audience/topic relevance must score at least 75/100.' : null,
     };
 }
