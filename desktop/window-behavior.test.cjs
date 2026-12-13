@@ -10,7 +10,7 @@ test('Office and Ask stay open on blur and minimize without duplicating permanen
  class Window extends EventEmitter{
   constructor(options){super();this.title=options.title;this.visible=false;this.minimized=false;created.push(this);this.webContents=new EventEmitter();this.webContents.mainFrame={url:'https://nucleas.app/os/desktop'};Object.assign(this.webContents,{setWindowOpenHandler(){},send(){},isLoading:()=>false,isDestroyed:()=>false,debugger:{isAttached:()=>false,attach(){},detach(){},sendCommand:async()=>{}}});}
   loadURL(url){this.url=url;return Promise.resolve();} setIcon(){} setAppDetails(){} setAlwaysOnTop(){}
-  isDestroyed(){return Boolean(this.destroyed);} isVisible(){return this.visible;} isMinimized(){return this.minimized;} isFocused(){return true;}
+  isDestroyed(){return Boolean(this.destroyed);} setSkipTaskbar(value){this.skipTaskbar=value;} isVisible(){return this.visible;} isMinimized(){return this.minimized;} isFocused(){return true;}
   show(){this.visible=true;this.emit('show');} focus(){} hide(){this.visible=false;this.emit('hide');}
   minimize(){this.minimized=true;this.emit('minimize');} restore(){this.minimized=false;this.emit('restore');}
   getTitle(){return this.title;} getNormalBounds(){return {x:0,y:0,width:1000,height:800};}

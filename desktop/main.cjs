@@ -116,6 +116,7 @@ function trayMenu() {
     { label: 'Quiet notification previews', type: 'checkbox', checked: !!saved.floatingBar?.quietNotifications, click: item => { (saved.floatingBar ??= {}).quietNotifications = item.checked; taskbar?.clearNotice(); persist(); trayMenu(); } },
     {label:taskbarStatus.detail,enabled:false},
     ...(taskbarError ? [{ label: 'Floating bar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
+    { label: 'Quit when I close the Office', type: 'checkbox', checked: saved.quitOnClose === true, click: item => { saved.quitOnClose = item.checked; persist(); trayMenu(); } },
     { label: 'Check for updates', click: checkUpdates },
     { label: 'Forget microphone approval', enabled: saved.devicePermissions?.microphoneApproved === true, click: () => devicePermissions?.forgetMicrophone() },
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
@@ -123,6 +124,8 @@ function trayMenu() {
 }
 function configureTaskbar() {
   taskbar?.stop(); taskbar = undefined; taskbarError = false;
+  // Without the bar, minimized windows must be findable in the Windows taskbar again.
+  for (const w of windows.values()) if (!w.isDestroyed()) w.setSkipTaskbar(false);
   taskbarStatus={mode:saved.floatingBarEnabled===false?'disabled':'connecting',detail:saved.floatingBarEnabled===false?'Floating bar is turned off.':'Starting the floating bar…'};
   if (starting || quitting || testRun || !taskbarSupported || saved.floatingBarEnabled === false) return;
   taskbar = createFloatingBar({
@@ -264,6 +267,8 @@ function openModule(raw, { background = false } = {}) {
     saved[value.key] = win.getNormalBounds(); persist();
     // Closing frees the renderer. The tray, taskbar and any app can open Office again.
     if (isOffice) officeHiddenAt = Date.now();
+    // Close keeps Nucleas in the tray so jobs and Needs you keep running, unless the person chose Quit on close.
+    if (isOffice && saved.quitOnClose === true && !quitting) { quitting = true; setImmediate(() => app.quit()); }
   });
   const voiceWindowId = win.webContents.id;
   win.on('closed', () => { if (value.moduleId === 'assistant') setVoicePhase('idle'); wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
@@ -273,6 +278,9 @@ function openModule(raw, { background = false } = {}) {
   win.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) clearCapture(); });
   // Keep the taskbar event-driven: never enumerate every window on the computer.
   for (const event of ['minimize', 'restore', 'show', 'hide']) win.on(event, broadcast);
+  // Minimize to the floating bar: while the bar is showing, a minimized window lives there instead of the Windows taskbar.
+  win.on('minimize', () => { if (taskbar && !win.isDestroyed()) win.setSkipTaskbar(true); });
+  win.on('restore', () => { if (!win.isDestroyed()) win.setSkipTaskbar(false); });
   if (isOffice) win.on('minimize', () => { officeHiddenAt = Date.now(); });
   win.on('page-title-updated', () => setImmediate(broadcast));
 
