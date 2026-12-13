@@ -1,0 +1,2 @@
+# The phone app is built separately (see mobile/README.md); keep it out of the web build.
+mobile/
