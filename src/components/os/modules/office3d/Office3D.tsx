@@ -5,8 +5,9 @@ import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { useActivity } from '../jobs/ActivityList';
 import { useOsCompanies } from '../CompaniesModule';
 import { TEAM_SPACES, type TeamSpaceId } from '@/lib/os/shellNav';
-import { buildOfficeData, type MateInput, type OfficeData, type PersonInput } from './officeData';
+import { buildOfficeData, DEFAULT_HUMAN_LOOKS, DEFAULT_MATE_LOOKS, type MateInput, type OfficeData, type PersonInput } from './officeData';
 import styles from './Office3D.module.css';
+import Customizer from './Customizer';
 
 type Pick = { kind: string; id?: string };
 type Agent = { ch: { obj: { position: { x: number; z: number } }; seated: () => boolean }; mode: string; at?: { group?: string } | null };
@@ -61,25 +62,38 @@ export interface Office3DActions {
 export default function Office3D({ actions, onUnavailable }: { actions: Office3DActions; onUnavailable: () => void }) {
   const auth = useOsAuth();
   const host = useRef<HTMLDivElement>(null), tags = useRef<HTMLDivElement>(null);
-  const [mates, setMates] = useState<MateInput[] | null>(null), [people, setPeople] = useState<PersonInput[] | null>(null);
+  const [mates, setMates] = useState<MateInput[] | null>(null), [people, setPeople] = useState<PersonInput[] | null>(null), [canEdit, setCanEdit] = useState(false);
+  const [picking, setPicking] = useState(false), [editing, setEditing] = useState<{ id: string; who: string; look: Record<string, string | number> | null } | null>(null);
   const { companies } = useOsCompanies();
   const attention = usePersonalAttention();
   const activity = useActivity(0);
   const [meeting, setMeeting] = useState<{ x: number; y: number } | null>(null), [toast, setToast] = useState('');
-  const started = useRef(false), live = useRef({ needs: new Map<string, number>(), breaks: new Map<string, boolean>(), actions });
+  const started = useRef(false), live = useRef({ needs: new Map<string, number>(), breaks: new Map<string, boolean>(), actions, editSelf: () => {} });
   useEffect(() => {
     let on = true;
-    fetch('/api/os/teammates').then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (on) setMates(d.teammates); }).catch(() => { if (on) setMates([]); });
-    fetch('/api/employees').then(r => r.ok ? r.json() : []).then((rows: { _id: string; name: string; jobTitle?: string; role: string; userId?: string }[]) => {
-      if (on) setPeople(rows.filter(r => r.userId).sort((a, b) => ['Administrator', 'Manager', 'User'].indexOf(a.role) - ['Administrator', 'Manager', 'User'].indexOf(b.role)).map(r => ({ id: String(r.userId), name: r.name.split(' ')[0], title: r.jobTitle || r.role, role: r.role })));
+    fetch('/api/os/teammates').then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (on) { setMates(d.teammates); setCanEdit(Boolean(d.canEdit)); } }).catch(() => { if (on) setMates([]); });
+    fetch('/api/employees').then(r => r.ok ? r.json() : []).then((rows: { _id: string; name: string; jobTitle?: string; role: string; userId?: string; officeLook?: Record<string, string> }[]) => {
+      if (on) setPeople(rows.filter(r => r.userId).sort((a, b) => ['Administrator', 'Manager', 'User'].indexOf(a.role) - ['Administrator', 'Manager', 'User'].indexOf(b.role)).map(r => ({ id: String(r.userId), name: r.name.split(' ')[0], title: r.jobTitle || r.role, role: r.role, look: r.officeLook ?? null })));
     }).catch(() => { if (on) setPeople([]); });
     return () => { on = false; };
   }, []);
   const needs = useMemo(() => { const m = new Map<string, number>(); for (const i of attention) { const role = String(i.payload.role ?? ''); if (role) m.set(role, (m.get(role) ?? 0) + 1); } return m; }, [attention]);
-  useEffect(() => { live.current.needs = needs; live.current.actions = actions; live.current.breaks = new Map((mates ?? []).map(m => [m.role, m.showBreaks])); }, [needs, actions, mates]);
   const working = useMemo(() => (activity?.items ?? []).filter(i => i.group === 'working' && i.teamRole).map(i => ({ role: String(i.teamRole), title: i.title })), [activity]);
   const data = useMemo(() => mates && people && companies ? buildOfficeData({ mates, people, you: auth.userId ?? '', companies, working }) : null, [mates, people, companies, auth.userId, working]);
   const ready = Boolean(data && mates?.length);
+  const editSelf = () => { const id = `h:${auth.userId}`; setPicking(false); setEditing({ id, who: 'Your', look: data?.H[id]?.look ?? null }); };
+  const saveLook = async (look: Record<string, string | number> | null) => {
+    if (!editing) return;
+    const mate = editing.id.startsWith('h:') ? null : editing.id;
+    const r = await fetch(mate ? '/api/os/teammates' : '/api/os/office/look', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mate ? { role: mate, look } : { look }) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw Error(d.error || 'Could not save.');
+    const final = look ?? (mate ? DEFAULT_MATE_LOOKS[mate] : DEFAULT_HUMAN_LOOKS[0]);
+    window.Office?.updateLook(editing.id, final as Record<string, string>);
+    if (mate) setMates(old => old?.map(m => m.role === mate ? { ...m, look: final as Record<string, string> } : m) ?? null);
+    setToast('Saved. Everyone sees the new look in the office.');
+  };
+  useEffect(() => { live.current.editSelf = editSelf; });
+  useEffect(() => { live.current.needs = needs; live.current.actions = actions; live.current.breaks = new Map((mates ?? []).map(m => [m.role, m.showBreaks])); }, [needs, actions, mates]);
 
   useEffect(() => {
     if (!ready || !host.current) return;
@@ -103,7 +117,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
           if (p.kind === 'pool') { O.focus(19.5, 9.6, 16); O.playPool(you); setToast('You walk over to the pool table and take a shot.'); }
           if (p.kind === 'tv') { O.toggleTV(); O.focus(29, 16, 16); }
           if (p.kind === 'meeting') { const r = host.current!.getBoundingClientRect(); setMeeting({ x: r.width / 2, y: r.height / 2 }); }
-          if (p.kind === 'human' && p.id === you) setToast('That is you. Customize your look from Settings, Teammates and people.');
+          if (p.kind === 'human' && p.id === you) live.current.editSelf();
         },
         frame: () => positionTags(O, tags.current, data!, live.current),
       });
@@ -124,6 +138,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
     </div>
     <div className={styles.toolbar}>
       <button type="button" className="ui-button min-h-11" onClick={() => window.Office?.reset()}>Reset view</button>
+      <button type="button" className="ui-button min-h-11" aria-expanded={picking} onClick={() => canEdit ? setPicking(v => !v) : editSelf()}>Customize</button>
       {attention.length > 0 && <button type="button" className="ui-button-primary min-h-11" onClick={actions.openNeeds}>{attention.length} {attention.length === 1 ? 'request needs' : 'requests need'} you</button>}
     </div>
     {meeting && <div className={styles.pop} role="dialog" aria-label="Start a meeting">
@@ -132,6 +147,11 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
       <div className={styles.popList}>{(companies ?? []).map(c => <button key={c.id} type="button" className="ui-button min-h-11" onClick={() => { setMeeting(null); actions.meetAbout(c.id, c.name); }}>{c.name}</button>)}</div>
       <button type="button" className="ui-button min-h-11" onClick={() => setMeeting(null)}>Cancel</button>
     </div>}
+    {picking && <div className={styles.picker} role="menu" aria-label="Whose look">
+      <button type="button" role="menuitem" onClick={editSelf}>Your look</button>
+      {Object.entries(data!.M).map(([id, m]) => <button key={id} type="button" role="menuitem" onClick={() => { setPicking(false); setEditing({ id, who: m.name, look: m.look }); }}>{m.name} <small className="text-text-secondary">· {m.role}</small></button>)}
+    </div>}
+    {editing && <Customizer key={editing.id} who={editing.who} start={editing.look} save={saveLook} onClose={() => setEditing(null)} />}
     {toast && <p className={styles.toast} role="status">{toast}</p>}
   </div>;
 }

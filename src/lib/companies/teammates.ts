@@ -4,6 +4,7 @@ import { Teammate } from '@/lib/models/Teammate';
 import { CompanyTeam } from '@/lib/models/CompanyTeam';
 import { TEAM, TEAM_ROLES, type TeamRole } from './teamRoles';
 import { cleanTeammateName, initialTeammateName } from './teammateNames';
+import { cleanLook } from '@/lib/office/look';
 
 export interface TeammateView { id: string; role: TeamRole; roleName: string; name: string; remit: string; active: boolean; showBreaks: boolean; look: unknown }
 
@@ -47,8 +48,9 @@ export async function updateTeammate(organizationId: Types.ObjectId, userId: str
   }
   if (typeof body.showBreaks === 'boolean') set.showBreaks = body.showBreaks;
   if (body.look !== undefined) {
-    if (body.look !== null && (typeof body.look !== 'object' || JSON.stringify(body.look).length > 2000)) return { ok: false as const, status: 400, error: 'That look could not be saved.' };
-    set.look = body.look;
+    const look = body.look === null ? null : cleanLook(body.look);
+    if (body.look !== null && !look) return { ok: false as const, status: 400, error: 'That look could not be saved.' };
+    set.look = look;
   }
   await orgTeammates(organizationId);
   await Teammate.updateOne({ organizationId, role }, { $set: set });
