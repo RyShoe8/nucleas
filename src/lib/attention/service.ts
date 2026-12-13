@@ -24,6 +24,7 @@ import { workAgreementSchema } from '@/lib/work/agreements';
 import { listActivity } from '@/lib/activity/activity';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
 import { attentionLink, attentionSnoozeKey, type AttentionItem } from './types';
+import { answerFor, cleanQuestions } from './answers';
 
 /** Current work, not an accumulating notification log. Resolved requests disappear automatically. */
 export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem[]> {
@@ -33,7 +34,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   const [members, people, jobs, builds, other, voices, plans, approvals] = await Promise.all([
     CompanyTeam.find(scope).select('companyId role displayName identityName reviewerEmployeeId reviewerEmployeeIds specialists').lean(),
     Employee.find({ organizationId: String(viewer.organizationId), userId: { $type: 'objectId' } }).select('userId').lean(),
-    Job.find({ ...scope, status: { $nin: ['archived', 'rejected'] } }).select('companyId teamRole assignedMemberId design.title design.skill design.category request status updatedAt error lastRunAt publishing.notifyUserIds').lean(),
+    Job.find({ ...scope, status: { $nin: ['archived', 'rejected'] } }).select('companyId teamRole assignedMemberId design.title design.skill design.category design.questions request status updatedAt error lastRunAt publishing.notifyUserIds').lean(),
     BuildRequest.find({ ...scope, status: { $in: ['proposed', 'ready', 'failed'] } }).select('companyId teamRole assignedMemberId title status updatedAt error').lean(),
     listActivity(viewer, { complete: true, excludeBuilds: true }),
     BrandVoice.find({...scope,status:'draft',revision:{$gt:0}}).select('companyId persona updatedAt').lean(),
@@ -130,6 +131,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const refillKeys = new Set(exhausted.map(i => i.id.split(':')[1]));
     items.push(...low.filter(i => !refillKeys.has(i.id.split(':')[1])), ...exhausted);
   }
+  const questionsByJob = new Map(jobs.filter(j => j.status === 'needs_answers').map(j => [String(j._id), cleanQuestions((j.design as { questions?: unknown } | undefined)?.questions)]));
+  const failedRunIds = new Set(latestRuns.filter(r => r.run.status === 'failed' && !r.run.dryRun).map(r => `run:${r.run._id}`));
+  for (const item of items) { const answer = answerFor(item, { questionsByJob, failedRunIds }); if (answer) item.answer = answer; }
   const snoozes = await AttentionSnooze.find({ organizationId: viewer.organizationId, userId: viewer.userId, until: { $gt: new Date() } }).select('itemId').lean();
   const hidden = new Set(snoozes.map(s => attentionSnoozeKey(s.itemId)));
   const visible = items.filter(i => !hidden.has(attentionSnoozeKey(i.id)) && !attention.get(i.payload.jobId)?.attentionDismissed);
@@ -147,7 +151,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     // Keep the key stable as individual decisions are resolved or added.
     const { runId: _run, opportunityId: _opportunity, deliveryId: _delivery, ...payload } = first.payload;
     const destination = group.length === 1 ? first.payload : payload;
-    grouped.push({ ...first, id, payload: destination, href: attentionLink('work', destination),
+    grouped.push({ ...first, id, payload: destination, href: attentionLink('work', destination), answer: group.length === 1 ? first.answer : undefined,
       detail: group.length === 1 ? first.detail : `${group.length} pending decisions · Review this responsibility’s current work and saved results`,
       since: group.map(item => item.since).sort()[0],
     });

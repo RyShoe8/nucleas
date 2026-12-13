@@ -24,3 +24,15 @@ main .snooze-choices { padding: 0 12px; }
 .notification-settings .settings { border: 0; padding-top: 0; }
 button { transition: background 120ms, border-color 120ms; }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* Answer in place: same choices as the job screen, big enough to hit easily. */
+main .answer { padding: 0 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+main .answer fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+main .answer legend { font-size: 12px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+main .answer .options, main .answer .row { display: flex; flex-wrap: wrap; gap: 6px; }
+main .answer button { width: auto; min-height: 34px; padding: 6px 12px; border-radius: 999px; }
+main .answer button.picked, main .answer button.primary { background: var(--primary); border-color: var(--primary); color: #0c130f; }
+main .answer input { font: inherit; color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+main .answer input:focus-visible { outline: 2px solid var(--primary); }
+#notice { font-size: 12px; padding: 0 14px; color: var(--primary); }
+main .answer > button { align-self: flex-start; }

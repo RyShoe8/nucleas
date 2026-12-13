@@ -81,6 +81,17 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
       generation++; controller?.abort();
       current = { ...current, items: current.items.filter(i => i.id !== value.itemId) }; publish();
     },
+    'attention:answer': async value => {
+      const item = value && current.items.find(i => i.id === value.itemId);
+      if (!item || !item.answer || !value.response || typeof value.response !== 'object') throw Error('This request is no longer waiting.');
+      const version = generation;
+      const response = await profile.fetch(`${ORIGIN}/api/os/attention/answer`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemId: value.itemId, response: value.response }), signal: AbortSignal.timeout(20_000), redirect: 'error' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(typeof data.error === 'string' ? data.error.slice(0, 300) : 'Could not send your answer.');
+      if (version === generation) { generation++; controller?.abort(); }
+      current = { ...current, items: current.items.filter(i => i.id !== value.itemId) }; publish();
+      return { message: typeof data.message === 'string' ? data.message.slice(0, 300) : 'Sent.' };
+    },
     'attention:interval': async minutes => {
       if (!INTERVALS.includes(minutes)) throw Error('Choose an available interval.');
       const version = generation;
