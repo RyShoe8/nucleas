@@ -25,6 +25,16 @@ it('requeues busy workers without burning an attempt and fences cancelled tokens
  await dispatchVideoRenders();const token=JSON.parse(mocks.fetch.mock.calls[1][1].body).token;
  await cancelVideoRender(viewer,company,run.id);await expect(authorizeVideoRender(run.id,token)).rejects.toThrow();expect((await VideoRender.findById(run.id))?.status).toBe('cancelled');
 });
+it('sends renders to the video-only worker first and falls back to the main worker when it is busy',async()=>{
+ vi.stubEnv('NUCLEAS_VIDEO_WORKER_URL','https://worker.example/video-worker/');
+ const{p}=await fixture();const run=await enqueueVideoRender(viewer,company,String(p._id));
+ mocks.fetch.mockResolvedValueOnce(new Response('{}',{status:409}));
+ expect(await dispatchVideoRenders()).toMatchObject({dispatched:true,id:run.id});
+ expect(mocks.fetch.mock.calls.map(c=>c[0])).toEqual(['https://worker.example/video-worker/video/render','https://worker.example/video/render']);
+ expect(await VideoRender.findById(run.id).lean()).toMatchObject({status:'running',attempts:1});
+ mocks.fetch.mockClear();await cancelVideoRender(viewer,company,run.id);
+ expect(mocks.fetch.mock.calls.map(c=>c[0]).sort()).toEqual(['https://worker.example/video-worker/video/cancel','https://worker.example/video/cancel']);
+});
 it('rotates the callback token after an interrupted attempt',async()=>{
  const{run,token}=await dispatched();await VideoRender.updateOne({_id:run.id},{$set:{leaseUntil:new Date(0)}});await dispatchVideoRenders();await expect(authorizeVideoRender(run.id,token)).rejects.toThrow();expect((await VideoRender.findById(run.id))?.attempts).toBe(2);
  await VideoRender.updateOne({_id:run.id},{$set:{leaseUntil:new Date(0)}});await dispatchVideoRenders();expect((await VideoRender.findById(run.id))?.status).toBe('failed');

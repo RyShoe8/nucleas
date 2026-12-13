@@ -121,3 +121,28 @@ Do not increase execution concurrency on this VPS. Move one worker to a separate
 ## Rollback
 
 Build a previous Git revision and start the compose service again. The worker stores no durable repository state, so rollback does not require data migration.
+
+## Video-only browser worker (second copy)
+
+Video renders can use a second copy of the browser worker so they don't wait behind (or block) the main worker. It runs the same code from the same folder as `browser-worker.service`, on port 8792, as `browser-worker-video.service`, with the same `NUCLEAS_BROWSER_WORKER_SECRET`.
+
+Caddy exposes it under the existing browser host, so no new DNS record is needed. Only the video endpoints are reachable:
+
+```caddy
+browser.nucleas.app {
+	handle_path /video-worker/* {
+		@video path /health /video/render /video/cancel
+		handle @video {
+			reverse_proxy 127.0.0.1:8792
+		}
+		respond 404
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8791
+	}
+}
+```
+
+Set `NUCLEAS_VIDEO_WORKER_URL=https://browser.nucleas.app/video-worker` in Vercel. Renders go to the video worker first and fall back to the main worker when it is busy or unreachable, so up to two renders run at once. Audio generation and all browsing stay on the main worker. Leaving the variable unset sends every render to the main worker, as before.
+
+When the browser worker code is updated, restart both services.

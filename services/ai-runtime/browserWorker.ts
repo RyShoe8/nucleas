@@ -7,8 +7,6 @@ import { readAfterNavigation } from './navigationRead';
  * - NUCLEAS_BROWSER_WORKER_URL (this service's public HTTPS base, set on the Next app)
  * - NUCLEAS_BROWSER_WORKER_SECRET (shared bearer)
  * - PORT (default 8791)
- * - NUCLEAS_WORKER_ROLE=video (optional): serve only video renders and audio generation. Run a second
- *   copy this way and point NUCLEAS_VIDEO_WORKER_URL/SECRET at it so renders never block browsing.
  *
  * Run: npx tsx services/ai-runtime/browserWorker.ts
  * Requires: playwright (and browsers installed via `npx playwright install chromium ffmpeg`)
@@ -19,13 +17,6 @@ import { pathToFileURL } from 'url';
 
 const PORT = Number(process.env.PORT || 8791);
 const SECRET = process.env.NUCLEAS_BROWSER_WORKER_SECRET?.trim() ?? '';
-/** A video-only worker answers just the media routes; everything else is a 404, as on an older worker. */
-const VIDEO_ONLY = process.env.NUCLEAS_WORKER_ROLE?.trim().toLowerCase() === 'video';
-const MEDIA_ROUTES = ['/audio/generate', '/audio/cancel', '/video/render', '/video/cancel'];
-const BROWSER_ROUTES = ['/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'];
-const POST_ROUTES = VIDEO_ONLY ? MEDIA_ROUTES : [...MEDIA_ROUTES, ...BROWSER_ROUTES];
-const MEDIA_FEATURES = ['video_render', 'video_production', 'video_capture', 'audio_generation'];
-const FEATURES = VIDEO_ONLY ? MEDIA_FEATURES : ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts', 'retained_submission_handoff', 'live_handoff_stream', ...MEDIA_FEATURES];
 
 function readBody(req: http.IncomingMessage, maxBytes: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -307,10 +298,10 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, role: VIDEO_ONLY ? 'video' : 'browser', features: FEATURES, videoRenderBusy: videoRenderWorker.busy }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','retained_submission_handoff','live_handoff_stream','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
         return;
       }
-      if (!(req.method === 'GET' && req.url === '/audio/health') && (req.method !== 'POST' || !POST_ROUTES.includes(req.url ?? ''))) {
+      if (!(req.method === 'GET' && req.url === '/audio/health') && (req.method !== 'POST' || !['/audio/generate','/audio/cancel','/video/render','/video/cancel','/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? ''))) {
         res.writeHead(404);
         res.end();
         return;
@@ -468,7 +459,7 @@ export function startBrowserWorkerServer() {
   });
 
   // Live takeover stream: WebSocket upgrades on /human/stream, authorized by single-use tickets.
-  if (!VIDEO_ONLY) void import('./liveHandoff').then(({ attachLiveHandoff }) => attachLiveHandoff(server)).catch(error => console.error('live handoff unavailable', error instanceof Error ? error.message : error));
+  void import('./liveHandoff').then(({ attachLiveHandoff }) => attachLiveHandoff(server)).catch(error => console.error('live handoff unavailable', error instanceof Error ? error.message : error));
   server.listen(PORT, () => {
     console.log(`browserWorker listening on ${PORT}`);
   });
