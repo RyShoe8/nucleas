@@ -3,8 +3,9 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 /**
  * Team chat inside Comms: channels for the whole organization (or chosen people) and direct messages between two people.
  * A channel with no members is open to everyone in the organization. Read positions live on the channel per person.
+ * A room is a live meeting: people talk (typed or by voice) with one AI teammate in the room, and ending it saves an outcome.
  */
-export const TEAM_CHANNEL_KINDS = ['channel', 'dm'] as const;
+export const TEAM_CHANNEL_KINDS = ['channel', 'dm', 'room'] as const;
 
 const readSchema = new Schema({ userId: { type: Schema.Types.ObjectId, required: true }, at: { type: Date, required: true } }, { _id: false });
 
@@ -18,6 +19,11 @@ const channelSchema = new Schema({
   dmKey: { type: String, maxlength: 60 },
   reads: { type: [readSchema], default: [] },
   lastMessageAt: { type: Date },
+  /** Rooms only: the AI teammate in the room, the company it is about, and how it ended. */
+  teammateRole: { type: String, maxlength: 30 },
+  companyId: { type: Schema.Types.ObjectId },
+  endedAt: { type: Date },
+  outcome: { type: String, maxlength: 6000 },
   createdByUserId: { type: Schema.Types.ObjectId, required: true },
 }, { timestamps: true });
 channelSchema.index({ organizationId: 1, dmKey: 1 }, { unique: true, partialFilterExpression: { dmKey: { $type: 'string' } } });
@@ -28,6 +34,10 @@ const messageSchema = new Schema({
   channelId: { type: Schema.Types.ObjectId, required: true, immutable: true },
   authorUserId: { type: Schema.Types.ObjectId, required: true, immutable: true },
   text: { type: String, required: true, maxlength: 4000 },
+  /** Set when the room's AI teammate wrote this (authorUserId is then the person who asked). */
+  teammateRole: { type: String, maxlength: 30 },
+  /** Spoken in a voice room and transcribed. */
+  voice: { type: Boolean },
 }, { timestamps: true });
 messageSchema.index({ channelId: 1, createdAt: -1 });
 

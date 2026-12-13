@@ -40,6 +40,7 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
         meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('team',{payload:{companyId,companyName,view:'meeting'}});},
         openPeople:()=>{if(!(auth.isAdmin||auth.role==='Administrator'))return;onNavigate?.();wm.open('settings');},
         openNeeds:()=>{onNavigate?.();wm.open('work',{payload:{view:'review'}});},
+        startRoom:(topic:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'team',roomTopic:topic}});},
     }),[wm,onNavigate,auth.isAdmin,auth.role]);
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open(desk.instanceId?'work':'team',{payload:{companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});

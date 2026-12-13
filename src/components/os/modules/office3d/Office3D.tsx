@@ -55,7 +55,7 @@ function positionTags(O: OfficeApi, root: HTMLElement | null, data: OfficeData, 
 
 export interface Office3DActions {
   openSpace: (space: TeamSpaceId) => void; openCompany: (id: string, name: string) => void;
-  meetAbout: (id: string, name: string) => void; openPeople: () => void; openNeeds: () => void;
+  meetAbout: (id: string, name: string) => void; startRoom: (topic: string) => void; openPeople: () => void; openNeeds: () => void;
 }
 
 /** The 3D office home: eight AI teammates in six team pods, the management suite, two meeting rooms, the commons. */
@@ -117,6 +117,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
           if (p.kind === 'pool') { O.focus(19.5, 9.6, 16); O.playPool(you); setToast('You walk over to the pool table and take a shot.'); }
           if (p.kind === 'tv') { O.toggleTV(); O.focus(29, 16, 16); }
           if (p.kind === 'meeting') { const r = host.current!.getBoundingClientRect(); setMeeting({ x: r.width / 2, y: r.height / 2 }); }
+          if (p.kind === 'townhall') a.startRoom('Town hall');
           if (p.kind === 'human' && p.id === you) live.current.editSelf();
         },
         frame: () => positionTags(O, tags.current, data!, live.current),
@@ -142,8 +143,11 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
       {attention.length > 0 && <button type="button" className="ui-button-primary min-h-11" onClick={actions.openNeeds}>{attention.length} {attention.length === 1 ? 'request needs' : 'requests need'} you</button>}
     </div>
     {meeting && <div className={styles.pop} role="dialog" aria-label="Start a meeting">
-      <strong>Meet about which company?</strong>
-      <p>Your teammates walk to the room and draft a plan with you.</p>
+      <strong>Start a live room</strong>
+      <p>Meet with colleagues and one AI teammate, by typing or voice. Ending it saves what was decided.</p>
+      <button type="button" className="ui-button-primary min-h-11" onClick={() => { setMeeting(null); actions.startRoom(''); }}>Start a live room</button>
+      <strong>Or plan with the team</strong>
+      <p>Pick a company. Your teammates draft a plan with you.</p>
       <div className={styles.popList}>{(companies ?? []).map(c => <button key={c.id} type="button" className="ui-button min-h-11" onClick={() => { setMeeting(null); actions.meetAbout(c.id, c.name); }}>{c.name}</button>)}</div>
       <button type="button" className="ui-button min-h-11" onClick={() => setMeeting(null)}>Cancel</button>
     </div>}

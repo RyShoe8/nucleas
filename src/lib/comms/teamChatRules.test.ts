@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSee, channelName, dmKeyFor, messageText, unreadSince } from './teamChatRules';
+import { canSee, channelName, dmKeyFor, messageText, roomTopic, roomTranscript, unreadSince, voiceRoomName } from './teamChatRules';
 
 describe('team chat rules', () => {
   it('pairs direct messages the same way in either direction', () => { expect(dmKeyFor('b', 'a')).toBe(dmKeyFor('a', 'b')); });
@@ -25,4 +25,18 @@ describe('team chat rules', () => {
     expect(unreadSince({ lastMessageAt: at, reads: [{ userId: 'u1', at: new Date('2026-12-13T11:00:00Z') }] }, 'u1')).toBe(false);
     expect(unreadSince({ reads: [] }, 'u1')).toBe(false);
   });
+});
+
+describe('live rooms', () => {
+  it('opens rooms without members to everyone', () => { expect(canSee({ kind: 'room', memberUserIds: [] }, 'u1')).toBe(true); });
+  it('cleans room topics', () => {
+    expect(roomTopic('  Launch   week  ')).toBe('Launch week');
+    expect(roomTopic('x')).toBeNull();
+  });
+  it('keeps the newest lines when the transcript is too long', () => {
+    const lines = [{ who: 'Ryan', text: 'a'.repeat(50) }, { who: 'Kelly', text: 'hello', voice: true }];
+    expect(roomTranscript(lines, 30)).toBe('Kelly (spoken): hello');
+    expect(roomTranscript(lines).split('\n')).toHaveLength(2);
+  });
+  it('names voice rooms per organization', () => { expect(voiceRoomName('o1', 'r1')).toBe('nucleas-o1-r1'); });
 });
