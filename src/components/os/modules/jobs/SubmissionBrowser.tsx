@@ -5,8 +5,44 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import LiveBrowser from './LiveBrowser';
 import {browserKey,browserTextChunks,createBrowserInputQueue,type BrowserCommand,type BrowserInput} from '@/lib/submissions/browserInputQueue';
 type Frame={mimeType?:'image/png'|'image/jpeg';image:string;width:number;height:number;title:string;expiresAt:string};
-export default function SubmissionBrowser({opportunityId,humanStep,onChange}:{opportunityId:string;humanStep:string;onChange:()=>void}){
-    const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(true),[expanded,setExpanded]=useState(false),[finishing,setFinishing]=useState(false),[live,setLive]=useState(false),[notice,setNotice]=useState('');
+/** Read-only while automation owns the page. Takeover is granted between worker decisions. */
+export function SubmissionMonitor({opportunityId,onControlRequested}:{opportunityId:string;onControlRequested:()=>void}) {
+    const [watch,setWatch]=useState(false),[image,setImage]=useState(''),[requested,setRequested]=useState(false),[message,setMessage]=useState('');
+    useEffect(()=>{
+        if(!watch)return;
+        const controller=new AbortController();
+        let timer:ReturnType<typeof setTimeout>;
+        async function poll(){
+            try {
+                if(document.visibilityState==='visible'){
+                    const response=await fetch('/api/os/link-submission/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opportunityId,action:'observe'}),signal:controller.signal});
+                    if(!response.ok)throw Error();
+                    const data=await response.json();
+                    if(!controller.signal.aborted){setImage(data.image||'');setMessage(data.ready?'':'Waiting for the browser.');}
+                }
+            } catch {if(!controller.signal.aborted){setImage('');setMessage('Preview temporarily unavailable.');}}
+            if(!controller.signal.aborted)timer=setTimeout(()=>void poll(),2000);
+        }
+        void poll();
+        return ()=>{controller.abort();clearTimeout(timer);};
+    },[watch,opportunityId]);
+    async function takeControl(){
+        setRequested(true);
+        try {
+            const response=await fetch('/api/os/link-submission/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opportunityId,action:'take_control'})});
+            if(!response.ok||!(await response.json()).requested)throw Error();
+            onControlRequested();
+        } catch {setRequested(false);setMessage('Control is unavailable. Refresh the work to see its latest state.');}
+    }
+    return <section className="space-y-2">
+        <p role="status">{requested?'Control requested. Waiting for the current action to finish.':'Nucleas is working'}</p>
+        <button className="ui-button" onClick={()=>setWatch(v=>!v)}>{watch?'Hide browser preview':'Watch browser'}</button>
+        {watch&&<><button className="ui-button-primary" disabled={requested||!image} onClick={()=>void takeControl()}>Take control</button>{message&&<p role="status">{message}</p>}
+        {image&&<img alt="Read-only preview of the submission in progress" className="max-w-full rounded-lg" src={`data:image/jpeg;base64,${image}`}/>}</>}
+    </section>;
+}
+export default function SubmissionBrowser({opportunityId,humanStep,report,alerts,handoffCount,openOnHandoff=false,onChange}:{opportunityId:string;humanStep:string;report?:import('@/lib/submissions/publicForm').HandoffFieldReport;alerts?:string[];handoffCount?:number;openOnHandoff?:boolean;onChange:()=>void}){
+    const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(true),[expanded,setExpanded]=useState(false),[finishing,setFinishing]=useState(false),[live,setLive]=useState(openOnHandoff),[notice,setNotice]=useState('');
     const changed=useRef(onChange),terminalPending=useRef(false);
     const dragStart=useRef<{x:number;y:number;clientX:number;clientY:number}|null>(null);
     const visible=useRef(false),lastInteraction=useRef(0),viewport=useRef<HTMLDivElement>(null);
@@ -70,10 +106,18 @@ export default function SubmissionBrowser({opportunityId,humanStep,onChange}:{op
         window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit);
     },[expanded]);
     const browser = <section className={`submission-browser space-y-3 ${expanded?'fixed inset-3 z-[2147483000] flex flex-col overflow-hidden rounded-xl border border-border bg-background p-4 shadow-2xl':''}`} aria-label="Retained submission browser">
+        {report&&<div className="space-y-1 rounded-lg border border-border p-3 text-sm">
+            <p>{report.filled.length} fields filled and verified · {report.preserved.length} existing entries kept</p>
+            {report.detail&&<p>{report.detail}</p>}
+            {report.remaining.length>0&&<ul>{report.remaining.map((f,i)=><li key={i}><strong>{f.label}</strong> — {f.reason}</li>)}</ul>}
+            {(report.filled.length+report.preserved.length)>0&&<details><summary>Field details</summary>{[...report.filled,...report.preserved].join(', ')}</details>}
+        </div>}
+        {(handoffCount??0)>1&&<p role="status">Returned for your input again · handoff {handoffCount}</p>}
+        {alerts?.map((alert,i)=><p key={i} className="text-sm">Site message · {alert}</p>)}
         <ol className="space-y-3">
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">1</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Take over the browser</p><p className="text-xs text-text-secondary">It is the bot’s own browser with the form already filled in.</p><button className={open||live?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{setNotice('');if(!open&&!live){setLive(true);return;}visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{live?'Live browser open':open?'Refresh browser':'Take over browser'}</button></div></li>
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">2</span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{humanStep}</p><p className="text-xs text-text-secondary">Do only this. Click and type in the live view as you would locally.</p></div></li>
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">3</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Hand it back</p><p className="text-xs text-text-secondary">The bot keeps what you typed and finishes the submission.</p><button className={open||live?'ui-button-primary':'ui-button'} disabled={finishing} onClick={()=>{setLive(false);void send('resume');}}>Continue automation</button></div></li>
+            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">1</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Take over the browser</p><p className="text-xs text-text-secondary">You have control of the same browser Nucleas was using.</p><button className={open||live?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{setNotice('');if(!open&&!live){setLive(true);return;}visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{live?'Live browser open':open?'Refresh browser':'Take over browser'}</button></div></li>
+            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">2</span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{humanStep}</p><p className="text-xs text-text-secondary">Complete the outstanding fields and any check the site shows.</p></div></li>
+            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">3</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Hand it back</p><p className="text-xs text-text-secondary">Nucleas will inspect this page and continue with your entries.</p><button className={open||live?'ui-button-primary':'ui-button'} disabled={finishing} onClick={()=>{setLive(false);void send('resume');}}>Continue automation</button></div></li>
         </ol>
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">{(open||live)&&<><button className="ui-button" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'Exit expanded view':'Expand browser'}</button><button className="ui-button" onClick={()=>{visible.current=false;setLive(false);setOpen(false);setExpanded(false);}}>Hide browser</button></>}<button type="button" className="underline disabled:opacity-50" disabled={finishing} onClick={()=>{setLive(false);void send('close');}}>Close session without submitting</button><span>Actions affect the real site. The session closes after 15 idle minutes.</span></div>
         {notice&&<p role="status" className="text-xs text-amber-300">{notice}</p>}

@@ -7,7 +7,7 @@ import { submitPublicListing, type FormPage } from './publicSubmission';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { accountSecretSchema, type AccountSecret } from '../../src/lib/submissions/accountFlow';
 
-type Session = { id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout>; human?: { page: FormPage; finish: (resume: boolean) => void; since: number }; handoffs?: number; inputBusy?: boolean };
+type Session = { observedPage?: FormPage; origin: string; takeover?: boolean; id: string; revision: number; expiresAt: number; reply: GuidedSubmissionReply; pending?: (decision: FormDecision) => void; accountSecret?: AccountSecret; cancelled?: boolean; wake: Set<() => void>; timer?: ReturnType<typeof setTimeout>; human?: { page: FormPage; finish: (resume: boolean) => void; since: number }; handoffs?: number; firstHandoffAt?: number; inputBusy?: boolean };
 const sessions = new Map<string, Session>();
 function notify(session: Session) { for (const wake of session.wake) wake(); session.wake.clear(); }
 function pause(session: Session, observation: FormObservation): Promise<FormDecision> {
@@ -34,13 +34,15 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
     const input = publicSubmissionSchema.parse(raw);
     if ([...sessions.values()].filter(s => s.reply.state !== 'finished' || s.human).length >= 3) throw Error('All form browsers are busy. Try again shortly.');
     const id = randomUUID();
-    const session: Session = { id, revision: 0, expiresAt: Date.now() + FORM_TIMING.sessionMs, reply: { state: 'running', sessionId: id, revision: 0 }, wake: new Set() };
+    const session: Session = { id, origin: new URL(input.url).origin, revision: 0, expiresAt: Date.now() + FORM_TIMING.sessionMs, reply: { state: 'running', sessionId: id, revision: 0 }, wake: new Set() };
     sessions.set(id, session);
-    void submitPublicListing(input, { ...options, decide: observation => pause(session, observation), takeAccountSecret: () => { const secret = session.accountSecret; session.accountSecret = undefined; return secret; }, humanHandoff: async (page, receipt) => {
-        if (session.cancelled || (session.handoffs ?? 0) >= 3) return false;
+    void submitPublicListing(input, { ...options, onPage: page => { session.observedPage = page; }, decide: observation => pause(session, observation), takeAccountSecret: () => { const secret = session.accountSecret; session.accountSecret = undefined; return secret; }, humanHandoff: async (page, receipt) => {
+        session.firstHandoffAt ??= Date.now();
+        if (session.cancelled || Date.now() >= session.firstHandoffAt + HUMAN_SESSION_MAX_MS) return false;
         session.handoffs = (session.handoffs ?? 0) + 1;
-        session.expiresAt = Date.now() + 15 * 60_000;
-        session.reply = { state: 'finished', result: { ...receipt, handoff: { sessionId: id, revision: ++session.revision, expiresAt: new Date(session.expiresAt).toISOString() }, ...(receipt.stop ? { stop: { ...receipt.stop, browserSession: 'paused', nextAction: 'Open the retained browser, complete the required step, then Continue automation.' } } : {}) } };
+        session.takeover = false;
+        session.expiresAt = Math.min(Date.now() + IDLE_MS, session.firstHandoffAt + HUMAN_SESSION_MAX_MS);
+        session.reply = { state: 'finished', result: { ...receipt, handoffCount: session.handoffs, handoff: { sessionId: id, revision: ++session.revision, expiresAt: new Date(session.expiresAt).toISOString() }, ...(receipt.stop ? { stop: { ...receipt.stop, browserSession: 'paused', nextAction: 'Open the retained browser, complete the required step, then Continue automation.' } } : {}) } };
         return new Promise<boolean>(resolve => {
             // Expiry moves forward while a person is actively driving the live view (see touchHumanSession).
             const timer = setInterval(() => { if (session.expiresAt <= Date.now()) finish(false); }, 5_000); timer.unref();
@@ -50,8 +52,8 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
     } })
         .catch(() => ({ status: 'uncertain' as const, url: input.url, message: 'The browser session ended unexpectedly. Check the destination before retrying.' }))
         .then(result => {
-            session.accountSecret = undefined;
-            session.reply = { state: 'finished', result }; notify(session);
+            session.accountSecret = undefined; session.observedPage = undefined;
+            session.reply = { state: 'finished', result: { ...result, handoffCount: session.handoffs ?? 0 } }; notify(session);
             session.timer = setTimeout(() => sessions.delete(id), 60_000); session.timer.unref();
         });
     return snapshot(session);
@@ -80,7 +82,10 @@ export async function advanceFormSession(input: { sessionId: string; revision?: 
         if (session.reply.state === 'waiting' && input.revision === session.revision && session.pending) {
             if (input.accountSecret !== undefined && ['account', 'verify_account'].includes(decision.action)) session.accountSecret = accountSecretSchema.parse(input.accountSecret);
             session.reply = { state: 'running', sessionId: session.id, revision: session.revision };
-            session.pending(decision);
+            if (session.takeover) {
+                session.accountSecret = undefined;
+                session.pending({action:'handoff', reason:'A team member requested control of this browser.'});
+            } else session.pending(decision);
         }
     }
     return snapshot(session);
@@ -132,11 +137,26 @@ const IDLE_MS = 15 * 60_000;
 export function touchHumanSession(id: string, revision: number): number | null {
     const session = sessions.get(id);
     if (!session?.human || revision !== session.revision || session.expiresAt <= Date.now()) return null;
-    session.expiresAt = Math.max(session.expiresAt, Math.min(Date.now() + IDLE_MS, session.human.since + HUMAN_SESSION_MAX_MS));
+    session.expiresAt = Math.max(session.expiresAt, Math.min(Date.now() + IDLE_MS, (session.firstHandoffAt ?? session.human.since) + HUMAN_SESSION_MAX_MS));
     return session.expiresAt;
 }
 /** The retained page for the live view, while that exact handoff is still waiting for a person. */
 export function humanSessionPage(id: string, revision: number): FormPage | null {
     const session = sessions.get(id);
     return session?.human && revision === session.revision && session.expiresAt > Date.now() ? session.human.page : null;
+}
+
+/** Monitor one active submission. Input is accepted only by the separate, revision-bound handoff. */
+export async function observeFormSession(id: string, requestControl: boolean) {
+    const session = sessions.get(id);
+    const page = session?.observedPage;
+    if (!session || !page || session.cancelled || session.reply.state === 'finished' || session.expiresAt <= Date.now()) {
+        return {ready: false};
+    }
+    if (requestControl) { session.takeover = true; return {requested: true}; }
+    if (new URL(page.url()).origin !== session.origin) return {ready: false};
+    const url = page.url();
+    const frame = await page.screenshot({type:'jpeg', quality:75, fullPage:false, scale:'css'});
+    if (url !== page.url() || session.human || session.cancelled) return {ready: false};
+    return {ready:true, image:frame.toString('base64')};
 }

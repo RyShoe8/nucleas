@@ -36,7 +36,15 @@ export interface PublicForm {
     step?: 'continue' | 'submit';
     buttons?: { label: string; selector: string; action: string; method: string; step: 'continue' | 'submit'; transportMethod?:string }[];
 }
+export interface HandoffFieldReport {
+    filled: string[];
+    preserved: string[];
+    remaining: { label: string; reason: string }[];
+    detail?: string;
+}
 export interface PublicSubmissionResult {
+    fieldReport?: HandoffFieldReport;
+    handoffCount?: number;
     /** Opaque worker capability; only authorized submission endpoints may use it. */
     handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string; repositoryScreenshot?: string | null };
     progress?: 'details_entered' | 'account_created' | 'awaiting_moderation' | 'receipt_confirmed';

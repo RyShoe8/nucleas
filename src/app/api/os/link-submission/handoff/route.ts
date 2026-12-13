@@ -11,7 +11,7 @@ import { executeLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 
 export const maxDuration = 800;
-const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close']), input: humanInputSchema.optional() }).strict();
+const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close','observe','take_control']), input: humanInputSchema.optional() }).strict();
 export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ key: rateLimitKey(request, 'submission-handoff'), limit: 120, windowMs: 60_000 });
     if (limited) return limited;
@@ -24,8 +24,16 @@ export async function POST(request: NextRequest) {
     if (!row || !await getCompanyProfile(viewer, String(row.companyId))) return NextResponse.json({ error: 'Submission not found.' }, { status: 404 });
     const handoff = row.submission?.receipt?.handoff;
     if (!['recommended','approved','saved'].includes(row.status) && body.data.action !== 'close') return NextResponse.json({ error:'This opportunity is no longer actionable.' }, { status:409 });
-    if (!handoff || !['manual','needs_human','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
     if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, status: { $nin: ['archived','rejected'] } })) return NextResponse.json({ error: 'This work is no longer active.' }, { status: 409 });
+    if (body.data.action === 'observe' || body.data.action === 'take_control') {
+        const id = row.submission?.observerSession;
+        if (row.submission?.state !== 'submitting' || !id) return NextResponse.json({ready:false}, {headers:{'Cache-Control':'private, no-store'}});
+        try {
+            const result = await browserWorkerCall('/submissions/listing', {mode:body.data.action === 'observe' ? 'observe_submission' : 'request_control', sessionId:id}, {timeoutMs:10000});
+            return NextResponse.json(result, {headers:{'Cache-Control':'private, no-store'}});
+        } catch { return NextResponse.json({error:'The browser preview is unavailable.'}, {status:503}); }
+    }
+    if (!handoff || !['manual','needs_human','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
     const session = { kind: 'form' as const, sessionId: handoff.sessionId, revision: handoff.revision };
     const filter = { _id: row._id, organizationId: viewer.organizationId, 'submission.state': row.submission!.state, 'submission.receipt.handoff.revision': handoff.revision, 'submission.receipt.handoff.sessionId': handoff.sessionId };
     try {

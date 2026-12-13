@@ -8,7 +8,7 @@ import { linkSubmissionPacket, manualSubmissionPage } from '@/lib/jobs/linkSubmi
 import { opportunityEvidence, opportunityInView } from './linkAttention';
 import LinkSubmission from './LinkSubmission';
 import RemoveWorkResult from './RemoveWorkResult';
-import SubmissionBrowser from './SubmissionBrowser';
+import SubmissionBrowser, { SubmissionMonitor } from './SubmissionBrowser';
 import { linkRelevance } from '@/lib/jobs/linkRelevance';
 import { QuickFields } from './QuickFields';
 
@@ -18,9 +18,9 @@ const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_
 /** One plain sentence for the person's single manual step. */
 export function humanStep(reasons: string[] = [], nextAction = ''): string {
     const text = reasons.join(' ');
-    if (/captcha|security (?:check|challenge)|challenge|turnstile|recaptcha|hcaptcha|human/i.test(text)) return 'Solve the CAPTCHA or security check on the page.';
+    if (/captcha|security (?:check|challenge)|turnstile|verify you are human/i.test(text)) return 'Solve the CAPTCHA or security check on the page.';
     if (/sign.?in|log.?in|password/i.test(text)) return 'Sign in or set the password the site asks for.';
-    return nextAction.trim() || reasons[0] || 'Finish the step the site is waiting on.';
+    return reasons[0] || nextAction.trim() || 'Finish the step the site is waiting on.';
 }
 
 function Steps({ children }: { children: React.ReactNode }) {
@@ -37,6 +37,8 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState('');
     const [pageUrl, setPageUrl] = useState(o.liveLinkUrl ?? '');
     const state = o.submission?.state;
+    const [openOnHandoff,setOpenOnHandoff] = useState(false);
+    useEffect(()=>{if(state==='queued')setOpenOnHandoff(false);},[state]);
     const needsHuman = state === 'needs_human';
     const inflight = state === 'queued' || state === 'submitting';
     const uncertain = state === 'uncertain';
@@ -85,12 +87,13 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
 
     let next: React.ReactNode = null;
     if (o.status === 'nonexistent') next = <p className="text-sm text-amber-300">Excluded: {o.verificationMessage || o.note || 'The researched submission page was unavailable.'}</p>;
+    else if (state==='submitting' && job.canManage) next = <SubmissionMonitor opportunityId={o.id} onControlRequested={()=>setOpenOnHandoff(true)}/>;
     else if (inflight) next = <p role="status" className="text-sm text-sky-300">The bot is submitting this now. This page updates when the site responds.</p>;
     else if (done) next = <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified. Nothing to do.' : 'Submitted. Nothing to do; the bot checks for the live link.'}</p>;
     else if (!canAct) next = null;
-    else if (needsHuman && retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={humanStep(stop?.reasons, stop?.nextAction)} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
+    else if (needsHuman && retained) next = <SubmissionBrowser openOnHandoff={openOnHandoff} opportunityId={o.id} report={o.submission?.receipt?.fieldReport} alerts={stop?.alerts} handoffCount={o.submission?.receipt?.handoffCount} humanStep={humanStep(stop?.reasons, stop?.nextAction)} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
     else if (needsHuman) next = manualFlow(`${humanStep(stop?.reasons, stop?.nextAction)} Then fill the form and submit it.`);
-    else if (retained) next = <SubmissionBrowser opportunityId={o.id} humanStep={stop ? humanStep(stop.reasons, stop.nextAction) : 'Finish the step the site is waiting on.'} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
+    else if (retained) next = <SubmissionBrowser openOnHandoff={openOnHandoff} opportunityId={o.id} report={o.submission?.receipt?.fieldReport} alerts={stop?.alerts} handoffCount={o.submission?.receipt?.handoffCount} humanStep={stop ? humanStep(stop.reasons, stop.nextAction) : 'Finish the step the site is waiting on.'} onChange={() => { void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }} />;
     else if (uncertain) next = <><p role="status" className="text-sm">{o.submission?.message}</p><Steps>
         <Step n={1} title="Check whether the site already has this entry">{destination && <a className="ui-button" href={destination} target="_blank" rel="noopener noreferrer">Open {host} ↗</a>}</Step>
         <Step n={2} title={canAllowRetry ? 'If it is not there, let the bot try again' : 'If it is there, record it'}>{canAllowRetry ? <button type="button" className="ui-button-primary" disabled={!!busy} onClick={() => void mutate('allow_retry', { action: 'allow_submission_retry', checked: true, expectedUpdatedAt: o.updatedAt })}>{busy === 'allow_retry' ? 'Allowing…' : 'Allow another attempt'}</button> : markSubmitted}</Step>

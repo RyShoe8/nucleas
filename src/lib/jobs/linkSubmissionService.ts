@@ -114,6 +114,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
 /** Claims exactly once. A lost response is uncertain, never permission to send again. */
 export async function executeLinkSubmission(opportunityId: string): Promise<void> {
     const row = await LinkOpportunity.findOneAndUpdate({ _id: opportunityId, 'submission.state': 'queued' }, {
+        $unset: { 'submission.observerSession': '' },
         $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(), 'submission.message': 'Inspecting the form and preparing the verified fields.' },
     }, { new: true }).lean();
     if (!row) return;
@@ -174,6 +175,9 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
             companyId: String(row.companyId), submissionContact: identity.contact,
             ...(row.submission?.receipt?.handoff ? { resume: row.submission.receipt.handoff } : {}),
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
+            onSession: async id => {
+                await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.startedAt': row.submission?.startedAt }, { $set: { 'submission.observerSession': id } });
+            },
             onAttempt: async step => { await JobRun.updateOne({ _id: run._id, jobId: job._id }, {
                 $push: { modelPath: step }, $inc: { costMicros: step.costMicros ?? 0 }, ...(step.costMicros === null && !step.free ? { $set: { costUnknown: true } } : {}),
             }); },
@@ -192,11 +196,11 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
     // A CAPTCHA or bot wall parks this directory for a person; the queue moves on to the others.
     const needsHuman = receipt.status === 'manual' && isChallengeStop(receipt);
     const state = needsHuman ? 'needs_human' : receipt.status;
-    if (needsHuman) receipt.message = `Needs you: the directory showed a CAPTCHA or bot check. Finish it in your own browser with the prepared details${receipt.handoff ? ', or take over the retained browser' : ''}. The bot will skip this directory for 30 days. ${receipt.message}`.slice(0, 1000);
+    if (needsHuman) receipt.message = `Needs you: the directory showed a CAPTCHA or bot check. ${receipt.handoff ? 'Take control of the retained browser to complete the check' : 'Open the destination to complete the check'}. The bot will skip this directory for 30 days. ${receipt.message}`.slice(0, 1000);
     const now = new Date();
     await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.attemptId': row.submission?.attemptId ?? { $exists: false }, 'submission.startedAt': row.submission?.startedAt }, {
         $set: { 'submission.state': state, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
-        ...(receipt.status === 'manual' && !receipt.handoff ? { $unset: { 'submission.key': '' } } : {}),
+        $unset: { 'submission.observerSession': '', ...(receipt.status === 'manual' && !receipt.handoff ? { 'submission.key': '' } : {}) },
         $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },
     });
     const scope = { organizationId: row.organizationId, companyId: row.companyId };

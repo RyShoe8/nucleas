@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
-import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult } from '../../src/lib/submissions/publicForm';
+import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult, type HandoffFieldReport } from '../../src/lib/submissions/publicForm';
 import { formDecisionSchema, formSources, radioChoiceProblem, searchTermProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT, CLICKABLE_ELEMENTS_SCRIPT } from './publicFormInspection';
@@ -22,17 +22,36 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
     const eligible=forms.filter(form=>new URL(form.action).origin===new URL(input.url).origin
         && form.blocked.every(reason=>/captcha|bot challenge/i.test(reason)||accountBlocker(reason))
         && !/\b(?:checkout|payment required|card number)\b/i.test(form.text));
-    if(eligible.length!==1)return [];
-    const prepared=preparePublicForm(eligible[0],input);
-    const filled:string[]=[];
-    for(const field of prepared.values){
-        if(!['text','email','url','tel','textarea','number'].includes(field.type)||/\brequired.*not provided\b|^choose (?:closest|an? )|^upload /i.test(field.value))continue;
-        const control=page.locator(field.selector);
-        if(await control.count()!==1||await control.inputValue())continue;
-        await control.fill(field.value,{timeout:5000});
-        if(await control.inputValue()===field.value)filled.push(field.label||field.name);
+    const report: HandoffFieldReport = {filled: [], preserved: [], remaining: []};
+    const listingForms = eligible.filter(form => form.fields.some(f => f.type === 'url' || /website|company.?name|listing.?description/i.test(f.name)));
+    const form = eligible.length === 1 ? eligible[0] : listingForms.length === 1 ? listingForms[0] : undefined;
+    if (!form) {
+        report.detail = eligible.length ? 'Several forms match. Choose the listing form.' : 'No editable listing form was identified on this page.';
+        return report;
     }
-    return filled;
+    const prepared = preparePublicForm(form, input);
+    for (const field of form.fields) {
+        const label = field.question || field.label || field.name || 'Unnamed field';
+        if (field.filled || field.checked || field.selected) { report.preserved.push(label); continue; }
+        const value = prepared.values.find(v => v.selector === field.selector)?.value;
+        const supported = ['text','email','url','tel','textarea','number','select','date','time','month','week','datetime-local'].includes(field.type);
+        if (!supported || !value || /required.*not provided|^choose (?:closest|an? )|^upload /i.test(value)) {
+            if (field.required && !report.remaining.some(f => f.label === label)) report.remaining.push({label, reason: supported ? 'No confirmed value or unique option' : 'Needs your input'});
+            continue;
+        }
+        try {
+            const control = page.locator(field.selector);
+            if (await control.count() !== 1) throw Error();
+            if (await control.inputValue({timeout: 1500})) { report.preserved.push(label); continue; }
+            if (field.type === 'select') await control.selectOption({value}, {timeout: 2500});
+            else await control.fill(value, {timeout: 2500});
+            if (await control.inputValue({timeout: 1500}) !== value) throw Error();
+            report.filled.push(label);
+        } catch {
+            report.remaining.push({label, reason: 'Entry could not be verified'});
+        }
+    }
+    return report;
 }
 /** Only separate writes to an observed, unambiguous authentication form. */
 export function humanAccountActions(forms: PublicForm[]): Set<string> {
@@ -166,7 +185,7 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
 }
 
 /** One isolated session, bounded verified steps and one POST per step. Account secrets arrive privately from the server. */
-export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined; humanHandoff?: (page: FormPage, receipt: PublicSubmissionResult) => Promise<boolean> } = {}): Promise<PublicSubmissionResult> {
+export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined; onPage?: (page: FormPage) => void; humanHandoff?: (page: FormPage, receipt: PublicSubmissionResult) => Promise<boolean> } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
@@ -265,6 +284,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 return true;
             },
         }, false, async (page, _origin, initialNavigation) => {
+          options.onPage?.(page);
           let mainNavigation: PageNavigation | null = initialNavigation;
           let lookupNavigation: (PageNavigation & { html: boolean }) | null = null;
           const relevantRequest = (url: string, navigation: boolean) => {
@@ -408,6 +428,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!proposed.success) { feedback = 'The model returned an invalid action. Choose an observed control and approved source.'; continue; }
                 const decision = proposed.data;
                 if (decision.action === 'handoff') {
+                    if (decision.reason === 'A team member requested control of this browser.') return handoff(decision.reason);
                     // Right after a person's turn, a handoff usually means the model missed what they filled in.
                     // Point at those fields once before stopping again.
                     const humanFilled = context.keepHumanValues && !humanHandoffRechecked ? observation.forms.flatMap(form => form.fields.filter(field => field.filled || field.checked).map(field => field.question || field.label || field.name)) : [];
@@ -755,8 +776,13 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 canHandoff = false; armedAction = ''; clicking = false; credentialPhase = false;
                 const beforeHuman = await stepSnapshot(page, 'button');
                 if(!checkingReceipt){
-                    const filled=await prefillHumanFields(page,beforeHuman.forms,input).catch(()=>[]);
-                    if(filled.length)error.receipt.message+=` Filled ${filled.length} known fields before handoff: ${filled.join(', ')}. Existing entries were preserved.`;
+                    error.receipt.fieldReport = await prefillHumanFields(page,beforeHuman.forms,input).catch(() => ({
+                        filled: [], preserved: [], remaining: [], detail: 'The page changed before its fields could be verified.'
+                    }));
+                }
+                if (context.keepHumanValues && beforeHuman.blockers.length && error.receipt.stop) {
+                    const detail = 'The site still reports: ' + beforeHuman.blockers.join(' ');
+                    error.receipt.stop.reasons = [...new Set([detail, ...error.receipt.stop.reasons])].slice(0,12);
                 }
                 handoffAccountPage = beforeHuman.url;
                 handoffAccountActions = humanAccountActions(beforeHuman.forms);
@@ -805,7 +831,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!humanWrote && !listingSent) {
                     continuation = undefined;
                     checkingReceipt = false;
-                    if (fresh.url !== beforeHuman.url) {
+                    if (!humanAccountWrote && fresh.url !== beforeHuman.url) {
                         returnedToListing = true;
                         context = { keepHumanValues: true };
                     }

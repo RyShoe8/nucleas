@@ -78,7 +78,7 @@ function modelContext(input: PublicSubmissionInput, observation: FormObservation
 /** Reusable inspect → reason → bounded action loop. Model routing, credentials and accounting stay in the existing engine. */
 export function listingInputDigest(input:PublicSubmissionInput){return createHash('sha256').update(JSON.stringify(input)).digest('hex');}
 
-export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
+export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onSession?: (id: string) => Promise<void>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
     const modelPath: ModelStep[] = [];
     const learning={reused:0,learned:0,unavailable:false};
     const knowledgeCache=new Map<string,unknown[]>();
@@ -117,6 +117,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
             }
             if (reply.state === 'finished') { sessionId = undefined; return finish(reply.result); }
             if (!('sessionId' in reply) || !reply.sessionId) throw Error('This browser worker does not support model-guided forms. Update it before retrying.');
+            if (sessionId !== reply.sessionId) await owner.onSession?.(reply.sessionId);
             sessionId = reply.sessionId;
             if (reply.state === 'running') { reply = await call({ mode: 'guided_step', sessionId }); continue; }
             const observation = reply.observation;

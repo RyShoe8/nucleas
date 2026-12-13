@@ -10,9 +10,20 @@ it('fills approved plain fields before a challenge without overwriting human inp
  const page={locator:(selector:string)=>({count:async()=>1,inputValue:async()=>values[selector],fill:async(value:string)=>{values[selector]=value;}})} as unknown as FormPage;
  const form:PublicForm={selector:'form',action:'https://directory.example/submit',method:'post',button:'submit',text:'Free listing',blocked:['This page has a CAPTCHA or bot challenge.'],fields:Object.keys(values).map(name=>({name,label:name,type:name==='password'?'password':name==='email'?'email':name==='website'?'url':'text',required:true,selector:name,options:[]}))};
  const input={url:form.action,targetUrl:'https://company.example/',companyName:'Company',description:'Approved copy',contactEmail:'team@company.example',fields:[{label:'name',value:'Prepared name'}]};
- expect(await prefillHumanFields(page,[form],input)).toEqual(['email','website']);
+ expect(await prefillHumanFields(page,[form],input)).toMatchObject({filled:['email','website'],preserved:['name'],remaining:[{label:'password',reason:'Needs your input'}]});
  expect(values).toEqual({name:'Human correction',email:'team@company.example',website:input.targetUrl,password:''});
- expect(await prefillHumanFields(page,[form,form],input)).toEqual([]);
+ expect((await prefillHumanFields(page,[form,form],input)).detail).toContain('Several forms');
+});
+it('selects the listing among several forms, verifies a choice and continues after an unreadable control',async()=>{
+ const state:Record<string,string>={site:'',category:'',email:''};
+ const page={locator:(selector:string)=>({count:async()=>1,inputValue:async()=>state[selector],fill:async(value:string)=>{if(selector==='site')throw Error();state[selector]=value;},selectOption:async({value}:{value:string})=>{state[selector]=value;}})} as unknown as FormPage;
+ const field=(name:string,type:string,selector=name)=>({name,label:name,type,selector,required:true,options:[]});
+ const form:PublicForm={selector:'form',action:'https://directory.example/add',method:'post',button:'submit',text:'Free listing',blocked:[],fields:[field('website','url','site'),{...field('category','select'),options:[{label:'Gaming',value:'games'}]},field('email','email')]};
+ const unrelated={...form,fields:[field('search','text')]};
+ const report=await prefillHumanFields(page,[unrelated,form],{url:form.action,targetUrl:'https://company.example/',companyName:'Company',description:'Context',contactEmail:'team@company.example',fields:[{label:'category',value:'Gaming'}]});
+ expect(report.filled).toEqual(['category','email']);
+ expect(report.remaining).toEqual([{label:'website',reason:'Entry could not be verified'}]);
+ expect(state.category).toBe('games');
 });
 it.each([true,false])('checks existing listings after a human write and retains unresolved sessions (confirmed=%s)',async confirmed=>{
     const origin='https://directory.example';let path='/submit',humanCalls=0,requests=0;

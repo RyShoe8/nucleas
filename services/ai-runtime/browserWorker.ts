@@ -358,6 +358,12 @@ export function startBrowserWorkerServer() {
       }
       if (req.url === '/submissions/listing') {
         const raw = JSON.parse(await readBody(req, 450_000));
+        if (raw?.mode === 'observe_submission' || raw?.mode === 'request_control') {
+          if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80) { res.writeHead(400); res.end(); return; }
+          const { observeFormSession } = await import('./formSessions');
+          const result = await observeFormSession(raw.sessionId, raw.mode === 'request_control');
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(result)); return;
+        }
         if (raw?.mode === 'human_frame' || raw?.mode === 'human_input') {
           if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80 || !Number.isInteger(raw.revision)) { res.writeHead(400); res.end(); return; }
           const { interactFormSession } = await import('./formSessions');

@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { submitPublicListing } from './publicSubmission';
-import { startFormSession, advanceFormSession } from './formSessions';
+import { startFormSession, advanceFormSession, observeFormSession } from './formSessions';
 import type { FormDecision, FormObservation } from '../../src/lib/submissions/formAgent';
 
 const chrome = process.env.TEST_CHROME_PATH;
@@ -717,6 +717,18 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(result.status).toBe('manual');
         expect(result.stop?.reasons.join(' ')).toMatch(/Work email:.*@/);
         expect(posts).toHaveLength(count);
+    });
+    it('lets a manager watch and request control before a pending submission is dispatched', async () => {
+        const count = posts.length;
+        const reply = await startFormSession({url:base+'/free',targetUrl:'https://business.org/',companyName:'Business',description:'Verified description',fields:[]},{allowInsecure:true,executablePath:chrome});
+        if (reply.state !== 'waiting') throw Error('Missing observation');
+        expect(await observeFormSession(reply.sessionId,false)).toMatchObject({ready:true,image:expect.any(String)});
+        expect(await observeFormSession(reply.sessionId,true)).toEqual({requested:true});
+        const parked = await advanceFormSession({sessionId:reply.sessionId,revision:reply.revision,decision:{action:'advance',form:0,button:0,mappings:[],reason:'Submit verified listing.'}});
+        expect(parked).toMatchObject({state:'finished',result:{handoffCount:1,fieldReport:{filled:expect.any(Array)},stop:{browserSession:'paused'}}});
+        expect(await observeFormSession(reply.sessionId,false)).toEqual({ready:false});
+        expect(posts).toHaveLength(count);
+        await advanceFormSession({sessionId:reply.sessionId,cancel:true});
     });
     it('closes a cancelled waiting session without performing its prepared action', async () => {
         const count=posts.length;

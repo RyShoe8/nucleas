@@ -117,7 +117,9 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
     };
     ws.on('close', () => void finish());
     ws.on('error', () => void finish());
+    const ownsInput = () => !closed && streams.get(sessionId) === ws && Object.is(humanSessionPage(sessionId, revision), page);
     async function handle(m: Record<string, unknown>) {
+        if (!ownsInput()) { ws.close(4000, 'Browser control has changed.'); return; }
         const modifiers = clamp(m.m, 0, 15, 0);
         if (m.t === 'size') {
             const next = { width: clamp(m.w, 480, 2560, original.width), height: clamp(m.h, 360, 1600, original.height), quality: m.q === 'fast' ? 70 : 92 };
@@ -132,6 +134,7 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
         touch();
         if (m.t === 'mouse' && MOUSE_TYPES.has(String(m.e)) && BUTTONS.has(String(m.b ?? 'none'))) {
             if (m.e === 'mousePressed' && m.b === 'left') await prepareRemoteSelect(page, Number(m.x), Number(m.y));
+            if (!ownsInput()) return;
             await cdp.send('Input.dispatchMouseEvent', { type: m.e, x: clamp(m.x, 0, size.width, 0), y: clamp(m.y, 0, size.height, 0), button: m.b ?? 'none', buttons: clamp(m.bs, 0, 7, 0), clickCount: clamp(m.c, 0, 3, 0), modifiers });
         } else if (m.t === 'wheel') {
             if (m.e === 'mousePressed' && m.b === 'left') await prepareRemoteSelect(page, Number(m.x), Number(m.y));

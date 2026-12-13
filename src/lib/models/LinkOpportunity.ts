@@ -17,6 +17,7 @@ export type LinkOpportunityStatus = (typeof LINK_OPPORTUNITY_STATUSES)[number];
 const submissionSchema = new Schema({
   state: { type: String, enum: ['queued', 'submitting', 'manual', 'needs_human', 'uncertain', 'submitted'], required: true },
   attemptId: String,
+  observerSession: String,
   key: String,
   automatic: Boolean,
   requestedAt: Date,
