@@ -48,9 +48,10 @@ describe.skipIf(!available)('live takeover stream in a real browser', () => {
         ws.on('message', (data, binary) => { if (binary) frames.push(data as Buffer); else messages.push(JSON.parse(String(data))); });
         await new Promise(resolve => ws.on('open', resolve));
         const send = (m: unknown) => ws.send(JSON.stringify(m));
-        send({ t: 'size', w: 1200, h: 800, q: 'sharp' });
+        send({ t: 'size', w: 1200, h: 800 });
         await vi.waitFor(() => expect(frames.length).toBeGreaterThan(0), { timeout: 5000 });
         expect(frames[0].subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+        expect(frames[0].readUInt16BE(frames[0].indexOf(Buffer.from([0xff, 0xc0])) + 7)).toBe(1200);
         expect(await page.evaluate<number>('innerWidth')).toBe(1200);
         send({ t: 'mouse', e: 'mousePressed', x: 50, y: 35, b: 'left', bs: 1, c: 1 });
         send({ t: 'mouse', e: 'mouseReleased', x: 50, y: 35, b: 'left', bs: 0, c: 1 });

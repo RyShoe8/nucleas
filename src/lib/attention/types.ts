@@ -8,3 +8,8 @@ export function attentionLink(moduleId: string, payload: Record<string, string>)
   url.searchParams.set('module', moduleId); url.searchParams.set('payload', JSON.stringify(payload));
   return url.href;
 }
+
+/** A credit snooze follows the billing account across retries and low-balance/refill transitions. */
+export function attentionSnoozeKey(itemId: string): string {
+  return itemId.replace(/^provider-(?:refill|balance):([^:]+):\d+$/, 'provider-credit:$1');
+}

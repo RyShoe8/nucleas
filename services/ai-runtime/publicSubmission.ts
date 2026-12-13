@@ -120,6 +120,23 @@ async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapsho
         return { url: location.href, text: document.body.innerText.slice(0, 100000), forms: ${IN_FLOW_SCRIPT}, ...${PAGE_EVIDENCE_SCRIPT}, busy };
     })()`);
 }
+/** Read the retained tab after a handback. Redirects can replace the document while it is being inspected. */
+async function handbackSnapshot(page: FormPage): Promise<StepSnapshot> {
+    let previous: StepSnapshot | undefined;
+    for (let attempt = 0; attempt < 12; attempt++) {
+        await page.waitForTimeout(250);
+        try {
+            const current = await stepSnapshot(page, 'button');
+            if (current.url === page.url() && previous && stepKey(previous) === stepKey(current)
+                && (current.text.trim() || current.forms.length)) return current;
+            previous = current;
+        } catch {
+            previous = undefined;
+        }
+    }
+    return stepSnapshot(page, 'button');
+}
+
 /** Turbo/SPA navigation can begin after the click and after networkidle. Never click twice to make it catch up. */
 async function waitForStep(page: FormPage, before: StepSnapshot, button: string, deadline: number, sent: () => boolean, continuing: boolean, hasHttpFailure: (snapshot: StepSnapshot) => boolean) {
     const until = Math.min(deadline - 1000, Date.now() + 12000);
@@ -168,6 +185,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let canHandoff = false, humanControl = false, humanWrote = false;
     let humanAccountWrote = false;
     let humanPage: FormPage | undefined;
+    let handoffAccountPage = '';
+    let handoffAccountActions = new Set<string>();
     let checkingReceipt = false;
     const receiptPages = new Set<string>();
     let observation: FormObservation | undefined;
@@ -226,9 +245,11 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         // A person can navigate to registration after the handoff starts. Inspect
                         // the current form at send time; the initial page alone is stale evidence.
                         // Bounded: the page may be mid-navigation, and the person's request must not wait on it.
-                        const currentAccountEndpoints = method === 'POST' && humanPage
+                        const endpoint = new URL(url).href;
+                        const knownAccountAction = humanPage?.url() === handoffAccountPage && handoffAccountActions.has(endpoint);
+                        const currentAccountEndpoints = method === 'POST' && humanPage && !knownAccountAction
                             ? humanAccountActions(await Promise.race([humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => []), new Promise<PublicForm[]>(resolve => setTimeout(() => resolve([]), 2000))])) : new Set<string>();
-                        if (method === 'POST' && currentAccountEndpoints.has(new URL(url).href)) humanAccountWrote = true;
+                        if (method === 'POST' && (knownAccountAction || currentAccountEndpoints.has(endpoint))) humanAccountWrote = true;
                         else { humanWrote = true; listingSent = true; }
                     }
                     return true;
@@ -736,6 +757,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     const filled=await prefillHumanFields(page,beforeHuman.forms,input).catch(()=>[]);
                     if(filled.length)error.receipt.message+=` Filled ${filled.length} known fields before handoff: ${filled.join(', ')}. Existing entries were preserved.`;
                 }
+                handoffAccountPage = beforeHuman.url;
+                handoffAccountActions = humanAccountActions(beforeHuman.forms);
                 humanPage = page;
                 humanControl = true; humanWrote = false; humanAccountWrote = false;
                 let resumed = false;
@@ -743,7 +766,11 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 finally { humanControl = false; humanPage = undefined; }
                 if (!resumed) return { ...error.receipt, handoff: undefined, message: 'The retained browser expired or was closed. Check the destination before starting another attempt.' };
                 deadline = Date.now() + FORM_TIMING.sessionMs;
-                const fresh = await stepSnapshot(page, 'button'); currentUrl = page.url();
+                operating = 'read the page selected during handoff';
+                currentUrl = page.url();
+                const fresh = await handbackSnapshot(page);
+                currentUrl = fresh.url;
+                if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The selected page is outside the approved destination.');
                 // Never reuse the stop reason from before the person took control.
                 observation = { step: steps.length + 1, url: currentUrl, title: fresh.title, forms: fresh.forms, headings: fresh.headings, alerts: fresh.alerts, blockers: fresh.blockers };
                 stop = undefined;
@@ -757,7 +784,14 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 controlResult = undefined;
                 context = { ...context, keepHumanValues: true };
                 humanHandoffRechecked = false;
-                if (!humanWrote && !listingSent) continuation = undefined;
+                if (!humanWrote && !listingSent) {
+                    continuation = undefined;
+                    checkingReceipt = false;
+                    if (fresh.url !== beforeHuman.url) {
+                        returnedToListing = true;
+                        context = { keepHumanValues: true };
+                    }
+                }
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
@@ -770,7 +804,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 }
                 stop = undefined; feedback = humanAccountWrote
                     ? 'A person handled an account form. Account access is separate from listing submission. Re-inspect the current page and authentication evidence; continue toward the listing without repeating registration or earlier writes.'
-                    : 'A person handled the interruption. Re-inspect the current page; do not repeat earlier writes. Fields marked filled:true and checked choices were completed by the person (including any human check such as a math question or required questions); treat them as answered and do not hand off for them again. If the remaining required fields are filled or mappable, advance with the observed submit button, mapping only empty fields.';
+                    : 'The person handed back the page they selected. Continue from the observed URL, forms and controls on this page; do not repeat earlier writes. Fields marked filled:true and checked choices were completed by the person (including any human check such as a math question or required questions); treat them as answered and do not hand off for them again. If the remaining required fields are filled or mappable, advance with the observed submit button, mapping only empty fields.';
 
             } finally { canHandoff = false; }
           }

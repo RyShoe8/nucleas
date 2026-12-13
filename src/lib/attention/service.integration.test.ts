@@ -38,12 +38,12 @@ it('shows low provider balances only to administrators, including when there are
 });
 const profile={id:String(company),name:'Our company',teamEmployeeIds:[String(employee)]} as CompanyProfile;
 const createJob=(extra:Record<string,unknown>={})=>Job.create({organizationId:org,companyId:company,createdByUserId:org,request:'Create a useful campaign',teamRole:'marketing',status:'active',design:{title:'Campaign'},...extra});
-it('snoozes only the selected item for one person and restores it after expiry', async () => {
+it('honors an older refill snooze across credit alert types and timestamps for one admin until expiry', async () => {
  mocks.companies.mockResolvedValue([]);
  const account = await ProviderBillingAccount.create({ organizationId: String(org), name: 'Test provider', provider: 'openrouter', source: 'api', balanceMicros: 100, thresholdMicros: 1000, checkedAt: new Date(), lowSince: new Date() });
  const [item] = await attentionFor(owner);
  expect(item).toBeDefined();
- await AttentionSnooze.create({ organizationId: org, userId: org, itemId: item.id, until: new Date(Date.now() + 86400000) });
+ await AttentionSnooze.create({ organizationId: org, userId: org, itemId: `provider-refill:${account._id}:123456`, until: new Date(Date.now() + 86400000) });
  expect(await attentionFor(owner)).toEqual([]);
  expect(await attentionFor({ ...owner, userId: String(person) })).toHaveLength(1);
  await AttentionSnooze.updateMany({}, { $set: { until: new Date(0) } });

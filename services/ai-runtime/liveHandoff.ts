@@ -70,7 +70,7 @@ export function attachLiveHandoff(server: http.Server) {
 
 async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revision: number) {
     const original = page.viewportSize() ?? { width: 1280, height: 900 };
-    let closed = false, lastTouch = 0, lastMeta = '', size = { width: original.width, height: original.height, quality: 85 };
+    let casting = false, closed = false, lastTouch = 0, lastMeta = '', size = { width: original.width, height: original.height, quality: 92 };
     // Listen before any await so the client's first size message is not lost; handle messages in order.
     let chain: Promise<unknown> = page.context().newCDPSession(page);
     ws.on('message', (raw: RawData, binary: boolean) => {
@@ -84,7 +84,7 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
     const touch = () => { if (Date.now() - lastTouch > 10_000) { lastTouch = Date.now(); if (!touchHumanSession(sessionId, revision)) ws.close(4000, 'The retained browser expired.'); } };
     const startScreencast = async () => {
         await cdp.send('Page.stopScreencast').catch(() => undefined);
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false });
+        await page.setViewportSize({ width: size.width, height: size.height });
         // Sharp (92) keeps small text and form borders crisp; Fast (70) saves bandwidth. Frames only arrive when the page repaints, at most ~30 a second.
         await cdp.send('Page.startScreencast', { format: 'jpeg', quality: size.quality, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 });
     };
@@ -111,7 +111,6 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
         if (closed) return; closed = true; clearInterval(watch); stopNotices();
         if (streams.get(sessionId) === ws) streams.delete(sessionId);
         await cdp.send('Page.stopScreencast').catch(() => undefined);
-        await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
         // Restore the bot's normal viewport (Playwright re-applies its own metrics).
         if (humanSessionPage(sessionId, revision)) await page.setViewportSize(original).catch(() => undefined);
         await cdp.detach().catch(() => undefined);
@@ -121,8 +120,14 @@ async function runStream(ws: WebSocket, page: LivePage, sessionId: string, revis
     async function handle(m: Record<string, unknown>) {
         const modifiers = clamp(m.m, 0, 15, 0);
         if (m.t === 'size') {
-            size = { width: clamp(m.w, 480, 2560, original.width), height: clamp(m.h, 360, 1600, original.height), quality: m.q === 'fast' ? 70 : 92 };
-            await startScreencast(); await meta(); return;
+            const next = { width: clamp(m.w, 480, 2560, original.width), height: clamp(m.h, 360, 1600, original.height), quality: m.q === 'fast' ? 70 : 92 };
+            if (casting && next.width === size.width && next.height === size.height && next.quality === size.quality) return;
+            casting = false;
+            size = next;
+            await startScreencast();
+            casting = true;
+            await meta();
+            return;
         }
         touch();
         if (m.t === 'mouse' && MOUSE_TYPES.has(String(m.e)) && BUTTONS.has(String(m.b ?? 'none'))) {

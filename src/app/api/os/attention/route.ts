@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { attentionFor } from '@/lib/attention/service';
 import { AttentionPreference } from '@/lib/models/AttentionPreference';
-import { DIGEST_MINUTES } from '@/lib/attention/types';
+import { attentionSnoozeKey, DIGEST_MINUTES } from '@/lib/attention/types';
 import { AttentionSnooze } from '@/lib/models/AttentionSnooze';
 import { signalChange } from '@/lib/redis/changes';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -11,9 +11,10 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   if (typeof body?.itemId !== 'string' || body.itemId.length > 300 || ![1, 3, 7].includes(body.days)) return NextResponse.json({ error: 'Choose a request and snooze for 1, 3 or 7 days.' }, { status: 400, headers });
   const items = await attentionFor(viewer);
-  if (!items.some(item => item.id === body.itemId)) return NextResponse.json({ error: 'This request is no longer waiting for you.' }, { status: 404, headers });
+  const snoozeKey = attentionSnoozeKey(body.itemId);
+  if (!items.some(item => attentionSnoozeKey(item.id) === snoozeKey)) return NextResponse.json({ error: 'This request is no longer waiting for you.' }, { status: 404, headers });
   const until = new Date(Date.now() + body.days * 86400000);
-  await AttentionSnooze.updateOne({ organizationId: viewer.organizationId, userId: viewer.userId, itemId: body.itemId }, { $set: { until } }, { upsert: true, runValidators: true });
+  await AttentionSnooze.updateOne({ organizationId: viewer.organizationId, userId: viewer.userId, itemId: snoozeKey }, { $set: { until } }, { upsert: true, runValidators: true });
   await signalChange(String(viewer.organizationId), viewer.userId);
   return NextResponse.json({ ok: true, until: until.toISOString() }, { headers });
 }

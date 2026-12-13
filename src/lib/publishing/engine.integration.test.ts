@@ -680,6 +680,8 @@ describe('admin publishing jobs (deals from the inbox into the site admin)', () 
     ] } });
     const current = (await Job.findById(job._id).lean())!;
     await takeBaseline(current, adminDeps());
+    const retail = await email('shop@example.com', 'Final Hours: $48 off Cordless Tire Inflator', 89.99, 119.99);
+    await WatchItem.updateOne({ _id: retail._id }, { $set: { 'bestDeal.mode': 'retail_list_vs_sale', 'bestDeal.credit_unit': 'USD' } });
     await email('a@example.com', 'Below thirty', 100, 120);
     await email('b@example.com', 'Exactly thirty', 100, 130);
     await email('c@example.com', 'Above thirty', 100, 140);

@@ -114,7 +114,19 @@ interface ItemFacts {
   link: string | null;
 }
 
-function publicDealProblem(item: { bestDeal?: DealMetrics | null; subject?: string | null; text?: string | null; summary?: string | null; keyPoints?: { text?: string | null }[] | null }): string | null {
+function requiresCasinoOffer(config: PublishingConfig | null): boolean {
+  return config?.source.type === 'mailbox' && Boolean(config.admin?.fields.some(field =>
+    field.required && /\bcasino\b/i.test(`${field.key.replaceAll('_', ' ')} ${field.label}`)
+  ));
+}
+
+function publicDealProblem(item: { bestDeal?: DealMetrics | null; subject?: string | null; text?: string | null; summary?: string | null; keyPoints?: { text?: string | null }[] | null }, casinoOnly: boolean): string | null {
+  if (casinoOnly) {
+    const offerText = [item.subject, item.text].filter(Boolean).join(' ');
+    const gamingUnit = /^(?:SC|GC|sweeps? coins?|sweepstakes coins?|gold coins?)$/i.test(item.bestDeal?.credit_unit?.trim() ?? '');
+    const gamingOffer = /\b(?:sweeps? coins?|sweepstakes coins?|gold coin packs?|free spins?|deposit bonus(?:es)?|casino credits?|bonus bets?|free bets?|playthrough|wagering requirements?)\b|\b\d+(?:\.\d+)?\s*(?:SC|GC)\b/i.test(offerText);
+    if (!gamingOffer && !(gamingUnit && item.bestDeal?.mode === 'pay_vs_credited_value')) return 'The email has no evidence of a casino offer. It is excluded from this casino deal feed.';
+  }
   if (!item.bestDeal) return null;
   if (recipientOnlyItem(item)) return 'This offer is restricted to its email recipient or account and cannot be shared publicly.';
   if (gameplayRewardNotPurchase(item.bestDeal, [item.subject, item.text, item.summary, ...(item.keyPoints ?? []).map(point => point.text)].filter(Boolean).join('\n'))) return 'This is a gameplay reward, challenge or prize draw, not a guaranteed purchase deal. It cannot be published with purchase/bonus amounts.';
@@ -172,7 +184,9 @@ async function listEntries(job: JobLike, config: PublishingConfig, deps: Publish
   const watch = rows.some(hasSeveralOffers) ? await ContentWatch.findOne({ _id: new Types.ObjectId(config.source.watchId), organizationId: job.organizationId }).select('fields rank mode threshold minDiscountPct').lean() : null;
   const minPct = watch ? watchSettings(watch).minDiscountPct : 0;
   // Each package an email offers is its own deal, judged on its own value.
-  let eligible = rows.filter((row) => !publicDealProblem(row)).flatMap((row) => emailOffers(row, minPct).map((offer) => ({ row, ...offer })));
+  let eligible = rows.flatMap(row => emailOffers(row, minPct)
+    .filter(offer => !publicDealProblem({ ...row, bestDeal: offer.deal }, requiresCasinoOffer(config)))
+    .map(offer => ({ row, ...offer })));
   // A job with no admin channel only posts to social, which carries only the best package.
   if (!config.channels.some((c) => c.platform === 'admin')) eligible = eligible.filter(({ key }) => isBestOffer(key));
   if (config.minimumSocialValuePct !== undefined && config.channels.some((c) => c.platform !== 'admin')) {
@@ -212,9 +226,9 @@ async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEnt
     ContentWatch.findOne({ _id: new Types.ObjectId(config.source.watchId), organizationId: job.organizationId }).select('fields rank mode threshold minDiscountPct').lean(),
   ]);
   const fields = watch ? watchSettings(watch).fields : [];
-  const dealProblem = item ? publicDealProblem(item) : null;
-  if (dealProblem) throw new Error(dealProblem);
   const deal = item ? dealForKey(item, entry.key) : null;
+  const dealProblem = item ? publicDealProblem({ ...item, bestDeal: deal }, requiresCasinoOffer(config)) : null;
+  if (dealProblem) throw new Error(dealProblem);
   const several = Boolean(item && deal && hasSeveralOffers(item));
   let link = item?.link ?? entry.url;
   if (config.socialLinkTemplate && !config.channels.some((channel) => channel.platform === 'admin')) {
@@ -1032,9 +1046,9 @@ async function markPostedOnly(job: { _id: Types.ObjectId; organizationId: Types.
     }
   }
   const candidate = await PublishDelivery.findOne({ ...filter, $or:[{status:{$in:['ready','uncertain']}},{status:'failed',videoFileId:{$exists:true}}] }).lean();
-  const dealProblem = candidate ? await deliveryDealProblem(candidate) : null;
-  if (dealProblem) return { ok: false, status: 409, error: dealProblem };
   const config = readConfig((await Job.findById(job._id).select('publishing').lean()) ?? {});
+  const dealProblem = candidate ? await deliveryDealProblem(candidate, config) : null;
+  if (dealProblem) return { ok: false, status: 409, error: dealProblem };
   const update = { $set: { status: 'posted', postedAt: new Date(), postedByUserId: new Types.ObjectId(userId), ...(url ? { postedUrl: url } : {}) }, $unset: { error: '' } };
   if (candidate?.platform === 'reddit' && config?.redditDealPolicy) {
     return withRedditDealLock(candidate, async (session): Promise<DeliveryResult> => {
@@ -1128,12 +1142,12 @@ export async function editDelivery(job: { _id: Types.ObjectId; organizationId: T
 }
 
 /** Post a ready card through the platform's API now (after an account is fixed, or instead of copying by hand). */
-async function deliveryDealProblem(delivery: { itemId: Types.ObjectId; organizationId: Types.ObjectId }): Promise<string | null> {
+async function deliveryDealProblem(delivery: { itemId: Types.ObjectId; organizationId: Types.ObjectId }, config: PublishingConfig | null): Promise<string | null> {
   const item = await PublishItem.findOne({ _id: delivery.itemId, organizationId: delivery.organizationId }).select('key').lean();
   const emailId = item ? sourceItemId(item.key) : '';
   if (!item || !Types.ObjectId.isValid(emailId)) return null;
-  const email = await WatchItem.findOne({ _id: emailId, organizationId: delivery.organizationId }).select('subject text summary keyPoints bestDeal').lean();
-  return email ? publicDealProblem(email) : null;
+  const email = await WatchItem.findOne({ _id: emailId, organizationId: delivery.organizationId }).select('subject text summary keyPoints bestDeal offers').lean();
+  return email ? publicDealProblem({ ...email, bestDeal: dealForKey(email, item.key) }, requiresCasinoOffer(config)) : null;
 }
 
 export async function postDeliveryNow(job: JobLike, deliveryId: string, userId: string, deps: PublishDeps = {}): Promise<DeliveryResult> {
@@ -1152,7 +1166,7 @@ export async function postDeliveryNow(job: JobLike, deliveryId: string, userId: 
   if (!candidate) return { ok: false, status: 409, error: 'This post was already handled.' };
   let videoInput:{videoUrl:string;videoBytes:number}|undefined;
   if(candidate.videoFileId){try{const {videoPublishingFile}=await import('@/lib/video/delivery');const video=await videoPublishingFile(job.organizationId,job.companyId,candidate.videoFileId);videoInput={videoUrl:video.url,videoBytes:video.size};}catch(error){return {ok:false,status:409,error:error instanceof Error?error.message:'Video unavailable.'};}}
-  const dealProblem = await deliveryDealProblem(candidate);
+  const dealProblem = await deliveryDealProblem(candidate, socialConfig);
   if (dealProblem) return { ok: false, status: 409, error: dealProblem };
   // Finish read-only preparation before claiming or making an external change.
   const item = await retryDatabaseRead('publishing.item', () => PublishItem.findById(candidate.itemId).select('facts title key').lean<{ key?: string; title?: string; facts?: { title?: string; description?: string } }>().exec());

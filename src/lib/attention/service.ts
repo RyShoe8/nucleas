@@ -23,7 +23,7 @@ import {ThreeDProject} from '@/lib/models/ThreeDProject';
 import { workAgreementSchema } from '@/lib/work/agreements';
 import { listActivity } from '@/lib/activity/activity';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
-import { attentionLink, type AttentionItem } from './types';
+import { attentionLink, attentionSnoozeKey, type AttentionItem } from './types';
 
 /** Current work, not an accumulating notification log. Resolved requests disappear automatically. */
 export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem[]> {
@@ -131,8 +131,8 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     items.push(...low.filter(i => !refillKeys.has(i.id.split(':')[1])), ...exhausted);
   }
   const snoozes = await AttentionSnooze.find({ organizationId: viewer.organizationId, userId: viewer.userId, until: { $gt: new Date() } }).select('itemId').lean();
-  const hidden = new Set(snoozes.map(s => s.itemId));
-  const visible = items.filter(i => !hidden.has(i.id) && !attention.get(i.payload.jobId)?.attentionDismissed);
+  const hidden = new Set(snoozes.map(s => attentionSnoozeKey(s.itemId)));
+  const visible = items.filter(i => !hidden.has(attentionSnoozeKey(i.id)) && !attention.get(i.payload.jobId)?.attentionDismissed);
   const grouped: AttentionItem[] = [], linkWork = new Map<string, AttentionItem[]>();
   for (const item of visible) {
     if (item.moduleId === 'work' && byJob.get(item.payload.jobId)?.design?.skill === 'link_building') {

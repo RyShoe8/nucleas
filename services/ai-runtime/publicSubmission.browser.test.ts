@@ -220,7 +220,25 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(handoffs).toBe(2);
         expect(result.status).toBe('manual');
         expect(result.account).toMatchObject({status:'signed_in',passwordManaged:false});
-        expect(observations.at(-1)?.feedback).toContain('Account access is separate');
+        expect(observations.some(o => o.feedback?.includes('Account access is separate'))).toBe(true);
+    });
+    it('plans from the listing form selected by the person during handoff', async () => {
+        let moved = false;
+        const observations: FormObservation[] = [];
+        await submitPublicListing({ url: base + '/human-register', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', fields: [], accountAccess: true, contactEmail: 'listing@business.org' }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async observation => { observations.push(observation); return { action: 'handoff', reason: 'Fixture inspection only.' }; },
+            humanHandoff: async page => {
+                if (moved) return false;
+                moved = true;
+                await page.evaluate("setTimeout(() => location.assign('/contact-email'), 50)");
+                return true;
+            },
+        });
+        const resumed = observations.find(observation => observation.feedback?.includes('handed back'));
+        expect(resumed?.url).toBe(base + '/contact-email');
+        expect(resumed?.forms.length).toBeGreaterThan(0);
+        expect(resumed?.receiptCheck).toBeUndefined();
     });
     it('fills the job email in the live form even if the model maps an older research value', async () => {
         const count = posts.length;

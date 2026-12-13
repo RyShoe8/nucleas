@@ -33,6 +33,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
     useEffect(() => { sizeRef.current = sendSize; sendSize(); }, [sendSize]);
 
     useEffect(() => {
+        metaRef.current = undefined;
         let stopped = false, frames = 0, drawn = 0, seq = 0;
         const ask = () => fetch(ROUTE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ opportunityId, action: 'stream' }) }).then(async response => {
             const data = await response.json().catch(() => ({}));
@@ -44,6 +45,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
             const ws = new WebSocket(url); ws.binaryType = 'blob'; socket.current = ws;
             ws.onopen = () => sizeRef.current();
             ws.onmessage = async event => {
+                if (stopped) return;
                 if (typeof event.data === 'string') {
                     const message = JSON.parse(event.data) as { type: string; text?: string } & Meta;
                     if (message.type === 'meta' || message.type === 'ready') { metaRef.current = { ...metaRef.current, ...message }; setMeta(metaRef.current); }
@@ -55,7 +57,7 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
                 const bitmap = await createImageBitmap(event.data as Blob);
                 const element = canvas.current;
                 // Frames decode in parallel; never paint an older frame over a newer one.
-                if (!element || mine < drawn) { bitmap.close(); return; }
+                if (stopped || !element || mine < drawn) { bitmap.close(); return; }
                 drawn = mine;
                 if (element.width !== bitmap.width || element.height !== bitmap.height) { element.width = bitmap.width; element.height = bitmap.height; }
                 element.getContext('2d')?.drawImage(bitmap, 0, 0); bitmap.close();
@@ -100,6 +102,12 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
     }, [send]);
     useEffect(() => () => cancelAnimationFrame(raf.current), []);
 
+    const cancelPendingMove = () => {
+        cancelAnimationFrame(raf.current);
+        raf.current = 0;
+        moving.current = null;
+    };
+
     const key = (e: React.KeyboardEvent, type: 'keyDown' | 'keyUp') => {
         if (e.nativeEvent.isComposing || ['Meta', 'OS'].includes(e.key)) return;
         const shortcut = e.ctrlKey || e.metaKey ? e.key.toLowerCase() : '';
@@ -131,8 +139,12 @@ export default function LiveBrowser({ opportunityId, expanded, onFallback, onEnd
                     if (raf.current) return;
                     raf.current = requestAnimationFrame(() => { raf.current = 0; const at = moving.current; if (at) send({ t: 'mouse', e: 'mouseMoved', x: at.x, y: at.y, b: at.bs & 1 ? 'left' : 'none', bs: at.bs, m: at.m }); });
                 }}
-                onPointerDown={e => { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'mouse', e: 'mousePressed', ...point(e), b: BUTTON[e.button] ?? 'left', bs: e.buttons, c: Math.max(1, e.detail), m: cdpModifiers(e) }); }}
-                onPointerUp={e => send({ t: 'mouse', e: 'mouseReleased', ...point(e), b: BUTTON[e.button] ?? 'left', bs: e.buttons, c: Math.max(1, e.detail), m: cdpModifiers(e) })}
+                onPointerDown={e => {
+                    const viewport = metaRef.current;
+                    if (!viewport || e.currentTarget.width !== viewport.width || e.currentTarget.height !== viewport.height) return;
+                    cancelPendingMove();
+                    e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); e.currentTarget.setPointerCapture(e.pointerId); send({ t: 'mouse', e: 'mousePressed', ...point(e), b: BUTTON[e.button] ?? 'left', bs: e.buttons, c: Math.max(1, e.detail), m: cdpModifiers(e) }); }}
+                onPointerUp={e => { if (!e.currentTarget.hasPointerCapture(e.pointerId)) return; cancelPendingMove(); send({ t: 'mouse', e: 'mouseReleased', ...point(e), b: BUTTON[e.button] ?? 'left', bs: e.buttons, c: Math.max(1, e.detail), m: cdpModifiers(e) }); }}
                 onKeyDown={e => key(e, 'keyDown')}
                 onKeyUp={e => key(e, 'keyUp')}
                 onPaste={e => { e.preventDefault(); const text = e.clipboardData.getData('text/plain'); if (text) send({ t: 'paste', text: text.slice(0, 20_000) }); }}
