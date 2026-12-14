@@ -1,5 +1,5 @@
 import 'server-only';
-import webpush from 'web-push';
+import { generateVAPIDKeys, sendNotification } from 'web-push';
 import { Types } from 'mongoose';
 import { PushDevice, PushKey } from '@/lib/models/PushDevice';
 import { loadCompanyViewer, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -12,7 +12,7 @@ const SUBJECT = 'https://nucleas.app';
 export async function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
   const pub = process.env.VAPID_PUBLIC_KEY?.trim(), priv = process.env.VAPID_PRIVATE_KEY?.trim();
   if (pub && priv) return { publicKey: pub, privateKey: priv };
-  const fresh = webpush.generateVAPIDKeys();
+  const fresh = generateVAPIDKeys();
   // Two servers starting at once both try; the first insert wins and both read it back.
   await PushKey.updateOne({ _id: 'vapid' }, { $setOnInsert: fresh }, { upsert: true }).catch(() => undefined);
   const row = await PushKey.findById('vapid').lean();
@@ -40,7 +40,7 @@ export async function deviceCount(viewer: CompanyViewer) {
 }
 
 /** Called by the 5-minute attention job: pushes each person's new Needs You requests to their devices. */
-export async function sendDuePush(send = webpush.sendNotification.bind(webpush)) {
+export async function sendDuePush(send = sendNotification) {
   const devices = await PushDevice.find({}).sort({ userId: 1 }).limit(500).lean();
   if (!devices.length) return { devices: 0, sent: 0 };
   const keys = await vapidKeys();
