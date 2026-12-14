@@ -88,6 +88,8 @@ export const metadata: Metadata = {
   },
 };
 
+const OS_THEME_SCRIPT = "try{document.documentElement.dataset.theme=localStorage.getItem('nucleas-theme')==='dark'?'dark':'light'}catch(e){document.documentElement.dataset.theme='light'}";
+
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -100,7 +102,9 @@ export default async function RootLayout({
   const isBareShell = isOsShell || isMinimalShell;
   const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className={isOsShell ? undefined : 'dark'} suppressHydrationWarning>
+      {/* The workspace is light by default; a saved choice of dark applies before the first paint. */}
+      {isOsShell && <head><script dangerouslySetInnerHTML={{ __html: OS_THEME_SCRIPT }} /></head>}
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased flex flex-col min-h-screen${isOsShell ? ' nucleas-os' : ''}${isMinimalShell ? ' nucleas-minimal' : ''}${isIdeShell ? ' nucleas-ide overflow-hidden' : ''}`}
         suppressHydrationWarning

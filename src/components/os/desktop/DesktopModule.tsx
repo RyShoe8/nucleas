@@ -37,7 +37,7 @@ registerOsModules();
 
 /** Windows that are part of the main app get the same left rail as the web: Office, Needs you, the team spaces,
  *  Companies, Comms, Settings. Ask, capture tools and studios stay plain windows. */
-const RAIL_MODULES = new Set(['office', 'work', 'companies', 'company', 'comms', 'settings', 'team', 'attention']);
+const RAIL_MODULES = new Set(['office', 'work', 'companies', 'company', 'comms', 'settings', 'team', 'attention', 'team-space', 'desk']);
 
 /** In the desktop app the rail moves this window between places, the way the web shell does, instead of opening more windows. */
 function DesktopRail({ moduleId, payload, admin, visible }: { moduleId: string; payload?: Record<string, string>; admin: boolean; visible: boolean }) {

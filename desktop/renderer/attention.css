@@ -9,9 +9,9 @@ header button, header a, header input, header select { -webkit-app-region: no-dr
 header,.settings{flex-shrink:0}main{flex:1}.window-controls{display:flex;gap:4px}.window-controls button{border:0;font-size:18px;width:32px;height:30px;padding:0}#close:hover{background:#a83242;color:white}
 
 /* Review requests first. Notification preferences are available without taking over the queue. */
-header { min-height: 48px; background: linear-gradient(180deg,#2b3830,#1d2821); border-bottom: 1px solid var(--border); box-shadow: inset 0 1px #ffffff12; }
+header { min-height: 48px; background: linear-gradient(180deg,var(--background-elevated),var(--background-card)); border-bottom: 1px solid var(--border); box-shadow: inset 0 1px color-mix(in srgb, var(--tint) 7.1%, transparent); }
 main { gap: 10px; padding: 14px; }
-main > section { padding: 4px 4px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--background-card); box-shadow: inset 0 1px #ffffff0b; }
+main > section { padding: 4px 4px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--background-card); box-shadow: inset 0 1px color-mix(in srgb, var(--tint) 4.3%, transparent); }
 main > section > button:first-child { border: 0; border-radius: 10px; padding: 12px; background: transparent; }
 main > section > button:first-child:hover { background: var(--primary-light); }
 main strong { font-size: 14px; line-height: 1.45; }
@@ -31,7 +31,7 @@ main .answer fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-di
 main .answer legend { font-size: 12px; font-weight: 600; margin-bottom: 6px; padding: 0; }
 main .answer .options, main .answer .row { display: flex; flex-wrap: wrap; gap: 6px; }
 main .answer button { width: auto; min-height: 34px; padding: 6px 12px; border-radius: 999px; }
-main .answer button.picked, main .answer button.primary { background: var(--primary); border-color: var(--primary); color: #0c130f; }
+main .answer button.picked, main .answer button.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 main .answer input { font: inherit; color: inherit; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
 main .answer input:focus-visible { outline: 2px solid var(--primary); }
 #notice { font-size: 12px; padding: 0 14px; color: var(--primary); }

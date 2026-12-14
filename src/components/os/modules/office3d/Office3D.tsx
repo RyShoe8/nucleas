@@ -54,7 +54,7 @@ function positionTags(O: OfficeApi, root: HTMLElement | null, data: OfficeData, 
 
 
 export interface Office3DActions {
-  openSpace: (space: TeamSpaceId) => void; openCompany: (id: string, name: string) => void;
+  openSpace: (space: TeamSpaceId) => void; openDesk: (role: string) => void; openCompany: (id: string, name: string) => void;
   meetAbout: (id: string, name: string) => void; startRoom: (topic: string) => void; openPeople: () => void; openNeeds: () => void;
 }
 
@@ -110,7 +110,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
         breaks: (id: string) => live.current.breaks.get(id) !== false,
         click: (p: Pick) => {
           const a = live.current.actions;
-          if (p.kind === 'mate' && p.id) { const space = TEAM_SPACES.find(s => (s.roles as readonly string[]).includes(p.id!)); if (space) O.flyToAgent(p.id, () => a.openSpace(space.id)); }
+          if (p.kind === 'mate' && p.id) { const role = p.id; O.flyToAgent(role, () => a.openDesk(role)); }
           if (p.kind === 'team' && p.id) { const t = data!.TEAMS.find(x => x.id === p.id); if (t) O.flyToXZ(t.pod[0], t.pod[1], 26, () => a.openSpace(t.id as TeamSpaceId)); }
           if (p.kind === 'company' && p.id) { const b = O.brand[p.id]; const name = data!.CO[p.id]?.name ?? ''; if (b) O.flyToXZ(b.x, b.z, 20, () => a.openCompany(p.id!, name)); else a.openCompany(p.id, name); }
           if (p.kind === 'management') a.openPeople();
@@ -134,7 +134,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
     <div ref={host} className={styles.scene} />
     <div ref={tags} className={styles.tags}>
       {data!.TEAMS.map(t => <button key={t.id} type="button" data-zone={t.id} className={styles.zone} onClick={() => actions.openSpace(t.id as TeamSpaceId)}><span style={{ background: t.c }} />{t.name}<small /></button>)}
-      {Object.entries(data!.M).map(([id, m]) => <button key={id} type="button" data-agent={id} className={styles.tag} onClick={() => { const s = TEAM_SPACES.find(x => (x.roles as readonly string[]).includes(id)); if (s) actions.openSpace(s.id); }} title={`${m.name} · ${m.role} · ${m.task}`}><b>{m.name.split(' ')[0]}</b><em /></button>)}
+      {Object.entries(data!.M).map(([id, m]) => <button key={id} type="button" data-agent={id} className={styles.tag} onClick={() => actions.openDesk(id)} title={`${m.name} · ${m.role} · ${m.task}`}><b>{m.name.split(' ')[0]}</b><em /></button>)}
       {Object.entries(data!.H).map(([id, h]) => <span key={id} data-agent={id} className={`${styles.tag} ${styles.human}`}><b>{h.you ? 'You' : h.name}</b><em /></span>)}
     </div>
     <div className={styles.toolbar}>

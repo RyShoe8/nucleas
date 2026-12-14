@@ -8,7 +8,7 @@ import { teammateNames } from '@/lib/companies/teammates';
 import { canSee, channelName, dmKeyFor, messageText, unreadSince } from './teamChatRules';
 
 type Fail = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; createdAt?: Date };
+export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; createdAt?: Date };
 export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; companyId: string | null; endedAt: string | null; outcome: string | null }
 export interface TeamChannelView { id: string; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; unread: boolean; lastMessageAt: string | null; withUserId?: string; room?: TeamRoomView }
 export interface TeamPerson { id: string; name: string }
@@ -33,6 +33,8 @@ export async function listTeamChat(viewer: CompanyViewer): Promise<{ channels: T
     TeamChannel.find({ organizationId: org(viewer), $and: [
       { $or: [{ kind: { $in: ['channel', 'room'] }, memberUserIds: { $size: 0 } }, { memberUserIds: me }] },
       { $or: [{ kind: { $ne: 'room' } }, { endedAt: { $exists: false } }, { endedAt: null }, { endedAt: { $gte: recent } }] },
+      // Desk chats live on each teammate's desk, not in the room list.
+      { dmKey: { $not: /^desk:/ } },
     ] }).sort({ kind: 1, name: 1 }).limit(300).lean<ChannelRow[]>(),
     teammateNames(org(viewer)).catch(() => ({} as Record<string, string>)),
   ]);

@@ -187,7 +187,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
     useEffect(() => {
         if (!auth.isAdmin) return;
         const onKeyDown = (e: KeyboardEvent) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+            if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
                 togglePalette();
             }

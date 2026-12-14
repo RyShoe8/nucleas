@@ -1,4 +1,5 @@
 import { TEAM_SPACES } from '@/lib/os/shellNav';
+import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import { createElement } from 'react';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import type { ModuleDefinition } from '@/lib/os/types';
@@ -7,6 +8,8 @@ const OfficeModule = dynamic(() => import('./OfficeModule'));
 const AttentionModule = dynamic(() => import('./AttentionModule'));
 const TeamModule = dynamic(() => import('./TeamModule'));
 const WorkModule = dynamic(() => import('./WorkModule'));
+const TeamSpaceModule = dynamic(() => import('./teams/TeamSpaceModule'));
+const DeskModule = dynamic(() => import('./teams/DeskModule'));
 const GrowthModule = dynamic(() => import('./GrowthModule'));
 const SettingsModule = dynamic(() => import('./SettingsModule'));
 const VoiceModule = dynamic(() => import('./VoiceModule'));
@@ -72,6 +75,30 @@ export function registerOsModules(): void {
             canPopout: true,
             permissions: 'member',
             render: (ctx) => createElement(TeamModule, ctx),
+        },
+        {
+            id: 'team-space',
+            title: 'Team space',
+            icon: '◈',
+            defaultSize: { width: 1180, height: 820 },
+            minSize: { width: 420, height: 360 },
+            canPopout: true,
+            permissions: 'member',
+            launcherHidden: true,
+            windowTitle: (payload) => TEAM_SPACES.find(s => s.id === payload?.space)?.label ?? undefined,
+            render: (ctx) => createElement(TeamSpaceModule, ctx),
+        },
+        {
+            id: 'desk',
+            title: 'Desk',
+            icon: '◉',
+            defaultSize: { width: 1240, height: 860 },
+            minSize: { width: 420, height: 420 },
+            canPopout: true,
+            permissions: 'member',
+            launcherHidden: true,
+            windowTitle: (payload) => payload?.role && payload.role in TEAM ? `${TEAM[payload.role as TeamRole].name} desk` : undefined,
+            render: (ctx) => createElement(DeskModule, ctx),
         },
         {
             id: 'work',
