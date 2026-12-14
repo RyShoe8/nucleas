@@ -4,6 +4,7 @@ const { pathToFileURL } = require('node:url');
 const { minimizedWindows, restoreWindow } = require('./taskbar-state.cjs');
 const { displayKey, fit, orientation } = require('./floating-layout.cjs');
 const tools = require('./renderer/creative-tools.json');
+const spaces = require('./renderer/team-spaces.json');
 const file = path.join(__dirname, 'renderer/floating.html'), url = pathToFileURL(file).href;
 const panelFile = path.join(__dirname, 'renderer/bar-panel.html'), panelUrl = pathToFileURL(panelFile).href;
 
@@ -88,6 +89,9 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
           const x = Math.round(Math.max(0, Math.min(point.x, bounds.width)));
           const y = Math.round(Math.max(0, Math.min(point.y, bounds.height)));
           Menu.buildFromTemplate([
+            ...spaces.map(space => ({ label: space.label, click: () => openCreativeTool('work', space.payload) })),
+            { label: 'Needs you', click: () => openCreativeTool('work', { view: 'review' }) },
+            { type: 'separator' },
             { label: 'Screenshot', click: () => openTool('screenshot') },
             { label: recording() ? 'Recording · open controls' : 'Record screen', click: () => openTool('recording') },
             { label: 'Recent captures', click: () => openTool('recent') }, { type: 'separator' },

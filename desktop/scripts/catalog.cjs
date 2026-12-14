@@ -8,6 +8,11 @@ fs.writeFileSync(path.join(root, 'desktop/renderer/catalog.json'), JSON.stringif
 const creativeTools = JSON.parse(fs.readFileSync(path.join(root, 'src/lib/creative/tools.json'), 'utf8'));
 if (creativeTools.some(tool => !entries.some(entry => entry.id === tool.moduleId))) throw new Error('A creative tool references an unregistered module.');
 fs.writeFileSync(path.join(root, 'desktop/renderer/creative-tools.json'), JSON.stringify(creativeTools, null, 2));
+// The six team spaces, as the web rail has them, for the floating bar's menu.
+const nav = fs.readFileSync(path.join(root, 'src/lib/os/shellNav.ts'), 'utf8');
+const spaces = [...nav.matchAll(/\{ id: '([a-z]+)', label: '([^']+)', roles: \[([^\]]+)\] \}/g)].map(([, id, label, roles]) => ({ id, label, payload: { role: roles.match(/'([a-z]+)'/g).map(r => r.slice(1, -1)).join(','), space: id } }));
+if (spaces.length !== 6) throw new Error('Team spaces format changed; update desktop catalog generation.');
+fs.writeFileSync(path.join(root, 'desktop/renderer/team-spaces.json'), JSON.stringify(spaces, null, 2));
 require('./icons.cjs').icons().catch(error=>{console.error(error.message);process.exitCode=1;});
 
 // Native windows and the web app share one source of theme tokens.

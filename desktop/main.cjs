@@ -241,12 +241,16 @@ function openModule(raw, { background = false } = {}) {
   const value = moduleRequest(raw, catalog);
   if (!value) throw new Error('Unknown app or invalid context.');
   const existing = windows.get(value.key);
-  if (existing) { if (existing.isMinimized()) existing.restore(); existing.show(); existing.focus(); return; }
-  if (windows.size >= 30) throw new Error('Close an app window before opening another.');
-  const definition = catalog.find(m => m.id === value.moduleId);
   const target = new URL('/os/desktop', ORIGIN);
   target.searchParams.set('module', value.moduleId);
   target.searchParams.set('payload', JSON.stringify(value.payload));
+  if (existing) {
+    // The rail moves a window between places; asking for this window's own place brings it back there.
+    try { const shown = new URL(existing.webContents.getURL()); if (shown.pathname === '/os/desktop' && shown.searchParams.get('module') !== value.moduleId) void existing.loadURL(target.href); } catch { /* still loading */ }
+    if (existing.isMinimized()) existing.restore(); existing.show(); existing.focus(); return;
+  }
+  if (windows.size >= 30) throw new Error('Close an app window before opening another.');
+  const definition = catalog.find(m => m.id === value.moduleId);
   const isOffice = value.key === OFFICE_KEY;
   const win = new BrowserWindow({ ...bounds(saved[value.key] || { width: value.moduleId === 'assistant' ? 720 : isOffice ? 1180 : 1120, height: isOffice ? 820 : 780 }), minWidth: 400, minHeight: 300, show: false,
     title: definition.title, backgroundColor: '#14242a', autoHideMenuBar: true, backgroundMaterial: 'mica',
