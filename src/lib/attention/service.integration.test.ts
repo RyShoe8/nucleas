@@ -1,3 +1,4 @@
+import { teammateNames, updateTeammate } from '@/lib/companies/teammates';
 import { BrandVoice } from '@/lib/models/BrandVoice';
 import { ProviderBillingAccount } from '@/lib/models/ProviderBillingAccount';
 import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
@@ -69,7 +70,7 @@ it('routes audio review to the assigned human and requester, resolves it without
 it('routes a saved 3D review to the creative reviewer and clears it on approval',async()=>{
  await CompanyTeam.create({organizationId:org,companyId:company,role:'creative',active:true,remit:'Create assets',reviewerEmployeeId:employee,updatedBy:org});
  const project=await ThreeDProject.create({organizationId:org,companyId:company,userId:String(org),title:'Product model',revision:2,sourceId:new Types.ObjectId(),review:'ready'});
- expect(await attentionFor(colleague)).toMatchObject([{moduleId:'three-d',title:'Product model',payload:{projectId:String(project._id)}}]);
+ expect(await attentionFor(colleague)).toMatchObject([{moduleId:'desk',title:'Product model',payload:{deskTool:'three-d',projectId:String(project._id)}}]);
  expect(await attentionFor({...owner,userId:String(foreign),role:'User'})).toEqual([]);
  await ThreeDProject.updateOne({_id:project._id},{$set:{review:'approved'}});expect(await attentionFor(colleague)).toEqual([]);
 });
@@ -79,13 +80,13 @@ it('routes a background video preview through the assigned reviewer and removes 
  await VideoProject.create({_id:projectId,organizationId:org,companyId:company,userId:org,title:'Gameplay trailer',editor:'filmcraft',sourceId,latestRenderId:renderId});
  await VideoRender.create({_id:renderId,organizationId:org,companyId:company,projectId,userId:org,sourceId,revision:1,editor:'filmcraft',status:'completed',outputFileId:outputId});
  await VideoFile.create({_id:outputId,organizationId:org,companyId:company,projectId,userId:org,name:'preview.mp4',extension:'mp4',kind:'render',size:100,sha256:'e'.repeat(64),state:'complete',sourceId});
- expect(await attentionFor(colleague)).toMatchObject([{moduleId:'video',title:'Gameplay trailer',employeeName:'Video editor',payload:{projectId:String(projectId),renderId:String(renderId)}}]);
+ expect(await attentionFor(colleague)).toMatchObject([{moduleId:'desk',title:'Gameplay trailer',employeeName:(await teammateNames(org)).video,payload:{deskTool:'video',projectId:String(projectId),renderId:String(renderId)}}]);
  await VideoFile.updateOne({_id:outputId},{$set:{approvedAt:new Date()}});expect(await attentionFor(colleague)).toEqual([]);
 });
 it('opens standalone audio reviews in Audio Studio and excludes inaccessible companies',async()=>{
  const project=await VideoProject.create({organizationId:org,companyId:company,userId:org,title:'Podcast audio',editor:'filmcraft',studio:'audio'});
  const run=await AudioGeneration.create({organizationId:org,companyId:company,projectId:project._id,userId:org,request:{kind:'narration'},status:'ready'});
- expect((await attentionFor(owner)).find(i=>i.id===`audio:${run._id}`)).toMatchObject({moduleId:'audio',payload:{projectId:String(project._id),audioId:String(run._id)}});
+ expect((await attentionFor(owner)).find(i=>i.id===`audio:${run._id}`)).toMatchObject({moduleId:'desk',payload:{deskTool:'audio',projectId:String(project._id),audioId:String(run._id)}});
  mocks.companies.mockResolvedValue([]);expect(await attentionFor(owner)).toEqual([]);
 });
 it('shows the link action once without an extra run approval, including previously saved decisions',async()=>{
@@ -101,7 +102,7 @@ it('routes every outstanding run to the assigned human, with no history display 
  await CompanyTeam.create({organizationId:org,companyId:company,role:'marketing',displayName:'Growth editor',remit:'Grow the audience',reviewerEmployeeId:employee,updatedBy:org});
  const runs=await JobRun.insertMany(Array.from({length:25},()=>({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date()})));
  expect(await attentionFor(owner)).toEqual([]);
- const items=await attentionFor(colleague);expect(items).toHaveLength(25);expect(items.every(i=>i.employeeName==='Growth editor')).toBe(true);
+ const items=await attentionFor(colleague);expect(items).toHaveLength(25);const name=(await teammateNames(org)).marketing;expect(items.every(i=>i.employeeName===name && i.moduleId==='desk' && i.payload.employeeName===name && i.payload.deskTool==='work')).toBe(true);
  expect(JSON.parse(new URL(items[0].href).searchParams.get('payload')!).runId).toBe(String(runs[0]._id));
  await JobRun.updateMany({jobId:job._id},{$set:{status:'completed'}});expect(await attentionFor(colleague)).toEqual([]);
 });
@@ -160,6 +161,7 @@ it('never leaks another organization or inaccessible company through assignments
 });
 it('keeps specialists in the same field distinct in assignments, office desks and review recipients', async () => {
  const specialist = new Types.ObjectId();
+ await updateTeammate(org,String(org),'marketing',{name:'Morgan'});
  const lead = await CompanyTeam.create({ organizationId: org, companyId: company, role: 'marketing', active: true, displayName: 'Morgan', remit: 'Grow the company', updatedBy: org,
    specialists: [{ _id: specialist, displayName: 'Avery', active: true, specialty: 'Content editor', remit: 'Improve casino review quality', reviewerEmployeeId: employee }] });
  await createJob({ status: 'proposed', assignedMemberId: specialist });
@@ -242,6 +244,7 @@ it('assigns only existing work and explicit staff, including a renamed specialis
  await createJob();
  await CompanyTeam.create({organizationId:org,companyId:company,role:'creative',active:true,displayName:'Motion artist',specialty:'Short product demos',remit:'Create assets',updatedBy:org});
  await CompanyTeam.create({organizationId:org,companyId:company,role:'tester',active:true,remit:'Reserved',updatedBy:org});
+ await updateTeammate(org,String(org),'creative',{name:'Motion artist'});
  const staff=await companyAssignments(org,[String(company)]);expect(staff.filter(s=>s.active).map(s=>s.role).sort()).toEqual(['creative','marketing']);
  expect(staff.find(s=>s.role==='creative')).toMatchObject({displayName:'Motion artist',specialty:'Short product demos'});
  expect((await companyAssignments(foreign,[String(company)])).some(s=>s.active)).toBe(false);
@@ -262,14 +265,14 @@ it('lists human contacts only from this organization who already have company ac
  await Employee.create({organizationId:String(foreign),userId:foreign,name:'Outside manager',role:'Manager'});
  const reviewers=await availableReviewers(org,profile);expect(reviewers.map(r=>r.id)).toEqual([String(employee)]);
 });
-it('persists a different identity for the same role at different companies, even on concurrent first loads',async()=>{
+it('uses the same organization teammate across company briefs, even on concurrent first loads',async()=>{
  const second=new Types.ObjectId();
  const names=await Promise.all([ensureEmployeeIdentity(org,String(company),'marketing'),ensureEmployeeIdentity(org,String(company),'marketing'),ensureEmployeeIdentity(org,String(second),'marketing')]);
- expect(names[0]).toBe(names[1]);expect(names[0]).not.toBe(names[2]);expect(await CompanyTeam.countDocuments()).toBe(2);
- await CompanyTeam.updateOne({companyId:company},{$set:{displayName:'Morgan'}});
+ expect(names[0]).toBe(names[1]);expect(names[0]).toBe(names[2]);expect(await CompanyTeam.countDocuments()).toBe(2);
+ await updateTeammate(org,String(org),'marketing',{name:'Morgan'});
  const staff=await companyAssignments(org,[String(company),String(second)]);
  expect(staff.find(s=>s.companyId===String(company)&&s.role==='marketing')?.displayName).toBe('Morgan');
- expect(await ensureEmployeeIdentity(org,String(second),'marketing')).toBe(names[2]);
+ expect(await ensureEmployeeIdentity(org,String(second),'marketing')).toBe('Morgan');
 });
 
 it('dismisses only my attention until a new run without changing results, schedule or other reviewers',async()=>{

@@ -15,6 +15,16 @@ function moduleRequest(value, catalog) {
   const sorted = Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)));
   return { moduleId: value.moduleId, payload: sorted, key: `${value.moduleId}:${JSON.stringify(sorted)}` };
 }
+/** Resolve links from messages and work receipts through the same catalog as the floating bar. */
+function desktopLink(raw, catalog) {
+  if (!trustedRemote(raw)) return null;
+  const url = new URL(raw);
+  if (url.pathname === '/' || url.pathname === '/os') return moduleRequest({ moduleId: 'office' }, catalog);
+  if (url.pathname !== '/os/desktop') return null;
+  try {
+    return moduleRequest({ moduleId: url.searchParams.get('module') || 'assistant', payload: JSON.parse(url.searchParams.get('payload') || '{}') }, catalog);
+  } catch { return null; }
+}
 function visibleBounds(bounds, displays) {
   if (!bounds || ![bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 100 || bounds.height < 60) bounds = null;
   else bounds = { ...bounds, x: Number.isFinite(bounds.x) ? bounds.x : undefined, y: Number.isFinite(bounds.y) ? bounds.y : undefined };
@@ -22,4 +32,4 @@ function visibleBounds(bounds, displays) {
   const width = Math.min(bounds?.width || 440, display.width), height = Math.min(bounds?.height || 600, display.height);
   return { width, height, x: Math.max(display.x, Math.min(bounds?.x ?? display.x + display.width - width - 32, display.x + display.width - width)), y: Math.max(display.y, Math.min(bounds?.y ?? display.y + 48, display.y + display.height - height)) };
 }
-module.exports = { ORIGIN, trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds };
+module.exports = { ORIGIN, desktopLink, trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds };

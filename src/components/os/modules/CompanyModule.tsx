@@ -35,6 +35,12 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const [companyId, setCompanyId] = useState(payload?.companyId);
     const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : payload?.view === 'analytics' || payload?.metric ? 'analytics' : companySection(payload?.section));
     const [analyticsMetric, setAnalyticsMetric] = useState(payload?.metric);
+    const [reportPeriod, setReportPeriod] = useState(() => {
+        const days = Number(payload?.period);
+        return [7, 14, 28, 90].includes(days) ? days : 7;
+    });
+    const [reportRange, setReportRange] = useState<{ start: string; end: string } | null>(null);
+    const reportDates = { period: reportPeriod, range: reportRange, onDates: (days: number, dates: typeof reportRange) => { setReportPeriod(days); setReportRange(dates); } };
     const openAnalytics = (metric?: string) => { setAnalyticsMetric(metric); setSection('analytics'); };
     const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
     const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
@@ -191,7 +197,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 companyId={company.id}
                 companyName={company.name}
                 site={site}
-                initialPeriod={Number(payload?.period)}
+                {...reportDates}
                 onOpenAnalytics={openAnalytics}
                 onAllSites={() => setSite(null)}
                 connections={connections.filter((c) => c.status === 'connected')}
@@ -201,7 +207,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             /></div></RetainedSection>
             <RetainedSection key={company.id + 'analytics'} active={section === 'analytics'}><CompanySnapshot
                 key={`${company.id}:analytics:${analyticsMetric ?? 'overview'}`} companyId={company.id} companyName={company.name}
-                site={site} initialPeriod={Number(payload?.period)} analyticsWorkspace initialMetric={analyticsMetric}
+                site={site} {...reportDates} analyticsWorkspace initialMetric={analyticsMetric}
                 onAllSites={() => setSite(null)} onSiteChange={setSite} connections={connections.filter(c => c.status === 'connected')}
                 aiCitations={detail.stats?.aiCitations ?? 0} aiCitationSeries={detail.stats?.aiCitationSeries ?? []}
                 onActivity={() => setActivityKey(k => k + 1)} onConnections={() => { setSettingsView('connections'); setSection('settings'); }}

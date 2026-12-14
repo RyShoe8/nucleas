@@ -338,11 +338,11 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                                         className="w-full h-9 px-3 rounded-md border border-border bg-background-elevated text-sm placeholder:text-text-secondary/70 focus:outline-none focus:border-primary/60"
                                     />
                                     {place.kind === 'feed' ? (
-                                        <div className="flex flex-wrap gap-1.5" aria-label="Filters">
+                                        <details><summary className="cursor-pointer text-sm">Filters{unreadOnly || hidden.size ? " · active" : ""}</summary><div className="mt-2 flex flex-wrap gap-1.5" aria-label="Filters">
                                             <button type="button" aria-pressed={unreadOnly} onClick={() => setUnreadOnly((v) => !v)} className={`h-7 px-2.5 rounded-full border text-xs ${unreadOnly ? 'border-primary bg-primary text-[var(--nucleas-ink)]' : 'border-border text-text-secondary hover:text-text-primary'}`}>Unread only</button>
                                             {(mail ?? []).map((a) => chip(`e:${a.id}`, a.label || a.emailAddress, a.color || 'var(--primary)'))}
                                             {sources.map((s) => chip(`s:${s.id}`, sourceLabel(s), '#1185fe'))}
-                                        </div>
+                                        </div></details>
                                     ) : null}
                                 </div>
                                 <div ref={listNode} className="flex-1 overflow-y-auto" onScroll={e=>{listScroll.current=e.currentTarget.scrollTop;}}>

@@ -158,5 +158,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
       since: group.map(item => item.since).sort()[0],
     });
   }
-  return grouped.sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
+  return grouped.map(item => {
+    if (!item.payload.role) return item;
+    const payload = { ...item.payload, employeeName: item.employeeName, deskTool: item.moduleId };
+    return { ...item, moduleId: 'desk', payload, href: attentionLink('desk', payload) };
+  }).sort((a, b) => a.companyName.localeCompare(b.companyName) || a.since.localeCompare(b.since));
 }

@@ -115,10 +115,20 @@ interface MetricSlot {
     kind: OsMetric['kind'];
 }
 
+const SOURCE_REPORTS = [
+    { label: 'Google Analytics', matches: (m: OsMetric) => m.source === 'ga4' },
+    { label: 'Search Console', matches: (m: OsMetric) => m.source === 'gsc' },
+    { label: 'AdSense', matches: (m: OsMetric) => m.key === 'ad_revenue' || m.key.startsWith('gam_adsense_') },
+    { label: 'AdX', matches: (m: OsMetric) => m.key.startsWith('adx_') },
+    { label: 'Prebid', matches: (m: OsMetric) => m.key.startsWith('prebid_') },
+    { label: 'Social traffic', matches: (m: OsMetric) => m.key.startsWith('social_sessions_') },
+];
+
 const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
     {
         title: 'Traffic',
         metrics: [
+            { key: 'page_views', label: 'Page views', unit: 'count', kind: 'daily' },
             { key: 'sessions', label: 'Sessions', unit: 'count', kind: 'daily' },
             { key: 'new_visitors', label: 'New visitors', unit: 'count', kind: 'daily' },
             { key: 'total_visitors', label: 'Daily visitors (sum)', unit: 'count', kind: 'daily' },
@@ -132,6 +142,9 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
         title: 'Audience',
         metrics: [
             { key: 'leads_new', label: 'New leads', unit: 'count', kind: 'daily' },
+            { key: 'users_new', label: 'New users', unit: 'count', kind: 'daily' },
+            { key: 'bookings_new', label: 'Bookings created', unit: 'count', kind: 'daily' },
+            { key: 'customers_total', label: 'Customers', unit: 'count', kind: 'snapshot' },
             { key: 'contacts_total', label: 'Email contacts', unit: 'count', kind: 'snapshot' },
             { key: 'customers_new', label: 'New customers', unit: 'count', kind: 'daily' },
             { key: 'subscribers_active', label: 'Paying subscribers', unit: 'count', kind: 'snapshot' },
@@ -141,6 +154,8 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
         title: 'Revenue',
         metrics: [
             { key: 'revenue_total', label: 'Revenue', unit: 'money', kind: 'daily' },
+            { key: 'revenue_net', label: 'Net revenue', unit: 'money', kind: 'daily' },
+            { key: 'payments', label: 'Payments', unit: 'count', kind: 'daily' },
             { key: 'subscriber_revenue', label: 'Subscriber revenue', unit: 'money', kind: 'daily' },
             { key: 'ad_revenue', label: 'AdSense revenue', unit: 'money', kind: 'daily' },
             { key: 'gam_adsense_revenue', label: 'AdSense revenue (GAM)', unit: 'money', kind: 'daily' },
@@ -171,16 +186,12 @@ function MetricCard({ m, slot, onExplore, expanded = false }: { m?: OsMetric; sl
                 <p><span className="text-3xl font-semibold tabular-nums">{value}</span> <ChangeBadge change={m.warning ? null : m.change ?? null} /><span className="ml-2 text-text-secondary">{c ? `${c.start} to ${c.end}${m.previous !== null && m.previous !== undefined ? `, against ${shown(m.previous)} in the ${c.days} days before` : ''}` : `Latest value${m.asOf ? `, ${m.asOf}` : ''}`}</span></p>
                 {m.warning ? <p className="text-amber-300">{m.warning}</p> : <MetricChart series={m.series} label={slot.label} start={c?.start} end={c?.end} format={shown} height={180} />}
                 {c ? <p className={c.observed < c.days ? 'text-amber-300' : 'text-text-secondary'}>{c.observed} of {c.days} days have a recorded value{c.observed < c.days ? '. The total covers only those days; a missing day is unknown, not zero.' : '.'}</p> : null}
-                <div className="max-h-64 overflow-y-auto rounded-lg border border-border">
-                    <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-background text-xs text-text-secondary"><tr><th className="px-3 py-2 font-normal">Day</th><th className="px-3 py-2 text-right font-normal">{slot.label}</th></tr></thead>
-                        <tbody>{[...m.series].reverse().map((point) => <tr key={point.date} className="border-t border-border"><td className="px-3 py-1.5">{new Date(point.date + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })}</td><td className="px-3 py-1.5 text-right tabular-nums">{shown(point.value)}</td></tr>)}</tbody></table>
-                </div>
                 <p className="text-xs text-text-secondary">Source: {m.source ?? 'Company evidence'}{m.updatedAt ? ` · stored ${new Date(m.updatedAt).toLocaleString()}` : ''}. Use the timeframe at the top of Analytics to see a longer or shorter period.</p>
             </div>
         </section> : null}
         <p className="text-[11px] text-text-secondary">{!m ? 'No observations for this period' : c ? `${c.start} → ${c.end}` : `Latest observation${m.asOf ? ` · ${m.asOf}` : ''}`}</p>
         {c && <p className={`text-[11px] ${c.observed < c.days ? 'text-amber-300' : 'text-text-secondary'}`}>{c.observed}/{c.days} days recorded{c.observed < c.days ? ' · partial total' : ''}</p>}
-        {m?.series.length && !m.warning ? <MetricChart series={m.series} label={slot.label} start={c?.start} end={c?.end} format={(value) => m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency, maximumFractionDigits: 2 }).format(value / 100) : formatMetric(m.unit, value)} /> : null}
+        {!open && m?.series.length && !m.warning ? <MetricChart series={m.series} label={slot.label} start={c?.start} end={c?.end} format={(value) => m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency, maximumFractionDigits: 2 }).format(value / 100) : formatMetric(m.unit, value)} /> : null}
         {m && <details className="text-[11px] text-text-secondary"><summary className="cursor-pointer">Source & accuracy</summary>
             <p>{m.source ?? 'Company evidence'}{m.updatedAt ? ` · stored ${new Date(m.updatedAt).toLocaleString()}` : ''}</p>
             {m.warning && <p className="text-amber-300">{m.warning}</p>}
@@ -235,7 +246,7 @@ export default function CompanySnapshot({
     aiCitationSeries,
     onActivity,
     site = null,
-    initialPeriod = 7,
+    period, range, onDates,
     initialAnalytics = false,
     initialMetric,
     analyticsWorkspace = false,
@@ -251,7 +262,9 @@ export default function CompanySnapshot({
     onActivity: () => void;
     /** One website's numbers; null for every website together. */
     site?: string | null;
-    initialPeriod?: number;
+    period: number;
+    range: { start: string; end: string } | null;
+    onDates: (period: number, range: { start: string; end: string } | null) => void;
     initialAnalytics?: boolean;
     initialMetric?: string;
     analyticsWorkspace?: boolean;
@@ -265,11 +278,10 @@ export default function CompanySnapshot({
     const hasPerformanceConnection = ['ga4', 'gsc', 'brevo', 'stripe', 'adsense', 'admanager', 'ahrefs', 'mercury', 'signups'].some(has);
     type MetricsResponse = { lastSyncedAt: string | null; metrics: OsMetric[]; changes: string[]; sites?: string[]; site?: string | null; companyWideOnly?: string[] };
     const [result, setResult] = useState<{ key: string; data: MetricsResponse | null; error: string | null } | null>(null);
-    const [period, setPeriod] = useState([7, 14, 28, 90].includes(initialPeriod) ? initialPeriod : 7);
     const [exploring, setExploring] = useState(Boolean(initialMetric) || (!analyticsWorkspace && initialAnalytics)), [selectedMetric, setSelectedMetric] = useState<string | null>(initialMetric ?? null), [category, setCategory] = useState('All');
+    const [sourceReport, setSourceReport] = useState('');
     const [metricSearch, setMetricSearch] = useState('');
     const [showUntracked, setShowUntracked] = useState(false);
-    const [range, setRange] = useState<{ start: string; end: string } | null>(null);
     const explore = (key: string) => { if (!analyticsWorkspace && onOpenAnalytics) return onOpenAnalytics(key); setExploring(true); setSelectedMetric(key); };
     const [reloadKey, setReloadKey] = useState(0);
     const [serviceBusiness, setServiceBusiness] = useState(false);
@@ -345,6 +357,8 @@ export default function CompanySnapshot({
         lastDay: null,
     };
     const metrics = new Map([...(data?.metrics ?? []), ...(!range && (aiCitations > 0 || aiCitationSeries.length > 0) ? [citationMetric] : [])].map((metric) => [metric.key, metric]));
+    const reports = SOURCE_REPORTS.filter(report => [...metrics.values()].some(report.matches));
+    const activeReport = exploring && category === 'All' ? reports.find(report => report.label === sourceReport) : undefined;
     const selected = selectedMetric ? metrics.get(selectedMetric) : undefined;
     const summaryMetrics = ['revenue_total', 'sessions', 'leads_new', 'customers_new', 'bookings_new', 'search_clicks'].map(k => metrics.get(k)).filter((m): m is OsMetric => Boolean(m) && (m!.unit !== 'money' || revenueMetricVisible(m!.key, connections))).slice(0, 4);
     const [exporting, setExporting] = useState<ExportFormat | null>(null);
@@ -369,12 +383,24 @@ export default function CompanySnapshot({
             </div>}</div>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h3 className={analyticsWorkspace ? 'text-xl font-semibold tracking-tight' : 'font-medium'}>{analyticsWorkspace ? 'Analytics' : site ? `${site} performance` : 'Company performance'}</h3><p className="text-xs text-text-secondary">{analyticsWorkspace ? `${companyName}${site ? ` · ${site}` : ' · All websites'} · ` : ''}Completed reporting days · compare with the preceding equal period. Source timezones may differ.</p></div>
-                <AnalyticsDateSelector period={period} range={range} onChange={(nextPeriod, nextRange) => { setPeriod(nextPeriod); setRange(nextRange); setSelectedMetric(null); }} />
+                <AnalyticsDateSelector period={period} range={range} onChange={onDates} />
             </div>
-            {(exploring || analyticsWorkspace) && <nav aria-label="Analytics domains" className="flex flex-wrap gap-2 border-b border-border pb-3">{['Overview', 'All', 'Traffic', 'Audience', 'Revenue', 'Social'].map(c => <button key={c} aria-pressed={c === 'Overview' ? !exploring : exploring && category === c && !selectedMetric} className={(c === 'Overview' ? !exploring : exploring && category === c && !selectedMetric) ? 'ui-button-primary' : 'ui-button'} onClick={() => { setExploring(c !== 'Overview'); setCategory(c); setSelectedMetric(null); setMetricSearch(''); }}>{c === 'All' ? 'All data' : c}</button>)}</nav>}
+            {(exploring || analyticsWorkspace) && <label className="inline-flex items-center gap-2 text-sm">Report
+                <select className="ui-control" value={activeReport ? `source:${activeReport.label}` : exploring ? category : 'Overview'} onChange={e => {
+                    const value = e.target.value;
+                    const bySource = value.startsWith('source:');
+                    setExploring(value !== 'Overview');
+                    setCategory(bySource ? 'All' : value);
+                    setSourceReport(bySource ? value.slice(7) : '');
+                    setSelectedMetric(null);
+                    setMetricSearch('');
+                }}>
+                    {['Overview', 'All', 'Traffic', 'Audience', 'Revenue', 'Social'].map(c => <option key={c} value={c}>{c === 'All' ? 'All data' : c}</option>)}
+                    {reports.length > 0 && <optgroup label="Source reports">{reports.map(r => <option key={r.label} value={`source:${r.label}`}>{r.label}</option>)}</optgroup>}
+                </select></label>}
             {analyticsWorkspace && onSiteChange && Boolean(data?.sites?.length) && <label className="block text-xs text-text-secondary">Website<select className="ui-control ml-2" value={site ?? ''} onChange={e => onSiteChange(e.target.value || null)}><option value="">All websites</option>{data?.sites?.map(host => <option key={host} value={host}>{host}</option>)}</select></label>}
             {exploring && !selectedMetric && <label className="block text-xs text-text-secondary">Find a metric<input className="ui-control mt-1 w-full" type="search" placeholder="Search metrics by name or source…" value={metricSearch} onChange={e => setMetricSearch(e.target.value)} /></label>}
-            {analyticsWorkspace && exploring && !selectedMetric && <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={showUntracked} onChange={e => setShowUntracked(e.target.checked)} />Show metrics without observations</label>}
+            {analyticsWorkspace && exploring && !activeReport && !selectedMetric && <label className="flex items-center gap-2 text-xs text-text-secondary"><input type="checkbox" checked={showUntracked} onChange={e => setShowUntracked(e.target.checked)} />Show metrics without observations</label>}
             {loadError && <ErrorMessage className="text-sm text-amber-300">{loadError} <button onClick={() => setReloadKey(k => k + 1)} className="underline">Retry</button></ErrorMessage>}
             {hasPerformanceConnection ? <div className="flex items-center justify-end gap-2">
                     <span className="text-[11px] text-text-secondary">Last successful sync {timeAgo(data?.lastSyncedAt ?? null)}</span>
@@ -392,13 +418,13 @@ export default function CompanySnapshot({
             {message ? <p className="text-[11px] text-amber-400">{message}</p> : null}
 
             {data && data.changes.length ? (
-                <ul className="rounded-md border border-border px-3 py-2 space-y-0.5">
+                <details><summary className="cursor-pointer text-sm text-text-secondary">Period changes ({data.changes.length})</summary><ul className="py-2 space-y-1">
                     {data.changes.map((c) => (
                         <li key={c} className="text-xs">
                             {c}
                         </li>
                     ))}
-                </ul>
+                </ul></details>
             ) : null}
 
             {!range && <ServiceDataPanel period={period} companyId={companyId} onEnabled={setServiceBusiness} />}
@@ -406,18 +432,19 @@ export default function CompanySnapshot({
             {!analyticsWorkspace && !exploring && <div className="grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-3">{(summaryMetrics.length ? summaryMetrics : [...metrics.values()].filter(m => adRevenueCardVisible(m.key, m)).slice(0, 4)).map(m => <MetricCard key={m.key} m={m} slot={m} onExplore={explore} />)}</div>}
             {exploring && selectedMetric && !selected && data && <div role="status" className="ui-card space-y-3 p-4"><h4 className="font-medium">{METRIC_GROUPS.flatMap(g => g.metrics).find(m => m.key === selectedMetric)?.label ?? selectedMetric.replace(/_/g, ' ')} isn’t observed in this period</h4><p className="text-sm text-text-secondary">This is unavailable data, not a count of zero. Explore a related observed metric or check its data connection.</p>{METRIC_GROUPS.filter(g => g.metrics.some(m => m.key === selectedMetric)).flatMap(g => g.metrics).filter(m => metrics.has(m.key)).map(m => <button key={m.key} className="ui-button mr-2" onClick={() => explore(m.key)}>View {m.label}</button>)}{selectedMetric === 'subscribers_active' && metrics.has('contacts_total') && <p className="text-xs text-amber-300">Email contacts are available in Audience. They are not a verified count of opted-in email subscribers or paying subscribers.</p>}<button className="ui-button" onClick={() => { setSelectedMetric(null); setCategory('All'); }}>Explore all data</button>{onConnections && <button className="ui-button ml-2" onClick={onConnections}>Check connections</button>}</div>}
             {exploring && selected && <div><button className="ui-button mb-2" onClick={() => setSelectedMetric(null)}>← All metrics</button><MetricCard key={`${selected.key}:${period}:${range?.end}`} m={selected} slot={selected} expanded /></div>}
-            {exploring && !selectedMetric && ['All','Revenue'].includes(category) && connections.filter(c=>c.provider==='admanager' && c.status==='connected').map(c=><details key={c.id} className="rounded-xl border border-border p-4 space-y-3" aria-label="Google ad revenue reporting"><summary className="cursor-pointer text-sm text-text-secondary">Google ad reporting · connection & diagnostics</summary><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Google ad revenue</h3><button className="ui-button" disabled={syncing} onClick={syncNow}>{syncing ? 'Checking…' : 'Refresh reports'}</button></div><div className="grid gap-3 sm:grid-cols-2">{(['adsense','adx'] as const).map(channel=>{const report=c.gamDemand?.[channel];return <div key={channel} className="rounded-xl border border-border p-3 text-sm"><strong>{channel==='adsense'?'AdSense through GAM':'AdX through GAM'}</strong><p className="mt-1 text-text-secondary">{!report ? 'Not checked yet. Refresh reports to discover this source.' : report.status==='no_activity' ? 'Google returned no activity in the checked dates. This does not mean AdSense or AdX is disabled.' : report.status==='unavailable' ? 'Report unavailable. Missing data is not zero.' : 'Activity detected. Available daily observations appear below.'}</p>{report?.startDate && <p className="mt-2 text-xs text-text-secondary">Checked {report.startDate}–{report.endDate} · {report.sites.join(', ')}</p>}{report?.error && <ErrorMessage className="mt-2 text-xs text-amber-300">{report.error}</ErrorMessage>}</div>})}</div>{onConnections && <button className="editor-text-action" onClick={onConnections}>Check network and selected websites →</button>}</details>)}
-            {exploring && !selectedMetric && METRIC_GROUPS.map((group) => {
+            {exploring && !selectedMetric && (!activeReport || ['AdSense','AdX','Prebid'].includes(activeReport.label)) && ['All','Revenue'].includes(category) && connections.filter(c=>c.provider==='admanager' && c.status==='connected').map(c=><details key={c.id} className="rounded-xl border border-border p-4 space-y-3" aria-label="Google ad revenue reporting"><summary className="cursor-pointer text-sm text-text-secondary">Google ad reporting · connection & diagnostics</summary><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Google ad revenue</h3><button className="ui-button" disabled={syncing} onClick={syncNow}>{syncing ? 'Checking…' : 'Refresh reports'}</button></div><div className="grid gap-3 sm:grid-cols-2">{(['adsense','adx'] as const).map(channel=>{const report=c.gamDemand?.[channel];return <div key={channel} className="rounded-xl border border-border p-3 text-sm"><strong>{channel==='adsense'?'AdSense through GAM':'AdX through GAM'}</strong><p className="mt-1 text-text-secondary">{!report ? 'Not checked yet. Refresh reports to discover this source.' : report.status==='no_activity' ? 'Google returned no activity in the checked dates. This does not mean AdSense or AdX is disabled.' : report.status==='unavailable' ? 'Report unavailable. Missing data is not zero.' : 'Activity detected. Available daily observations appear below.'}</p>{report?.startDate && <p className="mt-2 text-xs text-text-secondary">Checked {report.startDate}–{report.endDate} · {report.sites.join(', ')}</p>}{report?.error && <ErrorMessage className="mt-2 text-xs text-amber-300">{report.error}</ErrorMessage>}</div>})}</div>{onConnections && <button className="editor-text-action" onClick={onConnections}>Check network and selected websites →</button>}</details>)}
+            {activeReport && !selectedMetric && <MetricGroup title={activeReport.label} slots={[...metrics.values()].filter(m => activeReport.matches(m) && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
+            {exploring && !activeReport && !selectedMetric && METRIC_GROUPS.map((group) => {
                 if (category !== 'All' && group.title !== category) return null;
                 if (!analyticsWorkspace && serviceBusiness && !range && group.title === 'Audience') return null;
                 const slots = (group.title === 'Revenue' ? group.metrics.filter(slot => (metrics.has(slot.key) || revenueMetricVisible(slot.key, connections)) && (showUntracked || !(slot.key.startsWith('adx_') || slot.key.startsWith('gam_adsense_')) || revenueMetricVisible(slot.key, connections) || metrics.get(slot.key)?.series.some(p => p.value !== 0)) && (analyticsWorkspace || !serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key))) : group.metrics).filter(slot => (!analyticsWorkspace || showUntracked || metrics.has(slot.key) || (group.title === 'Revenue' && revenueMetricVisible(slot.key, connections))) && `${slot.label} ${metrics.get(slot.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()));
                 return slots.length ? <MetricGroup key={group.title} title={group.title} slots={slots} metrics={metrics} onExplore={explore} /> : null;
             })}
-            {exploring && !selectedMetric && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} showAdx={adRevenueCardVisible("adx_revenue", metrics.get("adx_revenue"))} />}
-            {exploring && !selectedMetric && ['All', 'Social'].includes(category) && <MetricGroup title="Social" slots={[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }) => ({ key: `social_sessions_${id}`, label: `${label} visits`, unit: 'count' as const, kind: 'daily' as const })).filter(s => (!analyticsWorkspace || showUntracked || metrics.has(s.key)) && `${s.label} ${metrics.get(s.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
+            {exploring && !selectedMetric && (!activeReport || activeReport.label === 'Prebid') && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} showAdx={adRevenueCardVisible("adx_revenue", metrics.get("adx_revenue"))} />}
+            {exploring && !selectedMetric && !activeReport && ['All', 'Social'].includes(category) && <MetricGroup title="Social" slots={[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }) => ({ key: `social_sessions_${id}`, label: `${label} visits`, unit: 'count' as const, kind: 'daily' as const })).filter(s => (!analyticsWorkspace || showUntracked || metrics.has(s.key)) && `${s.label} ${metrics.get(s.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
             {analyticsWorkspace && exploring && !selectedMetric && <p className="text-xs text-text-secondary">Showing {showUntracked ? 'tracked and untracked' : 'observed'} metrics{metricSearch ? ` matching “${metricSearch}”` : ''}. Missing something? <button className="underline text-primary" onClick={onConnections}>Manage data connections</button>.</p>}
-            {exploring && !selectedMetric && category === 'All' && <MetricGroup title="Additional observed metrics" slots={[...metrics.values()].filter(m => !METRIC_GROUPS.some(g => g.metrics.some(s => s.key === m.key)) && !m.key.startsWith('social_sessions_') && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
-            {exploring && !range && !site && <AnalyticsBreakdown key={`${companyId}:${period}`} companyId={companyId} days={period} traffic={has('ga4')} search={has('gsc')} />}
+            {exploring && !selectedMetric && !activeReport && category === 'All' && <MetricGroup title="Additional observed metrics" slots={[...metrics.values()].filter(m => !METRIC_GROUPS.some(g => g.metrics.some(s => s.key === m.key)) && !m.key.startsWith('social_sessions_') && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
+            {exploring && !range && !site && (!activeReport || ['Google Analytics', 'Search Console', 'Social traffic'].includes(activeReport.label)) && <AnalyticsBreakdown key={`${companyId}:${period}`} companyId={companyId} days={period} traffic={has('ga4') && activeReport?.label !== 'Search Console'} search={has('gsc') && (!activeReport || activeReport.label === 'Search Console')} />}
             {exploring && (range || site) && <p className="text-xs text-text-secondary">Provider breakdowns use the company’s connected property and recent periods. Return to all websites and a preset period to query them. Stored daily data above respects this selection.</p>}
             {hasPerformanceConnection && data === null && !loadError ? <p className="text-xs text-text-secondary">Loading connected performance data…</p> : data && data.metrics.length === 0 && hasPerformanceConnection ? <p className="text-xs text-text-secondary">No connected performance history yet. The first sync backfills 90 days{auth.isManagerOrAdmin ? '; use Sync now to start it.' : '.'}</p> : null}
 

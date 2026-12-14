@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { MetricSiteSnapshot, MetricSnapshot, MetricSyncState } from '@/lib/models/Metric';
 
+import { adRevenueCardVisible } from './revenueVisibility';
 import { siteKey } from '@/lib/companies/productionDomain';
 
 import { getCompanyProfile, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -392,13 +393,14 @@ export interface TodayRow {
 
   metrics: Record<string, { current: number; change: number | null; lastDay: number | null; unit: MetricUnit }>;
 
+  preview?: Pick<MetricView, 'key' | 'label' | 'unit' | 'current' | 'currency' | 'asOf' | 'coverage'>[];
   changes: string[];
 
 }
 
 
 
-export async function getTodayOverview(viewer: CompanyViewer, options: { now?: Date } = {}): Promise<{ rows: TodayRow[]; totals: Record<string, number> }> {
+export async function getTodayOverview(viewer: CompanyViewer, options: { now?: Date; preview?: boolean } = {}): Promise<{ rows: TodayRow[]; totals: Record<string, number> }> {
 
   const now = options.now ?? new Date();
 
@@ -446,7 +448,11 @@ export async function getTodayOverview(viewer: CompanyViewer, options: { now?: D
 
     }
 
-    out.push({ companyId: company.id, name: company.name, color: company.color, relationship: company.relationship, metrics, changes: whatChanged(views).slice(0, 3) });
+    const preferred = ['sessions', 'revenue_total', 'search_clicks', 'leads_new', 'prebid_revenue'];
+    const preview = options.preview ? [...preferred.flatMap(key => views.filter(v => v.key === key)), ...views.filter(v => !preferred.includes(v.key))]
+      .filter(v => !v.warning && (v.kind === 'snapshot' || v.series.length > 0) && adRevenueCardVisible(v.key, v))
+      .slice(0, 3).map(({ key, label, unit, current, currency, asOf, coverage }) => ({ key, label, unit, current, currency, asOf, coverage })) : undefined;
+    out.push({ ...(preview ? { preview } : {}), companyId: company.id, name: company.name, color: company.color, relationship: company.relationship, metrics, changes: whatChanged(views).slice(0, 3) });
 
   }
 

@@ -18,6 +18,7 @@ type Open = (moduleId: string, payload?: Record<string, string>) => void;
 export default function JumpTo({ open, home, admin, manager }: { open: Open; home: () => void; admin: boolean; manager: boolean }) {
   const [shown, setShown] = useState(false), [q, setQ] = useState(''), [at, setAt] = useState(0);
   const [mates, setMates] = useState<{ role: TeamRole; name: string }[]>([]);
+  const [companies, setCompanies] = useState<{ id: string; name: string; domain?: string }[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const palette = useOsCommandPalette();
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function JumpTo({ open, home, admin, manager }: { open: Open; hom
     queueMicrotask(() => input.current?.focus());
     let live = true;
     void fetch('/api/os/teammates').then(r => r.ok ? r.json() : null).then(d => { if (live && d) setMates(d.teammates); }).catch(() => undefined);
+    void fetch('/api/os/companies').then(r => r.ok ? r.json() : null).then(d => { if (live && Array.isArray(d?.companies)) setCompanies(d.companies); }).catch(() => undefined);
     return () => { live = false; };
   }, [shown]);
   const targets = useMemo<Target[]>(() => {
@@ -40,9 +42,10 @@ export default function JumpTo({ open, home, admin, manager }: { open: Open; hom
       { id: 'needs', label: 'Needs you', hint: 'Everything waiting on you', run: go(() => open('work', { view: 'review' })) },
       ...TEAM_SPACES.map(s => ({ id: 'space:' + s.id, label: s.label, hint: 'Team space', run: go(() => open('team-space', { space: s.id })) })),
       ...ModuleRegistry.list().filter(m => !m.launcherHidden && m.id !== 'office' && allowed(m.permissions)).map(m => ({ id: 'app:' + m.id, label: m.title, hint: 'App', run: go(() => open(m.id)) })),
+      ...companies.map(c => ({ id: 'analytics:' + c.id, label: c.name + ' analytics', hint: [c.domain, 'Traffic, search, audience and revenue'].filter(Boolean).join(' · '), run: go(() => open('company', { companyId: c.id, companyName: c.name, section: 'analytics' })) })),
       ...(admin ? [{ id: 'palette', label: 'Commands', hint: 'Every command · Ctrl+Shift+K', run: go(palette.openCommandPalette) }] : []),
     ];
-  }, [mates, admin, manager, open, home, palette.openCommandPalette]);
+  }, [mates, companies, admin, manager, open, home, palette.openCommandPalette]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const found = targets.filter(t => words.every(w => `${t.label} ${t.hint}`.toLowerCase().includes(w))).slice(0, 12);
   const pick = (t?: Target) => t?.run();

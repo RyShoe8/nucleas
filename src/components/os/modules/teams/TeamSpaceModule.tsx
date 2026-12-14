@@ -19,7 +19,7 @@ type Tab = 'overview' | 'discussion' | 'tools' | 'manage';
 /** A team's home: its teammates, the work across every company, what waits on you, its chat, its tools and its settings. */
 export default function TeamSpaceModule({ payload }: Partial<ModuleRenderContext>) {
   const space = TEAM_SPACES.find(s => s.id === payload?.space) ?? TEAM_SPACES[0];
-  return <TeamSpace key={space.id} id={space.id} initialTab={(['overview', 'discussion', 'tools', 'manage'] as const).find(t => t === payload?.tab) ?? 'overview'} />;
+  return <TeamSpace key={`${space.id}:${payload?.tab ?? 'overview'}`} id={space.id} initialTab={(['overview', 'discussion', 'tools', 'manage'] as const).find(t => t === payload?.tab) ?? 'overview'} />;
 }
 
 function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
@@ -35,7 +35,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
   const spent = work.reduce((n, j) => n + j.spentThisMonthMicros, 0), budget = work.reduce((n, j) => n + j.monthlyBudgetMicros, 0);
   const companies = [...new Set(work.map(j => j.companyId))].map(cid => ({ id: cid, name: work.find(j => j.companyId === cid)!.companyName, jobs: work.filter(j => j.companyId === cid) }));
   const openDesk = (role: string, jobId?: string) => wm.open('desk', { payload: { role, ...(jobId ? { jobId } : {}) } });
-  const give = (role: string) => wm.open('work', { payload: { ...teamSpacePayload(id), role, create: '1' } });
+  const give = (role: string) => wm.open('desk', { payload: { role, create: '1' } });
   const meet = () => wm.open('comms', { payload: { view: 'team', roomTopic: `${space.label} team meeting`, teammateRole: roles[0] } });
 
   return <div className={styles.page}>
@@ -80,7 +80,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
               {c.jobs.map(j => { const line = jobLine(j), name = nameOf(mates, line.role); return <div key={j.id} className={styles.row}>
                 <Avatar name={name} role={line.role} need={line.state.tone === 'attention'} />
                 <div className="min-w-0"><strong>{workHeading(j)}</strong><small>{name} · {line.step ?? line.state.label}</small></div>
-                <button type="button" className={`${styles.btn} ${styles.sm}`} onClick={() => openDesk(line.role, j.id)}>{line.running ? 'Watch' : 'Open'}</button>
+                <button type="button" className={`${styles.btn} ${styles.sm}`} onClick={() => wm.open('desk', { payload: { role: line.role, companyId: j.companyId, companyName: j.companyName, employeeName: j.ownerName || name, jobId: j.id, ...(j.assignedMemberId ? { assignedMemberId: j.assignedMemberId } : {}) } })}>Open</button>
                 {line.percent !== null && <div className={styles.bar}><i style={{ width: `${Math.max(4, line.percent)}%` }} /></div>}
               </div>; })}
             </div>)}

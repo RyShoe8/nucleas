@@ -4,7 +4,7 @@ const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { ORIGIN, trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds } = require('./policy.cjs');
+const { ORIGIN, trustedRemote, externalUrl, appPage, desktopLink, moduleRequest, visibleBounds } = require('./policy.cjs');
 const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
@@ -156,6 +156,12 @@ function secureWindow(win, local = false) {
   win.setIcon(appIcon);
   if(process.platform==='win32')win.setAppDetails({appId:'app.nucleas.desktop',appIconPath:shortcutIcon,relaunchDisplayName:'Nucleas'});
   win.webContents.setWindowOpenHandler(({ url }) => {
+    const destination = desktopLink(url, catalog);
+    if (destination) { openModule(destination); return { action: 'deny' }; }
+    if (!local && trustedRemote(url) && new URL(url).pathname === '/api/os/work/resources/file') {
+      win.webContents.downloadURL(url);
+      return { action: 'deny' };
+    }
     // App windows have no back button, so a full Nucleas page gets its own window, signed in as the same person.
     if (!local && appPage(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 1120, height: 780, minWidth: 400, minHeight: 300, autoHideMenuBar: true, backgroundColor: '#14242a' } };
     if (externalUrl(url)) void shell.openExternal(url);
@@ -246,7 +252,7 @@ function openModule(raw, { background = false } = {}) {
   target.searchParams.set('payload', JSON.stringify(value.payload));
   if (existing) {
     // The rail moves a window between places; asking for this window's own place brings it back there.
-    try { const shown = new URL(existing.webContents.getURL()); if (shown.pathname === '/os/desktop' && shown.searchParams.get('module') !== value.moduleId) void existing.loadURL(target.href); } catch { /* still loading */ }
+    try { const shown = new URL(existing.webContents.getURL()); if (shown.pathname === '/os/desktop' && desktopLink(shown.href, catalog)?.key !== value.key) void existing.loadURL(target.href); } catch { /* still loading */ }
     if (existing.isMinimized()) existing.restore(); existing.show(); existing.focus(); return;
   }
   if (windows.size >= 30) throw new Error('Close an app window before opening another.');

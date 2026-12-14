@@ -6,6 +6,8 @@ import SurfaceIcon from '../shell/SurfaceIcon';
 import { useCallback, useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
+import { formatMetric } from './CompanySnapshot';
+import type { TodayRow } from '@/lib/metrics/query';
 import AddCompanyForm from './AddCompanyForm';
 import { RELATIONSHIP_LABEL, type OsCompanySummary } from './companyTypes';
 import WorkspaceNavigation from './workspace/WorkspaceNavigation';
@@ -58,6 +60,20 @@ function CompanyList() {
     const [adding, setAdding] = useState<'owned' | 'client' | null>(null);
     const { jobs, mates, attention: waiting } = useTeamWork();
 
+    const [headlines, setHeadlines] = useState<Map<string, TodayRow> | null>(null);
+    const [metricsError, setMetricsError] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        const controller = new AbortController();
+        setMetricsError(false);
+        void fetch('/api/os/today?preview=1', { signal: controller.signal }).then(async response => {
+            if (!response.ok) throw new Error();
+            const { rows } = await response.json() as { rows: TodayRow[] };
+            if (!controller.signal.aborted) setHeadlines(new Map(rows.map(row => [row.companyId, row])));
+        }).catch(() => { if (!controller.signal.aborted) setMetricsError(true); });
+        return () => controller.abort();
+    }, [attempt]);
+
     if (error) return <div className="p-4 text-sm text-red-400">Failed to load companies: {error}</div>;
     if (companies === null) return <div className="p-4 text-sm text-text-secondary">Loading companies…</div>;
     const canAdd = auth.isManagerOrAdmin || auth.isAdmin;
@@ -66,6 +82,7 @@ function CompanyList() {
         <div className="company-directory touch-comfort h-full overflow-y-auto p-4 sm:p-8">
             <header className="directory-heading"><div><h2>Companies and clients</h2><p>Teammates are shared across every company. Work for a company carries its color everywhere.</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
             <label className="directory-search"><SurfaceIcon name="search" width={18}/><input aria-label="Find a company" placeholder="Find a company or website…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+            {metricsError && <p role="status" className="mb-3 text-sm">Performance data could not be loaded. <button className="ui-button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
             {adding ? (
                 <AddCompanyForm
                     key={adding}
@@ -93,8 +110,9 @@ function CompanyList() {
                                 const work = (jobs ?? []).filter(j => j.companyId === c.id && !['archived', 'rejected', 'done'].includes(j.status));
                                 const roles = [...new Set(work.map(j => teamRoleFor(j)))];
                                 const needs = waiting.filter(i => i.companyId === c.id).length;
+                                const observed = headlines?.get(c.id)?.preview ?? [];
                                 return (
-                                    <button key={c.id} type="button" className="company-card" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name } })}>
+                                    <article key={c.id} className="company-card"><button type="button" className="grid text-left" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name } })}>
                                         <span className="company-band" style={{ background: c.color ?? '#5b6b63' }}>{c.name}</span>
                                         <span className="company-body">
                                             <span className="text-[13px] text-text-secondary">{c.domain ?? c.devUrl ?? 'No website yet'} · {RELATIONSHIP_LABEL[c.relationship]}</span>
@@ -109,6 +127,11 @@ function CompanyList() {
                                             </span>
                                         </span>
                                     </button>
+                                    <button className="company-analytics" aria-label={`Open analytics for ${c.name}`} onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name, section: 'analytics' } })}>
+                                        <strong>Analytics →</strong>
+                                        <span>{observed.length ? 'Last 7 days · latest available counts' : metricsError ? 'Data unavailable' : headlines ? 'No headline metrics recorded' : 'Loading metrics…'}</span>
+                                        {observed.map(m => <span key={m.key}>{m.label} <b>{m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(m.current / 100) : formatMetric(m.unit, m.current)}</b>{m.asOf ? ` · ${m.asOf}` : m.coverage && m.coverage.observed < m.coverage.days ? ` · ${m.coverage.observed}/${m.coverage.days} days` : ''}</span>)}
+                                    </button></article>
                                 );
                             })}
                         </div>

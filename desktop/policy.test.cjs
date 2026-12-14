@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds } = require('./policy.cjs');
+const { trustedRemote, externalUrl, appPage, desktopLink, moduleRequest, visibleBounds } = require('./policy.cjs');
 test('native bridge trusts only the exact Nucleas origin', () => {
   assert.equal(trustedRemote('https://nucleas.app/os/desktop'), true);
   for (const url of ['http://nucleas.app', 'https://nucleas.app.evil.example', 'file:///C:/secret', 'javascript:alert(1)']) assert.equal(trustedRemote(url), false);
@@ -30,4 +30,15 @@ test('new app windows retain their requested size without saved coordinates', ()
   assert.equal(result.width, 1120);
   assert.equal(result.height, 780);
   assert.ok(Number.isFinite(result.x) && Number.isFinite(result.y));
+});
+
+test('opens trusted workflow links in the native module with their exact context', () => {
+  const catalog = [{ id: 'company' }, { id: 'office' }];
+  const url = new URL('https://nucleas.app/os/desktop?module=company');
+  url.searchParams.set('payload', JSON.stringify({ companyId: 'c', section: 'analytics' }));
+  assert.deepEqual(desktopLink(url.href, catalog).payload, { companyId: 'c', section: 'analytics' });
+  assert.equal(desktopLink('https://nucleas.app/os', catalog).moduleId, 'office');
+  url.searchParams.set('payload', '{');
+  assert.equal(desktopLink(url.href, catalog), null);
+  assert.equal(desktopLink('https://example.com/os/desktop?module=company', catalog), null);
 });

@@ -23,7 +23,7 @@ export default function ToolBanner({ moduleId, payload, go }: { moduleId: string
   const roles = space.roles as readonly TeamRole[];
   const nameFor = (role: TeamRole) => names[role] ?? TEAM[role]?.name ?? role;
   return <div className={styles.toolBanner} style={{ ['--team' as string]: space.color }}>
-    <button type="button" className={styles.toolBack} onClick={() => go.open('team-space', { space: space.id })} title={`Back to the ${space.label} team`}>
+    <button type="button" className={styles.toolBack} onClick={() => go.open('team-space', { space: space.id, tab: 'tools' })} title={`Back to the ${space.label} team`}>
       <span className={styles.toolIcon} style={{ background: space.color }}><SurfaceIcon name={space.id as SurfaceIconName} width={16} height={16} /></span>
       <span><b>{space.label} team</b><small>Tools</small></span>
     </button>

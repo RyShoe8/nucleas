@@ -78,7 +78,7 @@ describe('the Work board', () => {
     const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'run', id: 'older' }, onChange: () => {} }));
     expect(html).toContain('Six pages skipped after a site change');
     expect(html).not.toContain('A newer warning');
-    expect(html).toContain('Evidence &amp; history');
+    expect(html).toContain('aria-label="Work options"');
     expect(html).toContain('>Approve result<');
     expect(html).toContain('>Decline result<');
   });

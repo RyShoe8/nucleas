@@ -10,10 +10,11 @@ import type { AttentionItem } from '@/lib/attention/types';
 export interface Mate { role: TeamRole; name: string; look?: Record<string, string> | null }
 
 /** Every company's jobs, the organization's teammates and what waits on this person, kept fresh while on screen. */
-export function useTeamWork() {
+export function useTeamWork(active = true) {
   const [jobs, setJobs] = useState<JobView[] | null>(null), [mates, setMates] = useState<Mate[]>([]), [error, setError] = useState('');
-  const attention = usePersonalAttention();
+  const attention = usePersonalAttention(active);
   useEffect(() => {
+    if (!active) return;
     let live = true;
     const load = async () => {
       try {
@@ -27,7 +28,7 @@ export function useTeamWork() {
     const stop = visibleInterval(() => void load(), 15_000);
     window.addEventListener('nucleas:jobs-changed', load);
     return () => { live = false; stop(); window.removeEventListener('nucleas:jobs-changed', load); };
-  }, []);
+  }, [active]);
   return { jobs, mates, attention, error };
 }
 

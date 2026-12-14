@@ -1,5 +1,4 @@
 'use client';
-import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { periodDates } from '@/lib/metrics/period';
@@ -13,7 +12,7 @@ export default function AnalyticsDateSelector({ period, range, onChange }: {
     onChange: (period: number, range: DateRange | null) => void;
 }) {
     const id = useId();
-    const container = useRef<HTMLDivElement>(null);
+    const panel = useRef<HTMLDialogElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState<DateRange>({ start: '', end: '' });
@@ -24,23 +23,15 @@ export default function AnalyticsDateSelector({ period, range, onChange }: {
 
     useEffect(() => {
         if (!open) return;
-        const dismiss = (event: PointerEvent) => {
-            if (!container.current?.contains(event.target as Node)) setOpen(false);
-        };
-        document.addEventListener('pointerdown', dismiss);
-        return () => document.removeEventListener('pointerdown', dismiss);
+        const dialog = panel.current;
+        dialog?.showModal();
+        return () => dialog?.close();
     }, [open]);
 
     const close = () => { setOpen(false); trigger.current?.focus(); };
-    return <div ref={container} className="relative w-full sm:w-auto"
-        onKeyDown={event => {
-            if (open && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-        }}
-        onBlur={event => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-        }}>
+    return <div className="w-full sm:w-auto">
         <button ref={trigger} type="button" className="ui-button w-full text-left sm:w-auto"
-            aria-expanded={open} aria-controls={id}
+            aria-haspopup="dialog" aria-expanded={open} aria-controls={id}
             onClick={() => { if (!open) { setDraft(applied); setError(''); } setOpen(!open); }}>
             <span className="flex items-center justify-between gap-4">
                 <span><span className="block text-xs text-text-secondary">Date range</span>
@@ -49,7 +40,8 @@ export default function AnalyticsDateSelector({ period, range, onChange }: {
                 <span aria-hidden="true">▾</span>
             </span>
         </button>
-        {open && <div id={id} className="absolute right-0 top-full z-30 mt-2 w-80 max-w-full rounded-xl border border-border bg-background-card p-4 shadow-xl sm:max-w-none">
+        {open && <dialog ref={panel} id={id} aria-label="Date range" onCancel={event => { event.preventDefault(); close(); }} onClick={event => { if (event.target === panel.current) { const r = panel.current.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close(); } }} className="fixed inset-0 m-auto w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-background-card p-4 text-text-primary shadow-xl backdrop:bg-black/35">
+            <header className="mb-3 flex items-center justify-between"><strong>Date range</strong><button type="button" aria-label="Close date range" className="ui-button" onClick={close}>×</button></header>
             <div className="grid grid-cols-2 gap-2" aria-label="Preset date ranges">
                 {[7, 14, 28, 90].map(days => <button key={days} type="button"
                     className={!range && period === days ? 'ui-button-primary' : 'ui-button'}
@@ -78,9 +70,9 @@ export default function AnalyticsDateSelector({ period, range, onChange }: {
                     </div>
                 </fieldset>
                 <p className="text-xs text-text-secondary">Choose 1–90 completed reporting days.</p>
-                {error && <ErrorMessage className="text-xs text-amber-300">{error}</ErrorMessage>}
+                {error && <p role="alert" className="text-sm text-text-primary">{error}</p>}
                 <button type="submit" className="ui-button-primary w-full">Apply dates</button>
             </form>
-        </div>}
+        </dialog>}
     </div>;
 }

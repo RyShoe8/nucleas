@@ -39,13 +39,13 @@ describe('the job card header', () => {
 
   it('shows the name when nothing above it does', () => {
     expect(count(render(false), 'Tailnote signature spotlight')).toBeGreaterThan(0);
-    expect(render(false)).toContain('>Settings</span>');
+    expect(render(false)).toContain('aria-label="Work options"');
   });
 
   it('uses the same detail navigation from a legacy job entry point', () => {
     const html = render(true);
     expect(html).not.toContain('font-medium leading-snug');
-    expect(html).toContain('>Settings</span>');
+    expect(html).toContain('aria-label="Work options"');
     expect(html).toContain('Schedule');
     expect(html).not.toContain('Company</dt>');
   });
@@ -77,6 +77,7 @@ describe('the job card header', () => {
     const html = render(true);
     expect(html).not.toContain('Job name');
     expect(html).not.toContain('Monthly AI budget in dollars');
-    expect(html).toContain('Evidence &amp; history');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).not.toContain('Evidence &amp; history');
   });
 });

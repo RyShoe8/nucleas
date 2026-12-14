@@ -165,10 +165,12 @@ describe('metric queries', () => {
 
   it('today overview lists companies with data and totals across them', async () => {
     await runCompanySync({ _id: companyId, organizationId: orgId }, { now: NOW, fetchImpl: fakeProviders() });
-    const today = await getTodayOverview(admin, { now: NOW });
+    const today = await getTodayOverview(admin, { now: NOW, preview: true });
     expect(today.rows).toHaveLength(1);
     expect(today.rows[0]).toMatchObject({ name: 'Frugal Gambler', metrics: { revenue_total: { current: 5000, unit: 'money' } } });
     expect(today.totals.revenue_total).toBe(5000);
+    expect(today.rows[0].preview).toContainEqual(expect.objectContaining({ key: 'revenue_total', currency: 'USD', current: 5000 }));
+    expect(today.rows[0].preview?.some(m => m.key === 'cash_available')).toBe(false);
   });
 });
 

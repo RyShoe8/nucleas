@@ -6,7 +6,7 @@ export const TEAM_SPACES = [
   { id: 'content', label: 'Content', roles: ['content'], color: '#3d7fe0', about: 'Articles, reviews and social posts.', tools: ['content'] },
   { id: 'creative', label: 'Creative', roles: ['creative', 'design', 'video'], color: '#c0569e', about: 'Product design, brand assets and video.', tools: ['video', 'audio', 'animation', 'three-d'] },
   { id: 'engineering', label: 'Engineering', roles: ['engineering'], color: '#169c9c', about: 'Code, architecture and delivery.', tools: ['building'] },
-  { id: 'support', label: 'Support', roles: ['support'], color: '#d39a1f', about: 'Customer conversations across channels.', tools: ['comms', 'mail'] },
+  { id: 'support', label: 'Support', roles: ['support'], color: '#d39a1f', about: 'Customer conversations across channels.', tools: ['comms'] },
   { id: 'operations', label: 'Operations', roles: ['operations'], color: '#6f8091', about: 'Spend, efficiency and workflow health.', tools: ['ai-spend', 'ai-budgets', 'ai-routing', 'integrations', 'tools'] },
 ] as const satisfies readonly { id: string; label: string; roles: readonly TeamRole[]; color: string; about: string; tools: readonly string[] }[];
 export type TeamSpaceId = typeof TEAM_SPACES[number]['id'];
@@ -31,6 +31,7 @@ export function roleMatches(filter: string | undefined, role: string | undefined
 /** The team a tool (Content, Video, Building…) belongs to. The team page passes its own space; otherwise the first team that lists the tool. */
 export function spaceForTool(moduleId: string, payload?: Record<string, string>) {
   if (moduleId === 'comms') return undefined;
+  if (moduleId === 'mail' && payload?.space === 'support') return spaceForRole('support');
   const own = TEAM_SPACES.find(s => s.id === payload?.space && (s.tools as readonly string[]).includes(moduleId));
   return own ?? TEAM_SPACES.find(s => (s.tools as readonly string[]).includes(moduleId));
 }

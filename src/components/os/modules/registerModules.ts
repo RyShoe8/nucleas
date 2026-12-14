@@ -97,7 +97,7 @@ export function registerOsModules(): void {
             canPopout: true,
             permissions: 'member',
             launcherHidden: true,
-            windowTitle: (payload) => payload?.role && payload.role in TEAM ? `${TEAM[payload.role as TeamRole].name} desk` : undefined,
+            windowTitle: (payload) => payload?.role && payload.role in TEAM ? `${payload.employeeName || TEAM[payload.role as TeamRole].name} desk` : undefined,
             render: (ctx) => createElement(DeskModule, ctx),
         },
         {

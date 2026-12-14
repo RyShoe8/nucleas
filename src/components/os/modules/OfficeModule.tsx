@@ -44,7 +44,7 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
         startRoom:(topic:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'team',roomTopic:topic}});},
     }),[wm,onNavigate,auth.isAdmin,auth.role]);
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
-    const openDesk=(room:Room,desk:Desk)=>open(desk.instanceId?'work':'team',{payload:{companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
+    const openDesk=(room:Room,desk:Desk)=>open('desk',{payload:{employeeName:desk.name,companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
     const controls=<div className="flex min-w-0 items-center gap-1 sm:gap-2" style={{WebkitAppRegion:'no-drag'} as React.CSSProperties}>
                 <AppsSelector onOpen={onNavigate}/>
             </div>;
