@@ -8,7 +8,9 @@ import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import { windowLabel } from '@/lib/os/windowLabel';
-import ModuleLauncher from './ModuleLauncher';
+import JumpTo from './JumpTo';
+import SurfaceMenu from './SurfaceMenu';
+import SurfaceIcon from './SurfaceIcon';
 import dynamic from 'next/dynamic';
 
 const OfficeModule = dynamic(() => import('@/components/os/modules/OfficeModule'));
@@ -62,12 +64,15 @@ export default function OsShell({ children }: { children?: ReactNode }) {
     };
     return <Activity mode={pageVisible || captureOwner ?'visible':'hidden'}><div className={styles.frame}><ShellRail current={current} go={go} admin={admin} count={waiting} working={working} /><div className={`${styles.workspace} ${atHome?styles.officeMode:''}`}>
         <header className={styles.workspaceHeader}>
-            <button type="button" className={styles.wordmark} onClick={() => setHomeFor(wm.activeWindowId)} aria-label="Nucleas home">nucleas<span>.</span></button>
-            {atHome ? <div id={TITLE_SLOT_ID} data-window-id="web-office" className="flex min-w-0 flex-1 items-center justify-end"/> : <div className={styles.breadcrumb}>{title}</div>}
+            {atHome ? <><div className={styles.breadcrumb}>Office</div><div id={TITLE_SLOT_ID} data-window-id="web-office" className="flex min-w-0 flex-1 items-center"/></> : <div className={styles.breadcrumb}>{title}</div>}
             <div className={styles.headerActions}>{captureOwner && <button className="ui-button" onClick={() => select(captureOwner)}>● Recording</button>}
+                {allowed.length > 1 && <SurfaceMenu label="Open windows" className={styles.openMenu} selected={atHome ? undefined : active?.id} items={allowed.map(w => ({ id: w.id, label: windowLabel(w, ModuleRegistry.get(w.moduleId)) + (w.poppedOut ? ' ↗' : ''), onSelect: () => select(w.id) }))}><span>{allowed.length} open</span><SurfaceIcon name="down" width={12} /></SurfaceMenu>}
+                <JumpTo open={go.open} home={go.home} admin={admin} manager={auth.isManagerOrAdmin} />
+                <button type="button" className={styles.askButton} onClick={go.ask}><SurfaceIcon name="ask" width={17} height={17} /><span>Ask</span></button>
+                <button type="button" className={styles.bell} onClick={() => go.open('work', { view: 'review' })} aria-label={waiting ? `Needs you: ${waiting} waiting` : 'Needs you'} title="Needs you"><SurfaceIcon name="needs" width={19} height={19} />{waiting > 0 && <b>{waiting > 99 ? '99+' : waiting}</b>}</button>
                 {!atHome && active && <div className={styles.viewActions}>
                     {definition?.canPopout && <button type="button" onClick={() => { if (!wm.popOut(active.id)) setError('Allow pop-ups for Nucleas to open this app in a separate window.'); }} aria-label="Open in a separate window" title="Open in a separate window">↗</button>}
-                    <button type="button" onClick={() => wm.close(active.id)} aria-label={'Close ' + title} title="Close app">×</button>
+                    <button type="button" onClick={() => wm.close(active.id)} aria-label={'Close ' + title} title="Close">×</button>
                 </div>}
                 <span className={styles.install}><OsInstallButton /></span><OsAccountMenu />
             </div>
@@ -90,15 +95,6 @@ export default function OsShell({ children }: { children?: ReactNode }) {
             {error && <div className={styles.notice}><ErrorMessage>{error}</ErrorMessage><button type="button" aria-label="Dismiss" onClick={() => setError(null)}>×</button></div>}
             {children}
         </main>
-        {(!atHome||allowed.length>0)&&<div className={styles.dockArea}>
-            <nav className={styles.dock} aria-label="Workspace apps">
-                {!atHome&&<><ModuleLauncher onOpen={() => setHomeFor(null)} />
-                <button type="button" className={styles.dockAsk} onClick={() => { setHomeFor(null); setAssistantFocus(null); wm.open('assistant'); }}><span aria-hidden>✦</span> Ask</button></>}
-                {allowed.length > 0 && <div className={styles.appSwitches}>{allowed.map(w => <button type="button" key={w.id} aria-pressed={!atHome && active?.id === w.id} title={windowLabel(w, ModuleRegistry.get(w.moduleId))} onClick={() => select(w.id)}>
-                    <span className={styles.switchDot} aria-hidden />{windowLabel(w, ModuleRegistry.get(w.moduleId))}{w.poppedOut ? ' ↗' : ''}
-                </button>)}</div>}
-            </nav>
-        </div>}
         <PhoneTabs current={current} go={go} admin={admin} count={waiting} working={working} />
         <NativeBridge items={attentionItems} />
     </div></div></Activity>;

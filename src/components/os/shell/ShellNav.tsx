@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import SurfaceIcon, { type SurfaceIconName } from './SurfaceIcon';
-import { TEAM_SPACES, teamSpacePayload, type NavKey, type TeamSpaceId } from '@/lib/os/shellNav';
+import { TEAM_SPACES, type NavKey } from '@/lib/os/shellNav';
 import styles from './ShellNav.module.css';
 
 export type Go = { home: () => void; open: (moduleId: string, payload?: Record<string, string>) => void; ask: () => void };
@@ -15,18 +15,18 @@ function Working({ items, go }: { items: WorkingNow[]; go: Go }) {
     {items.length > 3 && <button type="button" className={styles.workingItem} onClick={() => go.open('work')}><small>{items.length - 3} more in Work</small></button>}
   </div>;
 }
-type Entry = { key: Exclude<NavKey, null>; label: string; icon: SurfaceIconName; run: (go: Go) => void };
+type Entry = { key: Exclude<NavKey, null>; label: string; icon: SurfaceIconName; color?: string; run: (go: Go) => void };
 
 const needs: Entry = { key: 'needs', label: 'Needs you', icon: 'needs', run: go => go.open('work', { view: 'review' }) };
 const office: Entry = { key: 'office', label: 'Office', icon: 'overview', run: go => go.home() };
 const companies: Entry = { key: 'companies', label: 'Companies and clients', icon: 'companies', run: go => go.open('companies') };
 const comms: Entry = { key: 'comms', label: 'Comms', icon: 'comms', run: go => go.open('comms') };
 const settings: Entry = { key: 'settings', label: 'Settings', icon: 'settings', run: go => go.open('settings') };
-const teams: Entry[] = TEAM_SPACES.map(s => ({ key: `team:${s.id}` as const, label: s.label, icon: s.id as SurfaceIconName, run: (go: Go) => go.open('work', teamSpacePayload(s.id as TeamSpaceId)) }));
+const teams: Entry[] = TEAM_SPACES.map(s => ({ key: `team:${s.id}` as const, label: s.label, icon: s.id as SurfaceIconName, color: s.color, run: (go: Go) => go.open('team-space', { space: s.id }) }));
 
 function Item({ entry, current, count, go, compact = false }: { entry: Entry; current: NavKey; count?: number; go: Go; compact?: boolean }) {
   return <button type="button" className={styles.item} aria-current={current === entry.key ? 'page' : undefined} onClick={() => entry.run(go)} title={entry.label}>
-    <span className={styles.icon}><SurfaceIcon name={entry.icon} width={compact ? 22 : 20} height={compact ? 22 : 20} />{count ? <b className={styles.badge} aria-label={`${count} waiting`}>{count > 99 ? '99+' : count}</b> : null}</span>
+    <span className={styles.icon} data-team={entry.color ? '1' : undefined} style={entry.color ? { background: entry.color } : undefined}><SurfaceIcon name={entry.icon} width={compact ? 22 : 20} height={compact ? 22 : 20} />{count ? <b className={styles.badge} aria-label={`${count} waiting`}>{count > 99 ? '99+' : count}</b> : null}</span>
     <span className={styles.label}>{entry.label}</span>
   </button>;
 }
@@ -34,6 +34,7 @@ function Item({ entry, current, count, go, compact = false }: { entry: Entry; cu
 /** Left rail on wider screens: where you are and every team space, one click away. */
 export function ShellRail({ current, go, admin, count, working = [] }: { current: NavKey; go: Go; admin: boolean; count: number; working?: WorkingNow[] }) {
   return <nav className={styles.rail} aria-label="Nucleas">
+    <button type="button" className={styles.brand} onClick={go.home} aria-label="Nucleas home">nucleas<span>.</span></button>
     <Item entry={office} current={current} go={go} />
     <Item entry={needs} current={current} go={go} count={count} />
     <p className={styles.heading}>Teams</p>

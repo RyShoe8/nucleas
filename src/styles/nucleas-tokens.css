@@ -81,8 +81,52 @@
   color-scheme: dark;
 }
 
-/* OS surfaces use the same office-green palette; only their geometry differs. */
+/* OS surfaces: light by default, like the office. Dark is a setting (html[data-theme=dark]). */
 body.nucleas-os {
+  --background: #f3f4f1;
+  --background-card: #ffffff;
+  --background-elevated: #ffffff;
+  --text-primary: #111513;
+  --text-secondary: #4f5852;
+  --text-muted: #6b746d;
+  --border: #dfe2dc;
+  --border-dark: #c4c9c1;
+  --primary: #2c6b4b;
+  --primary-hover: #23583d;
+  --primary-dark: #1d4a33;
+  --primary-light: #e1efe6;
+  --nucleas-ink: #ffffff;
+  --on-primary: #ffffff;
+  --error: #c2412b;
+  --error-light: #fbe7e2;
+  --warning: #9a5b00;
+  --success: #2c6b4b;
+  --radius-control: .6rem;
+  --radius-card: .9rem;
+  --radius-panel: 1.1rem;
+  --shadow-card: 0 1px 2px rgb(20 30 25 / .05);
+  --shadow-panel: 0 10px 30px rgb(20 30 25 / .14);
+  --surface-control: #ffffff;
+  --surface-edge: #d3d8d0;
+  --surface-ease: cubic-bezier(.2,.8,.25,1);
+  --tint: #111513;
+  --surface-input: #ffffff;
+  --danger-bg: #fbe7e2;
+  --danger-bg-hover: #f7d6ce;
+  --danger-ink: #a8321d;
+  --danger-edge: #e8b3a6;
+  --selected-bg: #e1efe6;
+  --info-bg: #e6f0fa;
+  --info-edge: #3a7bc8;
+  --icon-hi: #eef5f0;
+  --icon-lo: #e1efe6;
+  --badge-bg: #d4432b;
+  --badge-ink: #ffffff;
+  --need: #d4432b;
+  --need-soft: #fbe7e2;
+  color-scheme: light;
+}
+html[data-theme=dark] body.nucleas-os {
   --background: #121916;
   --background-card: #1b2420;
   --background-elevated: #26332c;
@@ -109,4 +153,20 @@ body.nucleas-os {
   --surface-edge: #587461;
   --surface-ease: cubic-bezier(.2,.8,.25,1);
   color-scheme: dark;
+  --tint: #ffffff;
+  --on-primary: #10251c;
+  --surface-input: #101713;
+  --danger-bg: #322322;
+  --danger-bg-hover: #47302c;
+  --danger-ink: #ffb5ad;
+  --danger-edge: #81554f;
+  --selected-bg: #263c2f;
+  --info-bg: #243d54;
+  --info-edge: #7ec9ff;
+  --icon-hi: #405648;
+  --icon-lo: #25352b;
+  --badge-bg: #e9c27a;
+  --badge-ink: #20180c;
+  --need: #ff8a70;
+  --need-soft: #3a1f19;
 }

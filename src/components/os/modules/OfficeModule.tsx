@@ -8,7 +8,7 @@ import {useOsAuth} from '@/hooks/os/useOsAuth';
 import OfficeBuilding from './office/OfficeBuilding';
 import Office3D from './office3d/Office3D';
 import { useCallback, useMemo, useState } from 'react';
-import { teamSpacePayload } from '@/lib/os/shellNav';
+import type { TeamSpaceId } from '@/lib/os/shellNav';
 import SurfaceMenu from '../shell/SurfaceMenu';
 import SurfaceIcon from '../shell/SurfaceIcon';
 import type {Desk,Room} from './office/officeState';
@@ -35,7 +35,8 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
     const [classic,setClassic]=useState(false);
     const unavailable=useCallback(()=>setClassic(true),[]);
     const actions=useMemo(()=>({
-        openSpace:(space:Parameters<typeof teamSpacePayload>[0])=>{onNavigate?.();wm.open('work',{payload:teamSpacePayload(space)});},
+        openSpace:(space:TeamSpaceId)=>{onNavigate?.();wm.open('team-space',{payload:{space}});},
+        openDesk:(role:string)=>{onNavigate?.();wm.open('desk',{payload:{role}});},
         openCompany:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('company',{payload:{companyId,companyName}});},
         meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('team',{payload:{companyId,companyName,view:'meeting'}});},
         openPeople:()=>{if(!(auth.isAdmin||auth.role==='Administrator'))return;onNavigate?.();wm.open('settings');},
@@ -45,7 +46,6 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open(desk.instanceId?'work':'team',{payload:{companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
     const controls=<div className="flex min-w-0 items-center gap-1 sm:gap-2" style={{WebkitAppRegion:'no-drag'} as React.CSSProperties}>
-                <button type="button" className="office-attention-button ui-button h-8 whitespace-nowrap px-2 text-xs" onClick={()=>open('work',{payload:{view:'review'}})}><SurfaceIcon name="result" width={16}/>Needs you</button>
                 <AppsSelector onOpen={onNavigate}/>
             </div>;
     return <div className="touch-comfort relative h-full min-h-0 overflow-hidden text-text-primary">

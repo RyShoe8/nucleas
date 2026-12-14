@@ -8,12 +8,14 @@ import Modal from '@/components/ui/Modal';
 import ProfileModal from '@/components/ProfileModal';
 import OrganizationModal from '@/components/OrganizationModal';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
+import { currentTheme, setTheme, type OsTheme } from '@/lib/os/theme';
 
 export default function OsAccountMenu() {
     const { refetch, ...auth } = useOsAuth();
     const wm = useWindowManager();
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [showOrganizationModal, setShowOrganizationModal] = useState(false);
+    const [theme, setThemeState] = useState<OsTheme>(currentTheme);
 
     const refreshUser = useCallback(() => {
         refetch();
@@ -97,6 +99,15 @@ export default function OsAccountMenu() {
                   },
               ]
             : []),
+        {
+            label: theme === 'dark' ? 'Light mode' : 'Dark mode',
+            onClick: () => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); setThemeState(next); },
+            icon: (
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
+                </svg>
+            ),
+        },
         {
             label: 'Logout',
             onClick: handleLogout,
