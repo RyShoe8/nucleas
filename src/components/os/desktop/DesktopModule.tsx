@@ -5,7 +5,11 @@ import {ErrorScopeProvider} from '../errors/ErrorMessage';
 import { Activity, useEffect, useSyncExternalStore } from 'react';
 import { useActiveCapture } from '@/lib/os/activeCapture';
 import { usePageVisible } from '@/hooks/os/usePageVisible';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ShellRail, type Go } from '@/components/os/shell/ShellNav';
+import { navKeyFor } from '@/lib/os/shellNav';
+import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
+import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { registerOsModules } from '@/components/os/modules/registerModules';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
@@ -30,6 +34,25 @@ function VoiceFromMainWindow() {
     return null;
 }
 registerOsModules();
+
+/** Windows that are part of the main app get the same left rail as the web: Office, Needs you, the team spaces,
+ *  Companies, Comms, Settings. Ask, capture tools and studios stay plain windows. */
+const RAIL_MODULES = new Set(['office', 'work', 'companies', 'company', 'comms', 'settings', 'team', 'attention']);
+
+/** In the desktop app the rail moves this window between places, the way the web shell does, instead of opening more windows. */
+function DesktopRail({ moduleId, payload, admin, visible }: { moduleId: string; payload?: Record<string, string>; admin: boolean; visible: boolean }) {
+    const router = useRouter();
+    const count = usePersonalAttention().length;
+    const activity = useActivity(0, visible);
+    const working = (activity?.items ?? []).filter(i => i.group === 'working');
+    const place = (module: string, data?: Record<string, string>) => router.replace(`/os/desktop?module=${encodeURIComponent(module)}&payload=${encodeURIComponent(JSON.stringify(data ?? {}))}`);
+    const go: Go = {
+        home: () => place('office'),
+        open: (module, data) => module === 'assistant' ? void window.nucleasDesktop?.openModule?.('assistant') : place(module, data),
+        ask: () => { if (window.nucleasDesktop?.openModule) void window.nucleasDesktop.openModule('assistant'); else place('assistant'); },
+    };
+    return <ShellRail current={navKeyFor(moduleId === 'office', { moduleId, payload })} go={go} admin={admin} count={count} working={working} />;
+}
 
 export default function DesktopModule() {
     useLiveChanges();
@@ -72,9 +95,12 @@ export default function DesktopModule() {
                 {/* An app can put its own control here (the Company window puts its company picker); the plain title then hides. */}
                 <span className={styles.titleBar}><span className={styles.title}>{title}</span><span id={TITLE_SLOT_ID} data-window-id={`desktop-${moduleId}`} className={styles.titleSlot} /></span>
             </header>
+            <div className={styles.frame}>
+            {auth.userId && !auth.loading && RAIL_MODULES.has(moduleId) ? <DesktopRail moduleId={moduleId} payload={payload} admin={admin} visible={visible} /> : null}
             <main className={`${styles.body} ${moduleId === 'settings' ? styles.settingsBody : ''} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
                 {content ? <div className={styles.message}>{content}</div> : <ErrorScopeProvider value={{moduleId,title}}><AppErrorBoundary key={moduleId}>{definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}</AppErrorBoundary></ErrorScopeProvider>}
             </main>
+            </div>
         </div>
     </OsIntentLayer></WindowManagerProvider></Activity>;
 }
