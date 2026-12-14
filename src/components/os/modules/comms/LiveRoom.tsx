@@ -95,10 +95,10 @@ export function RoomBar({ roomId, room, voice, mate, onEnded }: { roomId: string
       {voice.state === 'on'
         ? <>
           <button type="button" className="ui-button min-h-11" aria-pressed={voice.muted} onClick={voice.toggleMute}>{voice.muted ? 'Unmute' : 'Mute'}</button>
-          <button type="button" className="ui-button min-h-11" onClick={voice.leave}>Leave voice</button>
-          <span className="text-xs text-text-secondary" aria-live="polite">{voice.speaking.length ? `${voice.speaking.join(', ')} speaking` : others ? `On voice with ${voice.people.join(', ')}` : 'On voice. Nobody else yet.'}</span>
+          <button type="button" className="ui-button min-h-11" onClick={voice.leave}>Stop talking</button>
+          <span className="text-xs text-text-secondary" aria-live="polite">{voice.speaking.length ? `${voice.speaking.join(', ')} speaking` : others ? `On a call with ${voice.people.join(', ')}` : voice.muted ? 'Muted' : 'Listening. What you say is written into the room.'}</span>
         </>
-        : <button type="button" className="ui-button-primary min-h-11" disabled={voice.state === 'joining'} onClick={() => void voice.join()}>{voice.state === 'joining' ? 'Joining…' : 'Join voice'}</button>}
+        : <button type="button" className="ui-button-primary min-h-11" disabled={voice.state === 'joining'} onClick={() => void voice.join()}>{voice.state === 'joining' ? 'Starting…' : 'Talk'}</button>}
       {room.teammateName && <button type="button" className="ui-button min-h-11" disabled={mate.busy} onClick={() => void mate.ask()}>{mate.busy ? `${room.teammateName} is thinking…` : `Ask ${room.teammateName}`}</button>}
       <span className="flex-1" />
       {confirm
