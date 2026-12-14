@@ -78,7 +78,7 @@ export default function TimeSeriesChart({ points, label, format = numberFormat, 
     </svg>
     <details className="text-xs"><summary className="cursor-pointer text-text-secondary">View exact values · {values.length} observations</summary>
       <div className="my-2 flex gap-1" aria-label={`${label} chart style`}>{(['line','bar'] as const).map(mode => <button key={mode} type="button" className="ui-button" aria-pressed={style === mode} onClick={() => setStyle(mode)}>{mode === 'line' ? 'Trend' : 'Bars'}</button>)}</div>
-      <div className="max-h-64 overflow-auto"><table className="w-full text-left"><thead><tr><th>Date (UTC)</th><th>{label}</th>{hasDetails && <th>Details</th>}</tr></thead><tbody>{data.map(p=><tr key={p.date} className="border-t border-border"><td className="py-2">{p.date}</td><td className="tabular-nums">{p.value==null?'Unavailable':format(p.value)}</td>{hasDetails && <td>{p.detail}</td>}</tr>)}</tbody></table></div>
+      <div className="min-w-0"><table className="w-full text-left"><thead><tr><th>Date (UTC)</th><th>{label}</th>{hasDetails && <th>Details</th>}</tr></thead><tbody>{data.map(p=><tr key={p.date} className="border-t border-border"><td className="py-2">{p.date}</td><td className="tabular-nums">{p.value==null?'Unavailable':format(p.value)}</td>{hasDetails && <td>{p.detail}</td>}</tr>)}</tbody></table></div>
     </details>
   </figure>;
 }
