@@ -9,6 +9,9 @@ import { useOsAuth } from '@/hooks/os/useOsAuth';
 import AddCompanyForm from './AddCompanyForm';
 import { RELATIONSHIP_LABEL, type OsCompanySummary } from './companyTypes';
 import WorkspaceNavigation from './workspace/WorkspaceNavigation';
+import { nameOf, useTeamWork } from './teams/useTeamWork';
+import { teamRoleFor } from '@/lib/companies/teamRoles';
+import { spaceForRole } from '@/lib/os/shellNav';
 
 export function useOsCompanies() {
     const [companies, setCompanies] = useState<OsCompanySummary[] | null>(null);
@@ -53,14 +56,15 @@ function CompanyList() {
     const auth = useOsAuth();
     const [search, setSearch] = useState('');
     const [adding, setAdding] = useState<'owned' | 'client' | null>(null);
+    const { jobs, mates, attention: waiting } = useTeamWork();
 
     if (error) return <div className="p-4 text-sm text-red-400">Failed to load companies: {error}</div>;
     if (companies === null) return <div className="p-4 text-sm text-text-secondary">Loading companies…</div>;
     const canAdd = auth.isManagerOrAdmin || auth.isAdmin;
 
     return (
-        <div className="company-directory touch-comfort h-full overflow-y-auto">
-            <header className="directory-heading"><div><h2>Companies</h2><p>Choose a business to see its team, work, and performance.</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
+        <div className="company-directory touch-comfort h-full overflow-y-auto p-4 sm:p-8">
+            <header className="directory-heading"><div><h2>Companies and clients</h2><p>Teammates are shared across every company. Work for a company carries its color everywhere.</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
             <label className="directory-search"><SurfaceIcon name="search" width={18}/><input aria-label="Find a company" placeholder="Find a company or website…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
             {adding ? (
                 <AddCompanyForm
@@ -79,48 +83,35 @@ function CompanyList() {
                 const group = companies.filter((c) => c.relationship === rel && (!query || [c.name,c.domain,c.devUrl,...(c.websites??[])].some(v=>v?.toLowerCase().includes(query))));
                 if (group.length === 0) return null;
                 return (
-                    <section key={rel}>
-                        <h3 className="px-4 pt-3 pb-1 text-[11px] uppercase tracking-wider text-text-secondary">
-                            {RELATIONSHIP_LABEL[rel]}
-                        </h3>
-                        <ul className="divide-y divide-border">
+                    <section key={rel} className="mb-7">
+                        <h3 className="mb-2.5 text-[15px] font-semibold">{rel === 'client' ? 'Clients' : rel === 'owned' ? 'Our companies' : RELATIONSHIP_LABEL[rel]}</h3>
+                        <div className="company-cards">
                             {group.map((c) => {
                                 const connected = c.connections.connected ?? 0;
                                 const attention = (c.connections.needs_reauth ?? 0) + (c.connections.error ?? 0);
                                 const total = Object.values(c.connections).reduce((a, b) => a + b, 0);
+                                const work = (jobs ?? []).filter(j => j.companyId === c.id && !['archived', 'rejected', 'done'].includes(j.status));
+                                const roles = [...new Set(work.map(j => teamRoleFor(j)))];
+                                const needs = waiting.filter(i => i.companyId === c.id).length;
                                 return (
-                                    <li key={c.id}>
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                wm.open('company', { payload: { companyId: c.id, companyName: c.name } });
-                                            }}
-                                            className="directory-row w-full px-4 py-3 hover:bg-background-card cursor-pointer flex items-center gap-3 text-left"
-                                        >
-                                            <span
-                                                aria-hidden
-                                                className="h-2.5 w-2.5 rounded-full flex-shrink-0"
-                                                style={{ backgroundColor: c.color ?? '#64748b' }}
-                                            />
-                                            <span className="min-w-0 flex-1">
-                                                <span className="block text-sm text-text-primary truncate">{c.name}</span>
-                                                <span className="block text-xs text-text-secondary truncate">
-                                                    {c.domain ?? c.devUrl ?? 'No domain yet'}
-                                                </span>
+                                    <button key={c.id} type="button" className="company-card" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name } })}>
+                                        <span className="company-band" style={{ background: c.color ?? '#5b6b63' }}>{c.name}</span>
+                                        <span className="company-body">
+                                            <span className="text-[13px] text-text-secondary">{c.domain ?? c.devUrl ?? 'No website yet'} · {RELATIONSHIP_LABEL[c.relationship]}</span>
+                                            <span className="company-kpis">
+                                                <span><b>{jobs ? work.length : '…'}</b> pieces of work</span>
+                                                <span><b>{total ? `${connected}/${total}` : '0'}</b> connected{attention ? <em className="text-amber-400"> · {attention} to fix</em> : null}</span>
                                             </span>
-                                            {total > 0 ? (
-                                                <span
-                                                    className={`text-[11px] flex-shrink-0 ${attention ? 'text-amber-400' : 'text-text-secondary'}`}
-                                                >
-                                                    {connected}/{total} connected{attention ? ` · ${attention} need attention` : ''}
-                                                </span>
-                                            ) : null}
-                                        </button>
-                                    </li>
+                                            <span className="flex items-center gap-2">
+                                                <span className="flex">{roles.slice(0, 6).map(r => <span key={r} className="company-face" title={nameOf(mates, r)} style={{ background: spaceForRole(r)?.color }}>{nameOf(mates, r)[0]}</span>)}</span>
+                                                <span className="flex-1 text-[13px] text-text-secondary">{roles.length ? `${roles.length} ${roles.length === 1 ? 'teammate' : 'teammates'} working` : 'No work right now'}</span>
+                                                {needs > 0 && <span className="company-need">{needs} need{needs === 1 ? 's' : ''} you</span>}
+                                            </span>
+                                        </span>
+                                    </button>
                                 );
                             })}
-                        </ul>
+                        </div>
                     </section>
                 );
             })}

@@ -1,6 +1,5 @@
 'use client';
-import SurfaceMenu from '../shell/SurfaceMenu';
-import SurfaceIcon, { type SurfaceIconName } from '../shell/SurfaceIcon';
+import SurfaceIcon from '../shell/SurfaceIcon';
 import ErrorMessage, {ErrorScopeProvider} from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -54,6 +53,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     // Set right after this window archives the company, so it can say so and offer to undo.
     const [archived, setArchived] = useState<{ id: string; name: string } | null>(null);
     const auth = useOsAuth();
+    const wm = useWindowManager();
 
     const loadVersion = useRef(0);
     const load = useCallback(async () => {
@@ -105,13 +105,21 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setFocusJobId(undefined); setWorkTarget(undefined); setSite(null); setCompanyId(next.id); }} />;
     const websites = company.websites?.length ? company.websites : company.domain ? [company.domain] : [];
     if (titleSlot && typeof document !== 'undefined') document.title = company.name;
-    const sectionMenu = <CompanySectionMenu section={section} onChange={setSection} compact={!!titleSlot} />;
-    const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}{sectionMenu}</div>, titleSlot) : null;
+    const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}</div>, titleSlot) : null;
 
     return (
         <ErrorScopeProvider value={{moduleId:'company',companyId:company.id,companyName:company.name,section}}><WorkspaceNavigation companyId={company.id} companyName={company.name}><div className="h-full overflow-y-auto p-4 sm:p-5 space-y-5 text-text-primary">
             {titleBar}
-            {!titleSlot && <div className="flex flex-wrap items-center gap-2">{switcher(false)}{sectionMenu}</div>}
+            <div className="company-hero -mx-4 -mt-4 sm:-mx-5 sm:-mt-5" style={{ background: company.color ?? '#2c6b4b' }}>
+                <span className="company-logo" aria-hidden>{company.logo
+                    // eslint-disable-next-line @next/next/no-img-element -- the company's own logo, any host
+                    ? <img src={company.logo} alt="" /> : company.name.trim()[0]?.toUpperCase()}</span>
+                <div className="min-w-0"><h1>{company.name}</h1><span>{websites[0] ? `${websites[0]} · ` : ''}{RELATIONSHIP_LABEL[company.relationship]}</span></div>
+                <span className="flex-1" />
+                {!titleSlot && <span className="company-hero-switch">{switcher(true)}</span>}
+                <button type="button" className="company-hero-button" onClick={() => wm.open('comms', { payload: { view: 'team', roomTopic: `${company.name} meeting`, companyId: company.id } })}><SurfaceIcon name="recording" width={16} />Meet about {company.name}</button>
+            </div>
+            <CompanyTabs section={section} onChange={setSection} />
             {/* The company's own details belong to Overview; every other tab gets the full height. */}
             {section === 'overview' && <header className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-3 sm:flex">
                 <button type="button" onClick={() => setSite(null)} title={websites.length > 1 ? 'Show every website together' : company.name} aria-label={websites.length > 1 ? 'Show every website together' : company.name} aria-pressed={websites.length > 1 && !site}
@@ -563,13 +571,9 @@ function AccountWebsites({ companyId, websites, connections, canManage, onSaved 
 const COMPANY_SECTIONS: [string, string][] = [['overview', 'Overview'], ['analytics', 'Analytics'], ['work', 'Work'], ['people', 'Team'], ['library', 'Library'], ['settings', 'Settings']];
 
 /** Compact section navigation stays in the title bar, with a readable preview of each destination. */
-function CompanySectionMenu({ section, onChange, compact }: { section: string; onChange: (section: string) => void; compact: boolean }) {
-    const descriptions: Record<string, string> = { overview: 'Business health and what needs you', analytics: 'Explore performance, dates and sources', work: 'Review results and guide ongoing work', people: 'Your people and their responsibilities', library: 'Knowledge, brand voice and saved content', settings: 'Connections and company details' };
-    const label = COMPANY_SECTIONS.find(([id]) => id === section)?.[1] ?? 'Overview';
-    return <div className="flex min-w-0 items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-        <span aria-hidden className="text-text-muted">/</span>
-        <SurfaceMenu label={`Company section: ${label}`} selected={section} className={compact ? 'surface-menu-compact' : ''} items={COMPANY_SECTIONS.map(([id, name]) => ({ id, label: name, detail: descriptions[id], icon: id as SurfaceIconName, onSelect: () => onChange(id) }))}>
-            <SurfaceIcon name={section as SurfaceIconName} width={17} /><span>{label}</span><SurfaceIcon name="down" width={14} />
-        </SurfaceMenu>
+/** The company's sections as tabs, as in the prototype; on a phone they scroll sideways. */
+function CompanyTabs({ section, onChange }: { section: string; onChange: (section: string) => void }) {
+    return <div className="company-tabs" role="tablist" aria-label="Company sections">
+        {COMPANY_SECTIONS.map(([id, name]) => <button key={id} type="button" role="tab" aria-selected={section === id} onClick={() => onChange(id)}>{name}</button>)}
     </div>;
 }

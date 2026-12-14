@@ -15,3 +15,10 @@ it('gives each person one desk conversation per teammate', () => {
   expect(deskKey('marketing', 'u1')).toBe('desk:marketing:u1');
   expect(deskKey('marketing', 'u1')).not.toBe(deskKey('marketing', 'u2'));
 });
+it('a team tool lights up its own team and comms keeps its rail entry', () => {
+  expect(navKeyFor(false, { moduleId: 'video' })).toBe('team:creative');
+  expect(navKeyFor(false, { moduleId: 'mail', payload: { space: 'support' } })).toBe('team:support');
+  expect(navKeyFor(false, { moduleId: 'mail' })).toBe('team:marketing');
+  expect(navKeyFor(false, { moduleId: 'comms' })).toBe('comms');
+  expect(navKeyFor(false, { moduleId: 'assistant' })).toBeNull();
+});

@@ -28,6 +28,13 @@ export function roleMatches(filter: string | undefined, role: string | undefined
   return filter.split(',').includes(role ?? '');
 }
 
+/** The team a tool (Content, Video, Building…) belongs to. The team page passes its own space; otherwise the first team that lists the tool. */
+export function spaceForTool(moduleId: string, payload?: Record<string, string>) {
+  if (moduleId === 'comms') return undefined;
+  const own = TEAM_SPACES.find(s => s.id === payload?.space && (s.tools as readonly string[]).includes(moduleId));
+  return own ?? TEAM_SPACES.find(s => (s.tools as readonly string[]).includes(moduleId));
+}
+
 export type NavKey = 'office' | 'needs' | 'companies' | 'comms' | 'settings' | `team:${TeamSpaceId}` | null;
 /** Which rail entry the window on screen belongs to, so the rail can show where you are. */
 export function navKeyFor(atHome: boolean, active?: { moduleId: string; payload?: Record<string, string> }): NavKey {
@@ -39,5 +46,6 @@ export function navKeyFor(atHome: boolean, active?: { moduleId: string; payload?
   if (active.moduleId === 'companies' || active.moduleId === 'company') return 'companies';
   if (active.moduleId === 'comms') return 'comms';
   if (active.moduleId === 'settings') return 'settings';
-  return null;
+  const tool = spaceForTool(active.moduleId, p);
+  return tool ? `team:${tool.id}` : null;
 }
