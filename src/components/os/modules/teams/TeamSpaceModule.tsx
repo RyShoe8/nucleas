@@ -98,7 +98,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
     {tab === 'discussion' && <Discussion id={id} label={space.label} />}
 
     {tab === 'tools' && <div className={styles.tools}>
-      {space.tools.map(m => ModuleRegistry.get(m)).filter(m => m && (m.permissions === 'admin' ? admin : m.permissions === 'manager' ? canManage : true)).map(m => <button key={m!.id} type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open(m!.id)}><strong>{m!.title}</strong><span>Open {m!.title}</span></button>)}
+      {space.tools.map(m => ModuleRegistry.get(m)).filter(m => m && (m.permissions === 'admin' ? admin : m.permissions === 'manager' ? canManage : true)).map(m => <button key={m!.id} type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open(m!.id, { payload: { space: id } })}><strong>{m!.title}</strong><span>Open {m!.title}</span></button>)}
       <button type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open('work', { payload: teamSpacePayload(id) })}><strong>All {space.label.toLowerCase()} work</strong><span>The full list, history and every setting</span></button>
       <button type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open('work', { payload: { view: 'review' } })}><strong>Everything that needs you</strong><span>Across every team and company</span></button>
     </div>}

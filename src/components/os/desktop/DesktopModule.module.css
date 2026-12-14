@@ -3,6 +3,7 @@
 .mark { width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; color: var(--nucleas-ink); background: linear-gradient(135deg, var(--primary-hover), var(--primary-dark)); font-size: 20px; font-weight: 650; }
 .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; letter-spacing: 0.02em; }
 .frame { min-height: 0; flex: 1; display: flex; }
+.column { min-height: 0; min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .body { min-height: 0; min-width: 0; flex: 1; overflow: auto; }
 .settingsBody { overflow: hidden; }
 .message { min-height: 100%; display: grid; align-content: center; justify-items: start; gap: 16px; max-width: 520px; padding: 40px; margin: auto; color: var(--text-secondary); line-height: 1.7; }
@@ -14,3 +15,9 @@
 .titleBar:has(.titleSlot:not(:empty)) .title { display: none; }
 .header:has([data-window-id="desktop-office"]) .launcher { font-size: 0; gap: 0; padding-right: 3px; }
 @media(max-width:600px){.header{padding-left:8px;gap:6px}.header:has([data-window-id="desktop-office"]) .launcher{display:none}}
+.actions { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ask { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); border-radius: 9px; background: var(--primary-light); color: var(--primary); font-size: 13px; font-weight: 600; }
+.bell { position: relative; display: grid; place-items: center; width: 36px; height: 34px; border: 1px solid var(--border); border-radius: 9px; color: var(--text-primary); }
+.bell b { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--need); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.header { background: var(--background-card); }
+@media (max-width: 760px) { .ask span { display: none; } }

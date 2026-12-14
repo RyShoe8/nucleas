@@ -26,6 +26,7 @@ import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { ShellRail, PhoneTabs, type Go } from './ShellNav';
 import NativeBridge from '../native/NativeBridge';
 import { navKeyFor } from '@/lib/os/shellNav';
+import ToolBanner from '../modules/teams/ToolBanner';
 import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 
 /** A focused web workspace. The native desktop owns its independent OS windows. */
@@ -87,6 +88,7 @@ export default function OsShell({ children }: { children?: ReactNode }) {
                 const visible = !atHome && active?.id === w.id;
                 return <Activity key={w.id} mode={(visible && pageVisible) || captureOwner === w.id ? 'visible' : 'hidden'}>
                     <section hidden={!visible} aria-label={windowLabel(w, mod)} className={styles.appSurface}>
+                        <ToolBanner moduleId={w.moduleId} payload={w.payload} go={go} />
                         <div className={`${styles.appBody} nucleas-app-content nucleas-module-viewport ${w.moduleId === 'office' ? '' : 'nucleas-workflow'}`}><ErrorScopeProvider value={{moduleId:w.moduleId,title:mod.title}}><AppErrorBoundary>{mod.render({ windowId: w.id, moduleId: w.moduleId, payload: w.payload })}</AppErrorBoundary></ErrorScopeProvider></div>
                     </section>
                 </Activity>;

@@ -17,6 +17,7 @@ describe('shell navigation', () => {
     expect(navKeyFor(false, { moduleId: 'work', payload: { view: 'review' } })).toBe('needs');
     expect(navKeyFor(false, { moduleId: 'work', payload: teamSpacePayload('support') })).toBe('team:support');
     expect(navKeyFor(false, { moduleId: 'company', payload: { companyId: 'c' } })).toBe('companies');
-    expect(navKeyFor(false, { moduleId: 'video' })).toBeNull();
+    expect(navKeyFor(false, { moduleId: 'video' })).toBe('team:creative');
+    expect(navKeyFor(false, { moduleId: 'assistant' })).toBeNull();
   });
 });
