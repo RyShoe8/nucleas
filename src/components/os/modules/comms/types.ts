@@ -123,6 +123,7 @@ export type Place =
     | { kind: 'email'; accountId?: string; folder?: 'all' | 'sent' | 'spam' }
     | { kind: 'social'; sourceId?: string }
     | { kind: 'posts' }
+    | { kind: 'team'; channelId?: string }
     | { kind: 'setup' };
 
 /** One row in a list: a social conversation or an email thread. */

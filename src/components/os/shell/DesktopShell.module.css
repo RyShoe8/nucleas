@@ -32,7 +32,8 @@
 .tray { margin: 0 8px 8px; border-radius: 16px; border: 1px solid #ffffff18; background: var(--background-card); }
 @media (max-width: 420px) { .panel { padding: 18px; } .toolbar { margin: 4px 4px 0; } .brand small { letter-spacing: 1px; } }
 
-.workspace { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--text-primary); background: radial-gradient(ellipse at 85% 5%, color-mix(in srgb, var(--primary-dark) 27.1%, transparent), transparent 50%), radial-gradient(ellipse at 12% 95%, #1d34354a, transparent 50%), var(--background); }
+.frame { position: fixed; inset: 0; display: flex; overflow: hidden; background: var(--background); }
+.workspace { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--text-primary); background: radial-gradient(ellipse at 85% 5%, color-mix(in srgb, var(--primary-dark) 27.1%, transparent), transparent 50%), radial-gradient(ellipse at 12% 95%, #1d34354a, transparent 50%), var(--background); }
 .workspaceHeader { display: flex; align-items: center; gap: 28px; padding: 0 32px; min-height: 70px; flex-shrink: 0; z-index: 20; }
 .wordmark { font-size: 26px; font-weight: 600; letter-spacing: -1.4px; }
 .wordmark span { color: var(--primary); }
@@ -92,7 +93,7 @@
 .officeMode .dockArea { padding: 5px 12px; }
 .officeMode .headerActions { gap: 8px; }
 @media (max-width: 640px) {
- .workspace { height: 100dvh; bottom: auto; }
+ .frame { height: 100dvh; bottom: auto; }
  .workspaceHeader { padding-top: env(safe-area-inset-top); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
  .headerActions, .appSwitches, .dock { min-width: 0; }
  .install { display: none; }

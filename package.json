@@ -50,6 +50,7 @@
     "ioredis": "^6.1.1",
     "jose": "^5.0.0",
     "jspdf": "^4.2.1",
+    "livekit-client": "^2.26.3",
     "mongoose": "^8.0.0",
     "next": "^16.2.9",
     "posthog-js": "^1.387.0",
@@ -62,6 +63,7 @@
     "stripe": "^17.0.0",
     "turndown": "^7.2.4",
     "unpdf": "^1.8.1",
+    "web-push": "^4.0.0",
     "ws": "^8.23.1",
     "zod": "^3.24.0"
   },
@@ -72,6 +74,7 @@
     "@types/react-dom": "^19",
     "@types/sanitize-html": "^2.16.1",
     "@types/turndown": "^5.0.6",
+    "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "autoprefixer": "^10.4.20",
     "babel-plugin-react-compiler": "1.0.0",

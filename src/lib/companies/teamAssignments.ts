@@ -7,22 +7,13 @@ import { BuildRequest } from '@/lib/models/BuildRequest';
 import Employee from '@/lib/models/Employee';
 import { TEAM, TEAM_ROLES, teamRoleFor, type TeamRole } from './teamRoles';
 import type { CompanyProfile } from './companyProfile';
-import { suggestedEmployeeName } from './employeeIdentity';
+import { teammateNames } from './teammates';
 
-/** One-time additive identity allocation, safe when several office windows connect together. */
+/** The teammate's name for this role. One teammate per role serves every company, so the name is organization-wide;
+ *  this also makes sure the company's brief for that teammate exists. */
 export async function ensureEmployeeIdentity(organizationId:Types.ObjectId,companyId:string,role:TeamRole) {
-  const scope={organizationId,companyId:new Types.ObjectId(companyId),role};
-  for(let attempt=0;attempt<64;attempt++){
-    const current=await CompanyTeam.findOne(scope).select('identityName').lean();
-    if(current?.identityName)return current.identityName;
-    const name=suggestedEmployeeName(`${companyId}:${role}`,attempt);
-    if(await CompanyTeam.exists({organizationId,identityName:name}))continue;
-    try{
-      await CompanyTeam.updateOne({...scope,identityName:{$exists:false}},{$set:{identityName:name},$setOnInsert:{remit:TEAM[role].remit,updatedBy:organizationId}},{upsert:true,runValidators:true});
-      return name;
-    }catch(error){if((error as {code?:number}).code!==11000)throw error;}
-  }
-  throw new Error('Could not allocate an employee identity. Try again.');
+  await CompanyTeam.updateOne({organizationId,companyId:new Types.ObjectId(companyId),role},{$setOnInsert:{remit:TEAM[role].remit,updatedBy:organizationId}},{upsert:true,runValidators:true}).catch(error=>{if((error as {code?:number}).code!==11000)throw error;});
+  return (await teammateNames(organizationId))[role];
 }
 
 export interface TeamAssignment { id?: string; additional?: boolean; companyId: string; role: TeamRole; active: boolean; displayName: string; specialty: string; reviewerEmployeeId: string | null; reviewerEmployeeIds: string[]; remit: string; lessons: string }
@@ -34,17 +25,18 @@ export async function companyAssignments(organizationId: Types.ObjectId, company
     Job.find({ ...scope, status: { $nin: ['archived', 'rejected', 'done'] } }).select('companyId teamRole assignedMemberId request design.skill design.title design.category').lean(),
     BuildRequest.find({ ...scope, status: { $in: ['planning', 'proposed', 'queued', 'building', 'ready', 'failed'] } }).select('companyId teamRole assignedMemberId').lean(),
   ]);
+  const names = await teammateNames(organizationId);
   const result=companyIds.flatMap(companyId => TEAM_ROLES.map(role => {
     const saved = profiles.find(p => String(p.companyId) === companyId && p.role === role);
     const hasWork = jobs.some(j => String(j.companyId) === companyId && teamRoleFor(j) === role && (!j.assignedMemberId || String(j.assignedMemberId) === String(saved?._id)))
       || builds.some(b => String(b.companyId) === companyId && (b.teamRole ?? 'engineering') === role && (!b.assignedMemberId || String(b.assignedMemberId) === String(saved?._id)));
-    return { id: saved?._id ? String(saved._id) : undefined, additional: false, companyId, role, active: TEAM[role].active && (hasWork || saved?.active === true), displayName: saved?.displayName && saved.displayName!==TEAM[role].name ? saved.displayName : saved?.identityName || TEAM[role].name,
+    return { id: saved?._id ? String(saved._id) : undefined, additional: false, companyId, role, active: TEAM[role].active && (hasWork || saved?.active === true), displayName: names[role],
       specialty: saved?.specialty ?? '', reviewerEmployeeIds: reviewerIds(saved), reviewerEmployeeId: saved?.reviewerEmployeeId ? String(saved.reviewerEmployeeId) : null,
       remit: saved?.remit ?? TEAM[role].remit, lessons: saved?.lessons ?? '' };
   }));
   for(const member of result)if(member.active){
     const saved=profiles.find(p=>String(p.companyId)===member.companyId&&p.role===member.role);
-    if(!saved?.identityName){const name=await ensureEmployeeIdentity(organizationId,member.companyId,member.role);if(member.displayName===TEAM[member.role].name)member.displayName=name;if(!member.id)member.id=String((await CompanyTeam.findOne({organizationId,companyId:member.companyId,role:member.role}).select('_id').lean())?._id??'');}
+    if(!member.id){await CompanyTeam.updateOne({organizationId,companyId:new Types.ObjectId(member.companyId),role:member.role},{$setOnInsert:{remit:TEAM[member.role].remit,updatedBy:organizationId}},{upsert:true,runValidators:true});member.id=String((await CompanyTeam.findOne({organizationId,companyId:member.companyId,role:member.role}).select('_id').lean())?._id??'');}
     // Finishing a job does not dismiss its employee or remove their desk.
     if(saved?.active!==true)await CompanyTeam.updateOne({organizationId,companyId:member.companyId,role:member.role},{$set:{active:true}});
   }

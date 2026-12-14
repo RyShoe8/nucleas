@@ -12,6 +12,7 @@ vi.mock('@/lib/ai/engine/select', () => ({
 }));
 const assignments = vi.hoisted(() => vi.fn());
 vi.mock('./teamAssignments',()=>({companyAssignments:assignments}));
+vi.mock('@/lib/companies/teammates', () => ({ teammateNames: async () => ({}) }));
 vi.mock('@/lib/models/CompanyTeam', () => ({
   CompanyTeam: { find: () => ({ select: () => ({ lean: async () => [{ role: 'design', remit: 'Own the checkout experience.', lessons: 'Never hide the price.' }] }) }) },
 }));

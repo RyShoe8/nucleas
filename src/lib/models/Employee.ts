@@ -13,6 +13,7 @@ export interface IEmployee extends Document {
   employeeType: EmployeeType;
   userId?: Types.ObjectId; // Optional - for invited employees who haven't signed up yet
   email?: string; // For invitations
+  officeLook?: Record<string, string | number>; // Office character look, set by the person (or an administrator)
   organizationId: string; // Organization identifier (userId of admin)
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +58,7 @@ const EmployeeSchema: Schema = new Schema(
       type: Schema.Types.ObjectId,
       ref: 'User',
     },
+    officeLook: { type: Schema.Types.Mixed, default: undefined },
     email: {
       type: String,
       lowercase: true,

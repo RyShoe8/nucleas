@@ -1,0 +1,13 @@
+name: nucleas-livekit
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: nucleas-livekit
+    restart: unless-stopped
+    network_mode: host
+    command: --config /etc/livekit.yaml
+    env_file: /etc/nucleas/livekit.env
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    mem_limit: 1g
+    cpus: 2.0

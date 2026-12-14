@@ -5,3 +5,10 @@ worker.example.com {
 	}
 	respond 404
 }
+
+# Live-room calls (LiveKit) share the browser worker's host, so no new DNS record is needed.
+# Add inside the existing browser.nucleas.app block, before its catch-all reverse_proxy:
+#	handle_path /livekit/* {
+#		reverse_proxy 127.0.0.1:7880
+#	}
+# App setting: LIVEKIT_URL=wss://browser.nucleas.app/livekit

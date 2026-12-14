@@ -13,9 +13,18 @@ test('snooze validates the current item and removes it from the badge immediatel
  assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{itemId:'run:1',days:3});
  assert.equal(f.requests.at(-1).options.method,'POST');f.app.stop();
 });
+test('answer posts to the answer route for the current item and removes it',async()=>{
+ const f=fixture();await flush();
+ await assert.rejects(f.handlers.get('attention:answer')(f.event(),{itemId:'foreign',response:{kind:'retry'}}),/no longer waiting/);
+ await assert.rejects(f.handlers.get('attention:answer')(f.event(),{itemId:'run:1'}),/no longer waiting/);
+ await f.handlers.get('attention:answer')(f.event(),{itemId:'run:1',response:{kind:'retry'}});
+ assert.equal(f.requests.at(-1).url,'https://nucleas.app/api/os/attention/answer');
+ assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{itemId:'run:1',response:{kind:'retry'}});
+ assert.equal(f.app.snapshot().count,0);f.app.stop();
+});
 function fixture(){
  const handlers=new Map(),timers=new Map(),windows=[],opened=[],requests=[];let timerId=0;const live={restart(){this.restarts=(this.restarts||0)+1;},stop(){this.stopped=true;}};
- let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'}}]};
+ let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'},answer:{kind:'retry'}}]};
  class Window extends EventEmitter{
   constructor(options){super();this.options=options;windows.push(this);this.webContents=new EventEmitter();this.webContents.mainFrame={url:pathToFileURL(path.join(__dirname,'renderer/attention.html')).href};this.webContents.send=()=>{};this.webContents.setWindowOpenHandler=()=>{};}
   isDestroyed(){return !!this.destroyed;}destroy(){this.destroyed=true;this.emit('closed');}getSize(){return[this.options.width,this.options.height];}setBounds(bounds){Object.assign(this.options,bounds);}isMinimized(){return !!this.minimized;}minimize(){this.minimized=true;this.emit('minimize');}restore(){this.minimized=false;this.emit('restore');}isMaximized(){return !!this.maximized;}maximize(){this.maximized=true;}unmaximize(){this.maximized=false;}show(){}showInactive(){this.passive=true;}focus(){this.emit('focus');}async loadFile(){queueMicrotask(()=>this.emit('ready-to-show'));}

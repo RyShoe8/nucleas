@@ -11,6 +11,7 @@ import { importCasinoDrafts } from '@/lib/casinoDiscovery/service';
 import { retryDatabaseRead, retryIdempotentWrite } from '@/lib/db/retryRead';
 import type { ModelStep } from '@/lib/jobs/modelPath';
 import 'server-only';
+import { teammateNames } from '@/lib/companies/teammates';
 import { publishingConfigSchema } from '@/lib/publishing/config';
 import { manualArtifact } from './output';
 import { brandVoiceDesign } from './templates/brandVoice';
@@ -321,10 +322,11 @@ export async function listJobs(viewer: CompanyViewer, options: { includeClosed?:
     monthSpendByJob(ids),
     CompanyTeam.find({ organizationId: viewer.organizationId, companyId: { $in: allowed } }).select('companyId role displayName identityName specialists').lean(),
   ]);
+  const names = await teammateNames(viewer.organizationId);
   for (const job of jobs) {
     const primary = members.find(m => String(m.companyId) === String(job.companyId) && m.role === teamRoleFor(job));
     const specialist = primary?.specialists?.find(m => String(m._id) === String(job.assignedMemberId));
-    job.ownerName = specialist?.displayName || primary?.displayName || primary?.identityName || undefined;
+    job.ownerName = specialist?.displayName || names[teamRoleFor(job)];
   }
   const byJob = new Map(recent.map((row) => [String(row._id), row.runs]));
   const canManage = isCompanyManager(viewer);
@@ -350,7 +352,7 @@ export async function getJob(viewer: CompanyViewer, id: string, focusRunId?: str
   }
   const primary = await CompanyTeam.findOne({ organizationId: viewer.organizationId, companyId: job.companyId, role: teamRoleFor(job) }).select('displayName identityName specialists').lean();
   const specialist = primary?.specialists?.find(m => String(m._id) === String(job.assignedMemberId));
-  job.ownerName = specialist?.displayName || primary?.displayName || primary?.identityName || undefined;
+  job.ownerName = specialist?.displayName || (await teammateNames(viewer.organizationId))[teamRoleFor(job)];
   const attention = await jobAttentionStates(viewer, [{ id, latestRunId: runs[0]?._id.toString() }]);
   return { ...await toView(job, { name: profile.name, domain: profile.domain, subreddit: profile.subreddit }, isCompanyManager(viewer), runs, undefined, focus, true), ...attention.get(id) };
 }

@@ -6,6 +6,9 @@ import {useModuleRegistry} from '@/hooks/os/useModuleRegistry';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import {useOsAuth} from '@/hooks/os/useOsAuth';
 import OfficeBuilding from './office/OfficeBuilding';
+import Office3D from './office3d/Office3D';
+import { useCallback, useMemo, useState } from 'react';
+import { teamSpacePayload } from '@/lib/os/shellNav';
 import SurfaceMenu from '../shell/SurfaceMenu';
 import SurfaceIcon from '../shell/SurfaceIcon';
 import type {Desk,Room} from './office/officeState';
@@ -27,6 +30,18 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
     const wm=useWindowManager();
     const open=(...args:Parameters<typeof wm.open>)=>{onNavigate?.();return wm.open(...args);};
     const titleSlot=useTitleSlot(windowId);
+    const auth=useOsAuth();
+    // The 3D office is home. The 2D office stays as the fallback where WebGL is unavailable.
+    const [classic,setClassic]=useState(false);
+    const unavailable=useCallback(()=>setClassic(true),[]);
+    const actions=useMemo(()=>({
+        openSpace:(space:Parameters<typeof teamSpacePayload>[0])=>{onNavigate?.();wm.open('work',{payload:teamSpacePayload(space)});},
+        openCompany:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('company',{payload:{companyId,companyName}});},
+        meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('team',{payload:{companyId,companyName,view:'meeting'}});},
+        openPeople:()=>{if(!(auth.isAdmin||auth.role==='Administrator'))return;onNavigate?.();wm.open('settings');},
+        openNeeds:()=>{onNavigate?.();wm.open('work',{payload:{view:'review'}});},
+        startRoom:(topic:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'team',roomTopic:topic}});},
+    }),[wm,onNavigate,auth.isAdmin,auth.role]);
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open(desk.instanceId?'work':'team',{payload:{companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
     const controls=<div className="flex min-w-0 items-center gap-1 sm:gap-2" style={{WebkitAppRegion:'no-drag'} as React.CSSProperties}>
@@ -36,7 +51,7 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
     return <div className="touch-comfort relative h-full min-h-0 overflow-hidden text-text-primary">
         {titleSlot&&createPortal(controls,titleSlot)}
         <div className="h-full">
-            <OfficeBuilding onOpenRoom={openRoom} onOpenDesk={openDesk}/>
+            {classic ? <OfficeBuilding onOpenRoom={openRoom} onOpenDesk={openDesk}/> : <Office3D actions={actions} onUnavailable={unavailable}/>}
 
         </div>
     </div>;

@@ -1,0 +1,25 @@
+{
+  "appId": "app.nucleas.os",
+  "appName": "Nucleas",
+  "webDir": "www",
+  "server": {
+    "url": "https://os.nucleas.app/os",
+    "allowNavigation": [
+      "nucleas.app",
+      "*.nucleas.app",
+      "accounts.google.com"
+    ],
+    "errorPath": "index.html"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#7FD1AE"
+    }
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}
