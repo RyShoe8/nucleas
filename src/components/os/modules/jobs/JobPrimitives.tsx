@@ -132,7 +132,7 @@ export interface JobView {
     updatedAt: string;
     lastRunAt: string | null;
     nextRunAt: string | null;
-    goalProgress?: { completed:number; pending:number; target:number; due:number; periodStart:string; periodEnd:string; canStart:boolean };
+    goalProgress?: { completed:number; pending:number; waiting?:number; target:number; due:number; periodStart:string; periodEnd:string; canStart:boolean };
     error: string | null;
     runs: JobRunView[];
     canManage: boolean;

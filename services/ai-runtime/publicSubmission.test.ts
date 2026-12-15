@@ -13,6 +13,14 @@ describe('human account writes',()=>{
         expect(humanAccountActions([combined]).size).toBe(0);
         expect(humanAccountActions([form,combined]).size).toBe(0);
     });
+    it('treats optional profile fields on a sign-up form as account-only (unita.co)',()=>{
+        const profile={...form,fields:[...form.fields,
+            {label:'Community Name',name:'display_name',type:'text',required:false,selector:'display',options:[]},
+            {label:'Community Rol/Position',name:'description',type:'textarea',required:false,selector:'description',options:[]},
+            {label:'',name:'url',type:'url',required:false,selector:'url',options:[]}]};
+        expect([...humanAccountActions([profile])]).toEqual([form.action]);
+        expect(humanAccountActions([{...profile,fields:[...profile.fields,{label:'Listing category',name:'category',type:'text',required:false,selector:'cat',options:[]}]}]).size).toBe(0);
+    });
     it('does not infer account activity from a URL alone',()=>{
         expect(humanAccountActions([{...form,buttons:[{...form.buttons![0],label:'Submit listing'}]}]).size).toBe(0);
     });

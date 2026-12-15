@@ -22,3 +22,16 @@ it('reserves pending capacity at the current pace instead of launching the whole
   mocks.rows.mockResolvedValue([]);
   expect(await readGoalProgress(new Types.ObjectId(),design,now)).toMatchObject({completed:0,pending:0,due:1,canStart:true});
 });
+it('does not let leads parked on a person or old unconfirmed submissions hold the weekly slot',async()=>{
+  const design=linkBuildingDesign({projectId:'test',schedule:{kind:'daily',time:'09:00',timezone:'UTC'},recordsPerRun:1,country:'United States',language:'English',exclusions:''});
+  design.schedule={kind:'goal',goal:{quantity:3,period:'week'},timezone:'America/Chicago',workWindow:{weekdays:[1,2,3,4,5],start:'10:00',end:'16:00'}};
+  const row=(host:string,extra:Record<string,unknown>)=>({opportunityUrl:`https://${host}/add`,values:{opportunity_type:'Directory'},history:[],runId:new Types.ObjectId(),...extra});
+  mocks.rows.mockResolvedValue([
+    row('a.example',{status:'approved',submission:{state:'uncertain'}}),
+    row('b.example',{status:'saved'}),
+    row('c.example',{status:'submitted',submittedAt:new Date('2026-11-20T16:00:00Z')}),
+  ]);
+  expect(await readGoalProgress(new Types.ObjectId(),design,now)).toMatchObject({completed:0,pending:0,waiting:2,canStart:true});
+  mocks.rows.mockResolvedValue(['a','b','c'].map(h=>row(`${h}.example`,{status:'approved',submission:{state:'needs_human'}})));
+  expect(await readGoalProgress(new Types.ObjectId(),design,now)).toMatchObject({pending:0,waiting:3,canStart:false});
+});

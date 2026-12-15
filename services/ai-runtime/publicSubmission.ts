@@ -55,9 +55,12 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
 }
 /** Only separate writes to an observed, unambiguous authentication form. */
 export function humanAccountActions(forms: PublicForm[]): Set<string> {
+    // Optional profile fields (bio, website, social links) are common on sign-up forms (unita.co's MyListing
+    // theme); only required listing-like fields, or fields that name a listing itself, make it a combined form.
+    const listingLike = (field: PublicForm['fields'][number]) => field.type === 'url' || field.type === 'textarea' || /company|business|website|listing|description/i.test(`${field.name} ${field.label}`);
     const accountOnly = (form: PublicForm) => form.method.toLowerCase() === 'post' && !!accountFormMode(form)
         && form.fields.some(field => field.type === 'password')
-        && !form.fields.some(field => field.type === 'url' || field.type === 'textarea' || /company|business|website|listing|description/i.test(`${field.name} ${field.label}`));
+        && !form.fields.some(field => field.required && listingLike(field) || /listing|product|categor|tagline|pricing/i.test(`${field.name} ${field.label}`));
     return new Set(forms.filter(form => accountOnly(form) && forms.filter(other => other.action === form.action).every(accountOnly)).map(form => form.action));
 }
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
