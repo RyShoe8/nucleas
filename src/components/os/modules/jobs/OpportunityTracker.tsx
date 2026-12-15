@@ -11,6 +11,8 @@ import RemoveWorkResult from './RemoveWorkResult';
 import SubmissionBrowser, { SubmissionMonitor } from './SubmissionBrowser';
 import { linkRelevance } from '@/lib/jobs/linkRelevance';
 import { QuickFields } from './QuickFields';
+import SubmissionContactEditor from './SubmissionContactEditor';
+import { isSubmissionInboxError } from '@/lib/submissions/contact';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Approved · live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
@@ -38,6 +40,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const [pageUrl, setPageUrl] = useState(o.liveLinkUrl ?? '');
     const state = o.submission?.state;
     const [openOnHandoff,setOpenOnHandoff] = useState(false);
+    const [fixInbox, setFixInbox] = useState(false);
     useEffect(()=>{if(state==='queued')setOpenOnHandoff(false);},[state]);
     const needsHuman = state === 'needs_human';
     const inflight = state === 'queued' || state === 'submitting';
@@ -133,7 +136,8 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             {next}
             {checks > 0 && !done && !inflight && <p className="text-xs text-amber-300">{checks} research check{checks === 1 ? '' : 's'} did not pass. See Details before submitting.</p>}
         </section>}
-        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} /></div>}
+        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p>{isSubmissionInboxError(error) ? <button type="button" className="ui-button" aria-expanded={fixInbox} onClick={() => setFixInbox(open => !open)}>Fix Error</button> : <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} />}</div>}
+        {error && fixInbox && isSubmissionInboxError(error) && <div className="space-y-2"><SubmissionContactEditor job={job} onChange={onChange} onSaved={() => { setFixInbox(false); setError(''); }} /><p className="text-xs text-text-secondary">After the inbox shows as connected, choose Submit again.</p></div>}
         {!error && stop && state === 'manual' && <div className="flex flex-wrap items-center gap-2 text-sm"><p className="min-w-0 flex-1 text-amber-300">Stopped at step {stop.step}: {stop.reasons[0] ?? stop.title}</p><FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} /></div>}
         <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Details</summary><div className="mt-4 space-y-6">
             {o.status !== 'nonexistent' && <LinkSubmission companyName={job.companyName} opportunity={o} opportunityId={o.id} canSubmit={canSend} submissionEmail={submissionEmail} observedUrl={stop?.url} />}

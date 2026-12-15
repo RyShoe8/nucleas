@@ -22,3 +22,15 @@ export function submissionContactFields(fields: { label: string; value: string }
     const next = fields.map(field => emailLabel(field.label) ? { ...field, value: email } : field);
     return next.some(field => emailLabel(field.label)) ? next : [...next, { label: 'Contact email', value: email }];
 }
+
+/** Errors a person fixes in the job's submission email & inbox settings, not in a chat. */
+export const SUBMISSION_INBOX_ERRORS = {
+    missing: 'Set a submission email and connect its replies inbox in this job’s Settings.',
+    personal: 'Personal Comms email cannot be used by shared work. Connect an automation inbox in Settings.',
+    unavailable: 'The selected submission inbox is unavailable for this company. Choose or connect an inbox in Settings.',
+    reconnect: 'Reconnect the submission inbox before submitting. Your saved email has been kept.',
+} as const;
+export function isSubmissionInboxError(message: string | null | undefined): boolean {
+    const text = message?.trim();
+    return !!text && Object.values(SUBMISSION_INBOX_ERRORS).some(known => text.includes(known));
+}
