@@ -6,8 +6,10 @@ import LiveBrowser from './LiveBrowser';
 import {browserKey,browserTextChunks,createBrowserInputQueue,type BrowserCommand,type BrowserInput} from '@/lib/submissions/browserInputQueue';
 type Frame={mimeType?:'image/png'|'image/jpeg';image:string;width:number;height:number;title:string;expiresAt:string};
 /** Read-only while automation owns the page. Takeover is granted between worker decisions. */
-export function SubmissionMonitor({opportunityId,onControlRequested}:{opportunityId:string;onControlRequested:()=>void}) {
+export function SubmissionMonitor({opportunityId,onControlRequested,onFinished}:{opportunityId:string;onControlRequested:()=>void;onFinished?:()=>void}) {
     const [watch,setWatch]=useState(false),[image,setImage]=useState(''),[requested,setRequested]=useState(false),[message,setMessage]=useState('');
+    const finished=useRef(onFinished);
+    useEffect(()=>{finished.current=onFinished;},[onFinished]);
     useEffect(()=>{
         if(!watch)return;
         const controller=new AbortController();
@@ -18,7 +20,10 @@ export function SubmissionMonitor({opportunityId,onControlRequested}:{opportunit
                     const response=await fetch('/api/os/link-submission/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opportunityId,action:'observe'}),signal:controller.signal});
                     if(!response.ok)throw Error();
                     const data=await response.json();
-                    if(!controller.signal.aborted){setImage(data.image||'');setMessage(data.ready?'':'Waiting for the browser.');}
+                    if(controller.signal.aborted)return;
+                    // The attempt ended (often at a CAPTCHA): reload the card so it shows the next step instead of waiting forever.
+                    if(data.finished){setImage('');setMessage('The bot stopped. Loading the next step…');finished.current?.();return;}
+                    setImage(data.image||'');setMessage(data.ready?'':'Starting the browser. The preview appears once the site loads.');
                 }
             } catch {if(!controller.signal.aborted){setImage('');setMessage('Preview temporarily unavailable.');}}
             if(!controller.signal.aborted)timer=setTimeout(()=>void poll(),2000);

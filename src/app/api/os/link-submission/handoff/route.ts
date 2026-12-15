@@ -27,7 +27,9 @@ export async function POST(request: NextRequest) {
     if (!await Job.exists({ _id: row.jobId, organizationId: viewer.organizationId, status: { $nin: ['archived','rejected'] } })) return NextResponse.json({ error: 'This work is no longer active.' }, { status: 409 });
     if (body.data.action === 'observe' || body.data.action === 'take_control') {
         const id = row.submission?.observerSession;
-        if (row.submission?.state !== 'submitting' || !id) return NextResponse.json({ready:false}, {headers:{'Cache-Control':'private, no-store'}});
+        // Tell a watching page when the attempt is over (e.g. it stopped at a CAPTCHA), so it can switch to the takeover view.
+        if (row.submission?.state !== 'submitting') return NextResponse.json({ready:false, finished:row.submission?.state !== 'queued', state:row.submission?.state ?? null}, {headers:{'Cache-Control':'private, no-store'}});
+        if (!id) return NextResponse.json({ready:false}, {headers:{'Cache-Control':'private, no-store'}});
         try {
             const result = await browserWorkerCall('/submissions/listing', {mode:body.data.action === 'observe' ? 'observe_submission' : 'request_control', sessionId:id}, {timeoutMs:10000});
             return NextResponse.json(result, {headers:{'Cache-Control':'private, no-store'}});
