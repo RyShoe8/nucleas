@@ -78,6 +78,8 @@ describe('public listing submission checks', () => {
         expect(submissionConfirmation('', 'Your listing was not submitted.')).toBeNull();
         expect(submissionConfirmation('Add your listing', 'Your listing has been submitted for review.')).toBe('Your listing has been submitted');
         expect(submissionConfirmation('Submission received', 'Submission received')).toBeNull();
+        expect(submissionConfirmation('Suggest a Site to Curlie', 'Suggestion Received\nYour site suggestion has been received.\nAn editor will review your suggestion.')).toBe('Suggestion Received');
+        expect(submissionConfirmation('', 'Your suggestion was not received.')).toBeNull();
         expect(submissionConfirmation('', 'Something went wrong. Please try again.')).toBeNull();
     });
 });
