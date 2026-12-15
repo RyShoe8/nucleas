@@ -5,7 +5,7 @@ const call=async message=>{const reply=await chrome.runtime.sendMessage(message)
 try{
   if(pending)({task}=await call({type:'pending',id:pending}));
   else {const [tab]=await chrome.tabs.query({active:true,currentWindow:true});tabId=tab?.id;({task}=await call({type:'status',tabId}));}
-  if(!task)throw Error('Open a prepared entry from Nucleas using “Open filled form in my browser”.');
+  if(!task)throw Error('Open a prepared entry from Nucleas using “Fill in my browser”.');
   status.textContent=pending?`${task.packet.title} → ${new URL(task.packet.url).hostname}. Allow access to this site to fill its forms.`:`${task.packet.title} · ${task.report?.filled??0} fields filled on this step.`;
   action.hidden=false;action.textContent=pending?'Allow site & open filled form':'Fill this step';clear.hidden=!!pending;
   document.getElementById('fields').hidden=false;
@@ -17,7 +17,7 @@ action.onclick=async()=>{
     if(pending){
       // This permission request must remain directly in the click handler.
       if(!await chrome.permissions.request({origins:[originPattern(task.packet)]}))throw Error('Site access was not granted. Nothing was filled.');
-      await call({type:'allow',id:pending});status.textContent='Opened in your browser. Review the filled form before submitting.';action.hidden=true;
+      await call({type:'allow',id:pending});status.textContent=task.packet.execute?'Nucleas is working in the directory tab.':'Opened in your browser. Review the filled form before submitting.';action.hidden=true;
     }else{const {report}=await call({type:'fill',tabId});status.textContent=`${report.filled} fields filled. ${report.missing?.length??0} fields need checking.`;}
   }catch(error){status.textContent=error.message;}finally{action.disabled=false;}
 };

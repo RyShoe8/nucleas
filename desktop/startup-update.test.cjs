@@ -69,7 +69,7 @@ test('packaged startup installs silently and relaunches before opening editable 
   }
   const source = updater(() => Promise.resolve());
   source.quitAndInstall = (...args) => installs.push(args);
-  const profile = { setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, webRequest: { onCompleted() {} } };
+  const profile = { on() {}, setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, webRequest: { onCompleted() {} } };
   const electron = { app, BrowserWindow: Window, ipcMain: { handle() {} }, screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
     Tray: class extends EventEmitter { setToolTip() {} setContextMenu() {} }, Menu: { buildFromTemplate: v => v }, nativeImage: { createFromPath: () => ({ resize() {} }) }, globalShortcut: { register: () => true }, session: { fromPartition: () => profile } };
   const substitutes = { electron, 'electron-updater': { autoUpdater: source }, 'node:fs': { readFileSync: () => '{}', writeFileSync() {} },

@@ -5,13 +5,18 @@ function ping(){window.postMessage({type:'nucleas-fill-ping'},location.origin);}
 window.addEventListener('message',async event=>{
   if(event.source!==window||event.origin!==location.origin)return;
   if(event.data?.type==='nucleas-fill-result'&&event.data.requestId===requestId){
-    busy=false;complete=!event.data.error;retry.hidden=complete;status.textContent=event.data.error||(event.data.permissionNeeded?'Allow access to the directory in the extension tab that just opened.':'The destination is opening in your browser. Review the filled fields and submit there.');return;
+    busy=false;complete=!event.data.error;retry.hidden=complete;status.textContent=event.data.error||(event.data.permissionNeeded?'Allow access to the directory in the extension tab that just opened.':packet.execute?'Nucleas is working in the directory tab. Follow any prompts there.':'The destination is opening in your browser. Review the filled fields and submit there.');return;
   }
   if(event.data?.type!=='nucleas-fill-ready'||busy||complete)return;
   if(!/^[a-f0-9]{64}$/.test(token)){status.textContent='Open a prepared form from Nucleas to start.';setup.hidden=false;return;}
   busy=true;setup.hidden=true;retry.hidden=true;
   try{
     if(!packet){const response=await fetch('/api/public/browser-fill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),credentials:'omit',cache:'no-store'});packet=await response.json();if(!response.ok){const error=packet.error;packet=null;throw Error(error);}}
+    if(packet.execute && !event.data.execution){
+      busy=false;setup.hidden=false;retry.hidden=false;
+      status.textContent='Update the Nucleas extension to 0.3.0 or later, reload it and try again.';
+      return;
+    }
     requestId=crypto.randomUUID();window.postMessage({type:'nucleas-fill-open',requestId,packet},location.origin);status.textContent='Opening the prepared entry…';
   }catch(error){busy=false;status.textContent=error.message;retry.hidden=false;}
 });

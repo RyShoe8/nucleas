@@ -38,7 +38,8 @@ export const ACCOUNT_EVIDENCE_SCRIPT = String.raw`(() => {
  const messages=[...document.querySelectorAll(${JSON.stringify('h1,h2,h3,[role="status"],main p,form p,' + NOTICE_SELECTOR)})].filter(visible).map(el=>clean(el.innerText));
  const message=messages.join(' ').slice(0,12000);
  const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText)) || /^create one$/i.test(clean(el.innerText)) && /\b(?:no account|need an account|have an account)\b/i.test(clean(el.parentElement?.innerText).slice(0,180))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
- const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&/^(?:sign ?out|log ?out)$/i.test(clean(el.innerText||el.value)));
+ const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&
+   [el.getAttribute('aria-label'),el.innerText,el.value].some(label=>/^(?:sign[ -]?out|log[ -]?out)$/i.test(clean(label).replace(/[\uE000-\uF8FF]/g,'').trim())));
  const requirement=messages.find(text=>/\b(?:register|sign ?up|sign ?in|log ?in|create (?:an? )?account)\b.{0,80}\b(?:to|before|in order to)\b.{0,60}\b(?:submit|continue|proceed|add|list|complete)\b/i.test(text))?.slice(0,300);
  const emailVerified=/(?:your )?(?:email(?: address)?|account)\s+(?:(?:has been|is|was)\s+)?(?:successfully\s+)?(?:verified|confirmed|activated)\b/i.test(message)&&!/(?:not|isn't|wasn't)\s+(?:yet\s+)?(?:verified|confirmed|activated)/i.test(message);
  const verificationPending=!emailVerified&&(/(?:check|sent (?:to|an?|you)|verify|confirm).{0,60}(?:e-?mail|inbox)|(?:verification|confirmation|activation).{0,30}(?:link|code|e-?mail)/i.test(message));
@@ -127,14 +128,25 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   const listingFields = !!form.querySelector('textarea,input[type="url"],input[name*="website"],input[name*="company"],input[name*="product"],input[name*="tagline"]');
   if(form.closest('footer,nav,aside,[role="search"]') || /newsletter|mailing.?list|site.?search/i.test(purpose) && !listingFields) return [];
   if(!listingFields && /\b(?:newsletter|mailing list|site search)\b/i.test(form.innerText)) return [];
-  if(!visible(form) || !inFlow && !/\b(?:add|submit|suggest|create)\b.{0,50}\b(?:site|website|listing|resource|business|product|service)\b|\bdirectory\s+(?:listing|submission)\b/i.test(text)) return [];
+  if(!visible(form) || !inFlow && !/\b(?:add|submit|suggest|create)\b.{0,50}\b(?:site|website|listing|resource|business|product|service|community)\b|\bdirectory\s+(?:listing|submission)\b/i.test(text)) return [];
   form.setAttribute('data-nucleas-public-form',String(index));
   form.querySelectorAll('[data-nucleas-public-field],[data-nucleas-public-submit]').forEach(el=>{el.removeAttribute('data-nucleas-public-field');el.removeAttribute('data-nucleas-public-submit');});
   const root = '[data-nucleas-public-form="'+index+'"]';
   const editable=[...form.querySelectorAll('[contenteditable="true"],[role="textbox"][contenteditable]')].filter(el=>el.isContentEditable&&!el.parentElement?.closest('[contenteditable="true"]'));
-  const controls = [...elements,...editable].filter(el=>(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.isContentEditable) && !el.disabled && !['hidden','submit','button','reset','image'].includes(el.type) && (visible(el) || ['checkbox','radio','file'].includes(el.type) && [...(el.labels||[])].some(visible)));
+  // Match a visible, same-origin TinyMCE editor to its hidden form control.
+  const editors = new Map();
+  for (const el of elements) {
+   if (el.tagName !== 'TEXTAREA' || !el.id || visible(el)) continue;
+   const frame = document.getElementById(el.id+'_ifr');
+   if (frame?.tagName === 'IFRAME' && form.contains(frame) && visible(frame) && frame.contentDocument?.body?.isContentEditable) editors.set(el,frame);
+  }
+  const controls = [...elements,...editable].filter(el=>(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||el.isContentEditable) && !el.disabled && !['hidden','submit','button','reset','image'].includes(el.type) && (visible(el) || editors.has(el) || ['checkbox','radio','file'].includes(el.type) && [...(el.labels||[])].some(visible)));
   const fields = controls.slice(0,40).map((el,n)=>{
-   el.setAttribute('data-nucleas-public-field',String(n));
+   const editor = editors.get(el);
+   (editor || el).setAttribute('data-nucleas-public-field',String(n));
+   if (editor) return {label:labelFor(el), name:el.name||el.id, type:'richtext', required:el.required,
+     filled:!!(editor.contentDocument.body.innerText.trim() || el.value.trim()), options:[],
+     selector:root+' iframe[data-nucleas-public-field="'+n+'"]'};
    const binding=[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value;
    const reactivePicker=componentId && /search/i.test(binding||'') && /categor|tags?|industr|competitor/i.test(labelFor(el));
    const widget = widgetFor(el) || (reactivePicker?el.parentElement?.parentElement:null);
@@ -148,8 +160,8 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
    const constraints=Object.fromEntries(['minlength','maxlength','min','max','step','pattern'].filter(name=>el.hasAttribute(name)).map(name=>[name,el.getAttribute(name).slice(0,512)]));
    return {label:labelFor(el),name:el.name||[...el.attributes].find(a=>/^wire:model(?:\.|$)/.test(a.name))?.value||el.id||'',...(el.tagName==='SELECT' && el.value && el.dataset.nucleasHumanChoice===el.value?{filled:true}:{}),...(el.type==='file'?{accept:el.accept,...(el.files?.length?{filled:true}:{})}:{}),...( ['checkbox','radio'].includes(el.type)?{checked:el.checked}:{}),...(el.type==='radio'?{question:radioQuestion(el)}:{}),...(el.tagName!=='SELECT'&&!['checkbox','radio','file','password'].includes(el.type)&&String(el.isContentEditable?el.textContent:el.value||'').trim()?{filled:true}:{}),type:el.isContentEditable?'richtext':el.tagName==='SELECT'?'select':widget||dropdown?'combobox':el.tagName==='TEXTAREA'?'textarea':el.type||'text',required:el.required||el.getAttribute('aria-required')==='true',selector:root+' [data-nucleas-public-field="'+n+'"]',options,...(Object.keys(constraints).length?{constraints}:{}),...(widget||dropdown?{selected,selectedLabels,picker}:{})};
   });
-  const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).slice(0,180);
-  const buttonNodes = elements.filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && (forward.test(buttonText(el)) || componentId && /^(?:submit|register|sign in|create account|publish)(?:\s|$)/i.test(buttonText(el)))));
+  const buttonText = el=>clean(el.innerText||el.value||el.getAttribute('aria-label')).replace(/^[\uE000-\uF8FF\s]+/,'').slice(0,180);
+  const buttonNodes = elements.filter(el=>!el.disabled && visible(el) && ((el.type==='submit' && !/^(?:back|previous|cancel|save (?:as )?draft)$/i.test(buttonText(el))) || el.tagName==='BUTTON' && (forward.test(buttonText(el)) || componentId && /^(?:submit|register|sign in|create account|publish)(?:\s|$)/i.test(buttonText(el)))));
   const buttons = buttonNodes.slice(0,10).map((el,i)=>{el.setAttribute('data-nucleas-public-submit',String(i));return {label:buttonText(el),selector:root+' [data-nucleas-public-submit="'+i+'"]',action:el.hasAttribute('formaction')?el.formAction:action,method:el.hasAttribute('formmethod')?el.formMethod:method,...(componentId?{transportMethod:el.getAttribute('wire:click')}:{} ),step:forward.test(buttonText(el))?'continue':'submit'};});
   const button = buttons.length===1 ? buttons[0] : null;
   const blocked = [];

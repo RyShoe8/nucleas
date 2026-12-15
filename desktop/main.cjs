@@ -330,6 +330,28 @@ else {
     repairShortcutIcons(app,shell,shortcutIcon);
     try { const value = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')); saved = value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { saved = {}; }
     const profile = session.fromPartition('persist:nucleas');
+    // Windows can leave the owner behind other windows when its native Save dialog closes.
+    profile.on('will-download', (_event, item, contents) => {
+      if (!contents || contents.isDestroyed()) return;
+      const owner = BrowserWindow.fromWebContents(contents);
+      if (!owner || owner.isDestroyed() || !owner.isVisible() || owner.isMinimized()) return;
+      let minimized = false, restored = false;
+      const onMinimize = () => { minimized = true; };
+      owner.once('minimize', onMinimize);
+      const recover = () => {
+        restored = true;
+        if (minimized || quitting || owner.isDestroyed() || owner.isMinimized()) return;
+        const current = BrowserWindow.getFocusedWindow();
+        if (!owner.isVisible()) owner.showInactive();
+        if (current && current !== owner) return;
+        if (!owner.isFocused()) owner.moveTop();
+      };
+      item.once('updated', recover);
+      item.once('done', () => {
+        owner.removeListener('minimize', onMinimize);
+        if (!owner.isDestroyed() && (!restored || !owner.isVisible())) recover();
+      });
+    });
     if (!testRun) {
       desktopAuth = authFor(profile);
       authRefreshTimer = setInterval(() => { void desktopAuth.restore(true); }, 3600000);

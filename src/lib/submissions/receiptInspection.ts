@@ -1,4 +1,16 @@
-export type ReceiptInspection = { links: { label: string; url: string }[]; entries: { label: string; text: string; url: string }[] };
+export type ReceiptInspection = { links: { label: string; url: string }[]; entries: { label: string; text: string; url: string; editUrl?: string }[] };
+
+/** Only resume an edit link observed inside this company's own draft row. */
+export function matchingDraft(data: ReceiptInspection, companyName: string, origin: string) {
+    const urls = new Set(data.entries.flatMap(entry => {
+        if (!entry.editUrl || entry.label.trim().toLowerCase() !== companyName.trim().toLowerCase() || !/\bdraft\b/i.test(entry.text)) return [];
+        try {
+            const url = new URL(entry.editUrl);
+            return url.origin === origin && !url.username && !url.password && !/delete|remove|logout|payment|checkout/i.test(url.href) ? [url.href] : [];
+        } catch { return []; }
+    }));
+    return urls.size === 1 ? [...urls][0] : undefined;
+}
 
 /** Only observed same-site reading links; never account mutations or new submissions. */
 export function safeReceiptLink(raw: string, origin: string): boolean {
@@ -37,7 +49,8 @@ export const RECEIPT_INSPECTION_SCRIPT = String.raw`(() => {
         const pieces=[];let node;
         while((node=walker.nextNode())){const parent=node.parentElement;if(parent&&visible(parent)&&!parent.closest('script,style,textarea,input,select'))pieces.push(clean(node.textContent));}
         const text=pieces.filter(Boolean).join(' ');if(text.length>2000)return [];
-        return [{label:clean(a.innerText).slice(0,180),url:a.href,text}];
+        const edits=[...row.querySelectorAll('a[href]')].filter(link=>visible(link)&&/^(?:edit|resume|continue)(?: (?:listing|draft|submission))?$/i.test(clean(link.innerText)));
+        return [{label:clean(a.innerText).slice(0,180),url:a.href,text,...(edits.length===1?{editUrl:edits[0].href}:{})}];
     }).slice(0,80);
     return {links,entries};
 })()`;

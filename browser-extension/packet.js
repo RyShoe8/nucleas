@@ -5,6 +5,7 @@ export function validPacket(value) {
     const host=url.hostname.replace(/\.$/,'');
     if(url.protocol!=='https:'||url.username||url.password||url.port&&url.port!=='443'||!host.includes('.')||/^(localhost|.*\.(?:local|localhost|internal|lan|home))$/.test(host)||/^\d+\.\d+\.\d+\.\d+$/.test(host)||host.includes(':'))return false;
   }catch{return false;}
+  if(value.execute && (!/^[a-f0-9]{64}$/.test(value.executionToken)||typeof value.target!=='string'||!value.target.startsWith('https://')))return false;
   return value.fields.every(field=>field&&typeof field.label==='string'&&field.label.length<=200&&typeof field.value==='string'&&field.value.length<=10000&&!/password|secret|token|verification code/i.test(field.label));
 }
 export const originPattern=packet=>new URL(packet.url).origin+'/*';

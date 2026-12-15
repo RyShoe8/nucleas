@@ -1,7 +1,9 @@
 import 'server-only';
 import {createHash,randomBytes} from 'node:crypto';
 import {Types} from 'mongoose';
-import {getCompanyProfile,isCompanyManager,type CompanyViewer} from '@/lib/companies/companyProfile';
+import {validateSubmissionContact} from './inboxes';
+import {updateLinkOpportunity} from '@/lib/jobs/linkOpportunities';
+import {loadCompanyViewer,getCompanyProfile,isCompanyManager,type CompanyViewer} from '@/lib/companies/companyProfile';
 import {Job} from '@/lib/models/Job';
 import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
 import {BrowserFillHandoff} from '@/lib/models/BrowserFillHandoff';
@@ -9,26 +11,97 @@ import {linkSubmissionPacket} from '@/lib/jobs/linkSubmission';
 import {isSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
 
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
-export async function createBrowserFill(viewer:CompanyViewer,id:unknown){
+export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=false){
   if(!isCompanyManager(viewer))return {error:'Only managers can prepare a browser submission.',status:403} as const;
   if(typeof id!=='string'||!Types.ObjectId.isValid(id))return {error:'Opportunity not found.',status:404} as const;
   const row=await LinkOpportunity.findOne({_id:id,organizationId:viewer.organizationId,dismissedAt:{$exists:false}}).lean();
   const company=row?await getCompanyProfile(viewer,String(row.companyId)):null;
   if(!row||!company)return {error:'Opportunity not found.',status:404} as const;
   if(!['recommended','saved','approved','rejected','submission_rejected'].includes(row.status)||['queued','submitting','uncertain','submitted'].includes(row.submission?.state??''))return {error:'Resolve the existing submission before opening a new filled form.',status:409} as const;
-  const job=await Job.findOne({_id:row.jobId,companyId:row.companyId,organizationId:viewer.organizationId,status:{$nin:['archived','rejected']}}).select('submissionContact').lean();
+  if(row.submission?.receipt?.handoff && new Date(row.submission.receipt.handoff.expiresAt).getTime()>Date.now())
+    return {error:'Continue or close the retained browser first.',status:409} as const;
+  const job=await Job.findOne({_id:row.jobId,companyId:row.companyId,organizationId:viewer.organizationId,status:{$nin:['archived','rejected']}}).select('submissionContact linkBuilding design.skill').lean();
   if(!job)return {error:'This responsibility is no longer available.',status:409} as const;
+  if(execute){
+    if(row.values.listing_cost!=='free'||job.design?.skill!=='link_building'||!row.targetUrl||!isSafePublicHttpsUrl(row.targetUrl))
+      return {error:'Automatic submission requires a verified free listing and company URL.',status:409} as const;
+    const host=new URL(row.targetUrl).hostname;
+    const owned=company.websites.some(site=>{
+      try{
+        const domain=new URL(site.includes('://')?site:'https://'+site).hostname.replace(/^www\./,'');
+        return host===domain||host.endsWith('.'+domain);
+      }catch{return false;}
+    });
+    if(!owned)return {error:'Verify this website in the company profile first.',status:409} as const;
+    const identity=await validateSubmissionContact(row.organizationId,row.companyId,job.submissionContact);
+    if(!identity.ok)return {error:identity.error,status:409} as const;
+  }
   const packet=linkSubmissionPacket(company.name,{opportunityUrl:row.opportunityUrl,targetUrl:row.targetUrl??null,values:row.values,sources:row.sources},job.submissionContact?.email);
   if(!packet.page||!isSafePublicHttpsUrl(packet.page))return {error:'No supported public HTTPS form was saved.',status:400} as const;
   const fields=[...packet.fields,...(packet.separateCopy?[{label:'Description',value:packet.copy}]:[])]
     .filter(field=>field.value&&!/password|secret|token|verification code/i.test(field.label))
     .map(field=>({label:field.label.slice(0,200),value:field.value.slice(0,10000)})).slice(0,40);
+  if(execute && row.targetUrl){
+    // A verified company URL supersedes stale links from the research draft.
+    const website=fields.find(field=>/^(?:company )?website(?: link| url)?$/i.test(field.label));
+    if(website)website.value=row.targetUrl;
+    else if(fields.length<40)fields.push({label:'Website',value:row.targetUrl});
+  }
   const token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+10*60_000);
-  await BrowserFillHandoff.create({tokenHash:hash(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,packet:{version:1,title:company.name,url:packet.page,fields}});
+  await BrowserFillHandoff.create({tokenHash:hash(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,...(execute?{executionUrl:packet.page,executionEmail:job.submissionContact?.email}:{}),opportunityVersion:row.updatedAt,packet:{...(execute?{execute:true,target:row.targetUrl,review:job.linkBuilding?.review==='before_submit',email:job.submissionContact?.email}:{}),version:1,title:company.name,url:packet.page,fields}});
   return {url:`https://nucleas.app/desktop/form-fill/index.html#${token}`} as const;
 }
 export async function consumeBrowserFill(token:unknown){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;
-  const row=await BrowserFillHandoff.findOneAndDelete({tokenHash:hash(token),expiresAt:{$gt:new Date()}}).lean();
-  return row?.packet??null;
+  const secret=randomBytes(32).toString('hex');
+  const row=await BrowserFillHandoff.findOneAndUpdate(
+    {tokenHash:hash(token),expiresAt:{$gt:new Date()},executionHash:{$exists:false}},
+    {$set:{executionHash:hash(secret),expiresAt:new Date(Date.now()+30*60_000)},$unset:{packet:1}}
+  ).lean();
+  if(!row?.packet)return null;
+  if(!row.packet.execute)return row.packet;
+  return {...row.packet,executionToken:secret};
+}
+
+// A capability authorizes only the original manager's one listing. Reserve before
+// clicking so a lost browser response can never make the same listing eligible again.
+export async function localSubmissionEvent(token:string,event:unknown){
+  if(!['reserve','received','pending'].includes(String(event))||typeof event!=='string')return false;
+  const task=await BrowserFillHandoff.findOne({executionHash:hash(token),expiresAt:{$gt:new Date()}}).lean();
+  if(!task?.executionUrl||!task.opportunityVersion)return false;
+  const viewer=await loadCompanyViewer(task.userId);
+  if(!viewer||!isCompanyManager(viewer)||String(viewer.organizationId)!==String(task.organizationId))return false;
+  const row=await LinkOpportunity.findOne({_id:task.opportunityId,organizationId:task.organizationId,dismissedAt:{$exists:false}}).lean();
+  if(!row||!await getCompanyProfile(viewer,String(row.companyId)))return false;
+  const attemptId=String(task._id);
+  if(event!=='reserve'){
+    if(row.submission?.attemptId===attemptId&&row.status==='submitted')return true;
+    const result=await updateLinkOpportunity(viewer,String(row.jobId),String(row._id),{
+      status:'submitted',localReceipt:{attemptId,pending:event==='pending'},
+      note:event==='pending'?'Local browser observed submission awaiting approval.':'Local browser observed a listing receipt.',
+    });
+    return result.ok;
+  }
+  const job=await Job.findOne({_id:row.jobId,companyId:row.companyId,organizationId:row.organizationId,
+    'design.skill':'link_building',status:{$nin:['archived','rejected']}}).select('submissionContact').lean();
+  if(!job||job.submissionContact?.email!==task.executionEmail)return false;
+  const identity=await validateSubmissionContact(row.organizationId,row.companyId,job.submissionContact);
+  if(!identity.ok)return false;
+  const url=new URL(task.executionUrl);
+  const key=hash(url.origin+url.pathname.replace(/\/+$/,''));
+  const now=new Date();
+  const message='Local submission started. Check the directory for a receipt before retrying.';
+  try{
+    const changed=await LinkOpportunity.updateOne({_id:row._id,updatedAt:task.opportunityVersion,
+      status:{$in:['recommended','approved','saved']},'values.listing_cost':'free',
+      'submission.state':{$in:[null,'manual','needs_human']},dismissedAt:{$exists:false}},{
+      $set:{status:'approved',submission:{state:'uncertain',key,attemptId,automatic:false,contact:identity.contact,
+        requestedBy:viewer.userId,requestedAt:now,startedAt:now,message}},
+      $push:{history:{at:now,status:'approved',note:message,userId:viewer.userId,...(row.submission?{submission:row.submission}:{})}}
+    });
+    return !!changed.modifiedCount;
+  }catch(error){
+    if((error as {code?:number}).code===11000)return false;
+    throw error;
+  }
 }

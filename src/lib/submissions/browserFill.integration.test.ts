@@ -2,8 +2,9 @@ import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server-core';
 const mocks=vi.hoisted(()=>({company:vi.fn()}));
-vi.mock('@/lib/companies/companyProfile',()=>({getCompanyProfile:mocks.company,isCompanyManager:(viewer:{role:string})=>viewer.role==='Administrator'}));
-import {createBrowserFill,consumeBrowserFill} from './browserFill';
+vi.mock('@/lib/companies/companyProfile',()=>({getCompanyProfile:mocks.company,loadCompanyViewer:async()=>viewer,isCompanyManager:(viewer:{role:string})=>viewer.role==='Administrator'}));
+vi.mock('./inboxes',()=>({validateSubmissionContact:async()=>({ok:true,contact:{email:'approved@example.com',inboxKind:'mail',inboxId:String(org)}})}));
+import {createBrowserFill,consumeBrowserFill,localSubmissionEvent} from './browserFill';
 import {BrowserFillHandoff} from '@/lib/models/BrowserFillHandoff';
 import {Job} from '@/lib/models/Job';
 import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
@@ -27,4 +28,22 @@ it('rejects inaccessible or already uncertain submissions and expired handoffs',
  const result=await createBrowserFill(viewer,String(row._id));if(!result.url)throw Error(result.error);
  await BrowserFillHandoff.updateMany({},{$set:{expiresAt:new Date(0)}});expect(await consumeBrowserFill(new URL(result.url).hash.slice(1))).toBeNull();
  await LinkOpportunity.updateOne({_id:row._id},{$set:{submission:{state:'uncertain'}}});expect(await createBrowserFill(viewer,String(row._id))).toMatchObject({status:409});
+});
+
+it('reserves one free send across concurrent browsers and saves the pending receipt once',async()=>{
+ const row=await fixture();
+ mocks.company.mockResolvedValue({name:'Example',websites:['company.org']});
+ await Job.updateOne({_id:row.jobId},{$set:{'design.skill':'link_building'}});
+ await LinkOpportunity.updateOne({_id:row._id},{$set:{'values.listing_cost':'free',targetUrl:'https://company.org/'}});
+ const start=await createBrowserFill(viewer,String(row._id),true);
+ if(!start.url)throw Error(start.error);
+ const {executionToken}=await consumeBrowserFill(new URL(start.url).hash.slice(1));
+ expect(await localSubmissionEvent(executionToken,'pending')).toBe(false);
+ const claims=await Promise.all([1,2].map(()=>localSubmissionEvent(executionToken,'reserve')));
+ expect(claims.filter(Boolean)).toHaveLength(1);
+ expect(await localSubmissionEvent(executionToken,'pending')).toBe(true);
+ expect(await localSubmissionEvent(executionToken,'pending')).toBe(true);
+ const saved=await LinkOpportunity.findById(row._id).lean();
+ expect(saved?.submission?.receipt?.progress).toBe('awaiting_moderation');
+ expect(saved?.history.filter(entry=>entry.status==='submitted')).toHaveLength(1);
 });

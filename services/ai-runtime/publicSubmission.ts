@@ -7,7 +7,7 @@ import { formDecisionSchema, formSources, radioChoiceProblem, searchTermProblem,
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT, CLICKABLE_ELEMENTS_SCRIPT } from './publicFormInspection';
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
 import { FORM_TIMING } from '../../src/lib/submissions/timing';
-import { confirmedReceiptEntry, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
+import { confirmedReceiptEntry, matchingDraft, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
 import {matchesReactiveAction, matchesReactiveLookup} from '../../src/lib/submissions/reactiveForm';
 import {submissionAsset} from './submissionAsset';
 import { humanNotice } from './humanNotices';
@@ -16,6 +16,13 @@ export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 export type FormPage = Parameters<Parameters<typeof openPage>[3]>[0];
 class HumanHandoff extends Error { constructor(readonly receipt: PublicSubmissionResult) { super(receipt.message); } }
 type StepSnapshot = Pick<FormObservation, 'url' | 'title' | 'headings' | 'alerts' | 'blockers' | 'forms'> & { text: string; busy: boolean };
+function listingControl(page: FormPage, field: {selector: string; type: string}) {
+    if (field.type === 'richtext' && field.selector.includes(' iframe[')) {
+        return page.frameLocator(field.selector).locator('body[contenteditable="true"]');
+    }
+    return page.locator(field.selector);
+}
+
 /** Fill known plain fields before handing over. Never click, submit, overwrite human input,
  * accept consent, fill passwords, or interact with the challenge itself. */
 export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput) {
@@ -34,18 +41,21 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
         const label = field.question || field.label || field.name || 'Unnamed field';
         if (field.filled || field.checked || field.selected) { report.preserved.push(label); continue; }
         const value = prepared.values.find(v => v.selector === field.selector)?.value;
-        const supported = ['text','email','url','tel','textarea','number','select','date','time','month','week','datetime-local'].includes(field.type);
+        const supported = ['text','email','url','tel','textarea','richtext','number','select','date','time','month','week','datetime-local'].includes(field.type);
         if (!supported || !value || /required.*not provided|^choose (?:closest|an? )|^upload /i.test(value)) {
             if (field.required && !report.remaining.some(f => f.label === label)) report.remaining.push({label, reason: supported ? 'No confirmed value or unique option' : 'Needs your input'});
             continue;
         }
         try {
-            const control = page.locator(field.selector);
+            const control = listingControl(page, field);
             if (await control.count() !== 1) throw Error();
-            if (await control.inputValue({timeout: 1500})) { report.preserved.push(label); continue; }
+            const read = () => field.type === 'richtext'
+                ? page.evaluate<string>('(() => { const el=document.querySelector(' + JSON.stringify(field.selector) + '); return (el.contentDocument?.body ?? el).innerText.trim(); })()')
+                : control.inputValue({timeout: 1500});
+            if (await read()) { report.preserved.push(label); continue; }
             if (field.type === 'select') await control.selectOption({value}, {timeout: 2500});
             else await control.fill(value, {timeout: 2500});
-            if (await control.inputValue({timeout: 1500}) !== value) throw Error();
+            if (await read() !== value) throw Error();
             report.filled.push(label);
         } catch {
             report.remaining.push({label, reason: 'Entry could not be verified'});
@@ -57,13 +67,27 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
 export function humanAccountActions(forms: PublicForm[]): Set<string> {
     // Optional profile fields (bio, website, social links) are common on sign-up forms (unita.co's MyListing
     // theme); only required listing-like fields, or fields that name a listing itself, make it a combined form.
-    const listingLike = (field: PublicForm['fields'][number]) => field.type === 'url' || field.type === 'textarea' || /company|business|website|listing|description/i.test(`${field.name} ${field.label}`);
+    const listingLike = (field: PublicForm['fields'][number]) => (field.type === 'url' && !/linkedin|twitter|social.?profile/i.test(field.name+' '+field.label)) || field.type === 'textarea' || field.type === 'richtext' || /company|business|website|listing|description/i.test(`${field.name} ${field.label}`);
     const accountOnly = (form: PublicForm) => form.method.toLowerCase() === 'post' && !!accountFormMode(form)
         && form.fields.some(field => field.type === 'password')
         && !form.fields.some(field => field.required && listingLike(field) || /listing|product|categor|tagline|pricing/i.test(`${field.name} ${field.label}`));
     return new Set(forms.filter(form => accountOnly(form) && forms.filter(other => other.action === form.action).every(accountOnly)).map(form => form.action));
 }
 const IN_FLOW_SCRIPT = PUBLIC_FORMS_SCRIPT.replace('const inFlow = false;', 'const inFlow = true;');
+/** Some account forms send JSON to an API instead of their HTML action. Match the
+ * observed credential fields exactly. Never retain or log the payload. */
+function accountApiWrite(forms: PublicForm[], body?: string) {
+    if (!body || body.length > 32_768) return false;
+    let keys: string[];
+    try {
+        keys = body.trimStart().startsWith('{') ? Object.keys(JSON.parse(body)) : [...new URLSearchParams(body).keys()];
+    } catch { return false; }
+    const endpoints = humanAccountActions(forms);
+    return forms.some(form => endpoints.has(form.action)
+        && form.fields.some(field => field.type === 'password' && keys.includes(field.name))
+        && form.fields.some(field => (field.type === 'email' || /^(?:username|login|email)$/i.test(field.name)) && keys.includes(field.name))
+        && keys.every(key => form.fields.some(field => field.name === key)));
+}
 const GATEWAY_ERRORS = new Set([502, 503, 504]);
 const addDiagnostic = (items: string[], value: string) => { if (items.length < 4 && !items.includes(value)) items.push(value); };
 const controlShape = (form: PublicForm) => JSON.stringify({action:form.action,method:form.method,blocked:form.blocked,buttons:form.buttons,fields:form.fields.map(field=>[field.selector,field.label,field.name,field.type,field.required,field.constraints])});
@@ -196,12 +220,20 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let reactiveLookup: {url:string;scope:Parameters<typeof matchesReactiveLookup>[0]} | undefined;
     let sent = false;
     let listingSent = false;
+    let unidentifiedWrite = false;
+    let lastReceiptCheckpoint = '';
+    let previousBlocker = '';
+    let repeatedBlockers = 0;
     let accountStep = false;
     let returnedToListing = false;
     let stepSent = false;
     let clicking = false;
     let operating = 'inspect the submission page';
     const steps: NonNullable<PublicSubmissionResult['steps']> = [];
+    const actions: NonNullable<PublicSubmissionResult['actions']> = [];
+    function recordWrite(kind: typeof actions[number]['kind'], by: 'person' | 'worker', url: string, button?: string) {
+        if (actions.length < 40) actions.push({ kind, by, path: new URL(url).pathname, ...(button ? { button: button.slice(0,100) } : {}) });
+    }
     const filled = new Map<string, string>();
     let deadline = Date.now() + (options.decide ? FORM_TIMING.sessionMs : 90_000);
     let canHandoff = false, humanControl = false, humanWrote = false;
@@ -243,11 +275,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
         return resolved.get(host)!;
     };
     let currentUrl = input.url;
-    const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => redact({ status, message, url: currentUrl, steps, fields: [...filled].map(([label, value]) => ({ label, value })), ...(account ? { account } : {}), ...(stop ? { stop } : {}), ...(navigationRetries.length ? { navigationRetries } : {}) });
+    const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => redact({ status, message, url: currentUrl, steps, actions: [...actions], fields: [...filled].map(([label, value]) => ({ label, value })), ...(account ? { account } : {}), ...(stop ? { stop } : {}), ...(navigationRetries.length ? { navigationRetries } : {}) });
     const handoff = (message: string, reasons = [message]) => {
         const nextAction = 'Use the prepared entry to open the form in your own browser. This starts a separate session; the site may return to its first step. Mark it submitted only after the site confirms receipt.';
         stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, browserSession: 'closed', ...(continuation || approvedContinuation ? { pendingStep: true } : {}), headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
-        const receipt = result(listingSent ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' Earlier steps sent data; check the destination before retrying.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
+        const partial = actions.some(action => action.kind === 'continue');
+        const receipt = result(listingSent || unidentifiedWrite || (partial && !options.humanHandoff) ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' A listing submission was attempted; check the destination before retrying.' : unidentifiedWrite ? ' An unidentified write may have sent the listing; check before retrying.' : partial ? ' Earlier steps sent data. No final listing submission was observed.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
         if (canHandoff && options.humanHandoff) throw new HumanHandoff(receipt);
         return receipt;
     };
@@ -269,10 +302,19 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         // Bounded: the page may be mid-navigation, and the person's request must not wait on it.
                         const endpoint = new URL(url).href;
                         const knownAccountAction = humanPage?.url() === handoffAccountPage && handoffAccountActions.has(endpoint);
-                        const currentAccountEndpoints = method === 'POST' && humanPage && !knownAccountAction
-                            ? humanAccountActions(await Promise.race([humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => []), new Promise<PublicForm[]>(resolve => setTimeout(() => resolve([]), 2000))])) : new Set<string>();
-                        if (method === 'POST' && (knownAccountAction || currentAccountEndpoints.has(endpoint))) humanAccountWrote = true;
-                        else { humanWrote = true; listingSent = true; }
+                        const forms = method === 'POST' && humanPage && !knownAccountAction
+                            ? await Promise.race([humanPage.evaluate<PublicForm[]>(IN_FLOW_SCRIPT).catch(() => []), new Promise<PublicForm[]>(resolve => setTimeout(() => resolve([]), 2000))]) : [];
+                        if (method === 'POST' && (knownAccountAction || humanAccountActions(forms).has(endpoint) || accountApiWrite(forms, body))) {
+                            humanAccountWrote = true;
+                            recordWrite('account', 'person', url);
+                        } else {
+                            const buttons = forms.flatMap(form => form.buttons ?? []).filter(button => button.action === endpoint && button.method.toUpperCase() === method);
+                            const kind = buttons.length === 1 ? buttons[0].step : 'unidentified';
+                            humanWrote = true;
+                            if (kind === 'submit') listingSent = true;
+                            if (kind === 'unidentified') unidentifiedWrite = true;
+                            recordWrite(kind, 'person', url, buttons.length === 1 ? buttons[0].label : undefined);
+                        }
                     }
                     return true;
                 }
@@ -283,7 +325,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 if(armedForm && !matchesReactiveAction(armedForm,body))return false;
                 sent = stepSent = true;
-                if (!accountStep) listingSent = true;
+                if (!accountStep && armedForm?.step !== 'continue') listingSent = true;
+                recordWrite(accountStep ? 'account' : armedForm?.step ?? 'submit', 'worker', url, armedForm?.buttons?.find(button => button.selector === armedForm?.button)?.label);
                 return true;
             },
         }, false, async (page, _origin, initialNavigation) => {
@@ -381,9 +424,25 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             // Runs after form inspection so listed fields, buttons and picker options are already tagged and skipped.
             clickable = options.decide && !checkingReceipt ? await page.evaluate<ClickableElement[]>(CLICKABLE_ELEMENTS_SCRIPT).catch(() => []) : [];
-            if (account && !listingSent && !returnedToListing && !forms.length && !checkingReceipt && (!context.keepHumanValues || humanAccountWrote) && !clickable.length && (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
+            const hasListingFields = forms.some(form => form.fields.some(field =>
+                field.type === 'url' || /website|company.?name|listing.?description/i.test(field.name)));
+            const accountLanding = /\b(?:my account|account dashboard|my dashboard)\b/i.test([evidence.title, ...evidence.headings].join(' '));
+            if (input.accountAccess && !listingSent && !unidentifiedWrite && !returnedToListing && !checkingReceipt &&
+                !evidence.blockers.length && !evidence.alerts.length && !hasListingFields &&
+                (accountLanding || (!forms.length && !clickable.length)) &&
+                (accountEvidence?.signedIn || accountEvidence?.emailVerified) && !accountEvidence.verificationPending && currentUrl !== input.url) {
+                const dashboard = await page.evaluate<ReceiptInspection>(RECEIPT_INSPECTION_SCRIPT);
+                const confirmed = confirmedReceiptEntry(dashboard, input.companyName, input.targetUrl);
+                if (confirmed) return { ...result('submitted', 'The account already shows this listing.'), confirmation: confirmed,
+                    progress: /pending|awaiting/i.test(confirmed) ? 'awaiting_moderation' : 'receipt_confirmed' };
+                const draft = matchingDraft(dashboard, input.companyName, new URL(input.url).origin);
+                if (!draft && dashboard.entries.some(entry => entry.label.trim().toLowerCase() === input.companyName.trim().toLowerCase() && /\bdraft\b/i.test(entry.text))) {
+                    return handoff('The account shows an existing draft for this company. Open that draft in the retained browser to continue it.');
+                }
                 returnedToListing = true; armedAction = ''; clicking = false;
-                await page.goto(input.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+                continuation = undefined;
+                feedback = draft ? 'Account access is separate from listing submission. Continue the existing draft.' : 'Account access is separate from listing submission. Returned to the approved listing URL to complete its form.';
+                await page.goto(draft ?? input.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
                 continue;
             }
             observation = { step: steps.length + 1, url: currentUrl, forms, ...evidence, ...(feedback ? { feedback } : {}), ...(controlResult ? {controlResult} : {}), ...(continuation ? { continuation: {
@@ -666,7 +725,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             visited.add(fingerprint);
             for (const field of values) {
                 if (Date.now() > deadline - 25_000) return handoff('The step limit or time budget was reached. Finish the remaining fields manually.');
-                const control = page.locator(field.selector);
+                const control = listingControl(page, field);
                 operating = `fill “${field.label || field.name}”`;
                 if (await control.count() !== 1) return handoff('The form changed while preparing the submission.');
                 if(field.type==='file')await control.setInputFiles(await submissionAsset(field.value,publicUrl,form.fields.find(item=>item.selector===field.selector)?.accept,fetch,/screen[ _-]?shot|banner|cover/i.test(field.label+" "+field.name)),{timeout:10000});
@@ -682,7 +741,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const refreshed = { ...currentForm, button: form.button, action: form.action, method: form.method, step: form.step };
             const checked = selectedAccountMode && credentials ? prepareAccountForm(refreshed, input, selectedAccountMode, credentials) : preparePublicForm(refreshed, input, { ...context, ...(selectedAccountMode ? { websiteVerified: true, freeConfirmed: true } : {}), mappedValues: Object.fromEntries(values.map(field => [field.selector, field.value])) });
             if (checked.problems.length) return handoff(checked.problems.join(' '), checked.problems);
-            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : el.checkValidity && !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && (field.type==='file'?!el.files?.length:(field.type==='richtext'?el.innerText:el.value)!==field.value)) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
+            const validation = await page.evaluate<string[]>(`(() => { const errors=[]; for (const field of ${JSON.stringify(currentForm.fields)}) { const el=document.querySelector(field.selector); if(!el) errors.push(field.label+': control disappeared.'); else if(field.type==='combobox' ? field.required && !field.selected : el.checkValidity && !el.checkValidity()) errors.push(field.label+': '+(el.validationMessage||'A required selection is missing.')); } for(const field of ${JSON.stringify(values)}) { const el=document.querySelector(field.selector); if(el && (field.type==='file'?!el.files?.length:(field.type==='richtext'?(el.contentDocument?.body ?? el).innerText:el.value)!==field.value)) errors.push(field.label+': the site changed or truncated the approved value.'); } return errors.slice(0,12); })()`);
             if (validation.length) return handoff(validation.join(' '), validation);
             // "Check each listing before it's sent": stop once with everything filled in, keeping this browser
             // for the person. Their Continue resumes here and sends; editing a field first is kept.
@@ -694,7 +753,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
             armedForm = form;
-            const combinedAccountListing = Boolean(selectedAccountMode && form.fields.some(field=>field.type==='url'||field.type==='textarea'));
+            const combinedAccountListing = Boolean(selectedAccountMode && form.fields.some(field => field.type === 'url' || field.type === 'textarea')
+                && !humanAccountActions([form]).has(form.action));
             accountStep = Boolean(selectedAccountMode) && !combinedAccountListing;
             lookupNavigation = null;
             stepAction = form.action;
@@ -778,6 +838,16 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!(error instanceof HumanHandoff) || !options.humanHandoff) throw error;
                 canHandoff = false; armedAction = ''; clicking = false; credentialPhase = false;
                 const beforeHuman = await stepSnapshot(page, 'button');
+                const blocker = JSON.stringify([beforeHuman.url, steps.length, beforeHuman.headings, beforeHuman.alerts, beforeHuman.blockers,
+                    actions.length, beforeHuman.forms.map(form => [publicFormStepKey(form), form.fields.map(f => [f.filled, f.selected, f.checked])])]);
+                repeatedBlockers = blocker === previousBlocker ? repeatedBlockers + 1 : 0;
+                previousBlocker = blocker;
+                if (repeatedBlockers >= 2) return { ...error.receipt, message: 'The page still requires the same action after two handbacks. ' + error.receipt.message };
+                if (checkingReceipt) {
+                    const checkpoint = JSON.stringify([beforeHuman.url, beforeHuman.headings, beforeHuman.alerts, beforeHuman.blockers, beforeHuman.text]);
+                    if (checkpoint === lastReceiptCheckpoint) return error.receipt;
+                    lastReceiptCheckpoint = checkpoint;
+                }
                 if(!checkingReceipt){
                     error.receipt.fieldReport = await prefillHumanFields(page,beforeHuman.forms,input).catch(() => ({
                         filled: [], preserved: [], remaining: [], detail: 'The page changed before its fields could be verified.'
@@ -827,22 +897,27 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         status: authentication.emailVerified ? 'verified' : authentication.verificationPending ? 'verification_pending' : authentication.signedIn ? 'signed_in' : 'needs_attention' };
                 }
                 const confirmation = submissionConfirmation(beforeHuman.text, fresh.text);
-                if (listingSent && confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
+                if ((listingSent || unidentifiedWrite) && confirmation && !pageFailure(fresh) && !fresh.blockers.length && !fresh.alerts.length) return { ...result('submitted', 'The destination confirmed receipt after your intervention.'), confirmation };
                 controlResult = undefined;
                 context = { ...context, keepHumanValues: true };
                 humanHandoffRechecked = false;
-                if (!humanWrote && !listingSent) {
+                if (!humanWrote && !listingSent && !unidentifiedWrite) {
                     continuation = undefined;
                     checkingReceipt = false;
                     if (!humanAccountWrote && fresh.url !== beforeHuman.url) {
-                        returnedToListing = true;
                         context = { keepHumanValues: true };
                     }
+                }
+                if (unidentifiedWrite || (listingSent && !humanWrote && !continuation)) {
+                    checkingReceipt = true;
+                    continuation = undefined;
+                    feedback = 'Check for a listing-specific receipt. A final or unidentified write was observed; do not send it again.';
+                    continue;
                 }
                 if (humanWrote) {
                     const candidates = continuationFormIndexes(beforeHuman.forms, fresh.forms, input.url);
                     continuation = { afterStep: steps.length, button: 'Human intervention', candidates: candidates.map(index => publicFormStepKey(fresh.forms[index])) };
-                    if (!candidates.length) {
+                    if (!candidates.length && listingSent) {
                         checkingReceipt = true; continuation = undefined;
                         feedback = 'A person may have completed the listing. Inspect the existing account/community/listing pages using inspect_receipt. Do not register, create or submit again. If evidence remains unclear, hand off while keeping this session available.';
                         continue;
@@ -858,6 +933,6 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           return handoff(feedback || (!options.decide && steps.length >= 6 ? 'Reached the six-step limit. Finish the remaining steps manually.' : 'Reached the form-understanding action limit. Finish the remaining steps manually.'));
         });
     } catch {
-        return { ...handoff(sent || clicking ? `The browser could not finish trying to ${operating}. Check the destination before retrying.` : `The browser could not ${operating}. Use the recorded page and prepared entry.`), status: listingSent || clicking && !accountStep ? 'uncertain' : 'manual' };
+        return { ...handoff(sent || clicking ? `The browser could not finish trying to ${operating}. Check the destination before retrying.` : `The browser could not ${operating}. Use the recorded page and prepared entry.`), status: listingSent || unidentifiedWrite || clicking && !accountStep ? 'uncertain' : 'manual' };
     }
 }

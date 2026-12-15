@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Nucleas Form Assistant",
-  "version": "0.1.0",
-  "description": "Open prepared Nucleas entries in your browser and fill matching fields for review.",
+  "version": "0.3.0",
+  "description": "Fill prepared entries or submit supported free directory listings and save receipts in Nucleas.",
   "minimum_chrome_version": "116",
   "icons": {"128":"icon.png"},
   "permissions": ["storage", "scripting", "alarms", "activeTab"],

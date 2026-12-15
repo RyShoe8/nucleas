@@ -21,6 +21,22 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (path === '/editor') {
+                res.end(heading + `<form method="post" action="/submit" onsubmit="document.getElementById('job_description').value=document.getElementById('job_description_ifr').contentDocument.body.innerText">
+                    Free listing <label>Name<input name="job_title" required></label><label>Website<input name="website" type="url"></label>
+                    <label for="job_description">Description</label><textarea hidden name="description" id="job_description"></textarea>
+                    <iframe id="job_description_ifr" srcdoc='<body contenteditable="true"><p><br></p></body>'></iframe>
+                    <button>&#xE100; Submit listing</button><button>&#xE101; Save as draft</button></form>`);
+                return;
+            }
+            if (path === '/resume-listing') {
+                res.end(req.headers.cookie?.includes('fixtureLogin=yes')
+                    ? heading + '<form action="/submit" method="post"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><button>Submit listing</button></form>'
+                    : '<h1>Create account</h1><form method="post" action="/account-form"><label>Email<input name="email" type="email"></label><label>Password<input name="password" type="password"></label><button>Create account</button></form>');
+                return;
+            }
+            if (path === '/session-api') { res.setHeader('Set-Cookie','fixtureLogin=yes; Path=/'); res.end('OK'); return; }
+            if (path === '/empty-dashboard') { res.end('<h1>My account</h1><p>Zero published or pending listings</p><button>&#xE7FD; Log out</button><form><input name="search"><button>Search account</button></form>'); return; }
             if(path==='/human-register'&&req.method==='GET'){
                 res.end('<h1>Create account</h1><form method="post" action="/human-account"><label>Email<input name="email" type="email"></label><label>Password<input name="password" type="password"></label><button>Create account</button></form>');return;
             }
@@ -205,6 +221,49 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('fills a framed listing editor and sends the listing once with a separate draft button', async () => {
+        const start = posts.length;
+        const result = await submit('/editor');
+        expect(result.status, result.message).toBe('submitted');
+        expect(posts.slice(start)).toHaveLength(1);
+        const body = new URLSearchParams(posts[start].body);
+        expect(body.get('description')).toBe('A verified company description.');
+        expect(body.get('job_title')).toBe('Business');
+    });
+    it('resumes a human API login from an empty dashboard and submits the authorized listing exactly once', async () => {
+        const start = posts.length;
+        let handoffs = 0;
+        const result = await submitPublicListing({ url: base + '/resume-listing', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', fields: [], contactEmail: 'listing@business.org', accountAccess: true }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async observation => observation.forms.some(form => form.fields.some(field => field.type === 'url'))
+                ? { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Submit the approved free listing.' }
+                : { action: 'handoff', reason: 'Complete account access.' },
+            humanHandoff: async page => {
+                if (++handoffs > 1) return false;
+                await page.evaluate(`fetch('/session-api',{method:'POST',body:JSON.stringify({email:'listing@business.org',password:'fixture'})}).then(r=>r.text())`);
+                await page.goto(base + '/empty-dashboard', {waitUntil:'domcontentloaded', timeout:5000});
+                return true;
+            },
+        });
+        expect(result.status, result.message).toBe('submitted');
+        expect(posts.slice(start).map(post => post.path)).toEqual(['/submit']);
+        expect(handoffs).toBe(1);
+        expect(result.actions?.map(action => action.kind)).toEqual(['account','submit']);
+    });
+    it('preserves one final POST across repeated handbacks when the site has no receipt', async () => {
+        const start = posts.length;
+        let handoffs = 0;
+        const result = await submitPublicListing({ url: base + '/uncertain', targetUrl: 'https://business.org/', companyName: 'Business', description: 'Useful tools.', fields: [] }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async observation => observation.receiptCheck
+                ? { action: 'handoff', reason: 'No listing receipt found.' }
+                : { action: 'advance', form: 0, button: 0, mappings: [], reason: 'Submit approved free listing.' },
+            humanHandoff: async () => ++handoffs <= 2,
+        });
+        expect(result.status).toBe('uncertain');
+        expect(handoffs).toBe(2);
+        expect(posts.slice(start).map(post => post.path)).toEqual(['/unconfirmed']);
+    });
     it('resumes inspection after human registration without treating the account as a listing',async()=>{
         let handoffs=0;const observations:FormObservation[]=[];
         const result=await submitPublicListing({url:base+'/human-register',targetUrl:'https://business.org/',companyName:'Business',description:'Useful tools.',fields:[],contactEmail:'listing@business.org',accountAccess:true},{
@@ -551,7 +610,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     it('submits the actual form once, preserves CSRF, blocks other writes and reads its acknowledgement', async () => {
         const count = posts.length;
         const result = await submit('/free');
-        expect(result).toMatchObject({ status: 'submitted', confirmation: 'Your listing has been submitted' });
+        expect(result).toMatchObject({ status: 'submitted', confirmation: 'Your listing has been submitted (pending approval)' });
         expect(posts.slice(count)).toHaveLength(1);
         expect(posts.at(-1)?.path).toBe('/submit');
         expect(new URLSearchParams(posts.at(-1)?.body).get('csrf')).toBe('site-token');

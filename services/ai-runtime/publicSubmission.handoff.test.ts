@@ -67,6 +67,7 @@ it('recognizes a registration form reached during handoff and returns to the lis
     const page={url:()=>origin+path,on:vi.fn(),waitForTimeout:vi.fn(),evaluate:vi.fn(async(script:string)=>{
         if(script===PAGE_EVIDENCE_SCRIPT||script.includes('const busy'))return snapshot();
         if(script===ACCOUNT_EVIDENCE_SCRIPT)return {links:[],signedIn:registered};
+        if(script===RECEIPT_INSPECTION_SCRIPT)return {links:[],entries:[]};
         return path==='/register'?[registration]:[];
     }),goto:vi.fn(async(url:string)=>{expect(await policy(url,'GET')).toBe(true);path=new URL(url).pathname;})};
     mocks.openPage.mockImplementation(async(_input,options,_write,callback)=>{policy=options.requestPolicy;return callback(page,origin,null);});

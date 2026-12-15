@@ -4,6 +4,10 @@ const schema=new Schema({
   organizationId:{type:Schema.Types.ObjectId,required:true},
   userId:{type:String,required:true},
   opportunityId:{type:Schema.Types.ObjectId,required:true},
+  executionUrl:String,
+  executionEmail:String,
+  executionHash:{type:String,index:true},
+  opportunityVersion:Date,
   packet:{type:Schema.Types.Mixed,required:true},
   expiresAt:{type:Date,required:true},
 });

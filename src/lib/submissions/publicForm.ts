@@ -43,6 +43,7 @@ export interface HandoffFieldReport {
     detail?: string;
 }
 export interface PublicSubmissionResult {
+    actions?: { kind: 'account' | 'continue' | 'submit' | 'unidentified'; by: 'person' | 'worker'; path: string; button?: string }[];
     fieldReport?: HandoffFieldReport;
     handoffCount?: number;
     /** Opaque worker capability; only authorized submission endpoints may use it. */
@@ -191,8 +192,9 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         const names = [norm(field.label), norm(field.name)];
         const website = names.some(name => ['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(name));
         if (website) value = input.targetUrl;
-        else if (!value && names.some(name => ['companyname', 'businessname', 'websitename', 'sitename', 'listingname'].includes(name))) value = input.companyName;
-        else if (!value && names.some(name => ['description', 'listingdescription', 'businessdescription', 'companydescription', 'websitedescription'].includes(name))) value = input.description;
+        else if (!value && names.some(name => ['companyname', 'businessname', 'websitename', 'sitename', 'listingname', 'communityname'].includes(name))) value = input.companyName;
+        else if (!value && norm(field.label) === 'name' && norm(field.name) === 'jobtitle' && /\b(?:submit|add) (?:a )?(?:listing|community)\b/i.test(form.text)) value = input.companyName;
+        else if (!value && names.some(name => ['description', 'jobdescription', 'communitydescription', 'listingdescription', 'businessdescription', 'companydescription', 'websitedescription'].includes(name))) value = input.description;
         if (!value) { if (field.required) problems.push(`${field.label || field.name}: no verified value is available.`); continue; }
         if (field.type === 'select') {
             const options = field.options.filter(option => option.value === value || norm(option.label) === norm(value));
@@ -215,6 +217,10 @@ export function submissionConfirmation(before: string, after: string): string | 
         const surrounding = after.slice(Math.max(0, match.index! - 45), match.index! + match[0].length + 100).split(/[.!?\n]/).find(part => part.includes(match[0])) ?? '';
         // Saving a draft is not a receipt; unfinished verification/account steps must remain visible.
         if (/\bdraft\b|\b(?:not yet|not been|not|never|until|once|if|when)\b|\bstill (?:need|require)|\b(?:complete|finish) .{0,35}\b(?:first|before)\b/i.test(surrounding)) continue;
+        const tail = after.slice(match.index! + match[0].length, match.index! + match[0].length + 130);
+        if (/^(?:\s+for (?:review|approval|moderation)\b|(?:\s+successfully)?[.!]\s+your listing will be visible once approved\b)/i.test(tail)) {
+            return match[0] + ' (pending approval)';
+        }
         return match[0];
     }
     return null;

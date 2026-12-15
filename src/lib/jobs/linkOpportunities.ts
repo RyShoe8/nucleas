@@ -247,7 +247,7 @@ export async function updateLinkOpportunity(
   viewer: CompanyViewer,
   jobId: string,
   opportunityId: string,
-  input: { status: unknown; note?: unknown; liveLinkUrl?: unknown }
+  input: { status: unknown; note?: unknown; liveLinkUrl?: unknown; localReceipt?: {attemptId:string; pending:boolean} }
 ): Promise<{ ok: true } | { ok: false; status: 400 | 403 | 404 | 409; error: string }> {
   if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can update opportunities.' };
   if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
@@ -257,6 +257,10 @@ export async function updateLinkOpportunity(
   const job = await Job.findOne({ _id: row.jobId, organizationId: viewer.organizationId, 'design.skill': 'link_building', status: { $nin: ['archived', 'rejected'] } }).select('submissionContact').lean();
   if (!job) return { ok: false, status: 409, error: 'This responsibility is no longer available.' };
   if (row.submission && ['queued', 'submitting'].includes(row.submission.state)) return { ok: false, status: 409, error: 'Wait for the pending submission to finish before changing its status.' };
+  const local = input.localReceipt;
+  if (local && (input.status !== 'submitted' || row.submission?.state !== 'uncertain' || row.submission.attemptId !== local.attemptId)) {
+    return {ok:false,status:409,error:'The local attempt has changed.'};
+  }
   const status = input.status as LinkOpportunityStatus;
   if (!TRANSITIONS[row.status as LinkOpportunityStatus].includes(status)) return { ok: false, status: 409, error: `A ${row.status.replace('_', ' ')} opportunity cannot move directly to ${status.replace('_', ' ')}.` };
   const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 1000) : undefined;
@@ -279,7 +283,8 @@ export async function updateLinkOpportunity(
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
   const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, dismissedAt: { $exists: false }, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
     $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history,
-      ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': 'Marked as submitted by a manager.',
+      ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': local ? note : 'Marked as submitted by a manager.',
+        ...(local ? { 'submission.receipt': {status:'submitted',message:note,confirmation:note,url:row.opportunityUrl,fields:[],steps:[],progress:local.pending?'awaiting_moderation':'receipt_confirmed'} } : {}),
         ...(!row.submission?.contact && job.submissionContact ? { 'submission.contact': job.submissionContact } : {}) } : {}) },
   });
   if (!changed.modifiedCount) return { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };

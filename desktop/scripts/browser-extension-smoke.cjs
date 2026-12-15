@@ -18,7 +18,37 @@ async function main(){
  assert.equal(await run("document.getElementById('company').value"),'');
  await run("document.getElementById('nucleas-form-assistant').dispatchEvent(new CustomEvent('nucleas-forget'))");
  assert.equal(await run("!!document.getElementById('nucleas-form-assistant')"),false);
+ await run(`document.body.innerHTML='<form><label>Name<input name="job_title"></label><label for="job_description">Description</label><textarea hidden id="job_description"></textarea><iframe id="job_description_ifr"></iframe><button>Submit listing</button></form>';
+ document.querySelector('iframe').contentDocument.body.contentEditable='true';`);
+ const framed=await run(`(()=>{${fill};return fillPrepared(${JSON.stringify(packet)});})()`);
+ assert.equal(framed.filled,2,JSON.stringify([framed,await run("[document.querySelector('input').value,document.querySelector('iframe').contentDocument.body.innerText]")]));
+ assert.equal(await run("document.querySelector('iframe').contentDocument.body.innerText"),'Approved company description.');
+ await run("document.getElementById('nucleas-form-assistant').dispatchEvent(new CustomEvent('nucleas-forget'))");
  const mismatch=await run(`(()=>{${fill};return fillPrepared(${JSON.stringify({...packet,url:'https://other.example/'})});})()`);assert.equal(mismatch.filled,0);
+ const automatic={...packet,execute:true,target:'https://company.example/'};
+ const startAutomatic=async html=>run(`(()=>{
+   document.getElementById('nucleas-form-assistant')?.dispatchEvent(new CustomEvent('nucleas-forget'));
+   document.body.innerHTML=${JSON.stringify(html)};
+   window.steps=[];
+   const chrome={runtime:{sendMessage:async message=>{window.steps.push(message.event);return {ok:true};}}};
+   ${fill}
+   return fillPrepared(${JSON.stringify(automatic)});
+ })()`);
+ const listing=`<form method="post" onsubmit="event.preventDefault();document.body.innerHTML='&lt;h5&gt;Listing submitted successfully. Your listing will be visible once approved.&lt;/h5&gt;'">Free listing<label>Website<input type="url" name="website"></label><button>Submit listing</button></form>`;
+ await startAutomatic(listing);
+ await new Promise(resolve=>setTimeout(resolve,2700));
+ assert.deepEqual(await run('window.steps'),['reserve','pending']);
+ await startAutomatic(listing.replace('Free listing','Paid listing $50'));
+ await new Promise(resolve=>setTimeout(resolve,1000));
+ assert.deepEqual(await run('window.steps'),[]);
+ await startAutomatic(listing.replace('Free listing','Free listing<div class="g-recaptcha">Human check</div>'));
+ await new Promise(resolve=>setTimeout(resolve,1000));
+ assert.deepEqual(await run('window.steps'),[]);
+ const wizard=listing.replace('Submit listing','Next').replace(/onsubmit="[^"]+"/, `onsubmit="event.preventDefault();this.querySelector('button').innerText='Submit listing';this.onsubmit=event=>{event.preventDefault();document.body.innerHTML='&lt;h3&gt;Listing received&lt;/h3&gt;'}"`);
+ await startAutomatic(wizard);
+ await new Promise(resolve=>setTimeout(resolve,4300));
+ assert.deepEqual(await run('window.steps'),['advance','reserve','received']);
+ console.log('PASS: local wizard, pending and received receipts, human checks, paid listing stop');
  console.log('PASS: prepared text/selects, existing values, trusted human edits, no password/consent/submission, cleanup and origin confinement');
 }
 main().then(()=>app.exit(0)).catch(error=>{console.error(error);app.exit(1)}).finally(()=>server?.close());
