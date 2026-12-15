@@ -22,6 +22,21 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     target.webContents.on('will-attach-webview', event => event.preventDefault());
   }
   secure(win);
+  function raiseBar() {
+    if (stopped || suppressed || !ready || preferences.alwaysOnTop === false || win.isDestroyed() || !win.isVisible()) return;
+    // Reorder within the Windows topmost group without activating the bar.
+    if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, 'pop-up-menu');
+    win.moveTop();
+    if (panel && !panel.isDestroyed() && panel.isVisible()) panel.moveTop();
+  }
+  function suppress(value) {
+    if (stopped || win.isDestroyed()) return;
+    const wasSuppressed = suppressed;
+    suppressed = value;
+    if (value) { closePanel(); win.hide(); return; }
+    if (ready && wasSuppressed) win.showInactive();
+    raiseBar();
+  }
   const snapshot = () => ({ vertical, windows: minimizedWindows(windows), attention: attention(), recording: recording(), wake: wakeState(), voice: voice() });
   function layout(position = win.getBounds()) {
     if (stopped || win.isDestroyed()) return;
@@ -110,10 +125,10 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
   function displaysChanged() {
     remember(); arrangement = displayKey(screen.getAllDisplays()); stored = preferences.positions?.[arrangement];
     if (stored) { vertical = Boolean(stored.vertical); layout(stored); } else layout();
-    closePanel(); broadcast();
+    closePanel(); broadcast(); raiseBar();
   }
   for (const name of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(name, displaysChanged);
-  win.once('ready-to-show', () => { ready = true; if (!suppressed) win.showInactive(); broadcast(); onStatus({ mode: 'floating', detail: 'Floating desktop bar is ready.' }); });
+  win.once('ready-to-show', () => { ready = true; if (!suppressed) { win.showInactive(); raiseBar(); } broadcast(); onStatus({ mode: 'floating', detail: 'Floating desktop bar is ready.' }); });
   win.webContents.on('render-process-gone', () => { stop(); onFailure('The floating bar stopped. Reopen it from the tray.'); });
   void win.loadFile(file).catch(error => { stop(); onFailure(error.message); });
   function stop() {
@@ -122,6 +137,6 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
     if (!win.isDestroyed()) win.destroy();
   }
-  return { stop, broadcast, suppress: value => { suppressed = value; if (value) { closePanel(); win.hide(); } else if (ready) win.showInactive(); }, clearNotice: closePanel, show: () => { layout(); win.showInactive(); }, notify: items => { if (preferences.quietNotifications) return; notificationId = items[0]?.id; notificationUser = attention().userId; if (items.length) showPanel({ id: items[0].id, title: items[0].companyName, text: `${items[0].title}${items.length > 1 ? ` · ${items.length - 1} more requests` : ''}` }, 'notification'); }, message: text => showPanel({ title: 'Voice', text }), get active() { return !stopped; } };
+  return { stop, broadcast, raiseBar, suppress, clearNotice: closePanel, show: () => { layout(); win.showInactive(); raiseBar(); }, notify: items => { if (preferences.quietNotifications) return; notificationId = items[0]?.id; notificationUser = attention().userId; if (items.length) showPanel({ id: items[0].id, title: items[0].companyName, text: `${items[0].title}${items.length > 1 ? ` · ${items.length - 1} more requests` : ''}` }, 'notification'); }, message: text => showPanel({ title: 'Voice', text }), get active() { return !stopped; } };
 }
 module.exports = { createFloatingBar };

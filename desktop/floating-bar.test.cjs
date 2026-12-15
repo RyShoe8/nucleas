@@ -27,6 +27,9 @@ function fixture() {
     constructor(options) { super(); this.options = options; this.webContents = new EventEmitter(); this.webContents.mainFrame = {}; this.webContents.setWindowOpenHandler = () => {}; this.webContents.send = (_channel, data) => { this.last = data; }; created.push(this); }
     isDestroyed() { return !!this.dead; } destroy() { this.dead = true; }
     getBounds() { return this.options; } getContentBounds() { return this.options; } setBounds(value) { Object.assign(this.options, value); }
+    moveTop() { this.raises = (this.raises || 0) + 1; }
+    isAlwaysOnTop() { return this.options.alwaysOnTop; }
+    setAlwaysOnTop(value) { this.options.alwaysOnTop = value; }
     isVisible() { return !!this.visible; } showInactive() { this.visible = true; } hide() { this.visible = false; }
     async loadFile(file) { this.webContents.mainFrame.url = pathToFileURL(file).href; queueMicrotask(() => this.emit('ready-to-show')); }
   }
@@ -41,6 +44,29 @@ function fixture() {
   const event = () => ({ sender: created[0].webContents, senderFrame: created[0].webContents.mainFrame });
   return { bar, handlers, created, actions, menus, preferences, attention: value => { attention = value; }, pointer: value => { pointer = value; }, event, screen, closed: () => closed };
 }
+test('foreground changes restore the bar without activating it or overriding fullscreen and opt-out', async () => {
+  const f = fixture();
+  await new Promise(resolve => setImmediate(resolve));
+  const win = f.created[0];
+  assert.equal(win.raises, 1);
+  win.setAlwaysOnTop(false);
+  f.bar.suppress(false);
+  assert.equal(win.isAlwaysOnTop(), true);
+  assert.equal(win.raises, 2);
+  f.bar.suppress(true);
+  f.bar.raiseBar();
+  assert.equal(win.isVisible(), false);
+  assert.equal(win.raises, 2);
+  f.bar.suppress(false);
+  assert.equal(win.isVisible(), true);
+  assert.equal(win.raises, 3);
+  f.preferences.alwaysOnTop = false;
+  f.bar.suppress(false);
+  assert.equal(win.raises, 3);
+  f.bar.stop();
+  f.bar.raiseBar();
+  assert.equal(win.raises, 3);
+});
 test('tooltip panels use transparent corners and size to the gesture instructions', async () => {
   const f = fixture(); await new Promise(resolve => setImmediate(resolve));
   f.handlers.get('bar:hint')(f.event(), { text: 'Office · Click to open your shared office' });

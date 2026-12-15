@@ -270,6 +270,7 @@ function openModule(raw, { background = false } = {}) {
     win.setAlwaysOnTop(true, 'floating');
   }
   secureWindow(win);
+  win.on('focus', () => taskbar?.raiseBar());
   installWindowLifecycle(win);
   // The background voice page is never shown unless a spoken command needs a confirmation.
   if (!background) win.once('ready-to-show', () => win.show());

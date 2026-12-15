@@ -20,6 +20,7 @@ class ScreenState {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   static Hook callback;
   static bool? last;
+  static IntPtr lastForeground;
   static Timer timer = new Timer();
   static bool CanSuppress(string name, bool minimized, bool maximized) {
     // Explorer's wallpaper host can become foreground when the last app minimizes.
@@ -34,7 +35,14 @@ class ScreenState {
     var info = new MONITORINFO(); info.size = Marshal.SizeOf(info);
     bool full = win != IntPtr.Zero && win != GetShellWindow() && CanSuppress(name.ToString(), IsIconic(win), IsZoomed(win)) && GetWindowRect(win, out rect) && GetMonitorInfo(MonitorFromWindow(win, 2), ref info)
       && rect.left <= info.monitor.left && rect.top <= info.monitor.top && rect.right >= info.monitor.right && rect.bottom >= info.monitor.bottom;
-    if (last != full) { last = full; Console.WriteLine(full ? "FULL" : "NORMAL"); Console.Out.Flush(); }
+    // A new foreground window can overtake the bar even when both windows are
+    // topmost. Ignore movement within the same window and keep handles local.
+    if (last != full || (!full && win != lastForeground)) {
+      Console.WriteLine(full ? "FULL" : "NORMAL");
+      Console.Out.Flush();
+    }
+    last = full;
+    lastForeground = win;
   }
   [STAThread] static void Main(string[] args) {
     if (args.Length == 1 && args[0] == "--self-test") {
