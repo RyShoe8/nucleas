@@ -207,7 +207,8 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
 }
 
 export function submissionConfirmation(before: string, after: string): string | null {
-    const pattern = /(?:your\s+)?(?:listing|submission|website|resource|entry)\s+(?:(?:has been|was|is)\s+)?(?:successfully\s+)?(?:submitted|received|added|saved|pending\s+(?:approval|review))|thank you for (?:your )?(?:submission|submitting)/gi;
+    // Curlie: "Suggestion Received / Your site suggestion has been received."
+    const pattern = /(?:your\s+)?(?:(?:site|website|link|url)\s+)?(?:listing|submission|website|site|resource|entry|suggestion|application|request)\s+(?:(?:has been|was|is)\s+)?(?:successfully\s+)?(?:submitted|received|added|saved|pending\s+(?:approval|review))|thank you for (?:your )?(?:submission|submitting|suggestion|suggesting)/gi;
     const existing = new Set((before.match(pattern) ?? []).map(norm));
     for (const match of after.matchAll(pattern)) {
         if (existing.has(norm(match[0]))) continue;
