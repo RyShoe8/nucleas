@@ -65,6 +65,23 @@ export default function PrivacyPage() {
               <li>Device information</li>
               <li>Log data and timestamps</li>
             </ul>
+            <h3 id="form-assistant" className="text-xl font-semibold text-text-primary mb-3 mt-4">Nucleas Form Assistant for Chrome</h3>
+            <p className="text-text-secondary leading-relaxed mb-4">
+              When you open a directory entry from Nucleas, the extension receives the destination URL,
+              prepared business details and contact information, and, for automated submissions, a temporary
+              authorization token. It uses these to fill the selected site and track that submission.
+              With your site permission it reads form controls and page text locally to match fields,
+              identify next steps and check for confirmation. The site can read filled values before
+              submission. Choose Fill to review and submit yourself, or Submit to authorize a supported free listing.
+            </p>
+            <p className="text-text-secondary leading-relaxed">
+              For automated submissions the extension sends the token and submission status to Nucleas
+              to prevent duplicate attempts and record receipts. It does not send browsing history or
+              page text to Nucleas. Temporary entries expire after 30 minutes and the extension checks
+              for expired data every five minutes. Closing the listing tab clears its local task.
+              This does not delete Nucleas work records or information the directory received.
+              You can revoke site permissions in Chrome. Contact theteam@nucleas.app for data requests.
+            </p>
           </Card>
 
           <Card className="p-8 mb-6">
