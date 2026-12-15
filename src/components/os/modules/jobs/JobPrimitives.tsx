@@ -123,7 +123,6 @@ export interface JobView {
     linkBuilding?: import('@/lib/jobs/linkSettings').LinkBuildingSettings;
     submissionContact?: import('@/lib/submissions/contact').SubmissionContact;
     level: 'free' | 'low' | 'medium' | 'high' | null;
-    monthlyBudgetMicros: number;
     spentThisMonthMicros: number;
     deliveryLabel: string | null;
     deliveryRunnable: boolean;
@@ -453,7 +452,7 @@ export function Approve({ job, onChange, recovery = false }: { job: JobView; onC
                     </span>
                 </label>
             )))}
-            {!recovery && <p className="text-xs text-text-secondary">Spending is limited by your organization&rsquo;s monthly budget and the cap on any single piece of work, both set in AI budgets. The cost is shown with each result.</p>}
+            {!recovery && <p className="text-xs text-text-secondary">Spending is limited only by your organization&rsquo;s monthly budget, set in AI budgets. The cost is shown with each result.</p>}
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
             <div className="flex gap-2">
                 <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void act({ action: 'approve', completion: manual ? 'review' : completion }, 'approve')}>

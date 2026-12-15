@@ -19,20 +19,20 @@ async function target() {
     await WorkBudget.create({ organizationId, responsibilityId, jobId: job._id, limitMicros: 1e6 });
     return String(job._id);
 }
-it('shares the org-limited allowance across planning, execution, retry and enclosing requests', async () => {
+it('shares the target allowance (not the org item cap) across planning, execution, retry and enclosing requests', async () => {
     const id = await target();
     await withWorkBudget(id, 'plan', async () => { expect(await itemCapRefusal(String(organizationId))).toBeNull(); recordItemSpend(300_000); });
     await withItemCap('request', async () => {
         await withWorkBudget(id, 'run', async () => {
-            expect(itemSpend()?.capMicros).toBe(200_000);
-            recordItemSpend(200_000);
+            expect(itemSpend()?.capMicros).toBe(700_000);
+            recordItemSpend(700_000);
             expect(await itemCapRefusal(String(organizationId))).toContain('AI budget cannot reserve');
         });
-        expect(itemSpend()?.spentMicros).toBe(200_000);
+        expect(itemSpend()?.spentMicros).toBe(700_000);
     });
     await withWorkBudget(id, 'retry', async () => { expect(await itemCapRefusal(String(organizationId))).toContain('AI budget cannot reserve'); });
     const row = (await WorkBudget.findOne().lean())!;
-    expect(row.entries.map(e => e.costMicros)).toEqual([300_000, 200_000, 0]);
+    expect(row.entries.map(e => e.costMicros)).toEqual([300_000, 700_000, 0]);
 });
 it('rejects simultaneous spend on a target and releases the lease after finishing', async () => {
     const id = await target();

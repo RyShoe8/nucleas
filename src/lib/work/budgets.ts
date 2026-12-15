@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { type ClientSession, type Types } from 'mongoose';
 import { WorkBudget, type WorkBudgetDoc } from '@/lib/models/WorkBudget';
 import { Job } from '@/lib/models/Job';
-import { itemCostUnknown, itemSpend, readItemCapMicros, withItemAllowance, withItemCap } from '@/lib/ai/control/itemCap';
+import { itemCostUnknown, itemSpend, withItemAllowance, withoutItemCap } from '@/lib/ai/control/itemCap';
 
 type Reservation = Pick<WorkBudgetDoc, 'limitMicros' | 'entries' | 'closedAt'>;
 
@@ -44,7 +44,8 @@ export class WorkBudgetUnavailable extends Error {
 /** Reopened processes and queued workers read the same remaining target allowance. */
 export async function withWorkBudget<T>(jobId: string, label: string, work: () => Promise<T>): Promise<T> {
     const job = await Job.findById(jobId).select('organizationId responsibilityId').lean();
-    if (!job?.responsibilityId) return withItemCap(label, work);
+    // Jobs have no per-job cap; only the organization's monthly budget stops them.
+    if (!job?.responsibilityId) return withoutItemCap(label, work);
     const token = randomUUID(), now = new Date();
     const row = await WorkBudget.findOneAndUpdate({ jobId: job._id, organizationId: job.organizationId, responsibilityId: job.responsibilityId,
         closedAt: { $exists: false }, $or: [{ leaseExpiresAt: { $exists: false } }, { leaseExpiresAt: { $lte: now } }],
@@ -55,7 +56,7 @@ export async function withWorkBudget<T>(jobId: string, label: string, work: () =
     }
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
-        const cap = Math.min(row.limitMicros, await readItemCapMicros(String(job.organizationId)));
+        const cap = row.limitMicros;
         const uncertain = row.entries.some(e => !e.finishedAt || e.costUnknown);
         const remaining = uncertain ? 0 : Math.max(0, cap - row.entries.reduce((sum, e) => sum + e.costMicros, 0));
         await WorkBudget.updateOne({ _id: row._id, leaseToken: token }, { $push: { entries: { token, label, startedAt: now, costUnknown: true, costMicros: 0 } } });

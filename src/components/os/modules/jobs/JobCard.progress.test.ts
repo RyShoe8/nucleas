@@ -4,7 +4,7 @@ import { jobListProgress, type JobView } from './JobCard';
 function job(overrides: Partial<JobView>): JobView {
   return {
     id: 'job-1', companyId: 'company-1', projectId: null, companyName: 'Company', status: 'active', request: 'Run work', design: null,
-    answers: {}, completion: 'automatic', level: 'free', monthlyBudgetMicros: 0, spentThisMonthMicros: 0, deliveryLabel: null,
+    answers: {}, completion: 'automatic', level: 'free', spentThisMonthMicros: 0, deliveryLabel: null,
     deliveryRunnable: true, createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z', lastRunAt: null,
     nextRunAt: null, error: null, runs: [], canManage: true, opportunities: [], publishing: null, ...overrides,
   };

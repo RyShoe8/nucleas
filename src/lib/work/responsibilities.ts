@@ -4,7 +4,6 @@ import { Types } from 'mongoose';
 import { WorkResponsibility, WorkAssessment, WorkAgreementVersion } from '@/lib/models/WorkResponsibility';
 import { Job, JobRun } from '@/lib/models/Job';
 import { WorkBudget } from '@/lib/models/WorkBudget';
-import { readItemCapMicros } from '@/lib/ai/control/itemCap';
 import { closeWorkBudget, responsibilityBudget, summarizeWorkBudgets } from './budgets';
 import { aiTransaction } from '@/lib/ai/control/transaction';
 import { webFetch } from '@/lib/ai/tools/webFetch';
@@ -20,8 +19,7 @@ export async function listResponsibilities(viewer: CompanyViewer, companyId?: st
     const ids = profiles.map(p => new Types.ObjectId(p!.id));
     const rows = await WorkResponsibility.find({ organizationId: viewer.organizationId, companyId: { $in: ids }, ...(responsibilityId ? { _id: responsibilityId } : {}), ...(!includeClosed ? { status: { $ne: 'archived' } } : {}) }).sort({ updatedAt: -1 }).lean();
     const budgets = await WorkBudget.find({ organizationId: viewer.organizationId, responsibilityId: { $in: rows.map(r => r._id) } }).lean();
-    const itemCap = rows.length ? await readItemCapMicros(String(viewer.organizationId)) : 0;
-    return rows.map(row => ({ ...row, ...summarizeWorkBudgets(budgets.filter(b => String(b.responsibilityId) === String(row._id))), effectiveUnitBudgetMicros: Math.min(row.unitBudgetMicros, itemCap), id: String(row._id), companyId: String(row.companyId), companyName: profiles.find(p => p!.id === String(row.companyId))?.name, canManage: isCompanyManager(viewer), leaseToken: undefined }));
+    return rows.map(row => ({ ...row, ...summarizeWorkBudgets(budgets.filter(b => String(b.responsibilityId) === String(row._id))), effectiveUnitBudgetMicros: row.unitBudgetMicros, id: String(row._id), companyId: String(row.companyId), companyName: profiles.find(p => p!.id === String(row.companyId))?.name, canManage: isCompanyManager(viewer), leaseToken: undefined }));
 }
 export async function createResponsibility(viewer: CompanyViewer, companyId: string, agreement: WorkAgreement, sourceTurnId?: string) {
     const profile = await getCompanyProfile(viewer, companyId);
@@ -131,7 +129,7 @@ export async function advanceResponsibility(id: string) {
         const budget = await responsibilityBudget(row.organizationId, row._id);
         const month = budget.month;
         let allocated = budget.allocatedMicros;
-        const allowance = Math.min(row.unitBudgetMicros, await readItemCapMicros(String(row.organizationId)));
+        const allowance = row.unitBudgetMicros;
         const pending = targets.filter(t => ['working', 'review', 'blocked'].includes(t.status)).length;
         const next = pending < agreement.maxPending ? targets.find(t => t.status === 'queued' && t.attempts < 3) : undefined;
         let jobId: string | undefined;
@@ -167,7 +165,7 @@ export async function advanceResponsibility(id: string) {
             await runDesign(viewer, jobId);
             const job = await Job.findById(jobId).select('status').lean();
             if (job?.status === 'proposed' && await WorkResponsibility.exists({ _id: row._id, status: { $in: ['active', 'monitoring'] } })) {
-                const approved = await approveJob(viewer, jobId, { completion: 'review', monthlyBudgetMicros: row.unitBudgetMicros });
+                const approved = await approveJob(viewer, jobId, { completion: 'review' });
                 if (approved.ok && approved.dryRunId) await executeJobRun(approved.dryRunId);
             }
         }

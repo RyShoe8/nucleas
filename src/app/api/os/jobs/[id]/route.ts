@@ -7,7 +7,6 @@ import {
   editResponsibility,
   answerQuestions,
   approveJob,
-  updateJobBudget,
   archiveJob,
   decideRun,
   executeJobRun,
@@ -48,7 +47,7 @@ export async function GET(request: NextRequest, { params }: Context) {
 /**
  * { action: answer | approve | reject | run_now | accept_run | reject_run | pause | resume | archive, ... }
  *   answer: { answers: { [questionId]: { option?, text? } } }
- *   approve: { completion: 'review' | 'automatic', monthlyBudgetUsd? }
+ *   approve: { completion: 'review' | 'automatic' }
  *   rename: { title }
  *   completion: { completion: 'review' | 'automatic' } (later runs)
  *   accept_run / reject_run: { runId, note? }
@@ -74,7 +73,6 @@ async function performAction(request: NextRequest, { params }: Context) {
     action?: unknown;
     answers?: unknown;
     completion?: unknown;
-    monthlyBudgetUsd?: unknown;
     runId?: unknown;
     revision?: unknown;
     changes?: unknown;
@@ -107,11 +105,7 @@ async function performAction(request: NextRequest, { params }: Context) {
     case 'approve':
       result = await approveJob(viewer, id, {
         completion: body.completion === 'automatic' ? 'automatic' : body.completion === 'review' ? 'review' : ('' as 'review'),
-        monthlyBudgetMicros: typeof body.monthlyBudgetUsd === 'number' ? Math.round(body.monthlyBudgetUsd * 1_000_000) : undefined,
       });
-      break;
-    case 'budget':
-      result = await updateJobBudget(viewer, id, body.monthlyBudgetUsd);
       break;
     case 'reject':
       result = await rejectJob(viewer, id, note);

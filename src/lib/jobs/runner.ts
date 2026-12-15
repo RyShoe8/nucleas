@@ -430,7 +430,7 @@ async function earlierRecords(jobId: Types.ObjectId, excludeRun: Types.ObjectId)
 }
 
 /** Executes a run that is in 'running'. Safe to call once per run; the caller claimed it. */
-/** One run: every paid call it makes counts toward the cap on a single piece of work. */
+/** One run. Jobs have no per-job cap; only the organization's monthly budget stops them. */
 export async function executeJobRun(runId: string, options: { queueWorker?: boolean } = {}): ReturnType<typeof executeJobRunUncapped> {
   if (!Types.ObjectId.isValid(runId)) return;
   if (!options.queueWorker && await enqueueResearchRun(runId)) return;

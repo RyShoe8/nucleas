@@ -54,7 +54,7 @@ import { brandVoiceContext, getBrandVoice, updateBrandVoice } from '@/lib/brandV
 import { ArtifactRevision, artifactHistory } from './artifactHistory';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { updateJobBudget, publishingAction, answerQuestions, resumeBudgetWaitingPlan, retryDesign, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
+import { publishingAction, answerQuestions, resumeBudgetWaitingPlan, retryDesign, approveJob, archiveJob, claimDueJobRuns, createJob, createTemplateJob, decideRun, executeJobRun, getJob, listJobs, pauseJob, renameJob, setJobCompletion, runDesign, runNow, sweepJobs } from './jobs';
 import type { JobDesign } from './schema';
 import { listLinkOpportunities, removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, recoverPendingLinkResults, syncLinkOpportunities } from './linkOpportunities';
 import { completePropertyOverviewJob, createPropertyOverviewJob, startPropertyOverviewJob, updatePropertyOverviewJob } from '@/lib/propertyOverview/job';
@@ -238,7 +238,7 @@ describe('ongoing job settings', () => {
   it('rejects another run before creating it when the responsibility target allowance was closed', async () => {
     const job = await proposed();
     await WorkBudget.create({ organizationId: org, responsibilityId: new Types.ObjectId(), jobId: job.id, limitMicros: 2e6, closedAt: new Date() });
-    const approved = await approveJob(admin, job.id, { completion: 'review', monthlyBudgetMicros: 2e6 });
+    const approved = await approveJob(admin, job.id, { completion: 'review' });
     expect(approved).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('reopen the target') });
     await Job.updateOne({ _id: job.id }, { $set: { status: 'ready' } });
     expect(await runNow(admin, job.id)).toMatchObject({ ok: false, status: 409 });
@@ -256,16 +256,6 @@ describe('ongoing job settings', () => {
     expect((await getJob(admin,job.id,String(foreign._id)))!.runs.some(r=>r.id===String(foreign._id))).toBe(false);
     expect(await getJob({...admin,organizationId:new Types.ObjectId()},job.id,id)).toBeNull();
   });
-  it('edits budget independently of schedule and enforces management rights', async () => {
-    const job = await proposed();
-    const nextRunAt = new Date(Date.now() + 86400000);
-    await Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt } });
-    expect(await updateJobBudget(admin, job.id, 25)).toMatchObject({ ok: true });
-    expect(await Job.findById(job.id).lean()).toMatchObject({ monthlyBudgetMicros: 25_000_000, status: 'active', nextRunAt });
-    expect(await updateJobBudget(member, job.id, 40)).toMatchObject({ ok: false });
-    for (const value of [0, -1, Infinity, '20', 1001]) expect(await updateJobBudget(admin, job.id, value)).toMatchObject({ ok: false });
-  });
-
   it('keeps a due schedule when creating its run fails', async () => {
     const job = await proposed({ ...DESIGN, schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
     const due = new Date('2026-11-09T09:00:00Z');
@@ -1274,10 +1264,10 @@ describe('approving and the dry run', () => {
   it('only managers approve; approval fixes completion and budget and starts one dry run', async () => {
     const job = await proposed();
     expect(await approveJob(member, job.id, { completion: 'review' })).toMatchObject({ ok: false, status: 403 });
-    const [a, b] = await Promise.all([approveJob(admin, job.id, { completion: 'review', monthlyBudgetMicros: 3_000_000 }), approveJob(admin, job.id, { completion: 'review', monthlyBudgetMicros: 3_000_000 })]);
+    const [a, b] = await Promise.all([approveJob(admin, job.id, { completion: 'review' }), approveJob(admin, job.id, { completion: 'review' })]);
     expect([a.ok, b.ok].sort()).toEqual([false, true]);
     expect(await JobRun.countDocuments({ dryRun: true })).toBe(1);
-    expect(await getJob(admin, job.id)).toMatchObject({ status: 'testing', completion: 'review', monthlyBudgetMicros: 3_000_000 });
+    expect(await getJob(admin, job.id)).toMatchObject({ status: 'testing', completion: 'review' });
   });
 
   it('a clean dry run waits for review; accepting it finishes a one-off job kept in Nucleas', async () => {
@@ -1320,10 +1310,8 @@ describe('real runs', () => {
     await Client.updateOne({ _id: companyId }, { $unset: { domain: '' } });
     const created = await createTemplateJob(admin, { companyId, template: 'brand_voice', config: {} });
     if (!created.ok) throw new Error(created.error);
-    // Even a budget sent with the approval is ignored: a voice is generated once.
-    const approved = await approveJob(admin, created.job.id, { completion: 'review', monthlyBudgetMicros: 100 });
+    const approved = await approveJob(admin, created.job.id, { completion: 'review' });
     expect(approved).toMatchObject({ ok: true });
-    expect(await getJob(admin, created.job.id)).toMatchObject({ monthlyBudgetMicros: 0 });
     mocks.chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ brand_profile: { positioning: { primary: 'Practical game discovery.' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Start with a concrete reason to play.'] }, sources: ['https://playbound.club/'] }), costMicros: 5_000_000 });
     await executeJobRun(approved.dryRunId!);
     const run = (await getJob(admin, created.job.id))?.runs[0];
@@ -1334,8 +1322,7 @@ describe('real runs', () => {
   it('gives a Marketing plan no spending cap either', async () => {
     const created = await createTemplateJob(admin, { companyId, template: 'marketing_plan', config: { companyName: 'PlayBound' } });
     if (!created.ok) throw new Error(created.error);
-    expect(await approveJob(admin, created.job.id, { completion: 'review', monthlyBudgetMicros: 100 })).toMatchObject({ ok: true });
-    expect(await getJob(admin, created.job.id)).toMatchObject({ monthlyBudgetMicros: 0 });
+    expect(await approveJob(admin, created.job.id, { completion: 'review' })).toMatchObject({ ok: true });
   });
 
   it('never schedules Voice or Marketing overview, even with legacy recurring settings', async () => {
@@ -1518,7 +1505,7 @@ describe('real runs', () => {
     await Job.updateOne({ _id: id }, { $set: { monthlyBudgetMicros: 100 } });
     const run = await runNow(admin, id);
     await executeJobRun(run.runId!);
-    // Spending is limited by the organization budget and the cap on a single piece of work, not by the responsibility.
+    // Spending is limited only by the organization's monthly budget.
     expect((await getJob(admin, id))?.runs[0]?.error ?? '').not.toContain('monthly budget');
   });
 

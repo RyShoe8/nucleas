@@ -1,4 +1,4 @@
-import { withItemCap } from '@/lib/ai/control/itemCap';
+import { withoutItemCap } from '@/lib/ai/control/itemCap';
 import { companyTeamContext } from '@/lib/companies/teamContext';
 import { readEventRoundup } from './eventRoundup';
 import { dealForKey, emailOffers, hasSeveralOffers, isBestOffer, sourceItemId, type EmailOffers } from './dealOffers';
@@ -637,9 +637,9 @@ export async function takeBaseline(job: JobLike, deps: PublishDeps = {}): Promis
  * One run of a publishing job (a dry run or an hourly check). The caller holds the run's lease;
  * every write below is guarded by it or is idempotent.
  */
-/** One run: every paid call it makes counts toward the cap on a single piece of work. */
+/** One run. Jobs have no per-job cap; only the organization's monthly budget stops them. */
 export async function runPublishing(...args: Parameters<typeof runPublishingUncapped>): ReturnType<typeof runPublishingUncapped> {
-  return withItemCap('run', () => runPublishingUncapped(...args));
+  return withoutItemCap('run', () => runPublishingUncapped(...args));
 }
 
 async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean }, owner: string, job: JobLike, deps: PublishDeps = {}): Promise<void> {
