@@ -90,7 +90,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
 
     let next: React.ReactNode = null;
     if (o.status === 'nonexistent') next = <p className="text-sm text-amber-300">Excluded: {o.verificationMessage || o.note || 'The researched submission page was unavailable.'}</p>;
-    else if (state==='submitting' && job.canManage) next = <SubmissionMonitor opportunityId={o.id} onControlRequested={()=>setOpenOnHandoff(true)}/>;
+    else if (state==='submitting' && job.canManage) next = <SubmissionMonitor opportunityId={o.id} onControlRequested={()=>setOpenOnHandoff(true)} onFinished={() => { setOpenOnHandoff(true); void fetch(`/api/os/jobs/${job.id}`).then(r => r.json()).then(data => { if (data.job) onChange(data.job); }); }}/>;
     else if (inflight) next = <p role="status" className="text-sm text-sky-300">The bot is submitting this now. This page updates when the site responds.</p>;
     else if (done) next = <p role="status" className="text-sm text-emerald-400">{o.status === 'live' ? 'The live link has been verified. Nothing to do.' : 'Submitted. Nothing to do; the bot checks for the live link.'}</p>;
     else if (!canAct) next = null;
