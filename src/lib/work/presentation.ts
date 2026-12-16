@@ -1,7 +1,66 @@
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 
-/** Execution and review state, deliberately independent from the recurring schedule. */
-export function workState(job: Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'>): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
+type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & {
+    design?: { skill?: string; schedule?: { kind: string; goal?: { period: string } } } | null;
+    goalProgress?: { completed: number; target: number } | null;
+};
+
+export function goalLabel(job: Pick<WorkSummary, 'design' | 'goalProgress'>) {
+    const schedule = job.design?.schedule;
+    const progress = job.goalProgress;
+    if (schedule?.kind !== 'goal' || !schedule.goal || !progress || progress.target <= 0) return '';
+    const noun = job.design?.skill === 'link_building' ? 'link' : 'result';
+    return `${progress.completed}/${progress.target} ${noun}${progress.target === 1 ? '' : 's'} this ${schedule.goal.period}`;
+}
+
+/** Run output describes the last check. Only the scheduler awards goal credit. */
+function lastOutcome(job: WorkSummary) {
+    const run = job.runs[0];
+    if (run?.status !== 'completed') return '';
+    const rows = run.output?.records;
+    if (!rows) return run.dryRun ? 'Sample completed' : 'Run completed';
+    const count = rows.length;
+    const prefix = run.dryRun ? 'Sample · ' : '';
+    const skill = job.design?.skill;
+    if (skill === 'link_building') {
+        const matches = job.opportunities?.filter(o => o.runId === run.id) ?? [];
+        const submitted = matches.filter(o => o.status === 'submitted').length;
+        const live = matches.filter(o => o.status === 'live').length;
+        if (submitted || live) return prefix + [submitted && `${submitted} submitted`, live && `${live} live`].filter(Boolean).join(' · ');
+        return prefix + (count ? `${count} opportunit${count === 1 ? 'y' : 'ies'} found` : 'No new link opportunities');
+    }
+    if (skill === 'signature_outreach') return prefix + (count ? `${count} signature${count === 1 ? '' : 's'} prepared` : 'No qualified prospect found');
+    if (skill === 'social_publish') {
+        const source = job.publishing?.source;
+        if (!count) {
+            if (source?.type === 'site' && source.publishedGames) return prefix + 'No new game campaigns';
+            if (source?.type === 'mailbox' && /^deals?$/i.test(source.noun)) return prefix + 'No new deals';
+            return prefix + 'No new posts';
+        }
+        const posted = rows.filter(r => r.values.status === 'Posted').length;
+        const added = rows.filter(r => r.values.status === 'Posted' && r.values.platform === 'Admin').length;
+        const uncertain = rows.filter(r => r.values.status === 'Awaiting delivery confirmation').length;
+        const drafts = count - posted - uncertain;
+        return prefix + [
+            posted > added && `${posted - added} posted`,
+            added && `${added} added`,
+            uncertain && `${uncertain} unconfirmed`,
+            drafts && `${drafts} draft${drafts === 1 ? '' : 's'} prepared`,
+        ].filter(Boolean).join(' · ');
+    }
+    return prefix + (count ? `${count} result${count === 1 ? '' : 's'}` : 'No new results');
+}
+
+export function workState(job: WorkSummary, { includeGoal = true } = {}) {
+    const state = executionState(job);
+    if (job.status === 'archived' || job.status === 'rejected') return state;
+    const review = state.label === 'Needs your decision' || state.label === 'Needs your review';
+    const outcome = (state.tone === 'quiet' || review) && job.status !== 'paused' && !job.waitingForPlanBudget ? lastOutcome(job) : '';
+    const goal = includeGoal ? goalLabel(job) : '';
+    return { ...state, label: [review || !outcome ? state.label : '', outcome, goal].filter(Boolean).join(' · ') };
+}
+
+function executionState(job: WorkSummary): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
     if (job.status === 'archived' || job.status === 'rejected') return { label: job.status === 'archived' ? 'Archived' : 'Declined', tone: 'quiet' };
     if (job.waitingForPlanBudget) return { label: 'Waiting for budget', tone: 'quiet' };
     if (job.runs.some(r => r.status === 'running') || job.status === 'designing' || job.opportunities?.some(o => ['queued', 'submitting'].includes(o.submission?.state ?? '')) || job.publishing?.ready?.some(d => d.status === 'publishing')) return { label: 'Working', tone: 'working' };
@@ -15,7 +74,7 @@ export function workState(job: Pick<JobView, 'status' | 'runs' | 'error' | 'oppo
     if (job.status === 'testing') return { label: 'Preparing sample', tone: 'working' };
     if (job.status === 'done') return { label: 'Completed', tone: 'done' };
     if (job.status === 'paused') return { label: 'Paused', tone: 'quiet' };
-    return { label: job.runs[0]?.status === 'completed' ? 'Latest result completed' : 'Ready for next run', tone: 'quiet' };
+    return { label: 'Ready for next run', tone: 'quiet' };
 }
 
 export function resultDecision(job: Pick<JobView, 'design'>, dryRun: boolean) {

@@ -84,6 +84,7 @@ export interface ModelCheckSummary {
 }
 
 export interface ModelCheckRow extends ModelCheckSummary {
+  startedAt: string | null;
   profileId: string;
   model: string;
   /** While a check runs across passes: parts finished so far (of 5). */
@@ -95,6 +96,7 @@ export interface ModelCheckRow extends ModelCheckSummary {
 }
 
 type LeanCheck = {
+  startedAt?: Date | null;
   profileId: Types.ObjectId;
   model: string;
   status: ModelCheckSummary['status'];
@@ -123,6 +125,7 @@ export function stepDetailFor(progress: LeanCheck['progress']): string | null {
 
 export function toCheckRow(doc: LeanCheck): ModelCheckRow {
   return {
+    startedAt: doc.startedAt?.toISOString() ?? null,
     profileId: String(doc.profileId),
     model: doc.model,
     status: doc.status,
@@ -138,6 +141,19 @@ export function toCheckRow(doc: LeanCheck): ModelCheckRow {
     retryAt: doc.retryAt && doc.status === 'queued' ? doc.retryAt.toISOString() : null,
     error: doc.error ?? null,
   };
+}
+
+/** A fresh listing can justify a recheck, but cannot certify a working model. */
+export async function retryListedModels(profileId: Types.ObjectId, ids: string[], now = new Date()) {
+  if (!ids.length) return;
+  await AiModelCheck.updateMany({
+    profileId, model: { $in: ids }, status: 'failed',
+    error: /^unavailable \(404\).*model.*not found/i,
+    startedAt: { $lte: new Date(now.getTime() - 86_400_000) },
+  }, {
+    $set: { status: 'queued', queuedAt: now },
+    $unset: { error: '', progress: '', retryAt: '' },
+  });
 }
 
 /** Check results are best-effort input to selection: never wait on a database that is not connected. */

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
-import { workState } from '@/lib/work/presentation';
+import { goalLabel, workState } from '@/lib/work/presentation';
 import type { JobView } from '../workspace/workTypes';
 import type { AttentionItem } from '@/lib/attention/types';
 
@@ -36,11 +36,12 @@ export const nameOf = (mates: Mate[], role: TeamRole) => mates.find(m => m.role 
 export const firstName = (name: string) => name.split(' ')[0];
 
 /** One job's place in a teammate's day: what is happening now and what it waits on. */
-export function jobLine(job: JobView) {
-  const state = workState(job);
+export function jobLine(job: JobView, { separateGoal = false } = {}) {
+  const state = workState(job, { includeGoal: !separateGoal });
   const run = job.runs[0];
   const running = run?.status === 'running';
-  return { state, running, percent: running ? run.progressState.percent : null, step: running ? run.progressState.label : null, role: teamRoleFor(job) };
+  const goal = goalLabel(job);
+  return { state, goal, running, percent: running ? run.progressState.percent : null, step: running ? [run.progressState.label, !separateGoal && goal].filter(Boolean).join(' · ') : null, role: teamRoleFor(job) };
 }
 
 /** Jobs for some roles, the one in front (working, then waiting on a person, then the rest) first. */

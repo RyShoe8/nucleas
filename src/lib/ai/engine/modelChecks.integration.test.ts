@@ -6,10 +6,20 @@ import { GatewayError } from '@nucleas/ai-core/gateway';
 vi.mock('server-only', () => ({}));
 const listed = vi.hoisted(() => ({ models: [] as { profileId: string; model: string; free: boolean; benched?: unknown }[] }));
 vi.mock('./catalog', () => ({ listAvailableModels: async () => listed.models }));
-vi.mock('@/lib/ai/rolePipeline/profiles', () => ({ gatewayFromModelProfile: async () => ({ gateway: {} }) }));
+const transport = vi.hoisted(() => ({ plain: vi.fn(), tools: vi.fn() }));
+vi.mock('@nucleas/ai-core/gateway', async importOriginal => ({
+  ...await importOriginal<typeof import('@nucleas/ai-core/gateway')>(),
+  invokeModel: transport.plain, invokeModelWithTools: transport.tools,
+}));
+vi.mock('@/lib/ai/rolePipeline/profiles', () => ({
+  gatewayFromModelProfile: async (_id: string, model: string) => {
+    if (model.startsWith('Qwen')) throw new GatewayError('unavailable', { kind: 'http', httpStatus: 503, providerMessage: 'Model loading' });
+    return { gateway: {}, profile: { provider: 'custom', tier: 'local_remote' } };
+  },
+}));
 
 import { AiDispatchLock } from '@/lib/models/AiControl';
-import { AiModelCheck, modelCheckRows } from './checkResults';
+import { AiModelCheck, modelCheckRows, retryListedModels } from './checkResults';
 import { checkModel, queueModelChecks, runQueuedModelChecks, type CheckCaller } from './modelChecks';
 import { applyEdits, EDIT_CASES, ROUTING_CASES } from './checkCases';
 
@@ -31,6 +41,25 @@ beforeEach(async () => {
 });
 
 const refused = () => new GatewayError('unavailable', { kind: 'http', httpStatus: 400 });
+
+it('rechecks only stale missing models on the same profile and preserves the previous scores', async () => {
+  const profileId = new Types.ObjectId();
+  const now = new Date();
+  const startedAt = new Date(now.getTime() - 2 * 86400000);
+  const base = { profileId, status: 'failed', startedAt, checkedAt: startedAt, overall: 84,
+    error: "unavailable (404): LiteLLM - Model 'vision' not found" };
+  await AiModelCheck.insertMany([
+    { ...base, model: 'vision' }, { ...base, model: 'missing' },
+    { ...base, model: 'recent', startedAt: now }, { ...base, model: 'other', error: 'unavailable (503)' },
+    { ...base, model: 'vision', profileId: new Types.ObjectId() },
+  ]);
+  await retryListedModels(profileId, ['vision', 'recent', 'other'], now);
+  const rows = await modelCheckRows();
+  expect(rows.filter(row => row.status === 'queued')).toEqual([expect.objectContaining({
+    model: 'vision', profileId: String(profileId), overall: 84, checkedAt: startedAt.toISOString(), error: null,
+  })]);
+  expect(rows.filter(row => row.status === 'failed')).toHaveLength(4);
+});
 
 /** A model that gets everything right (an answer key for checkCases); options make its host refuse features. */
 function fakeModel(options: { schema?: boolean; tools?: boolean; routeAll?: string; nativeTools?: 'ignored'; latencyMs?: number } = {}): CheckCaller & { formats: string[] } {
@@ -111,18 +140,18 @@ describe('free model checks', () => {
     expect(await queueModelChecks()).toBe(2);
 
     let lockHeldDuringCheck = false;
-    const result = await runQueuedModelChecks({
-      caller: async (_profileId, model) => {
-        if (model.startsWith('Qwen')) throw new GatewayError('unavailable', { kind: 'http', httpStatus: 503, providerMessage: 'Model loading' });
-        const model_ = fakeModel();
-        const plain = model_.plain.bind(model_);
-        model_.plain = async (...args) => {
-          lockHeldDuringCheck ||= Boolean(await AiDispatchLock.exists({ expiresAt: { $gt: new Date() } }));
-          return plain(...args);
-        };
-        return model_;
-      },
+    // Mock only the network so the production caller actually acquires the lock.
+    const model = fakeModel();
+    transport.plain.mockImplementation(async (_, request) => {
+      lockHeldDuringCheck ||= Boolean(await AiDispatchLock.exists({ expiresAt: { $gt: new Date() } }));
+      const reply = await model.plain(request.messages, request.responseFormat);
+      return { content: reply.text, latencyMs: reply.latencyMs };
     });
+    transport.tools.mockImplementation(async (gateway, request) => {
+      const reply = await model.tools(request.messages, request.tools, gateway.toolMode);
+      return { content: reply.text, latencyMs: reply.latencyMs, toolCalls: reply.toolCalls.map(call => ({ function: call })) };
+    });
+    const result = await runQueuedModelChecks();
     expect(result.checked).toBe(1);
     expect(lockHeldDuringCheck).toBe(true);
     expect(await AiDispatchLock.countDocuments()).toBe(0);

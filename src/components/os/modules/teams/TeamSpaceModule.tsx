@@ -77,9 +77,15 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
             {!jobs && !error && <div className={`${styles.card} ${styles.empty}`} role="status">Loading work…</div>}
             {companies.map(c => <div key={c.id} className={`${styles.card} ${styles.group}`}>
               <header><span className={styles.dot} style={{ background: space.color }} /><button type="button" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name } })}>{c.name}</button></header>
-              {c.jobs.map(j => { const line = jobLine(j), name = nameOf(mates, line.role); return <div key={j.id} className={styles.row}>
+              {c.jobs.map(j => { const line = jobLine(j, { separateGoal: true }), name = j.ownerName || nameOf(mates, line.role); return <div key={j.id} className={styles.row}>
                 <Avatar name={name} role={line.role} need={line.state.tone === 'attention'} />
-                <div className="min-w-0"><strong>{workHeading(j)}</strong><small>{name} · {line.step ?? line.state.label}</small></div>
+                <div className="min-w-0">
+                  <strong>{workHeading(j)}</strong>
+                  <div className="flex flex-wrap items-center gap-y-1">
+                    <small>{name} · {line.step ?? line.state.label}</small>
+                    {line.goal && <span className={`${styles.badge} tabular-nums`}>{line.goal}</span>}
+                  </div>
+                </div>
                 <button type="button" className={`${styles.btn} ${styles.sm}`} onClick={() => wm.open('desk', { payload: { role: line.role, companyId: j.companyId, companyName: j.companyName, employeeName: j.ownerName || name, jobId: j.id, ...(j.assignedMemberId ? { assignedMemberId: j.assignedMemberId } : {}) } })}>Open</button>
                 {line.percent !== null && <div className={styles.bar}><i style={{ width: `${Math.max(4, line.percent)}%` }} /></div>}
               </div>; })}

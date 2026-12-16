@@ -10,7 +10,7 @@ import { lookupModelTokenRate } from '@/lib/ai/pricing/modelRates';
 import { fetchPricingCatalog, type PricingRow } from '@/lib/ai/pricing/liveCatalog';
 import { benchmarkRows, matchCatalogBenchmark, type ModelBenchmark } from './benchmarks';
 import { activeHealthIssues, isBenched, type HealthIssue } from './health';
-import { checksFor, modelCheckRows, type ModelCheckSummary } from './checkResults';
+import { checksFor, modelCheckRows, retryListedModels, type ModelCheckSummary } from './checkResults';
 
 /**
  * Every model the organization can actually call: each enabled credential's live model list,
@@ -220,6 +220,12 @@ async function modelIdsFor(profile: ProfileRow, force: boolean): Promise<{ ids: 
       await AiModelProfile.updateOne({ _id: profile._id }, { $set: { removedModels: keep } });
       profile.removedModels = keep;
     }
+  }
+  // Only a live Rogly listing can reopen a failed check. Cached/default IDs are insufficient.
+  if (!error && /^https:\/\/llm\.rogly\.net\//i.test(profile.endpoint) && isFreeCredential(profile)) {
+    await retryListedModels(profile._id, withoutRemoved(profile, ids)).catch(() => {
+      console.warn('[models] Could not queue a Rogly availability recheck.');
+    });
   }
   // Keep the last good list if discovery fails; fall back to the credential's default model.
   if (ids.length === 0) {

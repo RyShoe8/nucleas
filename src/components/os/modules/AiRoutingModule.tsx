@@ -88,6 +88,7 @@ interface HealthIssue {
 }
 
 interface CheckRow {
+    startedAt: string | null;
     profileId: string;
     profileLabel: string;
     model: string;
@@ -456,7 +457,7 @@ function FreeModelChecks({ rows, onRun, onCancel, onRemove }: { rows: CheckRow[]
                                             {short(r.model)}
                                         </button>
                                         <div className="text-[10px] text-text-secondary">
-                                            {r.status === 'queued' && r.retryAt ? `rate limited by the provider · ${r.stagesDone} of 5 parts done · retries ${new Date(r.retryAt).toLocaleString()}` : r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <span className="text-amber-400">failed: {r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</span> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
+                                            {r.status === 'queued' && r.retryAt ? `rate limited by the provider · ${r.stagesDone} of 5 parts done · retries ${new Date(r.retryAt).toLocaleString()}` : r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <div className="text-amber-400">Last check failed{r.startedAt ? ` on ${new Date(r.startedAt).toLocaleString()}` : ''}. {r.error?.startsWith('unavailable (404)') ? <details><summary>Provider returned 404 during that check</summary>{r.error}</details> : r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</div> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
                                         </div>
                                         {r.status === 'failed' ? (
                                             <button type="button" disabled={busy} className="text-[10px] underline text-text-secondary hover:text-text-primary"
