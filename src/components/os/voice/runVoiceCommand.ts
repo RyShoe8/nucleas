@@ -63,6 +63,10 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
     const controlled = await deps.controlWindows?.(text);
     if (controlled) return {success:true,message:controlled};
     const scope = deps.scope();
+    if(scope.moduleId==='tools'&&typeof window!=='undefined'&&/\b(ad manager|gam|line item|ad unit|insertion order|pricing rule)\b/i.test(text)&&!/^\s*(open|close|hide|minimi[sz]e|maximi[sz]e)\b/i.test(text)){
+        const event=new CustomEvent('nucleas:gam-question',{cancelable:true,detail:text});
+        if(!window.dispatchEvent(event))return {success:true,message:'Sent to Ad Manager. Changes require review.'};
+    }
     const quick = parseOsVoiceIntent(text, { os: scope, projectId: null, projectName: null, phase: null, view: { lens: 'os', pathname: '/os' }, referenceDate: localToday() });
     if (quick.type === 'OS_NAVIGATE') {
         const result = await deps.execute(quick).catch(() => null);

@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   turbopack: {},
   // These browser programs are served as static files. Dynamic upload cleanup
   // otherwise traces all of public/ into server functions, including their WASM.
+  outputFileTracingIncludes: {
+    '/api/os/gam/{read,changes}': ['./vendor/gam/runtime/dist/oauth-worker.mjs','./vendor/gam/runtime/catalog/**','./vendor/gam/runtime/data/**','./vendor/gam/runtime/LICENSE'],
+  },
   outputFileTracingExcludes: {
     '/*': [
       './public/video-studio/**/*',

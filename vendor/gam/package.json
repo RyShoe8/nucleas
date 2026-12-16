@@ -1,0 +1,1 @@
+{"name":"nucleas-gam-runtime","private":true,"type":"module","dependencies":{"esbuild":"^0.27.7","google-ad-manager-mcp":"https://codeload.github.com/Jakob-Peters/google-ad-manager-mcp/tar.gz/d77285a021c1d57424019c90b3ad0a3f962b95ab"}}

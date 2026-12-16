@@ -14,6 +14,14 @@ for (const name of fs.readdirSync(source).filter(name => /\.(js|html|css|png|jso
     throw new Error('Outdated browser extension resource: ' + name);
   }
 }
+for(const file of ['dist/bridge.mjs','catalog/discovery.json','data/geo-nordic.json','LICENSE']){
+  if(!fs.existsSync(path.join(directory,'win-unpacked/resources/gam',file)))throw Error('Missing GAM runtime: '+file);
+}
+const gamRuntime=path.join(directory,'win-unpacked/resources/gam');
+const probe=require('node:child_process').spawnSync(process.execPath,['--input-type=module','-e',
+  "import {run} from './dist/bridge.mjs'; const tools=await run({name:'catalog'}); if(tools.length!==51||tools.some(t=>t.name.startsWith('gam_write_')))process.exit(1);"
+],{cwd:gamRuntime,timeout:30000,env:{SystemRoot:process.env.SystemRoot,GAM_WRITE_ENABLED:'false'}});
+if(probe.status!==0)throw Error('Packaged GAM catalog unavailable: '+probe.stderr);
 const metadata = fs.readFileSync(path.join(directory, 'latest.yml'), 'utf8');
 const filename = /^path: (.+)$/m.exec(metadata)?.[1].trim();
 const expected = /^sha512: (.+)$/m.exec(metadata)?.[1].trim();

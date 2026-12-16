@@ -116,6 +116,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
     }
     if(typeof window==='undefined'||!window.nucleasDesktop?.operator)return <p>Use an updated Windows launcher to select a desktop window.</p>;
     return <div className="space-y-4">
+        {window.nucleasDesktop?.gam&&<button className="ui-button" onClick={()=>window.nucleasDesktop?.openModule('tools',{tool:'gam',...(company?{companyId:company}:{})})}>Use Google Ad Manager directly</button>}
         <p className="text-sm">Choose one visible app. Control suggestions use a redacted map. Visual suggestions share one image only after you approve the preview. You approve navigation separately from editing or pressing buttons.</p>
         <div className="flex flex-wrap items-center gap-2">
             {!frame&&<button className="ui-button-primary" disabled={busy} onClick={()=>void request({mode:'pick'})}>Choose window</button>}

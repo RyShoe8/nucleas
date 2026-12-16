@@ -20,6 +20,7 @@
 
 # production
 /build
+/vendor/gam/runtime/
 /dist-worker
 
 # misc

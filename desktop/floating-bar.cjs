@@ -108,6 +108,7 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
             { label: 'Needs you', click: () => openCreativeTool('work', { view: 'review' }) },
             { type: 'separator' },
             { label: 'Screenshot', click: () => openTool('screenshot') },
+            { label: 'Google Ad Manager', click: () => openTool('gam') },
             { label: recording() ? 'Recording · open controls' : 'Record screen', click: () => openTool('recording') },
             { label: 'Recent captures', click: () => openTool('recent') }, { type: 'separator' },
             ...tools.map(tool => ({ label: tool.title, click: () => openCreativeTool(tool.moduleId, tool.payload) })),

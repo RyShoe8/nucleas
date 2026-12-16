@@ -33,6 +33,9 @@ export function parseOsVoiceIntent(text: string, context?: WorkspaceIntentContex
     const clean = raw.replace(/^please\s+/i, '').replace(/[.!?]+$/, '').trim();
     const scope = context?.os;
     const slots: Record<string, string> = { ...(scope?.companyId ? { companyId: scope.companyId, companyName: scope.companyName ?? '' } : {}) };
+    if(/\b(?:google ad manager|ad manager|gam|line item delivery|ad inventory forecast|ad manager pricing rules)\b/i.test(clean)&&!/^((?:close|minimi[sz]e|maximi[sz]e|hide)\b)/i.test(clean)){
+        return {type:'OS_NAVIGATE',confidence:1,rawTranscript:raw,slots:{...slots,moduleId:'tools',tool:'gam',question:clean}};
+    }
     const navigate = (target: typeof destinations[string], companyQuery?: string): ParsedIntent => ({
         type: 'OS_NAVIGATE', confidence: 1, rawTranscript: raw,
         slots: { ...(companyDestinations.has(target.moduleId) ? slots : {}), ...target, ...(companyQuery && companyDestinations.has(target.moduleId) ? { companyQuery } : {}) },
@@ -76,6 +79,18 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
 }) {
     if (!['OS_NAVIGATE', 'ASK_NUCLEAS'].includes(intent.type)) return { success: false, message: 'Try opening a workspace, or ask Nucleas to help with that request.' };
     const s = intent.slots;
+    if(intent.type==='OS_NAVIGATE'&&s.moduleId==='tools'&&s.tool==='gam'){
+        const question=s.question||intent.rawTranscript;
+        const lookup=question.toLowerCase();
+        const companies=await deps.companies();
+        const named=companies.filter(c=>[c.name,c.domain].some(n=>n&&lookup.includes(n.toLowerCase())));
+        if(named.length>1)return {success:false,message:'Please name just one Ad Manager company.'};
+        const company=named[0]||companies.find(c=>c.id===s.companyId);
+        const bridge=typeof window!=='undefined'&&window.nucleasDesktop?.gam;
+        const token=bridge&&!/^(?:open|show|launch) (?:google )?ad manager$/i.test(question)?await bridge({type:'prompt',question}):null;
+        deps.open('tools',{tool:'gam',...(company?{companyId:company.id}:{}),...(typeof token==='string'?{gamPrompt:token}:{})});
+        return {success:true,message:'Opened Google Ad Manager. Review the network and request.'};
+    }
     const companyScoped = companyDestinations.has(s.moduleId);
     let company: Company | undefined;
     if ((companyScoped || intent.type === 'ASK_NUCLEAS') && (s.companyQuery || s.companyId)) {

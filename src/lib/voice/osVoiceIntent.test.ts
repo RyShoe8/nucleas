@@ -9,6 +9,12 @@ const context = buildOsVoiceContext({ openModuleIds: ['company'], focusedModuleI
 const deps = () => ({ companies: vi.fn(async () => [hearth, playbound]), open: vi.fn(), ask: vi.fn() });
 afterEach(() => vi.unstubAllGlobals());
 describe('OS voice and palette share workspace routing', () => {
+    it('opens the dedicated GAM tool for the named company without putting speech in the window URL',async()=>{
+        const d=deps();
+        await executeOsVoiceIntent(parseOsVoiceIntent('Google Ad Manager, why is line item 27 behind for Hearth?',context),d);
+        expect(d.open).toHaveBeenCalledWith('tools',{tool:'gam',companyId:'hearth'});
+        expect(d.ask).not.toHaveBeenCalled();
+    });
     it.each([
         ['open office', 'office', {}], ['open mail', 'comms', {view:'email',companyId:'hearth'}], ['open needs me', 'work', {view:'review',companyId:'hearth'}], ['show me all jobs', 'work', {}], ['open inbox', 'work', { companyId: 'hearth', view: 'review' }],
         ['open screenshot', 'tools', { tool: 'screenshot' }], ['open screen recorder', 'tools', { tool: 'recording' }],
