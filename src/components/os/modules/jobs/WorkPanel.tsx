@@ -11,6 +11,7 @@ import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, type PublishPlatform } from '@/lib/publishing/config';
 import { manualArtifact } from '@/lib/jobs/output';
 import ResultReview from '../workspace/ResultReview';
+import { withoutConfirmedPosts } from './publishing/confirmedPosts';
 import RunHistory from '../workspace/RunHistory';
 import WorkSurface, { type WorkSection } from '../workspace/WorkSurface';
 import WorkReferences from '../workspace/WorkReferences';
@@ -69,7 +70,7 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
 }
 
 
-function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onViewRun: (run: JobRunView) => void }) {
+function TodoTab({ job, focus, onChange, onViewRun, clearedPost }: { job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onViewRun: (run: JobRunView) => void; clearedPost: boolean }) {
     const d = job.design;
     const publishing = d?.skill === 'social_publish';
     const reviewRun = (focus?.kind === 'run' ? job.runs.find(r => r.id === focus.id) : undefined) ?? job.runs.find(r => r.status === 'running') ?? job.runs[0];
@@ -90,7 +91,12 @@ function TodoTab({ job, focus, onChange, onViewRun }: { job: JobView; focus?: Qu
             {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && (reviewRun.status === 'running' || reviewRun.status === 'failed' && focus?.kind === 'run') ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
-            {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
+            {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : publishing && clearedPost && reviewRun?.status === 'completed' ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                    {!waiting && <span role="status">No posts waiting for you.</span>}
+                    <button type="button" className="ui-button" onClick={() => onViewRun(reviewRun)}>View last run</button>
+                </div>
+            ) : reviewRun ? <ResultReview key={reviewRun.id} job={job} run={reviewRun} onChange={onChange} onEvidence={onViewRun} /> : null}
             {linkReview && reviewRun?.status==='failed' && focus?.kind!=='run' && <details className="text-sm"><summary className="cursor-pointer">Latest opportunity research · failed</summary><RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /></details>}
             {previousResult && <button type="button" className="ui-button" onClick={() => onViewRun(previousResult)}>View previous result</button>}
             {job.status === 'proposed' && reviewRun && !['running', 'needs_review'].includes(reviewRun.status) && job.canManage ? <Approve job={job} onChange={onChange} recovery /> : null}
@@ -273,7 +279,19 @@ function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (ru
     );
 }
 
-export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded = false }: { embedded?: boolean; job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
+export default function WorkPanel({ job: source, focus, onChange, onFocusRun, embedded = false }: { embedded?: boolean; job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
+    const [confirmed, setConfirmed] = useState<Set<string>>(() => new Set());
+    useEffect(() => {
+        const posted = (event: Event) => {
+            const { jobId, deliveryId } = (event as CustomEvent).detail;
+            if (jobId !== source.id) return;
+            setConfirmed(previous => new Set(previous).add(deliveryId));
+            setResultRunId(undefined);
+        };
+        window.addEventListener('nucleas:post-confirmed', posted);
+        return () => window.removeEventListener('nucleas:post-confirmed', posted);
+    }, [source.id]);
+    const job = withoutConfirmedPosts(source, confirmed);
     const [section, setSection] = useState<WorkSection>('result');
     const [viewRunId, setViewRunId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -281,7 +299,8 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
     const [notice, setNotice] = useState('');
     const [resultRunId, setResultRunId] = useState<string>();
     const [requestedRunId, setRequestedRunId] = useState<string>();
-    const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : focus;
+    const resolved = focus?.kind === 'delivery' && focus.id && (confirmed.has(focus.id) || job.publishing?.recent.some(d => d.id === focus.id && d.status === 'posted'));
+    const resultFocus = resultRunId ? { kind: 'run' as const, id: resultRunId } : resolved ? undefined : focus;
     const needsPerson = queueFor(job).some(item => !resultFocus || item.target.kind === resultFocus.kind && item.target.id === resultFocus.id);
     useReviewPresence(job.id, section !== 'settings' && needsPerson);
     const selectedRun = job.runs.find(r => r.id === viewRunId) ?? (resultFocus?.kind === 'run' ? job.runs.find(r => r.id === resultFocus.id) : undefined) ?? job.runs.find(r => r.status === 'running') ?? job.runs.find(r => r.status === 'needs_review') ?? job.runs[0];
@@ -343,7 +362,7 @@ export default function WorkPanel({ job, focus, onChange, onFocusRun, embedded =
             {missingProposal && !!job.designIssues?.length && <details className="text-sm"><summary className="cursor-pointer">Why the approach needs repair</summary><ul className="list-disc pl-5">{job.designIssues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></details>}
             {blockedPlan && <div className="space-y-2"><p className="text-sm">{missingProposal ? 'The saved approach could not be loaded. Rebuild it from the original request and answers.' : 'Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.'}</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
 
-            {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} onChange={changed} onViewRun={openRun} />}
+            {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} clearedPost={Boolean(resolved || confirmed.size) && !resultRunId} onChange={changed} onViewRun={openRun} />}
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
             <div className="flex flex-wrap items-center gap-2">{(error || ((job.error || job.status === 'failed') && !(job.runs[0] && needsErrorHelp(job.runs[0], job.design?.skill)))) && <FixErrorButton jobId={job.id} error={error || job.error || undefined} />}{(!job.runs[0] || !needsErrorHelp(job.runs[0], job.design?.skill)) && <DismissAttention job={job} onChange={changed} />}</div>
             {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.design?.skill === 'link_building' ? 'Research another opportunity' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}

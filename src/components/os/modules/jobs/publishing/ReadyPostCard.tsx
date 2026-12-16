@@ -37,7 +37,6 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const [editing, setEditing] = useState(false);
     const [title, setTitle] = useState(delivery.title ?? '');
     const [body, setBody] = useState(delivery.body);
-    const [recorded, setRecorded] = useState(false);
     const [marking, setMarking] = useState(false);
     const [postedUrl, setPostedUrl] = useState('');
     const [fieldValues, setFieldValues] = useState<Record<string, string | boolean>>({});
@@ -52,7 +51,9 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         if (res.error || (!res.job && label !== 'posted')) return setError(res.error ?? 'Failed');
         setEditing(false);
         setMarking(false);
-        if (label === 'posted') setRecorded(true);
+        if (label === 'posted') {
+            window.dispatchEvent(new CustomEvent('nucleas:post-confirmed', { detail: { jobId, deliveryId: delivery.id } }));
+        }
         if (res.job) onChange(res.job);
         else void readDelivery(jobId, delivery.id).then(job => { if (job) onChange(job); });
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
@@ -79,7 +80,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const cancelEdit = () => { setEditing(false); setTitle(delivery.title ?? ''); setBody(delivery.body); };
     const saveEdit = () => run('edit', { action: 'edit_post', body, ...(isReddit ? { title } : {}) });
 
-    if (recorded || delivery.status === 'posted') return <p role="status" className="ui-card p-3 text-sm">{delivery.platform === 'admin' ? 'Marked as added.' : `${PLATFORM_LABEL[delivery.platform]} · Marked as posted.`}</p>;
+    if (delivery.status === 'posted') return null;
     if (busy === 'checking') return <p role="status" className="ui-card p-3 text-sm">Checking whether the post was saved…</p>;
     if (delivery.status === 'publishing') {
         return <div className="ui-card p-3 text-xs text-sky-400">{delivery.platform === 'admin' ? `Adding “${delivery.itemTitle}” to the admin…` : `Posting “${delivery.itemTitle}” to ${PLATFORM_LABEL[delivery.platform]}…`}</div>;
