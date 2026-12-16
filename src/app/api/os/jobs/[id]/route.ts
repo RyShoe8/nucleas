@@ -197,9 +197,18 @@ async function performAction(request: NextRequest, { params }: Context) {
     case 'remove_post':
     case 'edit_post':
     case 'post_now':
-    case 'refill_post':
-      result = await publishingAction(viewer, id, body.action, body as Record<string, unknown>);
+    case 'refill_post': {
+      const publication = await publishingAction(viewer, id, body.action, body as Record<string, unknown>);
+      if ('postedId' in publication) {
+        after(async () => {
+          try { await publication.finish(); }
+          finally { await signalChange(String(viewer.organizationId)); }
+        });
+        return NextResponse.json({ postedId: publication.postedId });
+      }
+      result = publication;
       break;
+    }
     default:
       return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
   }

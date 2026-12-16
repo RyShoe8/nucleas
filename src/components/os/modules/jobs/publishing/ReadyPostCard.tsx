@@ -8,7 +8,7 @@ import { PLATFORM_RULES, manualPostText } from '@/lib/publishing/compose';
 import { PLATFORM_LABEL, MANUAL_ONLY } from '@/lib/publishing/config';
 import type { DeliveryView } from '@/lib/publishing/engine';
 import type { JobView } from '../JobPrimitives';
-import { postJobAction as act } from '../jobApi';
+import { postJobAction as act, confirmPosted, readDelivery } from '../jobApi';
 
 
 /** Where a person goes to post this by hand, prefilled where the platform allows it. */
@@ -45,13 +45,16 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const run = async (label: string, payload: Record<string, unknown>) => {
         setBusy(label);
         setError(null);
-        const res = await act(jobId, { deliveryId: delivery.id, ...payload }).catch(() => ({ error: 'Could not save this change. Check your connection and try again.', job: undefined }));
+        const res = label === 'posted'
+            ? await confirmPosted(jobId, delivery.id, postedUrl, () => setBusy('checking'))
+            : await act(jobId, { deliveryId: delivery.id, ...payload });
         setBusy(null);
-        if (res.error || !res.job) return setError(res.error ?? 'Failed');
+        if (res.error || (!res.job && label !== 'posted')) return setError(res.error ?? 'Failed');
         setEditing(false);
         setMarking(false);
         if (label === 'posted') setRecorded(true);
-        onChange(res.job);
+        if (res.job) onChange(res.job);
+        else void readDelivery(jobId, delivery.id).then(job => { if (job) onChange(job); });
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
     };
     const copy = async (label: string, value: string) => {
@@ -76,6 +79,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const cancelEdit = () => { setEditing(false); setTitle(delivery.title ?? ''); setBody(delivery.body); };
     const saveEdit = () => run('edit', { action: 'edit_post', body, ...(isReddit ? { title } : {}) });
 
+    if (recorded || delivery.status === 'posted') return <p role="status" className="ui-card p-3 text-sm">{delivery.platform === 'admin' ? 'Marked as added.' : `${PLATFORM_LABEL[delivery.platform]} · Marked as posted.`}</p>;
+    if (busy === 'checking') return <p role="status" className="ui-card p-3 text-sm">Checking whether the post was saved…</p>;
     if (delivery.status === 'publishing') {
         return <div className="ui-card p-3 text-xs text-sky-400">{delivery.platform === 'admin' ? `Adding “${delivery.itemTitle}” to the admin…` : `Posting “${delivery.itemTitle}” to ${PLATFORM_LABEL[delivery.platform]}…`}</div>;
     }
@@ -165,7 +170,6 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         );
     }
 
-    if (recorded || delivery.status === 'posted') return <p role="status" className="ui-card p-3 text-sm">{PLATFORM_LABEL[delivery.platform]} · Marked as posted.</p>;
 
     return (
         <article data-delivery-id={delivery.id} className="ui-card space-y-2 p-3 text-sm">

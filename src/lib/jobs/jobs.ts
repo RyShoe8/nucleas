@@ -49,7 +49,7 @@ import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
 import { launchProposal, refreshLaunchGuidance } from '@/lib/publishing/gameLaunch';
-import { editDelivery, markPosted, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
+import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
 
@@ -930,11 +930,23 @@ async function completePostedSpotlight(viewer: CompanyViewer, job: JobLean, deli
   return true;
 }
 
-export async function publishingAction(viewer: CompanyViewer, id: string, action: PublishingAction, body: Record<string, unknown>): Promise<ActionResult> {
+export async function publishingAction(viewer: CompanyViewer, id: string, action: PublishingAction, body: Record<string, unknown>): Promise<ActionResult | { ok: true; postedId: string; finish: () => Promise<void> }> {
   const found = await retryDatabaseRead('publishing.authorize', () => managed(viewer, id, { anyMember: !['publishing_settings', 'remove_post'].includes(action) }));
   if (!found.ok) return found;
   if (!['social_publish','casino_discovery','signature_outreach'].includes(jobDesignSchema.safeParse(found.job.design).data?.skill ?? '')) return { ok: false, status: 400, error: 'This job has no publishing actions.' };
   const deliveryId = typeof body.deliveryId === 'string' ? body.deliveryId : '';
+  // Return a receipt immediately after the guarded write. Only the winning
+  // request may release follow-up posts. Older clients still expect a full job.
+  if (action === 'mark_posted' && body.receiptOnly === true) {
+    const saved = await markPostedOnly(found.job, deliveryId, viewer.userId, typeof body.postedUrl === 'string' ? body.postedUrl : undefined);
+    if (!saved.ok) return saved;
+    return { ok: true, postedId: deliveryId, finish: async () => {
+      if (jobDesignSchema.safeParse(found.job.design).data?.skill === 'signature_outreach') {
+        await completePostedSpotlight(viewer, found.job, deliveryId);
+      }
+      await finishMarkedPost(found.job, deliveryId, viewer.userId);
+    } };
+  }
   const result =
     // A settings save only sets values, so a dropped connection can safely be retried.
     action === 'publishing_settings' ? await retryIdempotentWrite('publishing.settings', () => updatePublishingSettings(viewer, found.job, body.settings))

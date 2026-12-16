@@ -1023,9 +1023,13 @@ async function redditEdits(delivery: { platform: string; title?: string | null; 
 /** Someone posted a ready card by hand. The link is optional; it is kept so the post can be found later. */
 export async function markPosted(job: JobLike, deliveryId: string, userId: string, postedUrl?: string, deps: PublishDeps = {}): Promise<DeliveryResult> {
   const result = await markPostedOnly(job, deliveryId, userId, postedUrl);
-  if (result.ok) await afterReddit(job, deliveryId, userId, true, deps);
-  if (result.ok && readConfig(job)?.source.type === 'video') await (await import('@/lib/video/delivery')).finishVideoPublication(job._id,job.organizationId);
+  if (result.ok) await finishMarkedPost(job, deliveryId, userId, deps);
   return result;
+}
+
+export async function finishMarkedPost(job: JobLike, deliveryId: string, userId: string, deps: PublishDeps = {}) {
+  await afterReddit(job, deliveryId, userId, true, deps);
+  if (readConfig(job)?.source.type === 'video') await (await import('@/lib/video/delivery')).finishVideoPublication(job._id,job.organizationId);
 }
 
 async function afterReddit(job: JobLike, deliveryId: string, userId: string, posted: boolean, deps: PublishDeps): Promise<void> {
@@ -1037,7 +1041,7 @@ async function afterReddit(job: JobLike, deliveryId: string, userId: string, pos
   });
 }
 
-async function markPostedOnly(job: { _id: Types.ObjectId; organizationId: Types.ObjectId }, deliveryId: string, userId: string, postedUrl?: string): Promise<DeliveryResult> {
+export async function markPostedOnly(job: { _id: Types.ObjectId; organizationId: Types.ObjectId }, deliveryId: string, userId: string, postedUrl?: string): Promise<DeliveryResult> {
   const filter = deliveryFilter(job, deliveryId);
   if (!filter) return { ok: false, status: 404, error: 'Post not found.' };
   let url: string | undefined;
