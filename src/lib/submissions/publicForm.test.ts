@@ -9,6 +9,16 @@ const form: PublicForm = { selector: 'form', action: 'https://directory.org/subm
 ] };
 
 describe('public listing submission checks', () => {
+    it('skips ambiguous optional answers and unmatched optional choices but blocks required ones', () => {
+        const fields = [
+            { label: 'Region', name: 'region', selector: '#region', type: 'select', required: false, options: [{ label: 'East', value: 'E' }] },
+            { label: 'Tagline', name: 'tagline', selector: '#tagline', type: 'text', required: false, options: [] },
+        ];
+        const prepared = { ...input, fields: [{label:'Region',value:'West'}, {label:'Tagline',value:'A'}, {label:'Tagline',value:'B'}] };
+        const check = (required: boolean) => preparePublicForm({ ...form, fields: [...form.fields, ...fields.map(field => ({ ...field, required }))] }, prepared);
+        expect(check(false)).toEqual(preparePublicForm(form, prepared));
+        expect(check(true).problems).toEqual(['Region: no unique matching option.', 'Tagline: more than one prepared value.']);
+    });
     it('accepts a prepared image for a native upload but does not guess files or enable reactive upload RPCs',()=>{
         const field={label:'Logo',name:'logo',selector:'#logo',type:'file',required:true,options:[]};
         const upload={...form,fields:[...form.fields,field]};

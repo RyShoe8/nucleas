@@ -205,6 +205,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             }
             const type = path;
             const extra = type === '/captcha' ? '<div class="g-recaptcha">Please verify</div>'
+                : type === '/optional-resume' ? '<label>Tagline (optional)<input name="tagline" pattern="[A-Z]+"></label>'
                 : type === '/consent' ? '<label><input type="checkbox" required>I agree to the terms</label>'
                 : type === '/file' ? '<label>Logo<input type="file" required name="logo"></label>'
                 : type === '/missing' ? '<label>Work email<input type="email" required name="contact"></label>' : '';
@@ -221,6 +222,30 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('resumes after clearing an invalid optional suggestion without replaying the handoff', async () => {
+        const start = posts.length;
+        let handoffs = 0;
+        const result = await submitPublicListing({
+            url: base + '/optional-resume', targetUrl: 'https://business.org/', companyName: 'Business',
+            description: 'A verified company description.', fields: [{ label: 'Tagline', value: 'lowercase' }],
+        }, {
+            allowInsecure: true, executablePath: chrome,
+            humanHandoff: async page => {
+                if (++handoffs > 1) return false;
+                const tagline = page.locator('input[name="tagline"]');
+                expect(await tagline.inputValue()).toBe('lowercase');
+                expect(posts.length).toBe(start);
+                await tagline.fill('');
+                return true;
+            },
+        });
+        expect(result.status, result.message).toBe('submitted');
+        expect(handoffs).toBe(1);
+        expect(posts.slice(start)).toHaveLength(1);
+        const body = new URLSearchParams(posts[start].body);
+        expect(body.get('tagline')).toBe('');
+        expect(body.get('website')).toBe('https://business.org/');
+    });
     it('fills a framed listing editor and sends the listing once with a separate draft button', async () => {
         const start = posts.length;
         const result = await submit('/editor');

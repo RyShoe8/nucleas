@@ -183,11 +183,13 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
             if (['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(norm(field.label)) || ['website', 'websiteurl', 'siteurl', 'url'].includes(norm(field.name))) linksToCompany = true;
             continue;
         }
+        // A person may have cleared a suggested value to satisfy site validation.
+        if (context.keepHumanValues && !field.required && /\boptional\b/i.test(field.label)) continue;
         const matching = input.fields.filter(candidate => norm(candidate.label) === norm(field.label) || norm(candidate.label) === norm(field.name));
         const distinct = [...new Set(matching.map(candidate => candidate.value.trim()).filter(Boolean))];
         const emailLabel = `${field.label} ${field.name}`.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
         const savedEmail = input.contactEmail && (field.type === 'email' || /\be[\s-]?mail\b/i.test(emailLabel)) ? input.contactEmail : undefined;
-        if (!savedEmail && distinct.length > 1) { problems.push(`${field.label}: more than one prepared value.`); continue; }
+        if (!savedEmail && distinct.length > 1) { if (field.required) problems.push(`${field.label}: more than one prepared value.`); continue; }
         let value = savedEmail ?? context.mappedValues?.[field.selector] ?? distinct[0];
         const names = [norm(field.label), norm(field.name)];
         const website = names.some(name => ['website', 'websiteurl', 'siteurl', 'companywebsite', 'businesswebsite', 'url', 'websitelink'].includes(name));
@@ -198,7 +200,7 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         if (!value) { if (field.required) problems.push(`${field.label || field.name}: no verified value is available.`); continue; }
         if (field.type === 'select') {
             const options = field.options.filter(option => option.value === value || norm(option.label) === norm(value));
-            if (options.length !== 1) { problems.push(`${field.label}: no unique matching option.`); continue; }
+            if (options.length !== 1) { if (field.required) problems.push(`${field.label}: no unique matching option.`); continue; }
             value = options[0].value;
         }
         if (website || field.type === 'url' && value === input.targetUrl) linksToCompany = true;

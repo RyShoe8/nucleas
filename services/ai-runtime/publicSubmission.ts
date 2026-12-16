@@ -25,7 +25,7 @@ function listingControl(page: FormPage, field: {selector: string; type: string})
 
 /** Fill known plain fields before handing over. Never click, submit, overwrite human input,
  * accept consent, fill passwords, or interact with the challenge itself. */
-export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput) {
+export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput, keepHumanValues = false) {
     const eligible=forms.filter(form=>new URL(form.action).origin===new URL(input.url).origin
         && form.blocked.every(reason=>/captcha|bot challenge/i.test(reason)||accountBlocker(reason))
         && !/\b(?:checkout|payment required|card number)\b/i.test(form.text));
@@ -36,7 +36,7 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
         report.detail = eligible.length ? 'Several forms match. Choose the listing form.' : 'No editable listing form was identified on this page.';
         return report;
     }
-    const prepared = preparePublicForm(form, input);
+    const prepared = preparePublicForm(form, input, { keepHumanValues });
     for (const field of form.fields) {
         const label = field.question || field.label || field.name || 'Unnamed field';
         if (field.filled || field.checked || field.selected) { report.preserved.push(label); continue; }
@@ -58,7 +58,7 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
             if (await read() !== value) throw Error();
             report.filled.push(label);
         } catch {
-            report.remaining.push({label, reason: 'Entry could not be verified'});
+            if (field.required) report.remaining.push({label, reason: 'Entry could not be verified'});
         }
     }
     return report;
@@ -496,7 +496,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     const humanFilled = context.keepHumanValues && !humanHandoffRechecked ? observation.forms.flatMap(form => form.fields.filter(field => field.filled || field.checked).map(field => field.question || field.label || field.name)) : [];
                     if (humanFilled.length) {
                         humanHandoffRechecked = true;
-                        feedback = `Do not hand off for something the person already did. These are already filled or chosen by the person: ${[...new Set(humanFilled)].slice(0, 12).join('; ')}. Treat any human check among them as answered. Answer any remaining radio questions with choose, then advance with the observed submit button, mapping only empty fields. Hand off only for a remaining empty required field you cannot fill.`;
+                        feedback = `Do not hand off for something the person already did. These are already filled or chosen by the person: ${[...new Set(humanFilled)].slice(0, 12).join('; ')}. Treat any human check among them as answered. Leave optional blanks alone. Answer any remaining required radio questions with choose, then advance with the observed submit button, mapping only empty fields. Hand off only for a remaining empty required field you cannot fill.`;
                         continue;
                     }
                     if (context.keepHumanValues && !humanHandoffRechecked && !checkingReceipt && (clickable.length || forms.length)) {
@@ -722,7 +722,6 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             const { form, values, websiteVerified, freeConfirmed } = selected;
             const fingerprint = publicFormStepKey(form);
             if (visited.has(fingerprint)) return handoff('The form returned to an earlier step. No repeated submission was attempted.');
-            visited.add(fingerprint);
             for (const field of values) {
                 if (Date.now() > deadline - 25_000) return handoff('The step limit or time budget was reached. Finish the remaining fields manually.');
                 const control = listingControl(page, field);
@@ -747,9 +746,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             // for the person. Their Continue resumes here and sends; editing a field first is kept.
             if (input.reviewBeforeSubmit && !reviewPaused && !selectedAccountMode && form.step !== 'continue' && options.humanHandoff) {
                 reviewPaused = true;
-                visited.delete(fingerprint);
                 for (const field of values) filled.set(field.label, field.value);
-                return handoff('Ready for your review: every field is filled in and nothing has been sent. Check the page, then choose Continue automation to send it (or submit it yourself in the retained browser).', ['Waiting for your review before sending (this job is set to check each listing first).']);
+                return handoff('Ready for your review: required checks passed. Optional fields can stay blank. Check the page, then choose Continue automation to send it (or submit it yourself in the retained browser).', ['Waiting for your review before sending (this job is set to check each listing first).']);
             }
             armedAction = form.method === 'post' ? new URL(form.action).href : '';
             armedForm = form;
@@ -770,6 +768,9 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             // Form inspection retags supported controls and omits disabled buttons. Keep this independent marker
             // so a temporarily disabled Continue cannot masquerade as a new form while async navigation is pending.
             await page.evaluate(`(() => { document.querySelectorAll('[data-nucleas-activated]').forEach(el => el.removeAttribute('data-nucleas-activated')); document.querySelector(${JSON.stringify(form.button)})?.setAttribute('data-nucleas-activated', 'true'); })()`);
+            // A pause during filling, validation or review has not attempted this action.
+            // Mark before clicking so even an ambiguous click timeout cannot replay it.
+            visited.add(fingerprint);
             await page.locator(form.button).click({ timeout: 10000 });
             let transition = await waitForStep(page, prior, form.button, deadline, () => stepSent && !selectedAccountMode, form.step === 'continue', snapshot => Boolean(pageFailure(snapshot)));
             armedAction = '';
@@ -849,7 +850,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     lastReceiptCheckpoint = checkpoint;
                 }
                 if(!checkingReceipt){
-                    error.receipt.fieldReport = await prefillHumanFields(page,beforeHuman.forms,input).catch(() => ({
+                    error.receipt.fieldReport = await prefillHumanFields(page,beforeHuman.forms,input,context.keepHumanValues).catch(() => ({
                         filled: [], preserved: [], remaining: [], detail: 'The page changed before its fields could be verified.'
                     }));
                 }
