@@ -21,6 +21,32 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (path === '/' && req.method === 'GET') {
+                res.end('<h1>Public company homepage</h1><p>' + 'Business products and services for our customers. '.repeat(8) + '</p>');
+                return;
+            }
+            if (path === '/shot-start') { res.end(stepOne('/shot-story')); return; }
+            if (path === '/shot-story' || path === '/shot-rejected') {
+                res.end(`<title>Submit your startup for free</title><form action="/submit" method="post">
+                  <label>Website<input type="url" name="website" required></label>
+                  <label>Description<textarea name="description" required></textarea></label>
+                  <div class="dropzone">Screenshot * Drag and drop</div><input name="screenshot" type="hidden">
+                  <button disabled>Submit listing</button></form><input type="file" hidden accept="image/*">
+                  <script>
+                  const file=document.querySelector('[type=file]');
+                  const dz=document.querySelector('.dropzone').dropzone={options:{url:location.pathname==='/shot-rejected'?'/uploadRejected':'/uploadImage'},files:[],hiddenFileInput:file};
+                  file.onchange=async()=>{
+                    const data=new FormData(); data.append('userfile',file.files[0]);
+                    const response=await fetch(dz.options.url,{method:'POST',body:data});
+                    if(response.ok){
+                      dz.files=[{status:'success'}];
+                      document.querySelector('[name=screenshot]').value='approved.jpg';
+                      document.querySelector('button').disabled=false;
+                    }
+                  };
+                  </script>`);
+                return;
+            }
             if (path === '/editor') {
                 res.end(heading + `<form method="post" action="/submit" onsubmit="document.getElementById('job_description').value=document.getElementById('job_description_ifr').contentDocument.body.innerText">
                     Free listing <label>Name<input name="job_title" required></label><label>Website<input name="website" type="url"></label>
@@ -186,6 +212,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                 let body = ''; req.on('data', chunk => { body += chunk; });
                 req.on('end', () => {
                     posts.push({ path: req.url!, body });
+                    if(path==='/uploadRejected'){res.writeHead(422);res.end('Image rejected');return;}
                     if (path.startsWith('/ambiguous-create/')) {
                         const mode = path.split('/').at(-1)!;
                         if (mode === 'login') { res.end('<h1>Create an account</h1><form method="post" action="/register"><input type="password" name="password"><button>Create account</button></form>'); return; }
@@ -223,6 +250,26 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('uploads a public screenshot on step two and rechecks the enabled button before submitting once', async () => {
+        const start = posts.length;
+        const result = await submitPublicListing({
+            url: base + '/shot-start', targetUrl: base + '/', companyName:'Business', description:'Business services', fields:[],
+        }, {allowInsecure:true,executablePath:chrome});
+        expect(result.status, result.message + JSON.stringify(posts.slice(start).map(p=>p.path))).toBe('submitted');
+        expect(posts.slice(start).map(p=>p.path)).toEqual(['/uploadImage','/submit']);
+        expect(posts[start].body).toContain('filename="platform-screenshot.jpg"');
+        expect(posts[start+1].body).toContain('screenshot=approved.jpg');
+    });
+    it('never submits or repeats a rejected screenshot upload after handback', async () => {
+        const start = posts.length;
+        let handoffs = 0;
+        const result = await submitPublicListing({
+            url: base + '/shot-rejected', targetUrl: base + '/', companyName:'Business', description:'Business services', fields:[],
+        }, {allowInsecure:true,executablePath:chrome,humanHandoff:async()=>++handoffs===1});
+        expect(result.status).not.toBe('submitted');
+        expect(result.message).toMatch(/screenshot/i);
+        expect(posts.slice(start).map(p=>p.path)).toEqual(['/uploadRejected']);
+    });
     it('submits once without a handoff when optional links and location contain research instructions', async () => {
         const start = posts.length;
         let handoffs = 0;

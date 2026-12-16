@@ -51,7 +51,8 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
  const visible = el => !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
  const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
  document.querySelectorAll('[data-nucleas-public-option]').forEach(el=>el.removeAttribute('data-nucleas-public-option'));
- const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' '));
+ const heading = clean([...document.querySelectorAll('h1,h2')].map(el => el.textContent).join(' ') +
+   (/\bsubmit (?:your |a )?(?:startup|listing|website|product|business) for free\b/i.test(document.title) ? ' Submit for free' : ''));
  const captcha = ${CHALLENGE_PENDING};
  const forward = /^(?:next(?: step)?|(?:save and )?continue(?: to (?:details|review|preview|next step))?|review(?: listing|submission)?|preview(?: listing|submission)?)\s*[→>»]*$/i;
  // Picker wrappers sit around the input. Bootstrap's form-control/custom-control end in "-control"

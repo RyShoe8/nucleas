@@ -10,6 +10,7 @@ import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { confirmedReceiptEntry, matchingDraft, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
 import {matchesReactiveAction, matchesReactiveLookup} from '../../src/lib/submissions/reactiveForm';
 import {submissionAsset} from './submissionAsset';
+import {ScreenshotUpload} from './listingUpload';
 import { humanNotice } from './humanNotices';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
 
@@ -214,6 +215,7 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
 /** One isolated session, bounded verified steps and one POST per step. Account secrets arrive privately from the server. */
 export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined; onPage?: (page: FormPage) => void; humanHandoff?: (page: FormPage, receipt: PublicSubmissionResult) => Promise<boolean> } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
+    const screenshotUpload = new ScreenshotUpload();
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
     let armedForm:PublicForm|undefined;
@@ -321,6 +323,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (checkingReceipt && !['GET','HEAD','OPTIONS'].includes(method)) return false;
                 if (checkingReceipt && new URL(url).origin === new URL(input.url).origin && !safeReceiptLink(url, new URL(input.url).origin)) return false;
                 if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return true;
+                if (method === 'POST' && screenshotUpload.allow(url, body)) return true;
                 if (method === 'POST' && reactiveLookup && new URL(url).href === reactiveLookup.url && matchesReactiveLookup(reactiveLookup.scope, body)) return true;
                 if (method !== 'POST' || !armedAction || new URL(url).href !== armedAction || stepSent) { if (clicking && !backgroundCollection(url)) addDiagnostic(blockedRequests, `${method} ${new URL(url).pathname}`); return false; }
                 if(armedForm && !matchesReactiveAction(armedForm,body))return false;
@@ -339,6 +342,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           };
           page.on('response', response => {
             const request = response.request();
+            if (request.method() === 'POST') screenshotUpload.response(response.url(),response.status());
             let inMainFrame = false;
             try { inMainFrame = request.frame() === page.mainFrame(); } catch { /* Service-worker requests have no page frame. */ }
             const main = request.isNavigationRequest() && inMainFrame;
@@ -480,6 +484,27 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             }
             if (blockers.length) return handoff(blockers.join(' '), blockers);
             const candidates = forms.map(form => ({ form, ...preparePublicForm(form, input, context) }));
+            if (!checkingReceipt && !listingSent && !unidentifiedWrite && !continuation && !pageFailure() && candidates.length === 1) {
+                const candidate = candidates[0];
+                if (candidate.freeConfirmed && candidate.websiteVerified && !candidate.form.blocked.length &&
+                    candidate.problems.every(problem => problem.endsWith('no verified value is available.') || problem === 'No usable submission button was found.')) {
+                    operating = 'verify the listing screenshot';
+                    try {
+                        if (await screenshotUpload.attach(page, candidate.form.selector, input, publicUrl, options)) {
+                            const message = 'Screenshot already uploaded and confirmed by the site. Continue without mapping or requesting another screenshot.';
+                            if (!filled.has('Screenshot')) {
+                                filled.set('Screenshot', 'Upload confirmed');
+                                feedback = message;
+                                // The widget may have enabled Continue or revealed new controls.
+                                continue;
+                            }
+                            observation.feedback = [feedback, message].filter(Boolean).join(' ');
+                        }
+                    } catch (error) {
+                        return handoff(error instanceof Error ? error.message : 'The screenshot could not be verified.');
+                    }
+                }
+            }
             const ready = candidates.filter(candidate => !candidate.problems.length);
             let selected = ready[0];
             let selectedAccountMode: DirectoryAccountMode | undefined;
