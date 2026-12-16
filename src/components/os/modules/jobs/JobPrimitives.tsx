@@ -58,6 +58,7 @@ export interface LinkOpportunityView {
     submission?: import('@/lib/jobs/linkSettings').LinkSubmissionView;
     previousSubmissions?: import('@/lib/jobs/linkSettings').PreviousLinkSubmissionView[];
     id: string;
+    runStartedAt?: string;
     runId: string;
     status: LinkOpportunityStatus;
     opportunityUrl: string;

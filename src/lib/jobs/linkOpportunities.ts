@@ -21,6 +21,7 @@ export interface LinkOpportunityView {
   previousSubmissions?: PreviousLinkSubmissionView[];
   id: string;
   runId: string;
+  runStartedAt?: string;
   status: LinkOpportunityStatus;
   opportunityUrl: string;
   targetUrl: string | null;
@@ -184,13 +185,21 @@ export async function recoverPendingLinkResults(limit = 10) {
   }
 }
 
-export async function listLinkOpportunities(jobId: Types.ObjectId, focusId?:string): Promise<LinkOpportunityView[]> {
+type RunStart = { _id: Types.ObjectId; startedAt: Date };
+export async function listLinkOpportunities(jobId: Types.ObjectId, focusId?: string, recent: RunStart[] = []): Promise<LinkOpportunityView[]> {
   const rows = await LinkOpportunity.find({ jobId, dismissedAt: { $exists: false } }).sort({ updatedAt: -1 }).limit(200).lean<OpportunityLean[]>();
   if(focusId&&Types.ObjectId.isValid(focusId)&&!rows.some(r=>String(r._id)===focusId)){
     const focus=await LinkOpportunity.findOne({_id:new Types.ObjectId(focusId),jobId,dismissedAt:{$exists:false}}).lean<OpportunityLean>();
     if(focus)rows.unshift(focus);
   }
-  return rows.map(view);
+  // History can outlive the recent run window. Only load missing timestamps, never full run outputs.
+  const starts = new Map(recent.map(run => [String(run._id), run.startedAt]));
+  const missing = [...new Set(rows.map(row => String(row.runId)).filter(id => !starts.has(id) && Types.ObjectId.isValid(id)))];
+  if (missing.length) {
+    const older = await JobRun.find({ jobId, _id: { $in: missing } }).select('startedAt').lean<RunStart[]>();
+    for (const run of older) starts.set(String(run._id), run.startedAt);
+  }
+  return rows.map(row => ({ ...view(row), runStartedAt: starts.get(String(row.runId))?.toISOString() }));
 }
 
 /** Compact strategy memory for the next recommendation run. */

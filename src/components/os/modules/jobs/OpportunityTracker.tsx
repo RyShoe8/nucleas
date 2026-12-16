@@ -73,6 +73,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     const packet = linkSubmissionPacket(job.companyName, o, submissionEmail);
     const destination = manualSubmissionPage(packet.page, stop?.url);
     const run = job.runs.find(r => r.id === o.runId);
+    const startedAt = run?.startedAt ?? o.runStartedAt;
     const evidence = run ? opportunityEvidence(run, o) : undefined;
     const relevance = linkRelevance(o.values);
     const checks = evidence?.issues.length ?? 0;
@@ -150,7 +151,13 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
 
     return <article data-opportunity-id={o.id} className="space-y-4 rounded-xl border border-border p-3 sm:p-5">
         <header className="flex flex-wrap items-start gap-2">
-            <div className="min-w-0 flex-1"><a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a><p className="mt-1 line-clamp-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing').replace(/\s*\(.*\)$/, '')}{packet.price ? ` · ${o.values.listing_cost === 'paid' ? 'paid' : 'free'}` : ''}</p></div>
+            <div className="min-w-0 flex-1 basis-48">
+                <a href={packet.page ?? undefined} target="_blank" rel="noreferrer" className="break-words text-lg font-semibold underline decoration-border underline-offset-4">{host} ↗</a>
+                <p className="mt-1 line-clamp-1 text-xs text-text-secondary">{String(o.values.opportunity_type ?? 'Link listing').replace(/\s*\(.*\)$/, '')}{packet.price ? ` · ${o.values.listing_cost === 'paid' ? 'paid' : 'free'}` : ''}</p>
+                {startedAt && <time dateTime={startedAt} className="mt-1 block text-xs tabular-nums text-text-secondary">
+                    Run · {new Date(startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                </time>}
+            </div>
             <span className={`rounded-full border px-2 py-1 text-xs ${tone}`}>{status}</span>
             {more.length > 0 && <details className="relative"><summary className="ui-button cursor-pointer list-none" aria-label={`More actions for ${host}`}>More ▾</summary><div className="absolute right-0 z-20 mt-1 flex w-48 flex-col gap-1 rounded-lg border border-border bg-background p-2 shadow-xl [&_.ui-button]:w-full [&_.ui-button]:justify-start">{more}</div></details>}
         </header>

@@ -282,7 +282,7 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
     // One job's extras failing to load must not take the whole Work list down with it.
-    opportunities: design?.skill === 'link_building' ? await listLinkOpportunities(job._id,focus?.opportunityId).catch((error: unknown) => { console.error('[jobs] link opportunities unavailable', { jobId: String(job._id), error }); return []; }) : [],
+    opportunities: design?.skill === 'link_building' ? await listLinkOpportunities(job._id, focus?.opportunityId, runs).catch((error: unknown) => { console.error('[jobs] link opportunities unavailable', { jobId: String(job._id), error }); return []; }) : [],
     publishing: design?.skill === 'social_publish' || design?.skill === 'casino_discovery' || design?.skill === 'signature_outreach' ? await publishingView(job,focus?.deliveryId).catch((error: unknown) => { console.error('[jobs] publishing view unavailable', { jobId: String(job._id), error }); return null; }) : null,
   };
 }
