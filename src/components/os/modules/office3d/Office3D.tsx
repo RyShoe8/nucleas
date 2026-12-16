@@ -9,6 +9,7 @@ import { useStudio } from './useStudio';
 import { buildOfficeData, type OfficeData } from './officeData';
 import styles from './Office3D.module.css';
 import Customizer from './Customizer';
+import PoolPanel from './PoolPanel';
 
 type Pick = { kind: string; id?: string };
 type Agent = { ch: { obj: { position: { x: number; z: number } }; seated: () => boolean }; mode: string; at?: { group?: string } | null };
@@ -64,6 +65,7 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
   const auth = useOsAuth();
   const host = useRef<HTMLDivElement>(null), tags = useRef<HTMLDivElement>(null);
   const {roster,shared,offline,interact}=useStudio(auth.userId??'');
+  const [poolOpen, setPoolOpen] = useState(false);
   const {mates,people,slots,canEdit}=roster??{};
   const [picking, setPicking] = useState(false), [editing, setEditing] = useState<{ id: string; who: string; look: Record<string, string | number> | null } | null>(null);
   const { companies } = useOsCompanies();
@@ -115,7 +117,16 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
           if (p.kind === 'team' && p.id) { const t = latest.current!.TEAMS.find(x => x.id === p.id); if (t) O.flyToXZ(t.pod[0], t.pod[1], 26, () => a.openSpace(t.id as TeamSpaceId)); }
           if (p.kind === 'company' && p.id) { const b = O.brand[p.id]; const name = latest.current!.CO[p.id]?.name ?? ''; if (b) O.flyToXZ(b.x, b.z, 20, () => a.openCompany(p.id!, name)); else a.openCompany(p.id, name); }
           if (p.kind === 'management') a.openPeople();
-          if (p.kind === 'pool') { O.focus(19.5, 9.6, 16); void interact('pool').then(()=>setToast('Walking to the pool table.')).catch(e=>setToast(e.message)); }
+          if (p.kind === 'pool') {
+            setMeeting(null);
+            setPicking(false);
+            setPoolOpen(true);
+            O.focus(19.5, 9.6, 16);
+            // The scene has one animation slot. Anyone can still join the shared game.
+            if (!shared.current.pool || performance.now() + shared.current.offset - shared.current.pool.start >= 60000) {
+              void interact('pool').catch(e=>setToast(e.message));
+            }
+          }
           if (p.kind === 'tv') { void interact('tv').catch(e=>setToast(e.message)); O.focus(29, 16, 16); }
           if (p.kind === 'meeting') { const r = host.current!.getBoundingClientRect(); setMeeting({ x: r.width / 2, y: r.height / 2 }); }
           if (p.kind === 'townhall') a.startRoom('Town hall');
@@ -158,5 +169,6 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
     </div>}
     {editing && <Customizer key={editing.id} who={editing.who} start={editing.look} save={saveLook} onClose={() => setEditing(null)} />}
     {(toast||offline) && <p className={styles.toast} role="status">{toast||'Reconnecting to the shared office…'}</p>}
+    {poolOpen && <PoolPanel onClose={() => setPoolOpen(false)} />}
   </div>;
 }

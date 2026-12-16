@@ -70,7 +70,7 @@ function RecreationControls({amenity,state,shared,motion}:{amenity:Amenity;state
 }
 
 /** Opens the full pool game in the PlayBound launcher, or points the person to install it. */
-function RealPool(){
+export function RealPool(){
  const [status,setStatus]=useState<'idle'|'opening'|PlayboundHandoff>('idle');
  const play=()=>{setStatus('opening');void openPlayboundGame(POOL_GAME_SLUG,{desktop:Boolean(window.nucleasDesktop)}).then(setStatus);};
  return <div className={styles.real}>

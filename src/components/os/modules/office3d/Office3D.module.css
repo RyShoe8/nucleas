@@ -1,5 +1,12 @@
 .office { position: relative; width: 100%; height: 100%; overflow: hidden; touch-action: none; }
 .scene { position: absolute; inset: 0; }
+.poolShade { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 10px; grid-template-rows: minmax(0, 1fr); background: #04151266; }
+.poolPanel { width: min(420px, 100%); max-height: 100%; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--background-card); color: var(--text-primary); box-shadow: 0 16px 40px #0008; font-size: 14px; }
+.poolPanel button { border-radius: 10px; background: var(--background-elevated); border: 1px solid var(--border); padding: 6px 14px; min-height: 40px; font-weight: 600; }
+.poolPanel button:hover { border-color: currentColor; }
+.poolPanel button:disabled { opacity: .55; }
+.poolPanel section div:first-of-type button:first-child { background: #98e5b7; color: #093826; }
+.poolPanel input { min-height: 24px; }
 .scene canvas { display: block; width: 100% !important; height: 100% !important; }
 .loading { display: grid; place-items: center; height: 100%; color: var(--text-secondary); }
 .tags { position: absolute; inset: 0; pointer-events: none; }
