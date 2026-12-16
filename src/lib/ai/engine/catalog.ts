@@ -113,7 +113,7 @@ function pricingIdentity(id: string): string {
 
 /** Models that cannot hold a text conversation (speech, images, video, embeddings, realtime, etc.). */
 export function isTextChatModel(id: string, textOutput?: boolean | null): boolean {
-  if (textOutput === false || /rerank|respan\/span-|fish-audio\//i.test(id)) return false;
+  if (textOutput === false || /rerank|respan\/span-|fish-audio\/|(?:^|\/)bge-m3(?:$|:)/i.test(id)) return false;
   if (textOutput === true && /nemotron.*omni/i.test(id)) return true;
   return !/(tts|transcribe|whisper|audio|image|imagen|dall-e|veo|lyria|embed|search-api|search-preview|realtime|[-_]live|robotics|computer-use|moderation|babbage|davinci|aqa|nano-banana|omni|translate|deep-research|sora|video|kling|hailuo|flux|stable-diffusion|sdxl|seedream|ideogram|recraft|midjourney)/i.test(id);
 }

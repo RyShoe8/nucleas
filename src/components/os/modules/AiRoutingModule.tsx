@@ -92,7 +92,7 @@ interface CheckRow {
     profileId: string;
     profileLabel: string;
     model: string;
-    status: 'queued' | 'running' | 'done' | 'failed';
+    status: 'unchecked' | 'queued' | 'running' | 'done' | 'failed';
     checkedAt: string | null;
     supports: { jsonSchema: boolean | null; jsonObject: boolean | null; tools: boolean | null };
     scores: { json: number | null; routing: number | null; tools: number | null; grounded: number | null; code: number | null; writing?: number | null };
@@ -454,11 +454,12 @@ function FreeModelChecks({ rows, onRun, onCancel, onRemove }: { rows: CheckRow[]
                                 <tr key={key} className="border-t border-border align-top">
                                     <td className="py-1 pr-2 min-w-0">
                                         <button type="button" onClick={() => setOpen(open === key ? null : key)} className="text-left truncate max-w-[16rem]" title={r.notes.length ? 'Show what went wrong' : r.model}>
-                                            {short(r.model)}
+                                            {short(r.model)} <span className="text-text-secondary">· {r.profileLabel}</span>
                                         </button>
                                         <div className="text-[10px] text-text-secondary">
                                             {r.status === 'queued' && r.retryAt ? `rate limited by the provider · ${r.stagesDone} of 5 parts done · retries ${new Date(r.retryAt).toLocaleString()}` : r.status === 'queued' ? (r.stagesDone || r.stepDetail ? `${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''} · continues shortly` : 'queued') : r.status === 'running' ? `checking now · ${r.stagesDone} of 5 parts done${r.stepDetail ? ` · ${r.stepDetail}` : ''}` : r.status === 'failed' ? <div className="text-amber-400">Last check failed{r.startedAt ? ` on ${new Date(r.startedAt).toLocaleString()}` : ''}. {r.error?.startsWith('unavailable (404)') ? <details><summary>Provider returned 404 during that check</summary>{r.error}</details> : r.error}{r.checkedAt ? ` · scores are from the last good check (${new Date(r.checkedAt).toLocaleString()})` : ''}</div> : r.checkedAt ? `checked ${new Date(r.checkedAt).toLocaleString()}` : ''}
                                         </div>
+                                        {r.status === 'unchecked' && <p className="text-xs text-text-secondary">Not checked yet · Choose Run checks to measure this model.</p>}
                                         {r.status === 'failed' ? (
                                             <button type="button" disabled={busy} className="text-[10px] underline text-text-secondary hover:text-text-primary"
                                                 title="Takes this model off the list. Refreshing keeps it off until the host stops listing it and lists it again."

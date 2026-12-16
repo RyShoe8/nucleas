@@ -30,6 +30,26 @@ it('checks an omitted candidate against live policy evidence before declaring it
 });
 
 describe('evidence quotes', () => {
+  const mismatch = { url: URL1, evidence: 'The site says "Invented quotation that does not appear on this site".', claimedType: 'Directory', company };
+  const read = reads({ [URL1]: { ok: true, page: PAGE } });
+  it('uses a reviewer-selected passage from the verified page instead of the invented quote', async () => {
+    const out = await verifyOpportunity(mismatch, { read, judge: async input => {
+      const index = input.passages!.findIndex(p => p.includes('budget gamers'));
+      expect(judgePrompt(input).user).toContain(input.passages![index]);
+      return { verdict: 'pass', reason: 'The directory accepts suggestions for tools that serve budget gamers.', passage: index + 1 };
+    } });
+    expect(out.hard).toEqual([]);
+    expect(out.repairedEvidence).not.toContain('Invented');
+    expect(evidenceProblems(out.repairedEvidence!, PAGE)).toEqual([]);
+  });
+  it('never substitutes a random passage or promotes an incomplete review', async () => {
+    const out = await verifyOpportunity(mismatch, { read, judge: async () => ({ verdict: 'pass', reason: 'Submission verified by reviewer.', passage: 99 }) });
+    expect(out.evidenceUnresolved).toBe(true);
+    expect(out.repairedEvidence).toBeUndefined();
+    const interrupted = await verifyOpportunity(mismatch, { read, judge: async () => null });
+    expect(interrupted.evidenceUnresolved).toBeUndefined();
+    expect(interrupted.soft[0]).toContain('did not complete');
+  });
   it('finds long quoted passages, straight or curly', () => {
     expect(quotedPassages('He said "short" and "Submit your site for free, it only takes a minute." then “Another long passage copied from the page text”.')).toEqual(['Submit your site for free, it only takes a minute.', 'Another long passage copied from the page text']);
   });

@@ -1128,6 +1128,40 @@ describe('approving and the dry run', () => {
     expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(0);
   });
 
+  it.each([true, false])('moves on from a quote mismatch without blacklisting or counting it (replacement found: %s)', async replace => {
+    const job = await proposed({ ...DESIGN, skill: 'link_building', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
+    await Job.updateOne({ _id: job.id }, { $set: { level: 'free', status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });
+    const worker = { profileId: 'f'.repeat(24), model: 'free-worker', free: true, label: 'Rogly' };
+    mocks.models.mockResolvedValue([worker]);
+    mocks.select.mockResolvedValue({ primary: worker, fallback: null });
+    let movedOn = false;
+    mocks.chat.mockImplementation(async ({ systemPrompt, userText }) => {
+      if (systemPrompt.startsWith('You check one run')) return { requestId: 'review', role: 'assistant', text: '{"verdict":"pass","notes":"Sourced."}', costMicros: 0 };
+      if (userText.includes('Skip these domains') && userText.includes('browse.fyi')) movedOn = true;
+      const url = movedOn && replace ? 'https://next.example/submit' : 'https://browse.fyi/submit/';
+      const values = { ...JSON.parse(GOOD).records[0].values, opportunity_url: url, relevance_score: 90, target_url: 'https://playbound.club/games',
+        relevance_evidence: 'A directly relevant gaming directory with a visible free submission flow and exact evidence on the page.',
+        strategy_evidence: 'The approved strategy prioritizes games directories that reach this same audience and match the target page.' };
+      return { requestId: 'work', role: 'assistant', costMicros: 0, toolsUsed: ['web_fetch'], text: JSON.stringify({ records: [{ values, sources: [url] }], summary: 'Candidate.', gaps: [] }) };
+    });
+    mocks.verify.mockImplementation(async ({ url }) => url.includes('browse.fyi')
+      ? { hard: ['None of the passages quoted as evidence appear on https://browse.fyi/submit/.'], soft: [], evidenceUnresolved: true }
+      : { hard: [], soft: [] });
+    const started = await runNow(admin, job.id);
+    await executeJobRun(started.runId!);
+    const run = await JobRun.findById(started.runId).lean();
+    expect(movedOn).toBe(true);
+    expect(mocks.verify.mock.calls.filter(([input]) => input.url.includes('browse.fyi'))).toHaveLength(1);
+    expect(await LinkOpportunity.countDocuments({ opportunityUrl: /browse\.fyi/ })).toBe(0);
+    if (replace) {
+      expect(run?.status).not.toBe('failed');
+      expect(run?.output?.records[0].values.opportunity_url).toBe('https://next.example/submit');
+    } else {
+      expect(run).toMatchObject({ status: 'completed', outcomeKind: 'research_progress', output: { records: [] } });
+      expect(run?.output?.summary).toContain('Set aside browse.fyi');
+    }
+  });
+
   it('bounds failed discovery and waits for the next scheduled check without delivering dead pages', async () => {
     const job = await proposed({ ...DESIGN, skill: 'link_building', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
     await Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });

@@ -156,6 +156,21 @@ export async function retryListedModels(profileId: Types.ObjectId, ids: string[]
   });
 }
 
+/** Inventory comes from discovery. A missing benchmark is a display state, never a saved score. */
+export function freeCheckInventory(models: { profileId: string; profileLabel: string; model: string; free: boolean }[], checks: ModelCheckRow[]) {
+  const byRoute = new Map(checks.map(row => [`${row.profileId}:${row.model}`, row]));
+  return models.filter(model => model.free).map(({ profileId, profileLabel, model }) => {
+    const saved = byRoute.get(`${profileId}:${model}`);
+    if (saved) return { ...saved, profileLabel };
+    return {
+      profileId, profileLabel, model, status: 'unchecked' as const, checkedAt: null, startedAt: null,
+      overall: null, avgLatencyMs: null, notes: [], toolMode: null, stagesDone: 0, stepDetail: null, retryAt: null, error: null,
+      supports: { jsonSchema: null, jsonObject: null, tools: null },
+      scores: { json: null, routing: null, tools: null, grounded: null, code: null, writing: null },
+    };
+  }).sort((a,b) => a.profileLabel.localeCompare(b.profileLabel) || a.model.localeCompare(b.model));
+}
+
 /** Check results are best-effort input to selection: never wait on a database that is not connected. */
 export async function modelCheckRows(): Promise<ModelCheckRow[]> {
   if (mongoose.connection.readyState !== 1) return [];

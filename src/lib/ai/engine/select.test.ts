@@ -12,6 +12,8 @@ it('routes multimodal Nemotron text replies while excluding specialist scoring, 
   expect(isTextChatModel('nvidia/nemotron-3-nano-omni:free', true)).toBe(true);
   for (const id of ['nvidia/nemotron-3.5-embed-8b:free', 'nvidia/nemotron-3.5-rerank-8b:free', 'respan/span-01-lite:free', 'fish-audio/s2.1:free']) expect(isTextChatModel(id)).toBe(false);
   expect(isTextChatModel('future-specialist:free', false)).toBe(false);
+  expect(isTextChatModel('BAAI/bge-m3')).toBe(false);
+  expect(isTextChatModel('Qwen/Qwen3.5-9B')).toBe(true);
 });
 
 const ROGLY = [

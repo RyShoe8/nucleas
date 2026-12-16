@@ -5,6 +5,7 @@ import { evidenceOnlyLinkFailure } from './linkRetry';
 
 describe('placement review boundaries', () => {
   it('requires an explicit verdict and supporting reason', () => {
+    expect(readPlacementVerdict('{"verdict":"pass","reason":"Relevant placement","passage":2}')?.passage).toBe(2);
     expect(readPlacementVerdict('{"verdict":"pass"}')).toBeNull();
     expect(readPlacementVerdict('{"verdict":"pass","reason":{}}')).toBeNull();
     expect(readPlacementVerdict('Research still in progress')).toBeNull();

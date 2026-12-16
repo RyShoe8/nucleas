@@ -1,11 +1,13 @@
 import { extractJson } from '@/lib/ai/json';
 
-export function readPlacementVerdict(text: string): { verdict: 'pass' | 'fail' | 'unverified'; reason: string } | null {
+export function readPlacementVerdict(text: string): { verdict: 'pass' | 'fail' | 'unverified'; reason: string; passage?: number } | null {
   const raw = extractJson(text.replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi, ''));
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
   if (!['pass', 'fail', 'unverified'].includes(String(value.verdict)) || typeof value.reason !== 'string' || !value.reason.trim()) return null;
-  return { verdict: value.verdict as 'pass' | 'fail' | 'unverified', reason: value.reason.trim().slice(0, 1000) };
+  const passage = value.passage;
+  return { verdict: value.verdict as 'pass' | 'fail' | 'unverified', reason: value.reason.trim().slice(0, 1000),
+    ...(typeof passage === 'number' && Number.isInteger(passage) && passage > 0 ? { passage } : {}) };
 }
 
 /** A target must belong to the selected property; similar names/TLDs are not aliases. */

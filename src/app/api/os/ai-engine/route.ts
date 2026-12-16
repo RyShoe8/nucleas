@@ -8,7 +8,7 @@ import { enforceRateLimit } from '@/lib/security/rateLimit';
 import User from '@/lib/models/User';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listAvailableModels, listMediaModels, removeModelFromList } from '@/lib/ai/engine/catalog';
-import { AiModelCheck } from '@/lib/ai/engine/checkResults';
+import { AiModelCheck, freeCheckInventory } from '@/lib/ai/engine/checkResults';
 import { activeHealthIssues } from '@/lib/ai/engine/health';
 import { cancelModelChecks, listModelChecks, queueModelChecks, runQueuedModelChecks } from '@/lib/ai/engine/modelChecks';
 import { BENCHMARK_SOURCE, benchmarkRows, benchmarkStatus, mediaLeaderboards, saveBenchmarkKey } from '@/lib/ai/engine/benchmarks';
@@ -75,8 +75,7 @@ export async function GET(request: NextRequest) {
       })),
       needs,
       editorial: Object.fromEntries(await Promise.all(COST_LEVELS.map(async level => [level, await selectModel(org, 'write', level, { models, settings, editorial: true })]))),
-      // Checks for models no longer on any list (removed, or dropped by the host) are left out.
-      checks: (await listModelChecks()).filter((c) => models.some((m) => m.profileId === c.profileId && m.model === c.model)).map((c) => ({ ...c, profileLabel: models.find((m) => m.profileId === c.profileId)?.profileLabel ?? 'Credential' })),
+      checks: freeCheckInventory(models, await listModelChecks()),
       rankings,
       mediaRankings: {
         image: buildMediaRanking({ rows: media.image, available: mediaModels.filter((m) => m.kind === 'image') }),
