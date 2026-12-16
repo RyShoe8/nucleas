@@ -41,6 +41,8 @@ function answerFor(item) {
   return box;
 }
 function render(state) {
+  $('sound').checked = state.soundEnabled !== false;
+  $('sound').disabled = !state.userId;
   $('interval').value = String(state.intervalMinutes); $('count').textContent = state.items.length ? `· ${state.items.length}` : '';
   fail(state.error);
   const signature = JSON.stringify(state.items); if (last === signature) return; last = signature;
@@ -64,5 +66,10 @@ $('minimize').onclick = () => api.minimize();
 $('maximize').onclick = () => api.maximize();
 $('fix-error').onclick = () => api.fix($('error').textContent);
 $('close').onclick = () => api.close();
+$('sound').onchange = async event => {
+  $('sound').disabled = true;
+  try { await api.sound(event.target.checked); fail(''); }
+  catch { await api.state().then(render).catch(()=>{}); fail('Could not save your notification sound. Try again.'); }
+};
 $('interval').onchange = async event => { const value = Number(event.target.value); $('interval').disabled = true; try { await api.interval(value); fail(''); } catch { await api.state().then(render).catch(()=>{}); fail('Could not save your email frequency. Try again.'); } finally { $('interval').disabled = false; } };
 api.onState(render); void api.state().then(render).catch(() => fail('Could not connect to Nucleas.'));

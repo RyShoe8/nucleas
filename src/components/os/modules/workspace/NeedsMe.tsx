@@ -12,10 +12,11 @@ import { visibleInterval } from '@/lib/os/visibleInterval';
  *  fetched after that change says whether they still need you; the server list can take a few seconds to rebuild. */
 export default function NeedsMe({companyId,query='',role,assignedMemberId,changedAt={},onOpen}:{companyId?:string;query?:string;role?:string;assignedMemberId?:string;changedAt?:Record<string,number>;onOpen:(item:AttentionItem)=>void}) {
   const [items, setItems] = useState<AttentionItem[]>([]), [interval, setInterval] = useState<DigestMinutes>(0), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const [sound,setSound] = useState(true);
   const [loaded, setLoaded] = useState(false), [fetchedAt, setFetchedAt] = useState(0), [notice, setNotice] = useState('');
   const load = useCallback(async (signal: AbortSignal) => {
     const started = Date.now();
-    try { const response = await fetch('/api/os/attention', { signal }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setFetchedAt(started); setLoaded(true); setInterval(data.intervalMinutes); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
+    try { const response = await fetch('/api/os/attention', { signal }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setFetchedAt(started); setLoaded(true); setInterval(data.intervalMinutes); setSound(data.soundEnabled!==false); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
   }, []);
   useEffect(() => {
     let c: AbortController;
@@ -54,6 +55,18 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
       </article>
     </section>}
     <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm">Notification preferences</summary><PushToggle />
+    <label className="flex items-center gap-2 py-2 text-sm">
+      <input type="checkbox" checked={sound} disabled={saving||!loaded} onChange={async e=>{
+        const enabled=e.target.checked;
+        setSaving(true);
+        try {
+          const response=await fetch('/api/os/attention',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({soundEnabled:enabled})});
+          if(!response.ok)throw Error();
+          setSound(enabled);setError('');
+        } catch {setError('Could not save your notification sound. Try again.');}
+        finally {setSaving(false);}
+      }}/>Notification sound
+    </label>
     <label className="block text-sm">Email summary<select aria-label="Email summary frequency" disabled={saving} value={interval} className="ui-control ml-3" onChange={async e => { const minutes = Number(e.target.value) as DigestMinutes; setSaving(true); try { const r = await fetch('/api/os/attention', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intervalMinutes: minutes }) }); if (!r.ok) throw Error('Could not save email settings.'); setInterval(minutes); setError(''); } catch (e) { setError((e as Error).message); } finally { setSaving(false); } }}>{DIGEST_MINUTES.map(m => <option key={m} value={m}>{DIGEST_LABELS[m]}</option>)}</select></label>
     <p className="text-xs text-text-secondary">A complete summary of items still waiting for you, with direct links. Empty summaries are never sent. Deliveries run within five minutes of your chosen interval.</p>
     </details>

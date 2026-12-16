@@ -5,7 +5,8 @@ import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { useActivity } from '../jobs/ActivityList';
 import { useOsCompanies } from '../CompaniesModule';
 import { TEAM_SPACES, type TeamSpaceId } from '@/lib/os/shellNav';
-import { buildOfficeData, DEFAULT_HUMAN_LOOKS, DEFAULT_MATE_LOOKS, type MateInput, type OfficeData, type PersonInput } from './officeData';
+import { useStudio } from './useStudio';
+import { buildOfficeData, type OfficeData } from './officeData';
 import styles from './Office3D.module.css';
 import Customizer from './Customizer';
 
@@ -13,7 +14,7 @@ type Pick = { kind: string; id?: string };
 type Agent = { ch: { obj: { position: { x: number; z: number } }; seated: () => boolean }; mode: string; at?: { group?: string } | null };
 interface OfficeApi {
   init: (el: HTMLElement, data: OfficeData, hooks: Record<string, unknown>) => boolean;
-  active: (on: boolean) => void; reset: () => void; shoot: () => void; toggleTV: () => void;
+  dispose: () => void; active: (on: boolean) => void; reset: () => void; shoot: () => void; toggleTV: () => void;
   playPool: (id: string) => void; focus: (x: number, z: number, d: number) => void;
   flyToAgent: (id: string, cb: () => void) => void; flyToXZ: (x: number, z: number, d: number, cb: () => void) => void;
   updateLook: (id: string, look: Record<string, string>) => void;
@@ -62,24 +63,17 @@ export interface Office3DActions {
 export default function Office3D({ actions, onUnavailable }: { actions: Office3DActions; onUnavailable: () => void }) {
   const auth = useOsAuth();
   const host = useRef<HTMLDivElement>(null), tags = useRef<HTMLDivElement>(null);
-  const [mates, setMates] = useState<MateInput[] | null>(null), [people, setPeople] = useState<PersonInput[] | null>(null), [canEdit, setCanEdit] = useState(false);
+  const {roster,shared,offline,interact}=useStudio(auth.userId??'');
+  const {mates,people,slots,canEdit}=roster??{};
   const [picking, setPicking] = useState(false), [editing, setEditing] = useState<{ id: string; who: string; look: Record<string, string | number> | null } | null>(null);
   const { companies } = useOsCompanies();
   const attention = usePersonalAttention();
   const activity = useActivity(0);
   const [meeting, setMeeting] = useState<{ x: number; y: number } | null>(null), [toast, setToast] = useState('');
-  const started = useRef(false), live = useRef({ needs: new Map<string, number>(), breaks: new Map<string, boolean>(), actions, editSelf: () => {} });
-  useEffect(() => {
-    let on = true;
-    fetch('/api/os/teammates').then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (on) { setMates(d.teammates); setCanEdit(Boolean(d.canEdit)); } }).catch(() => { if (on) setMates([]); });
-    fetch('/api/employees').then(r => r.ok ? r.json() : []).then((rows: { _id: string; name: string; jobTitle?: string; role: string; userId?: string; officeLook?: Record<string, string> }[]) => {
-      if (on) setPeople(rows.filter(r => r.userId).sort((a, b) => ['Administrator', 'Manager', 'User'].indexOf(a.role) - ['Administrator', 'Manager', 'User'].indexOf(b.role)).map(r => ({ id: String(r.userId), name: r.name.split(' ')[0], title: r.jobTitle || r.role, role: r.role, look: r.officeLook ?? null })));
-    }).catch(() => { if (on) setPeople([]); });
-    return () => { on = false; };
-  }, []);
+  const engine = useRef<OfficeApi | null>(null), live = useRef({ needs: new Map<string, number>(), breaks: new Map<string, boolean>(), actions, editSelf: () => {} });
   const needs = useMemo(() => { const m = new Map<string, number>(); for (const i of attention) { const role = String(i.payload.role ?? ''); if (role) m.set(role, (m.get(role) ?? 0) + 1); } return m; }, [attention]);
   const working = useMemo(() => (activity?.items ?? []).filter(i => i.group === 'working' && i.teamRole).map(i => ({ role: String(i.teamRole), title: i.title })), [activity]);
-  const data = useMemo(() => mates && people && companies ? buildOfficeData({ mates, people, you: auth.userId ?? '', companies, working }) : null, [mates, people, companies, auth.userId, working]);
+  const data = useMemo(() => mates && people && companies ? buildOfficeData({ mates, people, you: auth.userId ?? '', companies, slots, working }) : null, [mates, people, companies, slots, auth.userId, working]);
   const ready = Boolean(data && mates?.length);
   const editSelf = () => { const id = `h:${auth.userId}`; setPicking(false); setEditing({ id, who: 'Your', look: data?.H[id]?.look ?? null }); };
   const saveLook = async (look: Record<string, string | number> | null) => {
@@ -87,49 +81,56 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
     const mate = editing.id.startsWith('h:') ? null : editing.id;
     const r = await fetch(mate ? '/api/os/teammates' : '/api/os/office/look', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mate ? { role: mate, look } : { look }) });
     const d = await r.json().catch(() => ({})); if (!r.ok) throw Error(d.error || 'Could not save.');
-    const final = look ?? (mate ? DEFAULT_MATE_LOOKS[mate] : DEFAULT_HUMAN_LOOKS[0]);
-    window.Office?.updateLook(editing.id, final as Record<string, string>);
-    if (mate) setMates(old => old?.map(m => m.role === mate ? { ...m, look: final as Record<string, string> } : m) ?? null);
+    window.dispatchEvent(new Event('nucleas:office-changed'));
     setToast('Saved. Everyone sees the new look in the office.');
   };
   useEffect(() => { live.current.editSelf = editSelf; });
   useEffect(() => { live.current.needs = needs; live.current.actions = actions; live.current.breaks = new Map((mates ?? []).map(m => [m.role, m.showBreaks])); }, [needs, actions, mates]);
 
+  const layout = data && JSON.stringify([data.HUMAN_IDS,Object.keys(data.M),data.CO]);
+  const latest = useRef(data);
+  useEffect(()=>{
+    latest.current=data;
+    const O=engine.current;
+    if (!O || !data) return;
+    for (const [id,p] of Object.entries({...data.M,...data.H})) O.updateLook(id,p.look);
+  },[data]);
   useEffect(() => {
     if (!ready || !host.current) return;
-    if (started.current) { window.Office?.active(true); return () => window.Office?.active(false); }
+
     let cancelled = false;
     (async () => {
-      try { await script('/office/3d/three.min.js'); await script('/office/3d/rig.js'); await script('/office/3d/office.js', true); }
+      try { await script('/office/3d/three.min.js'); await script('/office/3d/rig.js'); await script('/office/3d/office.js?v=shared1', true); }
       catch { if (!cancelled) onUnavailable(); return; }
-      const O = window.Office; if (cancelled || !O || !host.current || started.current) return;
+      const O = window.Office; if (cancelled || !O || !host.current || engine.current) return;
       const you = `h:${auth.userId}`;
-      const ok = O.init(host.current, data!, {
+      const ok = O.init(host.current, latest.current!, {
+        shared: () => shared.current,
         you,
-        state: (id: string) => (live.current.needs.get(id) ?? 0) > 0 ? 'need' : 'work',
+        state: () => 'work',
         breaks: (id: string) => live.current.breaks.get(id) !== false,
         click: (p: Pick) => {
           const a = live.current.actions;
           if (p.kind === 'mate' && p.id) { const role = p.id; O.flyToAgent(role, () => a.openDesk(role)); }
-          if (p.kind === 'team' && p.id) { const t = data!.TEAMS.find(x => x.id === p.id); if (t) O.flyToXZ(t.pod[0], t.pod[1], 26, () => a.openSpace(t.id as TeamSpaceId)); }
-          if (p.kind === 'company' && p.id) { const b = O.brand[p.id]; const name = data!.CO[p.id]?.name ?? ''; if (b) O.flyToXZ(b.x, b.z, 20, () => a.openCompany(p.id!, name)); else a.openCompany(p.id, name); }
+          if (p.kind === 'team' && p.id) { const t = latest.current!.TEAMS.find(x => x.id === p.id); if (t) O.flyToXZ(t.pod[0], t.pod[1], 26, () => a.openSpace(t.id as TeamSpaceId)); }
+          if (p.kind === 'company' && p.id) { const b = O.brand[p.id]; const name = latest.current!.CO[p.id]?.name ?? ''; if (b) O.flyToXZ(b.x, b.z, 20, () => a.openCompany(p.id!, name)); else a.openCompany(p.id, name); }
           if (p.kind === 'management') a.openPeople();
-          if (p.kind === 'pool') { O.focus(19.5, 9.6, 16); O.playPool(you); setToast('You walk over to the pool table and take a shot.'); }
-          if (p.kind === 'tv') { O.toggleTV(); O.focus(29, 16, 16); }
+          if (p.kind === 'pool') { O.focus(19.5, 9.6, 16); void interact('pool').then(()=>setToast('Walking to the pool table.')).catch(e=>setToast(e.message)); }
+          if (p.kind === 'tv') { void interact('tv').catch(e=>setToast(e.message)); O.focus(29, 16, 16); }
           if (p.kind === 'meeting') { const r = host.current!.getBoundingClientRect(); setMeeting({ x: r.width / 2, y: r.height / 2 }); }
           if (p.kind === 'townhall') a.startRoom('Town hall');
           if (p.kind === 'human' && p.id === you) live.current.editSelf();
         },
-        frame: () => positionTags(O, tags.current, data!, live.current),
+        frame: () => positionTags(O, tags.current, latest.current!, live.current),
       });
       if (!ok) { onUnavailable(); return; }
-      started.current = true; O.reset(); O.active(true);
+      engine.current = O; O.reset(); O.active(true);
     })();
-    return () => { cancelled = true; window.Office?.active(false); };
-  }, [ready, data, auth.userId, onUnavailable]);
+    return () => { cancelled = true; engine.current?.dispose(); engine.current=null; };
+  }, [ready, layout, auth.userId, onUnavailable, shared, interact]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); }, [toast]);
 
-  if (!ready) return <div className={styles.loading} role="status">{mates && !mates.length ? 'The office could not load your teammates.' : 'Opening the office…'}</div>;
+  if (!ready) return <div className={styles.loading} role="status">{offline ? 'Reconnecting to the shared office…' : mates && !mates.length ? 'The office could not load your teammates.' : 'Opening the office…'}</div>;
   return <div className={styles.office}>
     <div ref={host} className={styles.scene} />
     <div ref={tags} className={styles.tags}>
@@ -156,6 +157,6 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
       {Object.entries(data!.M).map(([id, m]) => <button key={id} type="button" role="menuitem" onClick={() => { setPicking(false); setEditing({ id, who: m.name, look: m.look }); }}>{m.name} <small className="text-text-secondary">· {m.role}</small></button>)}
     </div>}
     {editing && <Customizer key={editing.id} who={editing.who} start={editing.look} save={saveLook} onClose={() => setEditing(null)} />}
-    {toast && <p className={styles.toast} role="status">{toast}</p>}
+    {(toast||offline) && <p className={styles.toast} role="status">{toast||'Reconnecting to the shared office…'}</p>}
   </div>;
 }

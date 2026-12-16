@@ -138,6 +138,8 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
     for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
     if (!win.isDestroyed()) win.destroy();
   }
-  return { stop, broadcast, raiseBar, suppress, clearNotice: closePanel, show: () => { layout(); win.showInactive(); raiseBar(); }, notify: items => { if (preferences.quietNotifications) return; notificationId = items[0]?.id; notificationUser = attention().userId; if (items.length) showPanel({ id: items[0].id, title: items[0].companyName, text: `${items[0].title}${items.length > 1 ? ` · ${items.length - 1} more requests` : ''}` }, 'notification'); }, message: text => showPanel({ title: 'Voice', text }), get active() { return !stopped; } };
+  return { stop, broadcast, raiseBar, suppress, clearNotice: closePanel, show: () => { layout(); win.showInactive(); raiseBar(); }, notify: (items, sound) => {
+    if (sound && items.length && !stopped && !suppressed && ready && !win.isDestroyed()) win.webContents.send('bar:chime');
+    if (preferences.quietNotifications) return; notificationId = items[0]?.id; notificationUser = attention().userId; if (items.length) showPanel({ id: items[0].id, title: items[0].companyName, text: `${items[0].title}${items.length > 1 ? ` · ${items.length - 1} more requests` : ''}` }, 'notification'); }, message: text => showPanel({ title: 'Voice', text }), get active() { return !stopped; } };
 }
 module.exports = { createFloatingBar };

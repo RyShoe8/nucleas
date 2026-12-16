@@ -6,6 +6,10 @@ if(typeof THREE==='undefined')return;
 const T=THREE;if(T.ColorManagement)T.ColorManagement.legacyMode=false;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let R,scene,cam,host,canvas,hemi,sun,on=false,need=true,raf=0,last=0,clock=0;
+function generator(seed){
+ return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+}
+const grain=generator(417);
 const picks=[],agents={},spots={},hooks={};
 const mats=new Map();
 const mat=(c,o)=>{const k=c+JSON.stringify(o||{});if(!mats.has(k))mats.set(k,new T.MeshStandardMaterial(Object.assign({color:c,roughness:.8},o||{})));return mats.get(k)};
@@ -65,7 +69,7 @@ O.init=(el,data,h)=>{
  const fill=new T.DirectionalLight(0xcfe3ff,.35);fill.position.set(30,16,-20);scene.add(fill);
  grid=new Uint8Array(G.w*G.h);
  // floor: warm planks with a concrete promenade
- const wood=tex(1024,1024,(c,W,H)=>{for(let r=0;r<16;r++)for(let k=0;k<4;k++){const off=(r%2)*128;const v=200+((r*37+k*91)%30);c.fillStyle=`rgb(${v},${v-34},${v-74})`;c.fillRect(k*256+off-256,r*64,256,64);c.fillRect(k*256+off,r*64,256,64);c.strokeStyle='rgba(80,50,30,.18)';c.strokeRect(k*256+off,r*64,256,64)}for(let i=0;i<900;i++){c.fillStyle=`rgba(90,60,30,${Math.random()*.05})`;c.fillRect(Math.random()*W,Math.random()*H,Math.random()*120,1)}});
+ const wood=tex(1024,1024,(c,W,H)=>{for(let r=0;r<16;r++)for(let k=0;k<4;k++){const off=(r%2)*128;const v=200+((r*37+k*91)%30);c.fillStyle=`rgb(${v},${v-34},${v-74})`;c.fillRect(k*256+off-256,r*64,256,64);c.fillRect(k*256+off,r*64,256,64);c.strokeStyle='rgba(80,50,30,.18)';c.strokeRect(k*256+off,r*64,256,64)}for(let i=0;i<900;i++){c.fillStyle=`rgba(90,60,30,${grain()*.05})`;c.fillRect(grain()*W,grain()*H,grain()*120,1)}});
  wood.wrapS=wood.wrapT=T.RepeatWrapping;wood.repeat.set(8,6);
  const floor=new T.Mesh(new T.BoxGeometry(64,.4,48),new T.MeshStandardMaterial({map:wood,roughness:.7}));floor.position.y=-.2;floor.receiveShadow=true;scene.add(floor);
  const walk=new T.Mesh(new T.PlaneGeometry(64,3.2),mat('#d8d2c6',{roughness:.95}));walk.rotation.x=-Math.PI/2;walk.position.set(0,.01,-12.6);walk.receiveShadow=true;scene.add(walk);
@@ -79,8 +83,15 @@ O.init=(el,data,h)=>{
  people();
  // interaction
  setupInput();
- new ResizeObserver(resize).observe(host);resize();
- theme();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ const observer=new ResizeObserver(resize);observer.observe(host);resize();
+ const media=matchMedia('(prefers-color-scheme: dark)'),changes=new MutationObserver(theme);
+ theme();media.addEventListener('change',theme);changes.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+ O.dispose=()=>{
+  on=false;cancelAnimationFrame(raf);observer.disconnect();changes.disconnect();media.removeEventListener('change',theme);
+  const resources=new Set();
+  scene.traverse(o=>{if(o.geometry)resources.add(o.geometry);for(const m of [].concat(o.material||[])){resources.add(m);if(m.map)resources.add(m.map)}});
+  resources.forEach(resource=>resource.dispose());R.dispose();canvas.remove();
+ };
  return true};
 function theme(){const t=document.documentElement.dataset.theme,dark=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;scene.background=new T.Color(dark?0x0e1110:0xe5e2da);scene.fog=new T.Fog(dark?0x0e1110:0xe5e2da,110,190);hemi.intensity=dark?.5:.75;sun.intensity=dark?1.0:1.35;R.toneMappingExposure=dark?.95:1.08;need=true}
 /* two meeting rooms and a brand showcase along the back wall */
@@ -115,7 +126,7 @@ function companies(){
  const list=Object.entries(D.CO),x0=6.6,step=5.3,zw=-23.8;
  box(28.6,6.2,.15,mat('#f4efe7',{roughness:.9}),18.3,3.1,-23.9,{cast:false});
  const showcaseSign=sign('Our work','Companies and clients we build for','#f4efe7','#2b2f33',4.4,1.1);showcaseSign.position.set(18.3,5.1,-23.78);scene.add(showcaseSign);
- list.forEach(([id,c],i)=>{const x=x0+i*step,col=c.c,g=new T.Group();scene.add(g);
+ list.forEach(([id,c],i)=>{const x=x0+c.slot*step,col=c.c,g=new T.Group();scene.add(g);
   // framed brand poster
   const pt=tex(360,480,(ctx,W,H)=>{ctx.fillStyle=col;ctx.fillRect(0,0,W,H);ctx.fillStyle='rgba(255,255,255,.12)';ctx.beginPath();ctx.arc(W*.8,H*.2,140,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.font='700 52px Geist, system-ui, sans-serif';const words=c.name.split(' ');words.forEach((w,k)=>ctx.fillText(w,28,H-120-(words.length-1-k)*58));ctx.globalAlpha=.8;ctx.font='500 24px Geist, system-ui, sans-serif';ctx.fillText(c.domain,28,H-60);ctx.globalAlpha=.9;ctx.font='600 20px Geist, system-ui, sans-serif';ctx.fillText(c.rel==='client'?'CLIENT':'OURS',28,50)});
   box(1.9,2.5,.08,'#2b2f33',x,3.2,zw,{to:g,cast:false});const pm=new T.Mesh(new T.PlaneGeometry(1.75,2.35),new T.MeshBasicMaterial({map:pt}));pm.position.set(x,3.2,zw+.05);g.add(pm);
@@ -198,7 +209,7 @@ function reception(){
 const pool={balls:[],moving:false,g:null};
 function rack(){const b=pool.balls;b.forEach(x=>{x.in=false;x.m.visible=true;x.vx=x.vz=0});b[0].x=-1.1;b[0].z=0;let k=1;for(let r=0;r<5;r++)for(let c=0;c<=r;c++){if(k>=b.length)break;b[k].x=.8+r*.096;b[k].z=(c-r/2)*.112;k++}sync()}
 function sync(){pool.balls.forEach(b=>{b.m.position.x=b.x;b.m.position.z=b.z})}
-O.shoot=()=>{if(pool.moving)return;const live=pool.balls.filter(b=>!b.in);if(live.length<4){rack();return}const cue=pool.balls[0];if(cue.in){cue.in=false;cue.m.visible=true;cue.x=-1.1;cue.z=0}const tg=live[1+Math.floor(Math.random()*(live.length-1))]||live[0];const a=Math.atan2(tg.z-cue.z,tg.x-cue.x)+(Math.random()-.5)*.05;const p=4.2+Math.random()*1.8;cue.vx=Math.cos(a)*p;cue.vz=Math.sin(a)*p;pool.moving=true;need=true;
+O.shoot=(random=Math.random)=>{if(pool.moving)return;const live=pool.balls.filter(b=>!b.in);if(live.length<4){rack();return}const cue=pool.balls[0];if(cue.in){cue.in=false;cue.m.visible=true;cue.x=-1.1;cue.z=0}const tg=live[1+Math.floor(random()*(live.length-1))]||live[0];const a=Math.atan2(tg.z-cue.z,tg.x-cue.x)+(random()-.5)*.05;const p=4.2+random()*1.8;cue.vx=Math.cos(a)*p;cue.vz=Math.sin(a)*p;pool.moving=true;need=true;
  ['pool','watch'].forEach(s=>Object.values(agents).forEach(a=>{if(a.at&&a.at.group===s){a.ch.play(s==='watch'?'cheer':'pool')}}))};
 function stepPool(dt){if(!pool.moving)return;const B=pool.balls.filter(b=>!b.in),r=.055,W=2.0,H=1.0;let any=false;
  for(let s=0;s<4;s++){const h=dt/4;B.forEach(b=>{b.x+=b.vx*h;b.z+=b.vz*h;const f=Math.max(0,1-1.1*h);b.vx*=f;b.vz*=f;if(b.x<-W+r||b.x>W-r){b.vx*=-.85;b.x=Math.max(-W+r,Math.min(W-r,b.x))}if(b.z<-H+r||b.z>H-r){b.vz*=-.85;b.z=Math.max(-H+r,Math.min(H-r,b.z))}
@@ -212,10 +223,10 @@ O.toggleTV=()=>{screens.tv.on=!screens.tv.on;drawTV(clock)};
 /* ---------- people ---------- */
 function people(){
  const all=[...Object.keys(D.M),...D.HUMAN_IDS];
- all.forEach(id=>{const p=D.M[id]||D.H[id];const ch=new Rig.Character(p.look,{state:'type',id});const d=desks[id];ch.obj.position.set(d.x,0,d.z);ch.obj.rotation.y=d.ry;scene.add(ch.obj);
+ all.forEach((id,index)=>{const p=D.M[id]||D.H[id];const ch=new Rig.Character(p.look,{state:'type',id});const d=desks[id];ch.obj.position.set(d.x,0,d.z);ch.obj.rotation.y=d.ry;scene.add(ch.obj);
   ch.obj.userData.agent=id;const hit=new T.Mesh(new T.CylinderGeometry(.5,.5,2,10),new T.MeshBasicMaterial({visible:false}));hit.position.y=1;hit.userData.pick={kind:D.M[id]?'mate':'human',id};ch.obj.add(hit);picks.push(hit);
   const ring=new T.Mesh(new T.RingGeometry(.65,.8,40),new T.MeshBasicMaterial({color:0xff6a4d,transparent:true,opacity:0,side:T.DoubleSide,depthWrite:false}));ring.rotation.x=-Math.PI/2;ring.position.set(d.x,.03,d.z+.4);scene.add(ring);
-  agents[id]={id,ch,home:{x:d.x,z:d.z,ry:d.ry,clip:'type'},mode:'home',path:null,at:null,next:20+Math.random()*50,ring,hit,human:!D.M[id]};
+  agents[id]={id,ch,home:{x:d.x,z:d.z,ry:d.ry,clip:'type'},mode:'home',path:null,at:null,index,look:JSON.stringify(p.look),ring,hit,human:!D.M[id]};
  })}
 function reserve(group,a){const list=spots[group];if(!list)return null;const taken=new Set(Object.values(agents).filter(x=>x!==a&&x.at&&x.at.group===group).map(x=>x.at.i));const i=list.findIndex((s,k)=>!taken.has(k));if(i<0)return null;return {group,i,s:list[i]}}
 function goTo(a,target,onArrive){const p=a.ch.obj.position;let pp=path({x:p.x,z:p.z},{x:target.x,z:target.z})||[];if(!pp.length||Math.hypot(pp[pp.length-1][0]-target.x,pp[pp.length-1][1]-target.z)>.05)pp.push([target.x,target.z]);if(pp.length<2)pp.unshift([p.x,p.z]);a.path=pp;a.pi=1;a.mode='walk';a.onArrive=onArrive;a.ch.play('walk',.25)}
@@ -223,6 +234,63 @@ function send(a,group,hold=8+Math.random()*10){const r=reserve(group,a);if(!r)re
 function goHome(a){a.at=null;goTo(a,a.home,()=>{a.mode='home';a.ch.obj.rotation.y=a.home.ry});a.next=clock+30+Math.random()*60}
 O.status=fn=>{hooks.status=fn};
 function homeClip(a){const s=hooks.state?hooks.state(a.id):'work';return s==='need'?'raise':s==='talk'?'talkSit':s==='idle'?'sit':'type'}
+// One departure per 20 seconds. Each station recurs after 100 seconds,
+// longer than a round trip. Seek directly to the same point after sleep or late join.
+const stations=['coffee','pool','watch','water','couch'];
+function sharedPose(a,state){
+ const slot=Math.floor((clock-a.index*20)/160)*8+a.index;
+ const start=a.human?(state.pool?.id===a.id?state.pool.start/1000:-Infinity):slot*20;
+ const elapsed=clock-start;
+ const group=a.human?'pool':stations[slot%stations.length];
+ const target=spots[group][a.human?0:group==='pool'?1:Math.floor(slot/5)%spots[group].length];
+ const obj=a.ch.obj;
+ let clip=homeClip(a);
+ if(elapsed>=0&&elapsed<(a.human?60:100)&&(a.human||hooks.breaks(a.id))){
+  if(a.trip?.start!==start){
+   const points=path(a.home,target);
+   const lengths=[0];
+   for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
+   a.trip={start,points,lengths,seconds:Math.min(a.human?22:40,lengths.at(-1)/1.5)};
+  }
+  const {points,lengths,seconds}=a.trip;
+  const hold=14,back=elapsed-seconds-hold;
+  if(elapsed>=seconds&&back<0){
+   a.mode='activity';if(a.at?.group!==group)a.at={group};
+   obj.position.set(target.x,0,target.z);obj.rotation.y=target.ry;a.ch.play(target.clip);
+   if(group==='pool'&&elapsed>=seconds+1)return start+seconds+1;
+   return 0;
+  }
+  if(back<seconds){
+   const reverse=back>=0;
+   const distance=lengths.at(-1)*(reverse?1-back/seconds:elapsed/seconds);
+   let i=1;
+   while(i<points.length-1&&lengths[i]<=distance)i++;
+   const [x,z]=points[i-1],dx=points[i][0]-x,dz=points[i][1]-z;
+   const fraction=(distance-lengths[i-1])/(lengths[i]-lengths[i-1]||1);
+   obj.position.set(x+dx*fraction,0,z+dz*fraction);obj.rotation.y=Math.atan2(dx,dz)+(reverse?Math.PI:0);
+   a.mode='walk';a.at=null;a.ch.play('walk');return 0;
+  }
+ }
+ a.mode='home';a.at=null;obj.position.set(a.home.x,0,a.home.z);obj.rotation.y=a.home.ry;a.ch.play(clip);return 0;
+}
+function sharedFrame(dt){
+ const state=hooks.shared();
+ screens.tv.on=state.tv;
+ let shot=0;
+ for(const a of Object.values(agents)){
+  if(!a.pinned)shot=Math.max(shot,sharedPose(a,state));
+  a.ch.update(dt);
+ }
+ // Replay a bounded shot with fixed physics steps, independent of frame rate.
+ if(shot&&shot!==pool.shot){
+  pool.shot=shot;pool.step=0;pool.moving=false;rack();O.shoot(generator(Math.round(shot*1000)));
+ }
+ if(!shot&&pool.shot){pool.shot=0;pool.moving=false;rack()}
+ if(shot){
+  const frames=Math.min(360,Math.floor((clock-shot)*60));
+  while(pool.moving&&pool.step<frames){stepPool(1/60);pool.step++}
+ }
+}
 function tickAgents(dt){
  Object.values(agents).forEach(a=>{
   const obj=a.ch.obj,st=hooks.state?hooks.state(a.id):'work';
@@ -248,7 +316,7 @@ O.release=key=>{(groups[key]||[]).forEach(id=>{const a=agents[id];if(!a)return;a
 O.playPool=id=>{const a=agents[id];if(!a)return O.shoot();if(a.at&&a.at.group==='pool'&&a.mode==='activity'){a.ch.play('pool');a.until=clock+12;setTimeout(O.shoot,900);return}const r=reserve('pool',a);if(!r){O.shoot();return}a.at=r;goTo(a,r.s,()=>{a.mode='activity';a.ch.obj.rotation.y=r.s.ry;a.ch.play('pool');a.until=clock+14;setTimeout(()=>{pool.moving=false;O.shoot()},1300)})};
 O.walkTo=(id,group)=>{const a=agents[id];if(!a)return;send(a,group,10)};
 O.speak=(id,on)=>{const a=agents[id];if(!a||a.mode!=='activity')return;a.ch.play(on?(a.ch.seated()?'talkSit':'talk'):(a.ch.seated()?'listenSit':'idle'))};
-O.updateLook=(id,look)=>{const a=agents[id];if(!a)return;a.hit.parent&&a.hit.parent.remove(a.hit);a.ch.rebuild(look);a.ch.obj.add(a.hit);need=true};
+O.updateLook=(id,look)=>{const a=agents[id];if(!a||a.look===JSON.stringify(look))return;a.look=JSON.stringify(look);a.hit.parent&&a.hit.parent.remove(a.hit);a.ch.rebuild(look);a.ch.obj.add(a.hit);need=true};
 /* ---------- camera and input ---------- */
 const C={t:new T.Vector3(2,0,2),d:84,az:.34,el:.86},TG={t:new T.Vector3(2,0,2),d:84,az:.34,el:.86};let fly=null;
 function place(){const c=Math.cos(C.el);cam.position.set(C.t.x+C.d*c*Math.sin(C.az),C.t.y+C.d*Math.sin(C.el),C.t.z+C.d*c*Math.cos(C.az));cam.lookAt(C.t)}
@@ -278,10 +346,10 @@ const v=new T.Vector3();
 O.project=(fn)=>{const w=host.clientWidth,h=host.clientHeight;fn((x,y,z)=>{v.set(x,y,z).project(cam);return [(v.x+1)/2*w,(1-v.y)/2*h,v.z<1]},agents,D.TEAMS)};
 O.agentPos=id=>agents[id]&&agents[id].ch.obj.position;
 O.active=x=>{on=x;if(x&&R){last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}};
-function frame(t){if(!on)return;const dt=Math.min(.1,(t-last)/1000);last=t;clock+=dt;
+function frame(t){if(!on)return;const dt=Math.min(.1,(t-last)/1000);last=t;clock=hooks.shared?(performance.now()+hooks.shared().offset)/1000:clock+dt;
  if(fly){const k=Math.min(1,(t-fly.t0)/fly.dur),e=ease(k);C.t.lerpVectors(fly.f.t,fly.to.t,e);C.d=fly.f.d+(fly.to.d-fly.f.d)*e;C.el=fly.f.el+(fly.to.el-fly.f.el)*e;if(k>=1){const cb=fly.cb;fly=null;setTimeout(()=>{cb&&cb();C.t.copy(TG.t);C.d=TG.d;C.el=TG.el},30)}}
  else{C.az+=(TG.az-C.az)*.12;C.el+=(TG.el-C.el)*.12;C.d+=(TG.d-C.d)*.12;C.t.lerp(TG.t,.12)}
- place();tickAgents(dt);stepPool(dt);
+ place();if(hooks.shared)sharedFrame(dt);else{tickAgents(dt);stepPool(dt)}
  Object.entries(desks).forEach(([id,d],i)=>{const s=hooks.state?hooks.state(id):'work';const m=D.M[id],col=m?D.TEAMS.find(t=>t.id===m.team).c:'#2c6b4b';const lens=hooks.lens?hooks.lens(id):true;d.scr.material.color.set(!lens?'#3a3f44':s==='need'?'#ffb3a3':new T.Color(col).lerp(new T.Color('#ffffff'),.55+.08*Math.sin(clock*3+i)))});
  if(screens.arcade)screens.arcade.material.color.setHSL((clock*.1)%1,.7,.6);
  (screens.planes||[]).forEach((p,k)=>{p.position.y=2.2+k*.2+Math.sin(clock+k)*.15;p.rotation.z=Math.sin(clock*.7+k)*.3});

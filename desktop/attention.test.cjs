@@ -22,7 +22,7 @@ test('answer posts to the answer route for the current item and removes it',asyn
  assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{itemId:'run:1',response:{kind:'retry'}});
  assert.equal(f.app.snapshot().count,0);f.app.stop();
 });
-function fixture(){
+function fixture(notify){
  const handlers=new Map(),timers=new Map(),windows=[],opened=[],requests=[];let timerId=0;const live={restart(){this.restarts=(this.restarts||0)+1;},stop(){this.stopped=true;}};
  let data={userId:'user',intervalMinutes:0,items:[{id:'run:1',title:'Review result',companyName:'PlayBound',moduleId:'team',payload:{companyId:'c',runId:'1'},answer:{kind:'retry'}}]};
  class Window extends EventEmitter{
@@ -35,7 +35,7 @@ function fixture(){
   setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},clearTimeout:id=>timers.delete(id),
   require:name=>name==='./live-changes.cjs'?{startLiveChanges:options=>{live.changed=options.changed;return live;}}:name==='electron'?{BrowserWindow:Window,screen:{getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}})},ipcMain:{handle:(id,fn)=>handlers.set(id,fn),removeHandler:id=>handlers.delete(id)}}:require(name),
  });
- const app=module.exports.startAttention({profile,catalog:[{id:'team'}],openModule:value=>opened.push(value),changed(){}});
+ const app=module.exports.startAttention({profile,notify,catalog:[{id:'team'}],openModule:value=>opened.push(value),changed(){}});
  const event=()=>({sender:windows.at(-1).webContents,senderFrame:windows.at(-1).webContents.mainFrame});
  const fire=ms=>{for(const [id,t]of [...timers])if(t.ms===ms){timers.delete(id);t.fn();}};
  return{app,handlers,windows,profile,requests,opened,event,fire,data:next=>{data=next;},timers,live};
@@ -91,4 +91,26 @@ test('interactive Needs You resizes, stays open on blur, minimizes and restores 
  assert.throws(()=>f.handlers.get('attention:minimize')({sender:{},senderFrame:{}}),/Not allowed/);
  f.handlers.get('attention:close')(f.event());assert.equal(win.isDestroyed(),true);
  f.app.show();assert.equal(f.windows.length,2);f.app.stop();
+});
+
+test('one chime per new batch, silent startup, account switch, repeats and mute',async()=>{
+ const sounds=[];
+ const f=fixture((items,sound)=>sounds.push(sound));await flush();
+ f.app.show();await flush();
+ const event=f.event();
+ await assert.rejects(f.handlers.get('attention:sound')(event,1));
+ await f.handlers.get('attention:sound')(event,false);
+ assert.deepEqual(JSON.parse(f.requests.at(-1).options.body),{soundEnabled:false});
+ assert.equal(f.handlers.get('attention:state')(event).soundEnabled,false);
+ const poll=async(userId,soundEnabled,...ids)=>{
+   f.data({userId,soundEnabled,items:ids.map(id=>({id,title:'Review',companyName:'PlayBound',moduleId:'team',payload:{runId:'1'}}))});
+   f.live.changed();await flush();
+ };
+ await poll('user',false,'run:2');
+ await poll('user',true,'run:2');
+ await poll('user',true,'run:3','run:4');
+ await poll('user',true,'run:3','run:4');
+ await poll('other',true,'run:5');
+ assert.deepEqual(sounds,[false,false,true,false]);
+ f.app.stop();
 });

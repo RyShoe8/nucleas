@@ -496,7 +496,7 @@ else {
     } else void checkUpdates();
     configureTaskbar();
     if (!quitting && !testRun) fullscreenObserver = watchFullscreen(app, value => { fullscreen = value; taskbar?.suppress(value); });
-    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, windows, changed: () => taskbar?.broadcast(), notify: items => taskbar?.notify(items) });
+    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, windows, changed: () => taskbar?.broadcast(), notify: (items, sound) => { if (sound && !taskbar?.active) shell.beep(); taskbar?.notify(items, sound); } });
   });
   app.on('before-quit', () => { quitting = true; clearInterval(authRefreshTimer); desktopAuth?.stop(); wakeWord?.stop(); fullscreenObserver?.stop(); taskbar?.stop(); attention?.stop(); });
   app.on('will-quit', () => { if (persistTimer) flushBounds(); globalShortcut.unregisterAll(); });

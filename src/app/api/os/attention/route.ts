@@ -21,11 +21,17 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const [items, preference] = await Promise.all([attentionFor(viewer), AttentionPreference.findOne({ organizationId: viewer.organizationId, userId: viewer.userId }).lean()]);
-  return NextResponse.json({ userId: viewer.userId, items, intervalMinutes: preference?.intervalMinutes ?? 0 }, { headers });
+  return NextResponse.json({ userId: viewer.userId, items, soundEnabled: preference?.soundEnabled !== false, intervalMinutes: preference?.intervalMinutes ?? 0 }, { headers });
 }
 export async function PUT(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const body = await request.json().catch(() => null);
+  if (typeof body?.soundEnabled === 'boolean' && body.intervalMinutes === undefined) {
+    await AttentionPreference.updateOne({organizationId:viewer.organizationId,userId:viewer.userId},
+      {$set:{soundEnabled:body.soundEnabled}}, {upsert:true,runValidators:true});
+    await signalChange(String(viewer.organizationId),viewer.userId);
+    return NextResponse.json({ok:true,soundEnabled:body.soundEnabled},{headers});
+  }
   if (!DIGEST_MINUTES.includes(body?.intervalMinutes)) return NextResponse.json({ error: 'Choose one of the available email intervals.' }, { status: 400 });
   const minutes = body.intervalMinutes as number;
   await AttentionPreference.updateOne({ organizationId: viewer.organizationId, userId: viewer.userId }, { $set: { intervalMinutes: minutes, nextDigestAt: minutes ? new Date(Date.now() + minutes * 60_000) : null } }, { upsert: true, runValidators: true });

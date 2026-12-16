@@ -241,7 +241,7 @@ const TEAM_LAYOUT = [
 ] as const;
 
 export interface MateInput { role: TeamRole; name: string; roleName: string; look: Look | null; showBreaks: boolean }
-export interface PersonInput { id: string; name: string; title: string; role: string; look?: Look | null }
+export interface PersonInput { id: string; name: string; title?: string; role: string; look?: Look | null }
 export interface CompanyInput { id: string; name: string; relationship: string; domain?: string }
 export interface WorkInput { role: string; title: string }
 
@@ -249,7 +249,7 @@ const PALETTE = ['#2c6b4b', '#1f8a4c', '#6f62f0', '#e0663f', '#2f86c9', '#b4569a
 const hash = (s: string) => [...s].reduce((n, c) => (Math.imul(n ^ c.charCodeAt(0), 16777619) >>> 0), 2166136261);
 
 /** Scene data: eight teammate desks in six pods, up to four people in the management suite, a showcase poster per company. */
-export function buildOfficeData(input: { mates: MateInput[]; people: PersonInput[]; you: string; companies: CompanyInput[]; working: WorkInput[] }) {
+export function buildOfficeData(input: { mates: MateInput[]; people: PersonInput[]; you: string; slots?: (string|null)[]; companies: CompanyInput[]; working: WorkInput[] }) {
   const byRole = new Map(input.mates.map(m => [m.role, m]));
   const TEAMS = TEAM_LAYOUT.map(t => ({ id: t.id, name: t.name, c: t.c, pod: [...t.pod], about: t.about, m: t.roles.filter(r => byRole.has(r as TeamRole)) }));
   const M: Record<string, { name: string; role: string; team: string; co: string; task: string; look: Look }> = {};
@@ -258,11 +258,13 @@ export function buildOfficeData(input: { mates: MateInput[]; people: PersonInput
     const task = input.working.find(w => w.role === role)?.title;
     M[role] = { name: mate.name, role: mate.roleName, team: t.id, co: 'all', task: task ?? 'Free for new work', look: mate.look ?? DEFAULT_MATE_LOOKS[role] };
   }
-  const people = [...input.people].sort((a, b) => Number(b.id === input.you) - Number(a.id === input.you)).slice(0, 4);
+  const order = ['Administrator', 'Manager', 'User'];
+  const people = [...input.people].sort((a,b) => order.indexOf(a.role)-order.indexOf(b.role) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0,4);
   const H: Record<string, { name: string; title: string; role: string; you?: 1; look: Look; c: string }> = {};
-  people.forEach((p, i) => { H[`h:${p.id}`] = { name: p.name, title: p.title, role: p.role, ...(p.id === input.you ? { you: 1 as const } : {}), look: p.look ?? DEFAULT_HUMAN_LOOKS[i % DEFAULT_HUMAN_LOOKS.length], c: PALETTE[hash(p.id) % PALETTE.length] }; });
-  const CO: Record<string, { name: string; c: string; rel: 'owned' | 'client'; domain: string }> = {};
-  for (const c of input.companies.slice(0, 6)) CO[c.id] = { name: c.name, c: PALETTE[hash(c.id) % PALETTE.length], rel: c.relationship === 'client' ? 'client' : 'owned', domain: c.domain ?? '' };
+  people.forEach((p, i) => { H[`h:${p.id}`] = { name: p.name, title: p.title ?? p.role, role: p.role, ...(p.id === input.you ? { you: 1 as const } : {}), look: p.look ?? DEFAULT_HUMAN_LOOKS[i % DEFAULT_HUMAN_LOOKS.length], c: PALETTE[hash(p.id) % PALETTE.length] }; });
+  const CO: Record<string, { name: string; c: string; rel: 'owned' | 'client'; domain: string; slot:number }> = {};
+  const slots=input.slots??input.companies.map(c=>c.id).sort().slice(0,6);
+  for (const c of input.companies) if(slots.includes(c.id)) CO[c.id] = { slot:slots.indexOf(c.id),name: c.name, c: PALETTE[hash(c.id) % PALETTE.length], rel: c.relationship === 'client' ? 'client' : 'owned', domain: c.domain ?? '' };
   return { TEAMS, M, H, HUMAN_IDS: Object.keys(H), CO };
 }
 export type OfficeData = ReturnType<typeof buildOfficeData>;

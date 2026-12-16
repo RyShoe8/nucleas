@@ -14,8 +14,11 @@ describe('3D office data', () => {
     expect(data.M.support.task).toBe('Free for new work');
     expect(data.M.marketing.look.skin).toBeTruthy();
   });
-  it('puts you first in the management suite and caps it at four', () => {
-    expect(data.HUMAN_IDS).toEqual(['h:u2', 'h:u1', 'h:u3', 'h:u4']);
+  it('keeps seats and looks identical for different viewers', () => {
+    expect(data.HUMAN_IDS).toEqual(['h:u1', 'h:u2', 'h:u3', 'h:u4']);
+    const other=buildOfficeData({mates,you:'u4',working:[],companies:[],people:['u5','u4','u3','u2','u1'].map(id=>({id,name:id,title:'Team',role:'User'}))});
+    expect(other.HUMAN_IDS).toEqual(data.HUMAN_IDS);
+    for(const id of other.HUMAN_IDS)expect(other.H[id].look).toEqual(data.H[id].look);
     expect(data.H['h:u2'].you).toBe(1);
   });
   it('labels companies as ours or clients', () => {

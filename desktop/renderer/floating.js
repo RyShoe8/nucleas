@@ -115,4 +115,5 @@ function render(state) {
     wire(button, () => call('restore', entry.key), () => call('close', entry.key)); return button;
   }));
 }
+api.onChime(() => { void import('./attention-chime.mjs').then(m => m.playChime()).catch(() => {}); });
 api.onState(render); api.state().then(render);

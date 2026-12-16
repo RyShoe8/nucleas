@@ -54,15 +54,16 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
       if (version !== generation || stopped) return;
       if (!Array.isArray(data.items) || typeof data.userId !== 'string') throw new Error('Notifications could not refresh.');
       let before = announced.get(data.userId);
+      const initial = !before;
       if (!before) { before = new Set(); announced.set(data.userId, before); }
       if (announced.size > 8) announced.delete(announced.keys().next().value);
       const items = data.items.filter(i => typeof i.id === 'string' && typeof i.title === 'string' && typeof i.companyName === 'string' && moduleRequest({ moduleId: i.moduleId, payload: i.payload }, catalog));
-      current = { items, intervalMinutes: INTERVALS.includes(data.intervalMinutes) ? data.intervalMinutes : 0, error: '', userId: data.userId };
+      current = { items, soundEnabled: data.soundEnabled !== false, intervalMinutes: INTERVALS.includes(data.intervalMinutes) ? data.intervalMinutes : 0, error: '', userId: data.userId };
       publish();
       const fresh = items.filter(i => !before.has(i.id));
       for (const item of items) before.add(item.id);
       while (before.size > 2000) before.delete(before.values().next().value);
-      if (fresh.length) { if (notify) notify(fresh); else show(true); }
+      if (fresh.length) { if (notify) notify(fresh, !initial && current.soundEnabled); else show(true); }
     } catch { if (!stopped && version === generation) { current = { ...current, error: 'Offline · showing the last review requests. Reconnect to refresh.' }; publish(); } }
     finally { clearTimeout(timeout); polling = false; if (!stopped) { clearTimeout(timer); timer = setTimeout(refresh, refreshPending ? 250 : version === generation ? 60_000 : 1500); refreshPending = false; } }
   }
@@ -91,6 +92,14 @@ function startAttention({ profile, catalog, openModule, changed, notify, windows
       if (version === generation) { generation++; controller?.abort(); }
       current = { ...current, items: current.items.filter(i => i.id !== value.itemId) }; publish();
       return { message: typeof data.message === 'string' ? data.message.slice(0, 300) : 'Sent.' };
+    },
+    'attention:sound': async enabled => {
+      if (typeof enabled !== 'boolean' || !current.userId) throw Error('Sign in and choose a sound preference.');
+      const version = generation;
+      const response = await profile.fetch(ORIGIN+'/api/os/attention', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({soundEnabled:enabled}), signal: AbortSignal.timeout(20000), redirect: 'error' });
+      if (!response.ok || version !== generation) throw Error('Could not save notification sound.');
+      generation++; controller?.abort();
+      current = {...current,soundEnabled:enabled}; publish();
     },
     'attention:interval': async minutes => {
       if (!INTERVALS.includes(minutes)) throw Error('Choose an available interval.');

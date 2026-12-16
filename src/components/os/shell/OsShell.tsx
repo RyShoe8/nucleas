@@ -54,7 +54,7 @@ export default function OsShell({ children }: { children?: ReactNode }) {
         if (target?.poppedOut) wm.focusPopout(id);
         else wm.focus(id);
     };
-    const attentionItems = usePersonalAttention(), waiting = attentionItems.length;
+    const attentionItems = usePersonalAttention(true, true), waiting = attentionItems.length;
     const activity = useActivity(0, pageVisible);
     const working = (activity?.items ?? []).filter(i => i.group === 'working');
     const current = navKeyFor(atHome, active);

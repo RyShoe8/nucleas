@@ -20,6 +20,7 @@ main span { line-height: 1.6; }
 main .snooze { margin-left: 12px; font-size: 11px; background: transparent; color: var(--text-secondary); border-color: var(--border); border-radius: 999px; }
 main .snooze-choices { padding: 0 12px; }
 .notification-settings { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--background-card); }
+#sound { width: 18px; height: 18px; justify-self: end; accent-color: var(--primary); }
 .notification-settings summary { padding: 12px 16px; cursor: pointer; font-size: 12px; color: var(--text-secondary); }
 .notification-settings .settings { border: 0; padding-top: 0; }
 button { transition: background 120ms, border-color 120ms; }
