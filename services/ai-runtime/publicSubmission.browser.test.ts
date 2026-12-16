@@ -205,6 +205,7 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             }
             const type = path;
             const extra = type === '/captcha' ? '<div class="g-recaptcha">Please verify</div>'
+                : type === '/optional-links' ? '<label>Have an iPhone app? Paste its App Store link to fill this form faster (optional)<input type="url" name="app"></label><label>YouTube Video URL<input type="url" name="youtube"></label><label>City<input name="city"></label>'
                 : type === '/optional-resume' ? '<label>Tagline (optional)<input name="tagline" pattern="[A-Z]+"></label>'
                 : type === '/consent' ? '<label><input type="checkbox" required>I agree to the terms</label>'
                 : type === '/file' ? '<label>Logo<input type="file" required name="logo"></label>'
@@ -222,6 +223,28 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it('submits once without a handoff when optional links and location contain research instructions', async () => {
+        const start = posts.length;
+        let handoffs = 0;
+        const result = await submitPublicListing({
+            url: base + '/optional-links', targetUrl: 'https://business.org/', companyName: 'Business',
+            description: 'A verified company description.', fields: [
+                { label: 'Have an iPhone app? Paste its App Store link to fill this form faster (optional)', value: 'Leave blank.' },
+                { label: 'YouTube Video URL', value: 'No video found' },
+                { label: 'City', value: 'Leave blank; the form asks for a country first.' },
+            ],
+        }, {
+            allowInsecure: true, executablePath: chrome,
+            decide: async () => ({ action: 'advance', form: 0, button: 0, mappings: [{field:3,source:3}], reason: 'Send listing' }),
+            humanHandoff: async () => { handoffs++; return false; },
+        });
+        expect(result.status, result.message).toBe('submitted');
+        expect(handoffs).toBe(0);
+        expect(posts.slice(start)).toHaveLength(1);
+        const body = new URLSearchParams(posts[start].body);
+        for (const key of ['app','youtube','city']) expect(body.get(key)).toBe('');
+        expect(body.get('website')).toBe('https://business.org/');
+    });
     it('resumes after clearing an invalid optional suggestion without replaying the handoff', async () => {
         const start = posts.length;
         let handoffs = 0;

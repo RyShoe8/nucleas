@@ -1,5 +1,6 @@
 /** A submission packet uses saved evidence only; preparing or copying it never posts anything. */
 import { submissionContactFields } from '@/lib/submissions/contact';
+import { isFieldInstruction } from '@/lib/submissions/fieldValues';
 export interface LinkSubmissionSource {
     opportunityUrl: string;
     targetUrl: string | null;
@@ -61,11 +62,11 @@ export function linkSubmissionPacket(companyName: string, opportunity: LinkSubmi
     const originalPage = submissionPage(opportunity.opportunityUrl);
     // A model-proposed form URL must be cited, not a plausible /submit path it invented.
     const page = claimedPage && (sources.includes(claimedPage) || claimedPage === originalPage) ? claimedPage : originalPage;
-    const capturedFields = formFields(values.submission_fields);
+    const capturedFields = formFields(values.submission_fields).filter(field => !isFieldInstruction(field.value));
     const rawCopy = text(values.submission_copy);
     const rawLabeledFields = labeledSubmissionFields(rawCopy);
-    const labeledFields = rawLabeledFields.length ? submissionContactFields(rawLabeledFields, submissionEmail) : [];
-    const copy = labeledFields.length ? labeledFields.map(field => `${field.label}:\n${field.value}`).join('\n\n') : rawCopy;
+    const labeledFields = rawLabeledFields.length ? submissionContactFields(rawLabeledFields, submissionEmail).filter(field => !isFieldInstruction(field.value)) : [];
+    const copy = rawLabeledFields.length ? labeledFields.map(field => `${field.label}:\n${field.value}`).join('\n\n') : rawCopy;
     const extraLabeled = labeledFields.filter(field => !capturedFields.some(saved => saved.label.toLowerCase() === field.label.toLowerCase()));
     const fields = submissionContactFields(capturedFields.length ? [...capturedFields, ...extraLabeled] : labeledFields.length ? labeledFields : [
         { label: 'Company / website name', value: companyName },

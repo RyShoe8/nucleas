@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isFieldInstruction } from './fieldValues';
 
 export const publicSubmissionSchema = z.object({
     url: z.string().url().max(2000),
@@ -186,7 +187,7 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         // A person may have cleared a suggested value to satisfy site validation.
         if (context.keepHumanValues && !field.required && /\boptional\b/i.test(field.label)) continue;
         const matching = input.fields.filter(candidate => norm(candidate.label) === norm(field.label) || norm(candidate.label) === norm(field.name));
-        const distinct = [...new Set(matching.map(candidate => candidate.value.trim()).filter(Boolean))];
+        const distinct = [...new Set(matching.map(candidate => candidate.value.trim()).filter(value => value && !isFieldInstruction(value)))];
         const emailLabel = `${field.label} ${field.name}`.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
         const savedEmail = input.contactEmail && (field.type === 'email' || /\be[\s-]?mail\b/i.test(emailLabel)) ? input.contactEmail : undefined;
         if (!savedEmail && distinct.length > 1) { if (field.required) problems.push(`${field.label}: more than one prepared value.`); continue; }
@@ -197,7 +198,18 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         else if (!value && names.some(name => ['companyname', 'businessname', 'websitename', 'sitename', 'listingname', 'communityname'].includes(name))) value = input.companyName;
         else if (!value && norm(field.label) === 'name' && norm(field.name) === 'jobtitle' && /\b(?:submit|add) (?:a )?(?:listing|community)\b/i.test(form.text)) value = input.companyName;
         else if (!value && names.some(name => ['description', 'jobdescription', 'communitydescription', 'listingdescription', 'businessdescription', 'companydescription', 'websitedescription'].includes(name))) value = input.description;
-        if (!value) { if (field.required) problems.push(`${field.label || field.name}: no verified value is available.`); continue; }
+        if (!value || isFieldInstruction(value)) { if (field.required) problems.push(`${field.label || field.name}: no verified value is available.`); continue; }
+        if (field.type === 'url' && !website) {
+            let valid = false;
+            try {
+                const url = new URL(value);
+                valid = /^https?:$/.test(url.protocol) && !url.username && !url.password && !/\s/.test(value);
+            } catch { /* The source may be prose instead of an address. */ }
+            if (!valid) {
+                if (field.required) problems.push(`${field.label || field.name}: a valid public web address is required.`);
+                continue;
+            }
+        }
         if (field.type === 'select') {
             const options = field.options.filter(option => option.value === value || norm(option.label) === norm(value));
             if (options.length !== 1) { if (field.required) problems.push(`${field.label}: no unique matching option.`); continue; }

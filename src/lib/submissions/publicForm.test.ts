@@ -9,6 +9,14 @@ const form: PublicForm = { selector: 'form', action: 'https://directory.org/subm
 ] };
 
 describe('public listing submission checks', () => {
+    it('never counts a placeholder or malformed URL as a required answer', () => {
+        const extra = { label:'Video', name:'video', selector:'#video', type:'url', required:true, options:[] };
+        for (const value of ['Leave blank.', 'Video if available', 'javascript:void(0)']) {
+            const result = preparePublicForm({...form,fields:[...form.fields,extra]},input,{mappedValues:{'#video':value}});
+            expect(result.problems.join(' ')).toContain('Video:');
+            expect(result.values.some(v => v.selector === '#video')).toBe(false);
+        }
+    });
     it('skips ambiguous optional answers and unmatched optional choices but blocks required ones', () => {
         const fields = [
             { label: 'Region', name: 'region', selector: '#region', type: 'select', required: false, options: [{ label: 'East', value: 'E' }] },

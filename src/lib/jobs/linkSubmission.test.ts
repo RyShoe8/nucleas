@@ -8,6 +8,13 @@ const opportunity: LinkSubmissionSource = {
 };
 
 describe('link submission packets', () => {
+    it('keeps directions out of saved entries and copyable values', () => {
+        const packet = linkSubmissionPacket('Business', { ...opportunity, values: { ...opportunity.values,
+            submission_fields: ['Startup: Business', 'App Store: Leave blank.', 'Country: Leave blank; unverified.', 'Screenshot: Attach a current Business homepage screenshot.'],
+        } });
+        expect(packet.fields).toEqual([{label:'Startup', value:'Business'}]);
+        expect(packet.entryText).not.toMatch(/leave blank|attach a current/i);
+    });
     it('opens the last observed same-site form without treating an arbitrary URL as a resumable session', () => {
         const page = 'https://directory.example/add';
         expect(manualSubmissionPage(page, 'https://directory.example/details?website=example.org')).toBe('https://directory.example/details?website=example.org');
