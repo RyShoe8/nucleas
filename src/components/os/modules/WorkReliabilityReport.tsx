@@ -48,6 +48,8 @@ export default function WorkReliabilityReport() {
             return <section key={side} className="mt-2">
               <strong>{report.comparisonWindow?(side==='before'?'Before':'After'):'Last 30 days'} · {b.sites} sites</strong>
               <p>{b.confirmed}/{b.attempts} confirmed ({Math.round(b.confirmed/b.attempts*100)}%). {b.assisted} with a recorded handoff · {b.pending} awaiting moderation · {b.uncertain} uncertain</p>
+              <p>{b.learned} verified picker patterns reused · {b.screens?`${b.agreement}/${b.screens} distinct layouts agreed with the browser's field order`:'No shadow layouts scored'}</p>
+              {b.screens>0&&<small>Field order is a diagnostic check. Human-labeled accuracy is measured separately.</small>}
               <p>{b.handoffs} handoffs · {b.security} security checks · {b.repeated} additional handoffs in the same attempt</p>
               <p>{b.inspected} visual checks · {b.used} applied · {b.costPerReceipt===null?'Cost per receipt unavailable':'$'+(b.costPerReceipt/1e6).toFixed(4)+' per receipt'} · {b.unknown} incomplete costs</p>
               {b.stalls.length>0&&<p>Actions with no visible change · {b.stalls.map(([name,count])=>name+' × '+count).join(', ')}</p>}

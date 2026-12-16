@@ -2,14 +2,18 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import WorkPanel from '../jobs/WorkPanel';
-import { jobIsBusy } from '../jobs/JobPrimitives';
+import dynamic from 'next/dynamic';
+import {executionRoute} from '@/lib/operator/routing';
+import { jobIsBusy, workHeading } from '../jobs/JobPrimitives';
 import { useVoiceWorkspace } from '../../voice/VoiceWorkspace';
 import type { JobView } from '@/components/os/modules/workspace/workTypes';
 import { visibleInterval } from '@/lib/os/visibleInterval';
+const DesktopOperator=dynamic(()=>import('../DesktopOperator'),{ssr:false});
 /** Shared result view; native IDs and historical review targets stay intact. */
 export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: { jobId: string; runId?: string; deliveryId?: string; opportunityId?: string }) {
     const [job, setJob] = useState<JobView | null>(null);
     const [error, setError] = useState('');
+    const [operatorOpen,setOperatorOpen]=useState(false);
     const [revision, setRevision] = useState(0);
     const [historyRunId, setHistoryRunId] = useState(runId);
     useVoiceWorkspace({ moduleId: 'work', companyId: job?.companyId, companyName: job?.companyName }, 25);
@@ -43,5 +47,10 @@ export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: 
     return <div ref={root} className="space-y-4 p-4">
         {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {job ? <WorkPanel key={job.id} job={job} onFocusRun={setHistoryRunId} focus={deliveryId ? { kind: 'delivery', id: deliveryId } : opportunityId ? { kind: 'opportunity', id: opportunityId } : runId ? { kind: 'run', id: runId } : undefined} onChange={next => { mutation.current += 1; setJob(old => old ? { ...next, runs: [...next.runs, ...old.runs.filter(r => !next.runs.some(n => n.id === r.id))] } : next); setRevision(n => n + 1); window.dispatchEvent(new Event('nucleas:jobs-changed')); }} /> : !error && <p className="text-text-secondary">Loading work…</p>}
+        {job?.id===jobId&&job.teamRole&&executionRoute({kind:'application',desktop:typeof window!=='undefined'&&!!window.nucleasDesktop?.operator})==='desktop'&&
+            <details key={job.id} className="rounded-xl border border-border p-3" onToggle={e=>setOperatorOpen(e.currentTarget.open)}>
+                <summary className="cursor-pointer font-semibold">Use a desktop app for this work</summary>
+                {operatorOpen&&<DesktopOperator work={job.id} key={[job.id,job.companyId,job.teamRole,job.assignedMemberId].join('/')} initialCompany={job.companyId} initialMember={job.assignedMemberId} initialRole={job.teamRole} initialGoal={workHeading(job).slice(0,500)}/>}
+            </details>}
     </div>;
 }

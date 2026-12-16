@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { executionRoute } from '@/lib/operator/routing';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import SurfaceIcon from '../../shell/SurfaceIcon';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -69,6 +70,9 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
       <div className="min-w-0"><h1>{name}<small>{TEAM[role].name}</small></h1>
         <p>{current ? <>{workHeading(current)} · <span className={styles.co}>{current.companyName}</span></> : jobs ? 'Free for new work' : 'Loading…'}</p></div>
       <span className={styles.spacer} />
+      {executionRoute({kind:'application',desktop:typeof window!=='undefined'&&!!window.nucleasDesktop?.operator})==='desktop' &&
+        <button type="button" className={styles.btn} onClick={()=>setFocus({deskTool:'tools',tool:'operator',role,
+          companyId:payload.companyId||current?.companyId||'',assignedMemberId:payload.assignedMemberId||''})}>Use an app</button>}
       {canManage && <button type="button" className={styles.btn} onClick={give}><SurfaceIcon name="plus" width={17} />Give work</button>}
       {admin && <button type="button" className={styles.btn} onClick={() => wm.open('settings')}><SurfaceIcon name="people" width={17} />Look</button>}
       <button type="button" className={`${styles.btn} ${styles.pri}`} onClick={talk}><SurfaceIcon name="recording" width={17} />Talk live</button>

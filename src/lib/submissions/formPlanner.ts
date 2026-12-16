@@ -1,4 +1,6 @@
 import 'server-only';
+import { replayPicker } from '../operator/reuse';
+import { visionPolicy } from '../operator/visionPolicy';
 import { OperatorRun } from '../operator/controller';
 import { inspectStall } from '../operator/vision';
 import { askEngine } from '@/lib/ai/engine/ask';
@@ -82,7 +84,7 @@ export function listingInputDigest(input:PublicSubmissionInput){return createHas
 
 export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { correction?:string; organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onSession?: (id: string) => Promise<void>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
     const modelPath: ModelStep[] = [];
-    const operator = new OperatorRun();
+    const operator = new OperatorRun(owner.companyId?(await visionPolicy(owner)).mode:'off');
     const learning={reused:0,learned:0,unavailable:false};
     const knowledgeCache=new Map<string,unknown[]>();
     let pending:{observation:FormObservation;action:FormDecision}|undefined;
@@ -144,7 +146,9 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
             const decisionDeadlineAt = Math.min(Date.now() + FORM_TIMING.decisionMs, deadlineAt - FORM_TIMING.handoffReserveMs);
             const enoughTime = decisionDeadlineAt - Date.now() >= FORM_TIMING.modelAttemptMs;
             const failures: string[] = [];
-            const answer = enoughTime ? await askEngine({ ...owner, need, level, system: SYSTEM,
+            const previous=replayPicker(observation,input,knowledge);
+            const reused=previous&&!operator.repeated(state,previous)&&!operator.stalled(state)?previous:undefined;
+            const answer = enoughTime && !reused && (!operator.stalled(state)||operator.newFeedback) ? await askEngine({ ...owner, need, level, system: SYSTEM,
                 user: context.text,
                 maxTokens: 1600, attemptTimeoutMs: FORM_TIMING.modelAttemptMs, maxAttempts: FORM_TIMING.modelAttempts,
                 attemptDeadlineAt: decisionDeadlineAt, signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, decisionDeadlineAt - Date.now()))]),
@@ -165,9 +169,10 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                     ? `The form decision could not finish within its time budget (${attempts.length} model attempt${attempts.length === 1 ? '' : 's'}, up to ${FORM_TIMING.modelAttemptMs / 1000}s each). No additional browser action was taken. See Models used for each attempt.`
                     : attempts.at(-1)?.error || 'No model could produce a valid form plan. Check AI availability and retry or use the prepared entry.';
             const invalid=parsed?.success?parsed.data.action==='prefill'?'A visual check is required for field recovery.':validateFormDecision(parsed.data,context.visible,input):null;
-            let action: FormDecision = parsed?.success&&!invalid ? parsed.data : { action: 'handoff', reason: invalid??failureReason };
+            let action: FormDecision = reused ?? (parsed?.success&&!invalid ? parsed.data : { action: 'handoff', reason: invalid??failureReason });
             const proposed=action;
             const plannerAttempt=attempts.at(-1);
+            let geometry:import('../operator/controller').OperatorEvent['geometry'];
             let frameKey:string|undefined, visual:string|undefined;
             const repeated=operator.repeated(state,action);
             if(operator.stalled(state)) {
@@ -176,7 +181,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                 const extra:ModelStep[]=[];
                 const check=await inspectStall(owner,input,observation,operator,sessionId,reply.revision,decisionDeadlineAt,level,extra,signal);
                 modelPath.push(...extra);
-                visual=check.proposal;
+                geometry=check.geometry;visual=check.proposal;
                 if(check.action && !operator.repeated(state,check.action)){
                     action=check.action;
                     frameKey=check.frameKey;
@@ -203,7 +208,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                 } catch (error) { action = { action: 'handoff', reason: (error instanceof Error ? error.message : 'The directory account service is unavailable.').slice(0,600) }; }
             }
             previousInstruction = action.reason;
-            operator.record(state,observation.step,proposed,action,visual,!!frameKey,attempts.map(a=>a.costMicros));
+            operator.record(state,observation.step,proposed,action,visual,!!frameKey,attempts.map(a=>a.costMicros),!!reused,geometry);
             if(plannerAttempt)plannerAttempt.outcome = `${proposed.action}: ${proposed.reason}`;
             const last = frameKey ? attempts.at(-1) : plannerAttempt;
             if(last && (frameKey || action!==proposed))last.outcome = `${action.action}: ${action.reason}`;

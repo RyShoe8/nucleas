@@ -1,6 +1,6 @@
 # Nucleas Form Assistant
 
-This Manifest V3 Chrome/Edge extension fills a prepared Nucleas listing in the person's own browser. It uses that browser's existing login. Choose **Submit in my browser** to run supported free listings. The extension follows same-origin steps, pauses for human checks, reserves one send with Nucleas and reports explicit listing confirmations. Lost receipts require verification. Choose **Fill in my browser** to retain manual control.
+This Manifest V3 Chrome/Edge extension fills a prepared Nucleas listing in the person's own browser. It uses that browser's existing login. Choose **Submit** for Chrome first with remote fallback when available, or **Submit in my browser** when only local execution is available. The fallback can claim the entry only before Chrome receives it. Choose **Submit in my browser** to run supported free listings. The extension follows same-origin steps, pauses for human checks, reserves one send with Nucleas and reports explicit listing confirmations. Lost receipts require verification. Choose **Fill in my browser** to retain manual control.
 
 ## Take control
 

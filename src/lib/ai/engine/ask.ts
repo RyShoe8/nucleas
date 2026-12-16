@@ -106,7 +106,7 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  * maxAttempts: optional cap on models called, including the primary and fallback.
  * onFailure: told about each model that gave no answer and why, so callers can record it.
  */
-export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean; allowedProfiles?: readonly string[] }): Promise<EngineAnswer | null> {
+export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean; allowedModel?:string; allowedProfiles?: readonly string[] }): Promise<EngineAnswer | null> {
   const settings = await readEngineSettings(input.organizationId);
   const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
   if (!pick.primary && !pick.sharedChoice) {
@@ -117,6 +117,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
   let remaining = input.maxAttempts === undefined ? Infinity : Math.max(1, Math.floor(input.maxAttempts));
   const attempt = async (choice: ModelChoice, request: AskInput) => {
+    if (input.allowedModel && input.allowedModel!==choice.model) return null;
     if (input.allowedProfiles && (!input.allowedProfiles.includes(choice.profileId) || input.maxAttempts === undefined || (input.level === 'free' && !choice.free))) return null;
     if (remaining <= 0) return null;
     remaining--;

@@ -3,10 +3,10 @@ type Attempt={attemptId?:string|null;startedAt?:Date|null;finishedAt?:Date|null;
 type Listing={jobId:unknown;opportunityUrl:string;submission?:Attempt|null;history:{submission?:Attempt|null}[]};
 function totals(){
     return {attempts:0,confirmed:0,assisted:0,pending:0,uncertain:0,handoffs:0,repeated:0,security:0,unknown:0,costMicros:0,
-        inspected:0,used:0,sites:new Set<string>(),stalls:new Map<string,number>()};
+        inspected:0,used:0,learned:0,screens:new Map<string,boolean>(),sites:new Set<string>(),stalls:new Map<string,number>()};
 }
 function summarize(t:ReturnType<typeof totals>){
-    return {...t,sites:t.sites.size,stalls:[...t.stalls].sort((a,b)=>b[1]-a[1]).slice(0,5),
+    return {...t,screens:t.screens.size,agreement:[...t.screens.values()].filter(Boolean).length,sites:t.sites.size,stalls:[...t.stalls].sort((a,b)=>b[1]-a[1]).slice(0,5),
         costPerReceipt:t.confirmed&&!t.unknown?t.costMicros/t.confirmed:null};
 }
 // A return to the same retained browser is a segment of an attempt. The same
@@ -47,6 +47,8 @@ export function listingMetrics(rows:Listing[],since:Date,until:Date,boundary?:Da
                 }
                 for(const e of r?.operator??[]){
                     if(e.visual)t.inspected++;
+                    if(e.method==='learned')t.learned++;
+                    if(e.geometry?.shadow&&!t.screens.has(e.geometry.layout))t.screens.set(e.geometry.layout,e.geometry.match);
                     if(e.method==='vision')t.used++;
                     if(e.changed===false)t.stalls.set(e.executed,(t.stalls.get(e.executed)??0)+1);
                 }

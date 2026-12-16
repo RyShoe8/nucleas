@@ -35,7 +35,7 @@ export async function readFormKnowledge(organizationId:string, observation:FormO
         }).slice(0,20);
         const pickers=Object.values((row.pickers??{}) as Record<string,Picker>).flatMap(picker=>{
             const field=form.fields.findIndex(field=>hash(descriptor(field))===hash(picker.field));
-            return field>=0&&recent(picker.verifiedAt)?[{field,searchPreviouslyNeeded:!!picker.searched,verifiedSelections:picker.selected??0}]:[];
+            return field>=0&&recent(picker.verifiedAt)?[{field,searchPreviouslyNeeded:!!picker.searched,...(picker.opened?{verifiedOpens:picker.opened}:{}),verifiedSelections:picker.selected??0}]:[];
         }).slice(0,12);
         const buttons=Object.values((row.buttons??{}) as Record<string,Button>).flatMap(button=>{
             const matches=(form.buttons??[]).map((control,index)=>({control,index})).filter(({control})=>hash(buttonDescriptor(control))===hash(button.control));
@@ -80,10 +80,14 @@ export async function learnFormAction(organizationId:string,input:PublicSubmissi
     else {
         const feedback=after.state==='waiting'?after.observation.feedback??'':after.result.stop?.reasons.join(' ')??'';
         const code=/not (?:observed|shown)|option \d+ was not shown/i.test(feedback)?'unobserved_option':/no (?:verified )?choices|no options/i.test(feedback)?'search_needed':/no longer|page changed|form changed|changed during filling/i.test(feedback)?'changed_controls':/did not confirm.*selected/i.test(feedback)?'unconfirmed_selection':null;
-        if(!code)return false;
-        inc[`failures.${code}`]=1;
+        if(action.action==='inspect'&&!action.search&&form.fields[action.field]){
+            const key=hash(descriptor(form.fields[action.field]));
+            set[`pickers.${key}.field`]=descriptor(form.fields[action.field]);
+            set[`pickers.${key}.opened`]=0;
+        }else if(!code)return false;
+        if(code)inc[`failures.${code}`]=1;
     }
-    const update={$set:set,$inc:inc,$setOnInsert:scopeKey};
+    const update={$set:set,...(Object.keys(inc).length?{$inc:inc}:{}),$setOnInsert:scopeKey};
     try{await FormKnowledge.updateOne(scopeKey,update,{upsert:true,setDefaultsOnInsert:false,maxTimeMS:1500});}
     catch(error){if((error as {code?:number}).code!==11000)throw error;await FormKnowledge.updateOne(scopeKey,update,{maxTimeMS:1500});}
     return verified;

@@ -54,8 +54,9 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
                 if (data.job && !controller.signal.aborted) onChange(data.job);
             } catch { /* Retry when the window regains focus. */ }
         };
+        const timers=[6500,14000,30000,60000].map(ms=>window.setTimeout(refresh,ms));
         window.addEventListener('focus', refresh);
-        return () => { controller.abort(); window.removeEventListener('focus', refresh); };
+        return () => { controller.abort(); timers.forEach(id=>window.clearTimeout(id)); window.removeEventListener('focus', refresh); };
     },[localActive,job.id,onChange]);
     const needsHuman = state === 'needs_human';
     const inflight = state === 'queued' || state === 'submitting';
@@ -118,10 +119,10 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     </Steps></>;
     else if (paid) next = manualFlow('Pay and fill the form on the site (paid listing)');
     else if (canSend && packet.page) next = <div className="space-y-3">
-        <div className="flex flex-wrap items-start gap-2"><LocalFormButton canExecute={!!job.submissionContact && o.values.listing_cost==='free' && ['approved','saved','recommended'].includes(o.status)} opportunityId={o.id} disabled={!!busy || localActive} onActive={setLocalActive} />{markSubmitted}</div>
-        <p className="text-xs text-text-secondary">Submit runs the free listing in your signed-in browser. Fill lets you review and send it yourself. Both use the Nucleas extension.</p>
+        <div className="flex flex-wrap items-start gap-2"><LocalFormButton auto={support?.available===true} canExecute={!!job.submissionContact && o.values.listing_cost==='free' && ['approved','saved','recommended'].includes(o.status)} opportunityId={o.id} disabled={!!busy || localActive} onActive={setLocalActive} />{markSubmitted}</div>
+        <p className="text-xs text-text-secondary">{support?.available?'Submit tries your signed-in browser first. If the extension is unavailable, the remote worker takes over.':'Submit uses your signed-in browser.'} Fill leaves submission to you.</p>
         {stop?.reasons?.length ? <p className="text-sm">{humanStep(stop.reasons, stop.nextAction)}</p> : null}
-        {localActive ? <button type="button" className="ui-button" onClick={()=>setLocalActive(false)}>I closed the local form without sending</button> : support?.available && job.submissionContact && <button type="button" className="ui-button" disabled={!!busy} onClick={() => void mutate('submit', {action:'submit_opportunity'})}>{busy === 'submit' ? 'Submitting…' : 'Submit with remote worker'}</button>}
+        {localActive ? <button type="button" className="ui-button" onClick={()=>setLocalActive(false)}>I closed the local form without sending</button> : null}
     </div>;
     else if (state === 'manual' || (canSend && support && !support.available)) next = <div className="space-y-3">
         <p className="text-sm text-text-secondary">{oldWorkerNotice || !o.submission ? support?.available ? 'Automatic submission is available again.' : support?.message ?? 'Automatic submission is unavailable right now.' : o.submission?.message || 'The bot could not finish this one.'}{!support?.available && <button type="button" className="ml-2 underline" onClick={onCheckSupport}>Check again</button>}</p>
@@ -134,6 +135,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
 
     // Everything that is not the next step lives in one small menu.
     const more: React.ReactNode[] = [];
+    if(canSend&&packet.page&&support?.available&&job.submissionContact&&!localActive)more.push(<button key="worker" type="button" className="ui-button" disabled={!!busy} onClick={()=>void mutate('submit',{action:'submit_opportunity'})}>Submit with remote worker</button>);
     if (canAct && o.status !== 'saved') more.push(<button key="save" type="button" className="ui-button" disabled={!!busy} onClick={() => update('saved')}>Save for later</button>);
     if (canAct && o.status !== 'rejected') more.push(<button key="reject" type="button" className="ui-button" disabled={!!busy} onClick={() => update('rejected')}>Reject</button>);
     if (canAct && !(canSend && packet.page) && !needsHuman && !(uncertain && !canAllowRetry && !retained) && state !== 'manual' && !paid) more.push(<button key="mark" type="button" className="ui-button" disabled={!!busy} onClick={() => update('submitted')}>Mark as submitted</button>);
@@ -190,7 +192,7 @@ function Receipt({ opportunity: o }: { opportunity: LinkOpportunityView }) {
             <summary className="cursor-pointer font-medium">How the browser worked · {o.submission.receipt.operator.length} decisions</summary>
             <ol className="mt-2 space-y-2">{o.submission.receipt.operator.map((event,index)=>
                 <li key={index}>
-                    <b>Step {event.step}</b> · {event.method==='human'?'Requested help':event.method==='vision'?'Visual check':'Form controls'} · {event.executed.replaceAll('_',' ')}
+                    <b>Step {event.step}</b> · {event.method==='human'?'Requested help':event.method==='vision'?'Visual check':event.method==='learned'?'Verified pattern':'Form controls'} · {event.executed.replaceAll('_',' ')}
                     <div>{event.outcome} · {event.costMicros===null?'Cost unavailable':event.costMicros===0?'Free':'$'+(event.costMicros/1e6).toFixed(4)}</div>
                     {event.visual && <div>Visual suggestion · {event.visual}{event.method!=='vision'?' (not applied)':''}</div>}
                 </li>)}</ol>

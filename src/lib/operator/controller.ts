@@ -4,7 +4,8 @@ import type { FormObservation, FormDecision } from '../submissions/formAgent';
 export type Scope = {organizationId:string; companyId?:string};
 export type Mode = 'off'|'observe'|'pilot';
 export type OperatorEvent = {
-    step:number; state:string; proposed:string; executed:string; method:'structured'|'vision'|'human';
+    mode?:Mode; step:number; state:string; proposed:string; executed:string; method:'structured'|'vision'|'human'|'learned';
+    geometry?:{layout:string;expected:string;match:boolean;shadow:boolean;regions?:{id:string;x:number;y:number;w:number;h:number;invalid:boolean;modal:boolean;action:'inspect'|'prefill'}[]};
     visual?:string; changed?:boolean; outcome?:string; costMicros:number|null; at:string;
 };
 export const digest = (value:unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
@@ -41,12 +42,18 @@ export function canInspect(o:FormObservation) {
 }
 
 export class OperatorRun {
+    constructor(private mode:Mode='off'){}
+    private feedback=new Set<string>();
+    newFeedback=false;
     readonly events: OperatorEvent[]=[];
     private seen=new Map<string,Set<string>>();
     private visuals=new Map<number,number>();
     private pending?:OperatorEvent;
     observe(o:FormObservation) {
         const key=stateKey(o);
+        const feedback=digest([key,o.feedback]);
+        this.newFeedback=!!o.feedback&&!this.feedback.has(feedback);
+        if(o.feedback)this.feedback.add(feedback);
         if(this.pending) {
             this.pending.changed=this.pending.state!==key;
             this.pending.outcome=this.pending.changed?'State changed':'No visible progress';
@@ -61,7 +68,7 @@ export class OperatorRun {
     }
     stalled(key:string) {
         const recent=this.events.slice(-2);
-        return recent.length===2 && recent.every(e=>e.state===key && e.changed===false);
+        return !this.newFeedback && recent.length===2 && recent.every(e=>e.state===key && e.changed===false);
     }
     reserveVision(step:number) {
         const count=this.visuals.get(step)??0;
@@ -69,12 +76,12 @@ export class OperatorRun {
         this.visuals.set(step,count+1);
         return true;
     }
-    record(key:string,step:number,proposal:FormDecision,action:FormDecision,visual:string|undefined,used:boolean,costs:(number|null)[]) {
+    record(key:string,step:number,proposal:FormDecision,action:FormDecision,visual:string|undefined,used:boolean,costs:(number|null)[],learned=false,geometry?:OperatorEvent['geometry']) {
         const seen=this.seen.get(key)??new Set<string>();
         seen.add(actionKey(action));
         this.seen.set(key,seen);
-        this.pending={state:key,step,proposed:proposal.action,executed:action.action,visual,
-            method:used?'vision':action.action==='handoff'?'human':'structured',
+        this.pending={mode:this.mode,state:key,step,geometry,proposed:proposal.action,executed:action.action,visual,
+            method:learned?'learned':used?'vision':action.action==='handoff'?'human':'structured',
             costMicros:costs.some(c=>c===null)?null:costs.reduce<number>((n,c)=>n+(c??0),0),at:new Date().toISOString()};
         this.events.push(this.pending);
     }

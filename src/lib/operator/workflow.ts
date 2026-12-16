@@ -1,0 +1,81 @@
+import {z} from 'zod';
+import {abstractControls,type DesktopFrame} from './desktop';
+
+export const hash=z.string().regex(/^[a-f0-9]{64}$/);
+export const action=z.enum(['expand','collapse','up','down','select','check','uncheck']);
+export const goal=z.enum(['visible','selected','checked','unchecked','expanded','collapsed']);
+export const observation=z.array(z.object({
+    key:hash,kind:z.string().regex(/^[A-Za-z]{1,24}$/),ops:z.array(action).max(7),
+    scroll:z.number().min(0).max(100).nullable(),on:z.boolean().nullable(),selected:z.boolean().nullable()
+}).strict()).max(80);
+type View=z.infer<typeof observation>;
+type Act=z.infer<typeof action>;
+export type Objective={target:string;state:z.infer<typeof goal>};
+export type Move={key:string;kind:string;op:Act};
+export type Evidence={move:Move;before:View;after:View};
+export type Tool={id:string;name:string;steps:Move[];objective:Objective;active:boolean};
+export type Run={id:string;task:string;objective:Objective;revision:number;status:'active'|'paused'|'complete'|'abandoned';
+    pending?:{move:Move;before:View};trace:Evidence[];reason?:string;toolId?:string};
+export async function labelKey(label:string){
+    const bytes=new TextEncoder().encode(label.trim().toLowerCase().replace(/\s+/g,' '));
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+export async function observe(frame:DesktopFrame):Promise<View>{
+    const safe=abstractControls(frame.controls);
+    return Promise.all(frame.controls.map(async(c,i)=>({
+        kind:safe[i].kind,key:await labelKey(c.label),ops:c.ops.filter((o):o is Act=>action.safeParse(o).success),
+        on:c.on??null,selected:c.selected??null,scroll:c.scroll??null
+    })));
+}
+export function reached(view:View,g:Objective){
+    const rows=view.filter(c=>c.key===g.target);
+    if(rows.length!==1)return false;
+    const c=rows[0];
+    switch(g.state){
+        case 'visible':return true;
+        case 'selected':return c.selected===true;
+        case 'checked':return c.on===true;
+        case 'unchecked':return c.on===false;
+        case 'expanded':return c.ops.includes('collapse');
+        case 'collapsed':return c.ops.includes('expand');
+    }
+}
+export function resolve(view:View,m:Move){
+    const indexes=view.flatMap((c,i)=>c.key===m.key&&c.kind===m.kind?[i]:[]);
+    return indexes.length===1&&view[indexes[0]].ops.includes(m.op)?indexes[0]:-1;
+}
+export function verified({move:m,before,after}:Evidence){
+    const i=resolve(before,m);
+    const hits=after.filter(c=>c.key===m.key&&c.kind===m.kind);
+    if(i<0||hits.length!==1)return false;
+    const a=before[i],b=hits[0];
+    switch(m.op){
+        case 'down':return a.scroll!==null&&b.scroll!==null&&b.scroll>a.scroll;
+        case 'up':return a.scroll!==null&&b.scroll!==null&&b.scroll<a.scroll;
+        case 'select':return a.selected===false&&b.selected===true;
+        case 'check':return a.on===false&&b.on===true;
+        case 'uncheck':return a.on===true&&b.on===false;
+        case 'expand':return b.ops.includes('collapse')&&!b.ops.includes('expand');
+        case 'collapse':return b.ops.includes('expand')&&!b.ops.includes('collapse');
+    }
+}
+export function sameView(a:View,b:View){
+    return JSON.stringify(a)===JSON.stringify(b);
+}
+export function allowed(run:Run,before:View,move:Move){
+    return run.status!=='complete'&&run.status!=='abandoned'&&!run.pending&&run.trace.length<24&&
+        !reached(before,run.objective)&&resolve(before,move)>=0&&!run.trace.some(t=>sameView(t.before,before));
+}
+// Re-run the evidence as a fixture, including missing and ambiguous control tests.
+// Tools contain no values, native IDs, coordinates or executable model output.
+export function compile(run:Run){
+    if(run.status!=='complete'||run.pending||!run.trace.length)return null;
+    for(const [i,t] of run.trace.entries()){
+        const index=resolve(t.before,t.move);
+        if(!verified(t)||reached(t.before,run.objective)||verified({...t,after:t.before})||
+            resolve(t.before.filter((_,j)=>j!==index),t.move)!==-1||
+            resolve([...t.before,t.before[index]],t.move)!==-1||
+            (i>0&&!sameView(run.trace[i-1].after,t.before)))return null;
+    }
+    return reached(run.trace[run.trace.length-1].after,run.objective)?run.trace.map(t=>t.move):null;
+}

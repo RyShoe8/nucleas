@@ -4,6 +4,6 @@ import {createBrowserFill} from '@/lib/submissions/browserFill';
 export async function POST(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
   const body=await request.json().catch(()=>null);
-  const result=await createBrowserFill(viewer,body?.opportunityId,body?.execute===true);
+  const result=await createBrowserFill(viewer,body?.opportunityId,body?.execute===true,body?.auto===true);
   return NextResponse.json(result,{status:'error'in result?result.status:200,headers:{'Cache-Control':'no-store'}});
 }

@@ -4,6 +4,7 @@ const schema=new Schema({
   organizationId:{type:Schema.Types.ObjectId,required:true},
   userId:{type:String,required:true},
   opportunityId:{type:Schema.Types.ObjectId,required:true},
+  allowRemote:Boolean,
   executionUrl:String,
   executionEmail:String,
   executionHash:{type:String,index:true},

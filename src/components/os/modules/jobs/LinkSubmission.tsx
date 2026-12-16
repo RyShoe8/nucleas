@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { linkSubmissionPacket, manualSubmissionPage, type LinkSubmissionSource } from '@/lib/jobs/linkSubmission';
 
 /** The prepared entry stays in the opportunity card; no second modal or approval flow. */
-export function LocalFormButton({opportunityId, disabled, onActive, canExecute}: {canExecute:boolean; opportunityId:string; disabled:boolean; onActive:(active:boolean)=>void}) {
+export function LocalFormButton({opportunityId, disabled, onActive, canExecute,auto}: {auto:boolean;canExecute:boolean; opportunityId:string; disabled:boolean; onActive:(active:boolean)=>void}) {
     const [message, setMessage] = useState('');
     const [opening,setOpening]=useState(false),[browserUrl,setBrowserUrl]=useState('');
     const openFilled=async(execute:boolean)=>{
@@ -13,14 +13,14 @@ export function LocalFormButton({opportunityId, disabled, onActive, canExecute}:
         const tab=window.open('about:blank','_blank');
         if(tab){tab.opener=null;tab.document.body.textContent='Preparing your Nucleas form…';}
         try{
-            const response=await fetch('/api/os/browser-fill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opportunityId,execute})});
+            const response=await fetch('/api/os/browser-fill',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opportunityId,execute,auto:execute&&auto})});
             const data=await response.json();if(!response.ok)throw Error(data.error||'Could not prepare the browser entry.');
             setBrowserUrl(data.url);if(tab&&!tab.closed)tab.location.replace(data.url);else window.open(data.url,'_blank','noopener,noreferrer');
-            setMessage(execute?'Follow the submission in your browser. Nucleas records confirmed receipts automatically.':'Opening your browser. The Nucleas extension fills matching fields; review and submit on the website.');
+            setMessage(execute&&auto?'Checking your browser first. Follow progress here or in the new tab.':execute?'Follow the submission in your browser. Nucleas records confirmed receipts automatically.':'Opening your browser. The Nucleas extension fills matching fields; review and submit on the website.');
         }catch(error){onActive(false);tab?.close();setMessage(error instanceof Error?error.message:'Could not open the form.');}finally{setOpening(false);}
     };
     return <div className="space-y-1">
-        {canExecute && <button type="button" className="ui-button-primary mr-2" disabled={opening || disabled} onClick={()=>void openFilled(true)}>Submit in my browser ↗</button>}
+        {canExecute && <button type="button" className="ui-button-primary mr-2" disabled={opening || disabled} onClick={()=>void openFilled(true)}>{auto?'Submit':'Submit in my browser ↗'}</button>}
         <button type="button" className={canExecute?'ui-button':'ui-button-primary'} disabled={opening || disabled} onClick={()=>void openFilled(false)}>{opening?'Preparing…':'Fill in my browser ↗'}</button>
         {browserUrl && disabled && <a className="block text-sm underline" href={browserUrl} target="_blank" rel="noopener noreferrer">Browser did not open? Open prepared form</a>}
         {message && <p role="status" className="text-xs text-text-secondary">{message}</p>}

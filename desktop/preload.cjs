@@ -12,6 +12,7 @@ if (local || location.origin === 'https://nucleas.app') {
     captureState: active => ipcRenderer.invoke('capture:state', Boolean(active)),
     showLauncher: () => ipcRenderer.invoke('launcher:show'),
     listWindows: () => ipcRenderer.invoke('windows:list'),
+    ...(!local&&process.platform==='win32'?{operator:request=>ipcRenderer.invoke('operator:request',request)}:{}),
     controlWindow: (id, action) => ipcRenderer.invoke('windows:control', id, action),
     openModule: (moduleId, payload) => ipcRenderer.invoke('module:open', { moduleId, payload }),
     // An app window can be told to start listening; it cannot start voice in another window itself.

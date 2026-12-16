@@ -4,7 +4,7 @@ import {MongoMemoryServer} from 'mongodb-memory-server-core';
 const mocks=vi.hoisted(()=>({company:vi.fn()}));
 vi.mock('@/lib/companies/companyProfile',()=>({getCompanyProfile:mocks.company,loadCompanyViewer:async()=>viewer,isCompanyManager:(viewer:{role:string})=>viewer.role==='Administrator'}));
 vi.mock('./inboxes',()=>({validateSubmissionContact:async()=>({ok:true,contact:{email:'approved@example.com',inboxKind:'mail',inboxId:String(org)}})}));
-import {createBrowserFill,consumeBrowserFill,localSubmissionEvent} from './browserFill';
+import {claimWorkerFallback,createBrowserFill,consumeBrowserFill,localSubmissionEvent} from './browserFill';
 import {BrowserFillHandoff} from '@/lib/models/BrowserFillHandoff';
 import {Job} from '@/lib/models/Job';
 import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
@@ -30,6 +30,33 @@ it('rejects inaccessible or already uncertain submissions and expired handoffs',
  await LinkOpportunity.updateOne({_id:row._id},{$set:{submission:{state:'uncertain'}}});expect(await createBrowserFill(viewer,String(row._id))).toMatchObject({status:409});
 });
 
+it('gives only one browser custody and never promotes fill or local-only tokens',async()=>{
+ const row=await fixture();
+ mocks.company.mockResolvedValue({name:'Example',websites:['company.org']});
+ await Job.updateOne({_id:row.jobId},{$set:{'design.skill':'link_building'}});
+ await LinkOpportunity.updateOne({_id:row._id},{$set:{'values.listing_cost':'free',targetUrl:'https://company.org/'}});
+ async function start(execute=true,auto=true){
+    const result=await createBrowserFill(viewer,String(row._id),execute,auto);
+    if(!result.url)throw Error(result.error);
+    return new URL(result.url).hash.slice(1);
+ }
+ for(const token of [await start(false),await start(true,false)]){
+    expect(await claimWorkerFallback(token)).toBeNull();
+    expect(await consumeBrowserFill(token)).toBeTruthy();
+ }
+ const local=await start();
+ expect(await consumeBrowserFill(local)).toBeTruthy();
+ expect(await claimWorkerFallback(local)).toBeNull();
+ const remote=await start();
+ expect(await claimWorkerFallback(remote)).toMatchObject({opportunityId:String(row._id)});
+ expect(await consumeBrowserFill(remote)).toBeNull();
+ expect(await claimWorkerFallback(remote)).toBeNull();
+ const race=await start();
+ expect((await Promise.all([consumeBrowserFill(race),claimWorkerFallback(race)])).filter(Boolean)).toHaveLength(1);
+ const changed=await start();
+ await LinkOpportunity.updateOne({_id:row._id},{$set:{status:'saved'}});
+ expect(await claimWorkerFallback(changed)).toBeNull();
+});
 it('reserves one free send across concurrent browsers and saves the pending receipt once',async()=>{
  const row=await fixture();
  mocks.company.mockResolvedValue({name:'Example',websites:['company.org']});

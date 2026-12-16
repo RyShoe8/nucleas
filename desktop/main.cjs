@@ -383,6 +383,8 @@ else {
     wakeWord = createWakeWord({ changed: () => taskbar?.broadcast(), activate: () => listenInBackground(), message: text => taskbar?.message(text) });
     const revealBar = () => { if (!taskbar?.active) { saved.floatingBarEnabled = true; configureTaskbar(); } taskbar?.show(); };
     if (!globalShortcut.register('Super+N', revealBar)) globalShortcut.register('Control+Alt+N', revealBar);
+    require('./operator.cjs').installOperator({ipcMain,BrowserWindow,Menu,app,
+      allowed:event=>moduleSender(event)&&trustedRemote(event.senderFrame.url)&&process.env.NUCLEAS_OPERATOR_DISABLED!=='1'});
     ipcMain.handle('voice:pending', event => {
       const key = ['assistant:{}', VOICE_KEY].find(candidate => askSender(event, candidate));
       if (!key) throw Error('Not allowed');

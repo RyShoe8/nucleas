@@ -1,4 +1,5 @@
 import 'server-only';
+import {executionRoute} from '../operator/routing';
 import {createHash,randomBytes} from 'node:crypto';
 import {Types} from 'mongoose';
 import {validateSubmissionContact} from './inboxes';
@@ -11,7 +12,7 @@ import {linkSubmissionPacket} from '@/lib/jobs/linkSubmission';
 import {isSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
 
 const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
-export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=false){
+export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=false,auto=false){
   if(!isCompanyManager(viewer))return {error:'Only managers can prepare a browser submission.',status:403} as const;
   if(typeof id!=='string'||!Types.ObjectId.isValid(id))return {error:'Opportunity not found.',status:404} as const;
   const row=await LinkOpportunity.findOne({_id:id,organizationId:viewer.organizationId,dismissedAt:{$exists:false}}).lean();
@@ -48,8 +49,30 @@ export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=
     else if(fields.length<40)fields.push({label:'Website',value:row.targetUrl});
   }
   const token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+10*60_000);
-  await BrowserFillHandoff.create({tokenHash:hash(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,...(execute?{executionUrl:packet.page,executionEmail:job.submissionContact?.email}:{}),opportunityVersion:row.updatedAt,packet:{...(execute?{execute:true,target:row.targetUrl,review:job.linkBuilding?.review==='before_submit',email:job.submissionContact?.email}:{}),version:1,title:company.name,url:packet.page,fields}});
-  return {url:`https://nucleas.app/desktop/form-fill/index.html#${token}`} as const;
+  const allowRemote=execute&&auto&&['recommended','approved','saved'].includes(row.status);
+  await BrowserFillHandoff.create({allowRemote,tokenHash:hash(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,...(execute?{executionUrl:packet.page,executionEmail:job.submissionContact?.email}:{}),opportunityVersion:row.updatedAt,packet:{...(execute?{execute:true,target:row.targetUrl,review:job.linkBuilding?.review==='before_submit',email:job.submissionContact?.email}:{}),version:1,title:company.name,url:packet.page,fields}});
+  return {url:`https://nucleas.app/desktop/form-fill/index.html${allowRemote?'?auto=1':''}#${token}`} as const;
+}
+// Mutually exclusive with consumeBrowserFill. No remote authority for ordinary
+// fill links, local-only submissions, or any packet already handed to Chrome.
+export async function claimWorkerFallback(token:string){
+  if(!/^[a-f0-9]{64}$/.test(token))return null;
+  const task=await BrowserFillHandoff.findOneAndDelete({
+    tokenHash:hash(token),allowRemote:true,'packet.execute':true,
+    expiresAt:{$gt:new Date()},executionHash:{$exists:false}
+  }).lean();
+  if(!task?.opportunityVersion||!task.executionEmail)return null;
+  const viewer=await loadCompanyViewer(task.userId);
+  if(!viewer||!isCompanyManager(viewer)||String(viewer.organizationId)!==String(task.organizationId))return null;
+  const row=await LinkOpportunity.findOne({_id:task.opportunityId,organizationId:task.organizationId,
+    updatedAt:task.opportunityVersion,dismissedAt:{$exists:false},'values.listing_cost':'free',
+    status:{$in:['recommended','approved','saved']}}).lean();
+  if(!row||!await getCompanyProfile(viewer,String(row.companyId)))return null;
+  const route=executionRoute({kind:'listing',intent:'submit',chrome:'absent',remote:true,
+    retained:!!row.submission?.receipt?.handoff&&new Date(row.submission.receipt.handoff.expiresAt)>new Date(),
+    uncertain:row.submission?.state==='uncertain'});
+  if(route!=='worker')return null;
+  return {viewer,jobId:String(row.jobId),opportunityId:String(row._id),version:task.opportunityVersion,email:task.executionEmail};
 }
 export async function consumeBrowserFill(token:unknown){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;
@@ -58,7 +81,7 @@ export async function consumeBrowserFill(token:unknown){
     {tokenHash:hash(token),expiresAt:{$gt:new Date()},executionHash:{$exists:false}},
     {$set:{executionHash:hash(secret),expiresAt:new Date(Date.now()+30*60_000)},$unset:{packet:1}}
   ).lean();
-  if(!row?.packet)return null;
+  if(!row?.packet||executionRoute({kind:'listing',intent:row.packet.execute?'submit':'fill',chrome:'ready',remote:false})!=='extension')return null;
   if(!row.packet.execute)return row.packet;
   return {...row.packet,executionToken:secret};
 }

@@ -2,6 +2,7 @@ export {};
 declare global {
     interface Window {
         nucleasDesktop?: {
+            operator?: (request:import('../operator/desktop').DesktopRequest)=>Promise<import('../operator/desktop').DesktopFrame>;
             attentionChanged?: (change: { jobId: string; dismissed: boolean } | { itemId: string }) => Promise<void>;
             showLauncher?: () => Promise<void>;
             captureState?: (active: boolean) => Promise<void>;

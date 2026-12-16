@@ -13,6 +13,7 @@ import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { publicSubmissionSchema, type PublicSubmissionResult } from '@/lib/submissions/publicForm';
 import { linkSubmissionPacket } from './linkSubmission';
 import { settleLinkRunReview } from './linkOpportunities';
+import {executionRoute} from '../operator/routing';
 import { linkSubmissionSupport } from './linkSubmissionSupport';
 import { guidedFormSubmission, listingInputDigest } from '@/lib/submissions/formPlanner';
 import { FORM_TIMING } from '@/lib/submissions/timing';
@@ -60,7 +61,7 @@ export async function allowLinkSubmissionRetry(viewer: CompanyViewer, jobId: str
     return changed.modifiedCount ? { ok: true, opportunityId } : { ok: false, status: 409, error: 'The opportunity changed after you viewed it. Refresh and check the latest attempt before allowing a retry.' };
 }
 
-export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string, opportunityId: string): Promise<Result> {
+export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string, opportunityId: string, fallback?:{version:Date;email:string}): Promise<Result> {
     if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can submit listings.' };
     if (!Types.ObjectId.isValid(jobId) || !Types.ObjectId.isValid(opportunityId)) return { ok: false, status: 404, error: 'Opportunity not found.' };
     const job = await Job.findOne({ _id: jobId, organizationId: viewer.organizationId }).lean();
@@ -68,12 +69,13 @@ export async function requestLinkSubmission(viewer: CompanyViewer, jobId: string
     if ((job.design as { skill?: string })?.skill !== 'link_building' || ['archived', 'rejected'].includes(job.status)) return { ok: false, status: 409, error: 'This responsibility cannot submit listings.' };
     const support = await linkSubmissionSupport();
     if (!support.available) return { ok: false, status: 409, error: support.message };
-    return queueSubmission(jobId, opportunityId, false, viewer.userId);
+    return queueSubmission(jobId, opportunityId, false, viewer.userId, fallback);
 }
 
-async function queueSubmission(jobId: string, opportunityId: string, automatic: boolean, userId?: string): Promise<Result> {
+async function queueSubmission(jobId: string, opportunityId: string, automatic: boolean, userId?: string,fallback?:{version:Date;email:string}): Promise<Result> {
     const row = await LinkOpportunity.findOne({ _id: opportunityId, jobId, dismissedAt: { $exists: false } }).lean();
     if (!row) return { ok: false, status: 404, error: 'Opportunity not found.' };
+    if(fallback&&row.updatedAt.getTime()!==fallback.version.getTime())return {ok:false,status:409,error:'The entry changed. Review it again.'};
     const eligible = automatic ? ['approved'] : ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
     if (!eligible.includes(row.status)) return { ok: false, status: 409, error: 'This opportunity cannot be submitted in its current state.' };
     if (row.submission?.receipt?.handoff && new Date(row.submission.receipt.handoff.expiresAt).getTime() > Date.now()) return { ok: false, status: 409, error: 'Continue the retained browser instead of starting another submission.' };
@@ -85,6 +87,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
         return { ok: false, status: 409, error: hold.reason };
     }
     const job = await Job.findOne({_id:jobId,organizationId:row.organizationId,companyId:row.companyId}).select('submissionContact').lean();
+    if(fallback&&job?.submissionContact?.email!==fallback.email)return {ok:false,status:409,error:'Submission contact changed. Review it again.'};
     const identity=await validateSubmissionContact(row.organizationId,row.companyId,job?.submissionContact);
     if(!identity.ok) {
         if(automatic) await LinkOpportunity.updateOne({_id:row._id,updatedAt:row.updatedAt},{$set:{submission:{state:'manual',message:identity.error,requestedAt:new Date(),finishedAt:new Date()}}});
@@ -145,7 +148,7 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
         if (values.listing_cost === 'paid') throw Error('This is a paid listing. Review the price and complete payment on the destination site yourself.');
         if (!isBrowserWorkerConfigured()) throw Error('The browser submission worker is unavailable. Use the prepared package.');
         const support = await linkSubmissionSupport();
-        if (!support.available) throw Error(support.message);
+        if (executionRoute({kind:'scheduled',remote:support.available})!=='worker') throw Error(support.message);
         const packet = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values, sources: row.sources },identity.contact.email);
         if (!packet.page || !row.targetUrl || !isSafePublicHttpsUrl(packet.page) || !isSafePublicHttpsUrl(row.targetUrl)) throw Error('A public submission page and company target URL are required.');
         // Use the canonical company, never an inferred business identity from the destination page.

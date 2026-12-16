@@ -4,6 +4,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 import { dollarsToMicros, microsToDollars } from '@/lib/ai/settingsSchema';
 import ProviderBalances from './ProviderBalances';
+import OperatorVisionSettings from './OperatorVisionSettings';
 import WorkReliabilityReport from './WorkReliabilityReport';
 import BudgetReservations from './BudgetReservations';
 
@@ -83,6 +84,7 @@ export default function AiBudgetsModule() {
                 <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} reserved or awaiting cost confirmation` : ''}</p>
             </div>
             <WorkReliabilityReport />
+            <OperatorVisionSettings />
             <BudgetReservations onReconciled={async () => {
                 const response = await fetch('/api/ai/budgets', { cache: 'no-store' });
                 if (!response.ok) throw new Error('Reservation saved. Refresh budgets to update totals.');
