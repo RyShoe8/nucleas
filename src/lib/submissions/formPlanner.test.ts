@@ -19,6 +19,26 @@ beforeEach(()=>{
     mocks.browser.mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:2,observation}).mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received'}});
     mocks.ask.mockImplementation(async opts=>{opts.onAttempt({model:'routed-model',free:false,costMicros:1500});return {text:JSON.stringify(action),model:'routed-model',usedFallback:false,costMicros:1500};});
 });
+it.each(['observe','pilot'])('keeps vision %s scoped to a live required picker',async mode=>{
+    const owner={organizationId:'org',companyId:'co',userId:'u',level:'medium' as const};
+    vi.stubEnv('NUCLEAS_OPERATOR_PILOTS',JSON.stringify({'org:co':{mode,environment:'remote',capability:'listing',screens:50,correct:49,unsafeExecuted:0,reviewed:true,expires:'2100-01-01'}}));
+    vi.stubEnv('NUCLEAS_OPERATOR_VISION_PROFILES','approved');
+    try{
+        const picker={...observation,forms:[{...observation.forms[0],fields:[{...observation.forms[0].fields[0],type:'combobox'}]}]};
+        const frame={image:'data:image/png;base64,YQ==',fingerprint:'a'.repeat(24),targets:['0-0']};
+        mocks.browser.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:7,observation:picker})
+            .mockResolvedValueOnce({frame}).mockResolvedValueOnce({state:'finished',result:{status:'manual',message:'Check',url:input.url}});
+        mocks.ask.mockResolvedValueOnce({text:JSON.stringify({action:'handoff',reason:'Cannot find the category.'})})
+            .mockResolvedValueOnce({text:'0-0'});
+        const result=await guidedFormSubmission(input,owner);
+        expect(mocks.ask.mock.calls[1][0]).toMatchObject({need:'vision',level:'free',allowedProfiles:['approved'],images:[frame.image]});
+        expect(mocks.ask.mock.calls[1][0].user).not.toMatch(/Business|secret|directory.org/);
+        expect(mocks.browser.mock.calls[2][1].decision.action).toBe(mode==='pilot'?'inspect':'handoff');
+        expect(mocks.browser.mock.calls[2][1].frameKey).toBe(mode==='pilot'?frame.fingerprint:undefined);
+        expect(result.operator?.[0].visual).toBe('inspect 0-0');
+        expect(JSON.stringify(result)).not.toContain(frame.image);
+    } finally {vi.unstubAllEnvs();}
+});
 it('uses the scoped credential and inbox services without putting passwords or tokens in model context or receipts',async()=>{
     const companyId='507f1f77bcf86cd799439011',organizationId='507f1f77bcf86cd799439012';
     const contact={email:'listings@business.org',inboxKind:'watch' as const,inboxId:'507f1f77bcf86cd799439013'};

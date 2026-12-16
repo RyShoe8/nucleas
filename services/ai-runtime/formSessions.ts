@@ -1,4 +1,5 @@
 import { prepareRemoteSelect } from './remoteSelect';
+import { operatorFrame } from './operatorFrame';
 import { randomUUID } from 'node:crypto';
 import { humanInputSchema } from '../../src/lib/submissions/humanInput';
 import { formDecisionSchema, type FormDecision, type FormObservation, type GuidedSubmissionReply } from '../../src/lib/submissions/formAgent';
@@ -58,7 +59,15 @@ export async function startFormSession(raw: unknown, options: Parameters<typeof 
         });
     return snapshot(session);
 }
-export async function advanceFormSession(input: { sessionId: string; revision?: number; decision?: unknown; accountSecret?: unknown; cancel?: boolean; resume?: boolean }): Promise<GuidedSubmissionReply> {
+export async function inspectOperatorSession(id:string, revision:number) {
+    const s=sessions.get(id);
+    if (!s || s.cancelled || s.takeover || s.human || s.inputBusy || !s.pending || !s.observedPage ||
+        s.expiresAt<=Date.now() || s.revision!==revision || s.reply.state!=='waiting') return null;
+    const reply=s.reply;
+    const frame=await operatorFrame(s.observedPage,reply.observation);
+    return s.reply===reply && !s.takeover && !s.cancelled && s.expiresAt>Date.now() ? frame : null;
+}
+export async function advanceFormSession(input: { sessionId: string; revision?: number; decision?: unknown; accountSecret?: unknown; cancel?: boolean; resume?: boolean; frameKey?:string }): Promise<GuidedSubmissionReply> {
     const session = sessions.get(input.sessionId);
     if (!session) throw Error('The form browser expired. Check the destination before retrying.');
     if (input.resume) {
@@ -77,7 +86,14 @@ export async function advanceFormSession(input: { sessionId: string; revision?: 
         return snapshot(session);
     }
     if (input.decision !== undefined) {
-        const decision = formDecisionSchema.parse(input.decision);
+        let decision = formDecisionSchema.parse(input.decision);
+        if(decision.action==='prefill'&&!input.frameKey)decision={action:'handoff',reason:'This field needs a fresh visual check.'};
+        if(input.frameKey) {
+            const frame=await inspectOperatorSession(input.sessionId,input.revision??-1).catch(()=>null);
+            if(!frame || frame.fingerprint!==input.frameKey || (decision.action!=='inspect' && decision.action!=='prefill') ||
+                !frame.targets.includes(decision.form+'-'+decision.field) || (decision.action==='inspect' && (decision.search || decision.source!==undefined)))
+                decision={action:'handoff',reason:'The observed control changed. Check the current page before continuing.'};
+        }
         // A retried response cannot repeat a write. Return the latest snapshot instead.
         if (session.reply.state === 'waiting' && input.revision === session.revision && session.pending) {
             if (input.accountSecret !== undefined && ['account', 'verify_account'].includes(decision.action)) session.accountSecret = accountSecretSchema.parse(input.accountSecret);

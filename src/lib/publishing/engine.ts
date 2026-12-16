@@ -374,6 +374,16 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     // The stronger writer first, and the usual one if it gives no answer, so a post is never lost to one model.
     let draft = strong ? await composePost(composeInput, strong).catch(() => null) : null;
     draft ??= await composePost({ ...composeInput, roomToThink: false }, write).catch(() => null);
+    // Always review the exact draft handed to delivery, including rewritten links.
+    const finalize=(draft:Draft)=>{
+      if (draft && !(config.source.type === 'site' && config.source.roundup) && config.socialLinkTemplate && facts.link && channel.platform === 'reddit') {
+        draft.body = draft.body.replace(/https?:\/\/[^\s<>\)\]]+/g, facts.link);
+        if (!draft.body.includes(facts.link)) draft.body = `${draft.body}\n\n${facts.link}`;
+      }
+      // A "New …:" label copied from an example post becomes the source's noun ("New Game:").
+      if (draft?.title && channel.platform === 'reddit' && config.source.type === 'site' && !config.source.roundup) draft.title = relabelNewItemTitle(draft.title, config.source.noun);
+      return draft;
+    };
     let reviewProblem: string | undefined;
     if (draft) {
       const reviewWriter = deps.review ?? engineWriter(job, context.failures, false, { need: 'review' });
@@ -384,22 +394,17 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
         user: `# Facts\n${facts_}\n\n# Post\n${candidate.title ? `${candidate.title}\n` : ''}${candidate.body}`,
         maxTokens: 1500,
       }).catch(() => null));
+      draft=finalize(draft);
       let verdict = await review(draft);
       for (let rewrite = 0; verdict && !verdict.pass && rewrite < POST_METHOD.maxRewrites; rewrite += 1) {
         const revised = await composePost({ ...composeInput, correction: verdict.problems.join('\n') }, revise).catch(() => null);
         if (!revised) break;
-        draft = revised;
-        verdict = await review(revised);
+        draft = finalize(revised);
+        verdict = await review(draft);
       }
       if (!verdict) reviewProblem = 'Brand voice and factual review did not complete. The draft is saved for human review and was not posted automatically.';
       else if (!verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
     }
-    if (draft && !(config.source.type === 'site' && config.source.roundup) && config.socialLinkTemplate && facts.link && channel.platform === 'reddit') {
-      draft.body = draft.body.replace(/https?:\/\/[^\s<>\)\]]+/g, facts.link);
-      if (!draft.body.includes(facts.link)) draft.body = `${draft.body}\n\n${facts.link}`;
-    }
-    // A "New …:" label copied from an example post becomes the source's noun ("New Game:").
-    if (draft?.title && channel.platform === 'reddit' && config.source.type === 'site' && !config.source.roundup) draft.title = relabelNewItemTitle(draft.title, config.source.noun);
     out.set(channel.platform, draft
       ? { draft, written: !reviewProblem, ...(reviewProblem ? { problem: reviewProblem } : {}), ...(researched.length ? { researched } : {}) }
       : { draft: fallbackDraft(channel.platform, facts, config.source.noun), written: false });

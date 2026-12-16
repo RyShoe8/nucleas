@@ -50,6 +50,16 @@ export async function cancelVideoRender(viewer:CompanyViewer,companyId:string,id
 export async function dispatchVideoRenders(){
   const workers=renderWorkers();if(!workers.length)return {dispatched:false};
   const expired={status:'running',leaseUntil:{$lt:new Date()}};
+  // A crash after storage promotion can leave a verified file without the final render receipt.
+  const interrupted=await VideoRender.find({...expired,outputFileId:{$type:'objectId'},technical:{$type:'object'}})
+    .select('organizationId companyId projectId revision sourceId outputFileId tokenHash technical').lean();
+  for(const run of interrupted){
+    if(!technicalSchema.safeParse(run.technical).success)continue;
+    const saved=await VideoFile.exists({_id:run.outputFileId,organizationId:run.organizationId,companyId:run.companyId,
+      projectId:run.projectId,sourceId:run.sourceId??null,revision:run.revision,kind:'render',extension:'mp4',state:'complete'});
+    if(saved)await VideoRender.updateOne({...expired,_id:run._id,outputFileId:run.outputFileId,tokenHash:run.tokenHash},
+      {$set:{status:'completed',progress:'Recovered the verified export for review'},$unset:{leaseUntil:1,tokenHash:1}});
+  }
   await VideoRender.updateMany({...expired,attempts:{$gte:2}},{$set:{status:'failed',error:'The render worker stopped responding twice. Retry from the saved edit.'},$unset:{tokenHash:1,leaseUntil:1}});
   await VideoRender.updateMany({...expired,attempts:{$lt:2}},{$set:{status:'queued',progress:'Recovering an interrupted render'},$unset:{tokenHash:1,leaseUntil:1,outputFileId:1,technical:1}});
   const ids:string[]=[];
@@ -142,7 +152,9 @@ export async function videoRenderCallback(id:string,token:string,raw:unknown){
       await client.request('remove-staging',{companyId:String(run.companyId),assetId:String(file._id),kind:'video',extension:'mp4'}).catch(()=>{});
     }
     const changed=await VideoRender.updateOne(scope,{$set:{status:'completed',progress:'Ready for your review',leaseUntil:new Date(Date.now()+10*60000)}});
-    if(!changed.matchedCount){await VideoFile.updateOne({_id:file._id,approvedAt:{$exists:false}},{$set:{state:'pending',expiresAt:new Date()}});throw Error('Render was cancelled before completion.');}return {completed:true};
+    if(!changed.matchedCount){
+      if(await VideoRender.exists({_id:run._id,status:'completed',outputFileId:file._id}))return {completed:true};
+      await VideoFile.updateOne({_id:file._id,approvedAt:{$exists:false}},{$set:{state:'pending',expiresAt:new Date()}});throw Error('Render was cancelled before completion.');}return {completed:true};
   }finally{client?.destroy();await release();}
 }
 export async function activeVideoSources(projectId:unknown){return (await VideoRender.find({projectId,status:{$in:ACTIVE_RENDERS}}).select('sourceId sourceUploadId captureFileId mediaIds').lean()).flatMap(r=>[r.sourceId,r.sourceUploadId,r.captureFileId,...r.mediaIds].filter(Boolean).map(String));}

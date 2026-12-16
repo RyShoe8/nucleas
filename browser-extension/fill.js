@@ -1,10 +1,12 @@
 /** Self-contained: Chrome serializes this function into an isolated content-script world. */
-export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) {
+export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false,paused=false) {
   if(expiresAt<=Date.now())return {filled:0,message:'This prepared entry has expired.'};
   if(location.origin!==new URL(packet.url).origin)return {filled:0,message:'The destination changed; no fields were filled.'};
   const prior=document.getElementById('nucleas-form-assistant');
   if(prior){prior.dispatchEvent(new CustomEvent('nucleas-refill'));return {filled:Number(prior.dataset.filled||0),message:'Refilled this step without replacing existing values.'};}
   const automatic=packet.execute===true;
+  let generation=0;
+  const listeners=new AbortController();
   const normalize=value=>String(value||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
   const aliases=[['companyname','businessname','productname','softwarename','communityname','websitename','companywebsitename','productsoftwarename'],['website','websiteurl','websitelink','websiteurlrequired','companywebsite','companyurl','url'],['email','emailaddress','youremail','contactemail','contactemailaddress'],['description','jobdescription','companydescription','businessdescription','listingdescription','communitydescription','productdescription'],['tagline','shortdescription','shortdescriptor'],['category','primarycategory','suggestedprimarycategory'],['yourname','contactname','fullname']];
   const canonical=value=>{const n=normalize(value);return aliases.find(group=>group.includes(n))?.[0]??n;};
@@ -35,7 +37,9 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
     const body=frame.contentDocument?.body;
     return body?.isContentEditable?body:null;
   }
+  const corrected=new WeakMap();
   function scan(){
+    if(paused||!host.isConnected)return {...report};
     const missing=new Set();
     for(const el of sent?[]:controls(document)){
       if(automatic && (!el.form || el.form.closest('nav,footer,aside,[role="search"]') ||
@@ -48,7 +52,7 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
       const label=([...el.labels||[]].map(l=>l.textContent).join(' ')||el.getAttribute('aria-label')||labelled||el.placeholder||el.name||el.id).trim().replace(/\s*\*\s*$/,'');
       if(/password|captcha|secret|token|one.time|verification|credit.card|card.number|cvv/i.test(label+' '+el.name))continue;
       const listingName=normalize(label)==='name'&&normalize(el.name)==='jobtitle'&&[...el.form?.querySelectorAll('button,input[type=submit]')||[]].some(button=>/\b(?:submit|add) (?:a )?(?:listing|community)\b/i.test(button.innerText||button.value));
-      const candidates=new Set([label,el.name,el.id,listingName?'companyname':''].filter(Boolean).flatMap(key=>source.get(canonical(key))||[]));
+      const candidates=corrected.has(el)?new Set([corrected.get(el)]):new Set([label,el.name,el.id,listingName?'companyname':''].filter(Boolean).flatMap(key=>source.get(canonical(key))||[]));
       if(candidates.size!==1){if(el.required||candidates.size>1)missing.add(label||'Unlabelled required field');continue;}
       const value=[...candidates][0];
       const existing=el.isContentEditable?el.innerText:el.value;
@@ -86,10 +90,13 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
   document.addEventListener('load',editorLoaded,true);
   observer.observe(document.body,{subtree:true,childList:true});
   const stop=setTimeout(()=>observer.disconnect(),30_000);
-  const dispose=()=>{if(automatic)document.removeEventListener('click',manuallySent,true);document.removeEventListener('load',editorLoaded,true);clearTimeout(timer);clearTimeout(stop);clearTimeout(expiry);observer.disconnect();document.removeEventListener('input',rememberEdit,true);document.removeEventListener('change',rememberEdit,true);host.remove();};
+  const dispose=()=>{listeners.abort();if(automatic)document.removeEventListener('click',manuallySent,true);document.removeEventListener('load',editorLoaded,true);clearTimeout(timer);clearTimeout(stop);clearTimeout(expiry);observer.disconnect();document.removeEventListener('input',rememberEdit,true);document.removeEventListener('change',rememberEdit,true);host.remove();};
   const expiry=setTimeout(dispose,Math.max(0,expiresAt-Date.now()));
+  const cleanup=new MutationObserver(()=>{if(!host.isConnected){listeners.abort();cleanup.disconnect();}});
+  cleanup.observe(document.documentElement,{childList:true});
   close.addEventListener('click',dispose);host.addEventListener('nucleas-forget',dispose);
   retry.addEventListener('click',scan);host.addEventListener('nucleas-refill',scan);
+  if(automatic && document.hidden)paused=true;
   const initial=scan();
   if(!automatic)return initial;
   let working=false,finished=false,manualSubmit=false;
@@ -106,7 +113,7 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
       retry.hidden=true;
       note.textContent='You submitted directly. Check the receipt and record it in Nucleas.';
     }
-  },true);
+  },{capture:true,signal:listeners.signal});
   const step=async(event,route)=> (await chrome.runtime.sendMessage({type:'local-step',event,route}))?.ok;
   const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
   const label=el=>(el.innerText||el.value||'').replace(/^[\s\uE000-\uF8FF]+/,'').trim();
@@ -114,8 +121,66 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
     visible(el)&&!el.closest('form')&&/^(?:check_circle_outline\s+)?(?:your )?(?:listing|submission|community|project|website) (?:has been |was |is )?(?:successfully )?(?:submitted|received|pending (?:approval|review))\b/i.test(label(el))&&
     !/\b(?:draft|failed|not submitted|error|if|unless)\b/i.test(label(el)));
   const pause=text=>{note.textContent=text;retry.hidden=false;retry.textContent=sent?'Check receipt':'Continue automation';};
+  // A normal full-page transition also hides the document. Only carry a pause
+  // into the next document when that transition was not initiated here.
+  let advancingUntil=0, leaving=false, wasInterrupted=paused;
+  // A user can map a non-standard label without exposing a credential or retyping the entry.
+  const mapping=document.createElement('select');
+  mapping.setAttribute('aria-label','Prepared value for the selected field');
+  mapping.style.cssText='display:block;max-width:100%;padding:6px;margin:8px 0';
+  mapping.add(new Option('Use a prepared field…',''));
+  const choices=packet.fields.filter(f=>source.get(canonical(f.label))?.includes(f.value));
+  choices.forEach((f,i)=>mapping.add(new Option(f.label+' · '+f.value.slice(0,48),String(i))));
+  let focused=null;
+  const offerMapping=el=>{
+    focused=null;
+    mapping.remove();
+    if(!el?.matches?.('textarea,input[type=text],input:not([type]),input[type=url],input[type=email],select')||
+       !el.form || el.disabled || el.readOnly || el.value || !el.getClientRects().length ||
+       el.form.querySelector('input[type=password],input[autocomplete^=cc-]') ||
+       !el.form.querySelector('textarea,input[type=url],input[name*="website"],input[name*="company"]') ||
+       /captcha|token|secret|credit|payment|verification|code|password/i.test([el.name,el.id,el.autocomplete,el.labels?.[0]?.textContent].join(' ')))return;
+    focused=el;
+    mapping.value='';
+    section.insertBefore(mapping,retry);
+  };
+  document.addEventListener('focusin',event=>{
+    if(event.isTrusted && paused && !event.composedPath().includes(host))offerMapping(event.target);
+  },{capture:true,signal:listeners.signal});
+  mapping.addEventListener('change',event=>{
+    if(!event.isTrusted || !paused || sent || !focused?.isConnected || focused.value || mapping.value==='')return;
+    const value=choices[Number(mapping.value)]?.value;
+    if(!value)return;
+    corrected.set(focused,value);
+    changed.delete(focused);
+    edited.delete(focused);
+    note.textContent='Mapping saved. Continue to fill, then review before sending.';
+  });
+  const takeOver=event=>{
+    if(!event.isTrusted||finished||!host.isConnected||sent)return;
+    if(event.composedPath().includes(host)&&event.key!=='Escape'&&event.currentTarget!==close)return;
+    if(event.type==='visibilitychange'&&(!document.hidden||leaving))return;
+    generation++;
+    wasInterrupted=true;
+    if(!paused)void chrome.runtime.sendMessage({type:'takeover',pause:true}).catch(()=>{});
+    paused=true;
+    pause('You have control. Make your changes here, then continue from this page.');
+  };
+  close.addEventListener('click',takeOver,{capture:true,signal:listeners.signal});
+  window.addEventListener('pagehide',event=>{
+    leaving=true;
+    if(Date.now()>=advancingUntil)takeOver(event);
+  },{signal:listeners.signal});
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted){leaving=false;takeOver(event);}
+  },{signal:listeners.signal});
+  for(const type of ['pointerdown','keydown','input','visibilitychange'])
+    document.addEventListener(type,takeOver,{capture:true,signal:listeners.signal});
+  if(paused)pause('Automation paused. Review this tab before continuing.');
   async function proceed(approved=false){
-    if(working||finished||manualSubmit||!host.isConnected||Date.now()>=expiresAt||location.origin!==new URL(packet.url).origin)return;
+    if(paused||document.hidden||working||finished||manualSubmit||!host.isConnected||Date.now()>=expiresAt||location.origin!==new URL(packet.url).origin)return;
+    const current=generation;
+    const ownsTab=()=>current===generation&&!paused&&!document.hidden&&host.isConnected&&Date.now()<expiresAt;
     working=true;
     retry.hidden=true;
     try{
@@ -142,7 +207,7 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
         if(links.length===1&&!document.querySelector('input[type=password]')&&
           !/pending approval|edit listing|resume draft/i.test(document.body.innerText)){
           const href=links[0].href;
-          if(await step('advance','link:'+new URL(href).pathname)){location.assign(href);return;}
+          if(await step('advance','link:'+new URL(href).pathname)&&ownsTab()){advancingUntil=Date.now()+5000;location.assign(href);return;}
         }
         return pause('Sign in or open the listing form here, then continue.');
       }
@@ -171,17 +236,18 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
           return pause('Confirm the free submission on this site and finish manually.');
         if(![...form.elements].some(el=>visible(el)&&el.value===packet.target&&changed.has(el)))
           return pause('Check the company website before submitting manually.');
-        if(packet.review&&!approved)return pause('Review the completed form. Continue automation to send once.');
+        if((packet.review||wasInterrupted)&&!approved)return pause('Review the completed form. Continue automation to send once.');
       }
       const fingerprint=()=>JSON.stringify([location.href,form.action,form.method,button.formAction,button.formMethod,label(button),form.innerText,
         [...form.elements].map(el=>[el.name,el.value,el.checked])]);
       const before=fingerprint();
-      const stillValid=()=>host.isConnected&&button.isConnected&&before===fingerprint()&&!unsafe()&&form.checkValidity()&&!manualSubmit;
+      const stillValid=()=>ownsTab()&&button.isConnected&&before===fingerprint()&&!unsafe()&&form.checkValidity()&&!manualSubmit;
       if(!await step(advance?'advance':'reserve',route))return pause('This step was already attempted or changed. Check Nucleas.');
       sent=!advance;
       if(!stillValid() || Date.now()>=expiresAt)
         return pause('The form changed. Check the current step before continuing.');
       note.textContent=advance?'Opening the next step…':'Waiting for the directory receipt…';
+      if(advance)advancingUntil=Date.now()+5000;
       button.click();
       if(sent){
         const watch=new MutationObserver(()=>{
@@ -195,7 +261,18 @@ export function fillPrepared(packet,expiresAt=Date.now()+30*60*1000,sent=false) 
     }catch{pause('The browser could not verify this step. Check Nucleas before continuing.');}
     finally{working=false;}
   }
-  retry.addEventListener('click',event=>{if(event.isTrusted)void proceed(true);});
+  retry.addEventListener('click',async event=>{
+    if(!event.isTrusted||working||document.hidden)return;
+    const wasPaused=paused, current=generation;
+    if(paused){
+      const response=await chrome.runtime.sendMessage({type:'takeover',pause:false}).catch(()=>null);
+      if(!response?.ok||current!==generation)return;
+      paused=false;
+      mapping.remove();focused=null;
+    }
+    // Returning control never doubles as approval of a final send.
+    void proceed(!wasPaused);
+  });
   setTimeout(()=>void proceed(),800);
   return initial;
 }

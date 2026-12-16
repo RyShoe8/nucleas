@@ -122,7 +122,18 @@ export async function openLead(url: string): Promise<OpenedLead> {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const page = await browserNavigate(url);
-        return { thin: page.text.trim().length < 200, links: page.links, rendered: true, url: page.url };
+        const thin=page.text.trim().length<200;
+        const challenge=/captcha|verify (?:you are|you're) human|access denied|security check/i.test(page.text.slice(0,500));
+        if(challenge)return {thin:true,links:[],rendered:false,url:page.url};
+        // A partial hydration or cookie overlay can hide ordinary homepage links.
+        // Read once from the same public document before rejecting the prospect.
+        if(thin || page.links.length<MIN_LINKS_FOR_PROOF){
+          const html=await webFetch(page.url).catch(()=>null);
+          if(html && html.url===page.url && !html.thin && (thin || html.links.length>page.links.length)){
+            return {thin:false,links:[...new Set([...html.links,...page.links])],rendered:false,url:page.url};
+          }
+        }
+        return {thin, links:page.links, rendered:true, url:page.url};
       } catch (error) {
         console.warn(`[research] browser attempt ${attempt} could not open ${url}`, error instanceof Error ? error.message : 'unknown');
       }

@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { submitPublicListing } from './publicSubmission';
-import { startFormSession, advanceFormSession, observeFormSession } from './formSessions';
+import { startFormSession, advanceFormSession, observeFormSession, inspectOperatorSession } from './formSessions';
 import type { FormDecision, FormObservation } from '../../src/lib/submissions/formAgent';
 
 const chrome = process.env.TEST_CHROME_PATH;
@@ -95,6 +95,10 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
                   }
                   if(mode==='thinking'){const observer=new MutationObserver(()=>{if(document.forms[0].hasAttribute('data-nucleas-public-form')){observer.disconnect();setTimeout(update,100);}});observer.observe(document.forms[0],{attributes:true});}
                   </script>`);return;
+            }
+            if(req.method==='GET' && path==='/sparse-listing'){
+                res.end('<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Description<textarea name="description" required></textarea></label><button>Submit listing</button></form>');
+                return;
             }
             if (req.method === 'GET' && path.startsWith('/fill-change/')) {
                 const mode = path.split('/').at(-1)!;
@@ -250,6 +254,36 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it.each(['/sparse-listing','/fill-change/remaining'])('recovers exactly one approved field without clicking a submit button on %s',async path=>{
+        const start=posts.length;
+        const reply=await startFormSession({url:base+path,targetUrl:'https://business.org/',companyName:'Business',description:'Approved copy',fields:[]},{allowInsecure:true,executablePath:chrome});
+        if(reply.state!=='waiting')throw Error('Expected waiting browser');
+        try{
+            const frame=await inspectOperatorSession(reply.sessionId,reply.revision);
+            const index=path==='/sparse-listing'?0:1;
+            expect(frame?.targets).toContain('0-'+index);
+            let next=await advanceFormSession({sessionId:reply.sessionId,revision:reply.revision,frameKey:frame!.fingerprint,
+                decision:{action:'prefill',form:0,field:index,reason:'Recover approved website'}});
+            for(let retries=0;next.state==='running'&&retries<4;retries++)next=await advanceFormSession({sessionId:reply.sessionId});
+            if(next.state!=='waiting')throw Error('Expected another observation, got '+next.state);
+            expect(next.observation.forms[0].fields.map(f=>!!f.filled)).toEqual(index?[false,true,false]:[true,false]);
+            expect(posts).toHaveLength(start);
+        }finally{await advanceFormSession({sessionId:reply.sessionId,cancel:true});}
+    });
+    it('renders a value-free layout only for the waiting revision and refuses vision during takeover',async()=>{
+        const start=posts.length;
+        const reply=await startFormSession({url:base+'/free',targetUrl:'https://business.org/',companyName:'Secret Company',description:'Verified description',fields:[]},{allowInsecure:true,executablePath:chrome});
+        if(reply.state!=='waiting')throw Error('Expected waiting browser');
+        try{
+            expect(await inspectOperatorSession(reply.sessionId,reply.revision+1)).toBeNull();
+            const frame=await inspectOperatorSession(reply.sessionId,reply.revision);
+            expect(frame?.image).toMatch(/^data:image\/png;base64,/);
+            expect(JSON.stringify(frame)).not.toContain('Secret Company');
+            await observeFormSession(reply.sessionId,true);
+            expect(await inspectOperatorSession(reply.sessionId,reply.revision)).toBeNull();
+            expect(posts).toHaveLength(start);
+        }finally{await advanceFormSession({sessionId:reply.sessionId,cancel:true});}
+    });
     it('uploads a public screenshot on step two and rechecks the enabled button before submitting once', async () => {
         const start = posts.length;
         const result = await submitPublicListing({

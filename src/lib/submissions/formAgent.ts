@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { radioChoiceProblem, type PublicForm, type PublicSubmissionInput } from './publicForm';
+import { preparePublicForm, radioChoiceProblem, type PublicForm, type PublicSubmissionInput } from './publicForm';
 export { radioChoiceProblem };
 import { safeReceiptLink, type ReceiptInspection } from './receiptInspection';
 
@@ -18,6 +18,7 @@ export const formDecisionSchema = z.discriminatedUnion('action', [
         z.object({ field: index, text: z.string().min(1).max(1500) }).strict(),
     ])).max(40), reason }).strict(),
     z.object({ action: z.literal('click'), element: index, reason }).strict(),
+    z.object({ action: z.literal('prefill'), form:index, field:index, reason }).strict(),
     z.object({ action: z.literal('inspect'), form: index, field: index, source: index.optional(), search: z.string().max(100).optional(), reason }).strict(),
     z.object({ action: z.literal('choose'), form: index, field: index, option: index, reason }).strict(),
     z.object({ action: z.literal('wait'), reason }).strict(),
@@ -40,6 +41,23 @@ export interface FormObservation {
     /** A send reached a different form, without confirming receipt. Review it before taking any action. */
     continuation?: { afterStep: number; button: string; candidateForms: number[] };
     account?: { enabled: boolean; managed?: boolean; required?: boolean; requirement?: string; verificationPending?: boolean; signedIn?: boolean; emailVerified?: boolean; links: { label: string; url: string }[]; receipt?: import('./accountFlow').DirectoryAccountReceipt };
+}
+// Resolve the approved value locally, independently on both sides of the worker boundary.
+export function recoverableField(o:FormObservation,input:PublicSubmissionInput,i:number,j:number){
+    const form=o.forms[i],field=form?.fields[j];
+    if(!field || !field.required || field.filled || field.selected || field.checked ||
+        !['text','url','email','textarea','richtext','select','tel','number','date','time'].includes(field.type) ||
+        form.blocked.length || o.blockers.length || o.receiptCheck || o.continuation || o.account?.required ||
+        o.account?.verificationPending || o.forms.length!==1 || form.method!=='post' ||
+        /password|captcha|secret|verification|consent|payment|checkout|credit card|subscribe|sign in|register/i.test(form.text+' '+field.name+' '+field.label) ||
+        form.fields.some(f=>f.type==='password') || !form.fields.some(f=>f.type==='url'||/website|product.?name|company.?name|listing.?description/i.test(f.name)))return;
+    try{
+        if(new URL(form.action).origin!==new URL(input.url).origin || new URL(o.url).origin!==new URL(input.url).origin)return;
+        const prepared=preparePublicForm(form,input,{keepHumanValues:true});
+        if(prepared.problems.some(p=>/payment|purchase|subscription|not submit directly|free submission was not/i.test(p)))return;
+        const matches=prepared.values.filter(v=>v.selector===field.selector);
+        if(matches.length===1 && matches[0].value)return matches[0];
+    }catch{return;}
 }
 /** Validate meaning against the exact bounded observation shown to the model, before any browser call. */
 export function validateFormDecision(action: FormDecision, observation: FormObservation, input: PublicSubmissionInput): string | null {
@@ -70,6 +88,7 @@ export function validateFormDecision(action: FormDecision, observation: FormObse
     if (action.action === 'continue_flow') return 'There is no new submission step awaiting continuation review.';
     const form = observation.forms[action.form];
     if (!form) return 'Choose a form index shown in this observation.';
+    if(action.action==='prefill')return recoverableField(observation,input,action.form,action.field)?null:'No approved value for this field.';
     const sources = formSources(input);
     if (action.action === 'advance') {
         if (!form.buttons?.[action.button]) return 'Choose a button index shown in this form.';

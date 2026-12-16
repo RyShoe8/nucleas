@@ -3,6 +3,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import {createPortal} from 'react-dom';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import LiveBrowser from './LiveBrowser';
+import OperatorNote from './OperatorNote';
 import {browserKey,browserTextChunks,createBrowserInputQueue,type BrowserCommand,type BrowserInput} from '@/lib/submissions/browserInputQueue';
 type Frame={mimeType?:'image/png'|'image/jpeg';image:string;width:number;height:number;title:string;expiresAt:string};
 /** Read-only while automation owns the page. Takeover is granted between worker decisions. */
@@ -48,6 +49,9 @@ export function SubmissionMonitor({opportunityId,onControlRequested,onFinished}:
 }
 export default function SubmissionBrowser({opportunityId,humanStep,report,alerts,handoffCount,openOnHandoff=false,onChange}:{opportunityId:string;humanStep:string;report?:import('@/lib/submissions/publicForm').HandoffFieldReport;alerts?:string[];handoffCount?:number;openOnHandoff?:boolean;onChange:()=>void}){
     const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(true),[expanded,setExpanded]=useState(false),[finishing,setFinishing]=useState(false),[live,setLive]=useState(openOnHandoff),[notice,setNotice]=useState('');
+    const correction=useRef('');
+    useEffect(()=>{correction.current='';},[opportunityId,handoffCount]);
+    const [dictating,setDictating]=useState(false);
     const changed=useRef(onChange),terminalPending=useRef(false);
     const dragStart=useRef<{x:number;y:number;clientX:number;clientY:number}|null>(null);
     const visible=useRef(false),lastInteraction=useRef(0),viewport=useRef<HTMLDivElement>(null);
@@ -56,7 +60,7 @@ export default function SubmissionBrowser({opportunityId,humanStep,report,alerts
         const controller=new AbortController();
         const queue=createBrowserInputQueue(async({action,input})=>{
             try{
-                const response=await fetch('/api/os/link-submission/handoff',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({opportunityId,action,...(input?{input}:{})})});
+                const response=await fetch('/api/os/link-submission/handoff',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({opportunityId,action,...(action==='resume'&&correction.current.trim()?{correction:correction.current.trim()}:{}),...(input?{input}:{})})});
                 const data=await response.json();if(!response.ok)throw Error(data.error||'Browser unavailable.');
                 if(controller.signal.aborted)return;
                 setError('');
@@ -122,7 +126,7 @@ export default function SubmissionBrowser({opportunityId,humanStep,report,alerts
         <ol className="space-y-3">
             <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">1</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Take over the browser</p><p className="text-xs text-text-secondary">You have control of the same browser Nucleas was using.</p><button className={open||live?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{setNotice('');if(!open&&!live){setLive(true);return;}visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{live?'Live browser open':open?'Refresh browser':'Take over browser'}</button></div></li>
             <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">2</span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{humanStep}</p><p className="text-xs text-text-secondary">Optional fields can stay blank. Complete only the required fields or checks the site flags.</p></div></li>
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">3</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Hand it back</p><p className="text-xs text-text-secondary">Nucleas will inspect this page and continue with your entries.</p><button className={open||live?'ui-button-primary':'ui-button'} disabled={finishing} onClick={()=>{setLive(false);void send('resume');}}>Continue automation</button></div></li>
+            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">3</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Hand it back</p><p className="text-xs text-text-secondary">Nucleas will inspect this page and continue with your entries.</p><OperatorNote key={opportunityId+":"+handoffCount} disabled={finishing} busy={setDictating} change={text=>{correction.current=text;}}/><button className={open||live?'ui-button-primary':'ui-button'} disabled={finishing||dictating} onClick={()=>{setLive(false);void send('resume');}}>Continue automation</button></div></li>
         </ol>
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">{(open||live)&&<><button className="ui-button" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'Exit expanded view':'Expand browser'}</button><button className="ui-button" onClick={()=>{visible.current=false;setLive(false);setOpen(false);setExpanded(false);}}>Hide browser</button></>}<button type="button" className="underline disabled:opacity-50" disabled={finishing} onClick={()=>{setLive(false);void send('close');}}>Close session without submitting</button><span>Actions affect the real site. The session closes after 15 idle minutes.</span></div>
         {notice&&<p role="status" className="text-xs text-amber-300">{notice}</p>}

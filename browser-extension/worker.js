@@ -2,6 +2,7 @@ import {validPacket,originPattern} from './packet.js';
 import {fillPrepared} from './fill.js';
 const TTL=30*60*1000;
 const taskKey=id=>'task:'+id;
+const pauseKey=id=>'takeover:'+id;
 async function stored(key){const data=(await chrome.storage.session.get(key))[key];if(!data||data.expiresAt<Date.now()){await chrome.storage.session.remove(key);return null;}return data;}
 async function fill(tabId){
   const task=await stored(taskKey(tabId));if(!task)throw Error('No prepared entry for this tab. Open it from Nucleas.');
@@ -9,7 +10,8 @@ async function fill(tabId){
   if(new URL(tab.url).origin!==new URL(task.packet.url).origin)throw Error('This page is on another site. Return to the submission site to fill it.');
   if(!await chrome.permissions.contains({origins:[originPattern(task.packet)]}))throw Error('Allow this site from the Nucleas extension first.');
   const {executionToken, ...entry}=task.packet;
-  const result=await chrome.scripting.executeScript({target:{tabId},func:fillPrepared,args:[entry,task.expiresAt,!!task.sent]});
+  const paused=!!await stored(pauseKey(tabId));
+  const result=await chrome.scripting.executeScript({target:{tabId},func:fillPrepared,args:[entry,task.expiresAt,!!task.sent,paused]});
   const report=result[0]?.result??{filled:0,message:'No readable page was found.'};
   // Store reports separately so slow injections cannot overwrite a send reservation.
   await chrome.storage.session.set({['report:'+tabId]:{report,expiresAt:task.expiresAt}});
@@ -23,6 +25,16 @@ async function launch(task){
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   (async()=>{
     if(message?.type==='local-step')return localStep(message,sender);
+    if(message?.type==='takeover'){
+      const id=sender.tab?.id;
+      if(!id||sender.frameId!==0)return {ok:false};
+      const task=await stored(taskKey(id));
+      if(!task?.packet.execute||new URL(sender.url).origin!==new URL(task.packet.url).origin)return {ok:false};
+      if(message.pause===true)await chrome.storage.session.set({[pauseKey(id)]:{expiresAt:task.expiresAt}});
+      else if(message.pause===false)await chrome.storage.session.remove(pauseKey(id));
+      else return {ok:false};
+      return {ok:true};
+    }
     if(message?.type==='open'){
       if(sender.frameId!==0||!sender.url||new URL(sender.url).origin!=='https://nucleas.app'||new URL(sender.url).pathname!=='/desktop/form-fill/index.html'||!validPacket(message.packet))throw Error('Invalid Nucleas entry.');
       const task={packet:message.packet,expiresAt:Date.now()+TTL};
@@ -44,7 +56,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
     }
     if(message.type==='fill')return {report:await fill(message.tabId)};
     if(message.type==='clear'){
-      await chrome.storage.session.remove([taskKey(message.tabId),'report:'+message.tabId]);
+      await chrome.storage.session.remove([taskKey(message.tabId),'report:'+message.tabId,pauseKey(message.tabId)]);
       await chrome.scripting.executeScript({target:{tabId:message.tabId},func:()=>document.getElementById('nucleas-form-assistant')?.dispatchEvent(new CustomEvent('nucleas-forget'))}).catch(()=>{});
       await chrome.action.setBadgeText({tabId:message.tabId,text:''});return {ok:true};
     }
@@ -52,7 +64,7 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   })().then(reply,error=>reply({error:error.message}));return true;
 });
 chrome.tabs.onUpdated.addListener((id,change)=>{if(change.status==='complete')void fill(id).catch(()=>chrome.action.setBadgeText({tabId:id,text:''}).catch(()=>{}));});
-chrome.tabs.onRemoved.addListener(id=>void chrome.storage.session.remove([taskKey(id),'report:'+id]));
+chrome.tabs.onRemoved.addListener(id=>void chrome.storage.session.remove([taskKey(id),'report:'+id,pauseKey(id)]));
 chrome.runtime.onInstalled.addListener(async()=>{
   const tabs=await chrome.tabs.query({url:'https://nucleas.app/desktop/form-fill/index.html*'});
   for(const tab of tabs)await chrome.scripting.executeScript({target:{tabId:tab.id},files:['bridge.js']}).catch(()=>{});
@@ -70,6 +82,7 @@ async function localStep(message,sender){
     const task=await stored(key);
     if(!task?.packet.execute||!task.packet.executionToken||new URL(sender.url).origin!==new URL(task.packet.url).origin)return {ok:false};
     const event=message.event;
+    if(['advance','reserve'].includes(event) && await stored(pauseKey(id)))return {ok:false};
     if(event==='advance'){
       const route=String(message.route).slice(0,500);
       const visited=task.visited||[];

@@ -33,6 +33,13 @@ test('only the assigned top-level tab can reserve one send and report its receip
  await f.message({type:'open',packet:task},{url:'https://nucleas.app/desktop/form-fill/index.html',frameId:0});
  const sender={url:packet.url,frameId:0,tab:{id:1}};
  const send=(event,source=sender)=>f.message({type:'local-step',event},source);
+ assert.equal((await f.message({type:'takeover',pause:true},{...sender,frameId:1})).ok,false);
+ assert.equal((await f.message({type:'takeover',pause:true},sender)).ok,true);
+ assert.equal((await send('reserve')).ok,false);
+ assert.equal((await send('advance')).ok,false);
+ await f.message({type:'fill',tabId:1});
+ assert.equal(f.injections.pop().args[3],true);
+ assert.equal((await f.message({type:'takeover',pause:false},sender)).ok,true);
  assert.equal((await send('reserve',{...sender,frameId:1})).ok,false);
  assert.equal((await send('reserve',{...sender,url:'https://other.org/'})).ok,false);
  assert.equal((await send('pending')).ok,false);

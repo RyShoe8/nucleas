@@ -24,6 +24,15 @@ export default function WorkReliabilityReport() {
     {busy && <p role="status">Reading saved work…</p>}
     {report && <><p className="my-3">{report.created} new work requests. Run counts include trials. Credited links use saved submission or verification evidence.</p>
       <label className="block">Compare work before and after release <input type="datetime-local" value={rollout} onChange={e => setRollout(e.target.value)} /></label>
+      {!!report.operatorRoutes?.length&&<details className="my-3">
+        <summary className="cursor-pointer">Completion evidence by tool · 30 days</summary>
+        <p>Each tool is counted separately. Evidence means a verified integration result, a recorded post URL, an exported file with technical checks, or a reviewed research result with verified facts. These are internal records.</p>
+        {report.operatorRoutes.map(r=><div className="my-3" key={r.method}>
+          <b>{r.method}</b> · {r.verified} of {r.attempts} with evidence
+          <p>{r.unconfirmed} uncertain · {r.blocked} blocked · {r.awaiting} for review · {r.other} other</p>
+          {r.next&&<p>{r.next}</p>}
+        </div>)}
+      </details>}
       <button className="ui-button" disabled={busy} onClick={() => void load()}>Apply comparison</button>
       {report.comparisonWindow && <p>Equal observation periods from {new Date(report.comparisonWindow.start).toLocaleString()} through {new Date(report.comparisonWindow.end).toLocaleString()}. Release at {new Date(report.comparisonWindow.boundary).toLocaleString()}.</p>}
       {report.unattributedRuns > 0 && <p>{report.unattributedRuns} runs have no matching work record.</p>}
@@ -31,6 +40,21 @@ export default function WorkReliabilityReport() {
         <summary>{row.title} · {row.completed}/{row.runs} runs completed · {row.failed + row.planningFailures} failed attempts</summary>
         <p>{row.planningFailures} planning failures · {row.failed} failed runs · {row.trialRuns} trial runs · ${(row.failedCostMicros / 1e6).toFixed(2)} recorded on failed runs{row.unknownCosts ? ` · incomplete cost for ${row.unknownCosts}` : ''}</p>
         {(row.recalledLeads > 0 || row.confirmedFacts > 0) && <p>{row.recalledLeads} saved leads supplied across live runs · {row.confirmedFacts} field confirmations recorded</p>}
+        {row.browser && <details className="my-2">
+          <summary className="cursor-pointer">Directory receipts · {row.browser.after.confirmed} of {row.browser.after.attempts} attempts{report.comparisonWindow?' after release':''}</summary>
+          {(['before','after'] as const).map(side=>{
+            const b=row.browser![side];
+            if(!b.attempts)return null;
+            return <section key={side} className="mt-2">
+              <strong>{report.comparisonWindow?(side==='before'?'Before':'After'):'Last 30 days'} · {b.sites} sites</strong>
+              <p>{b.confirmed}/{b.attempts} confirmed ({Math.round(b.confirmed/b.attempts*100)}%). {b.assisted} with a recorded handoff · {b.pending} awaiting moderation · {b.uncertain} uncertain</p>
+              <p>{b.handoffs} handoffs · {b.security} security checks · {b.repeated} additional handoffs in the same attempt</p>
+              <p>{b.inspected} visual checks · {b.used} applied · {b.costPerReceipt===null?'Cost per receipt unavailable':'$'+(b.costPerReceipt/1e6).toFixed(4)+' per receipt'} · {b.unknown} incomplete costs</p>
+              {b.stalls.length>0&&<p>Actions with no visible change · {b.stalls.map(([name,count])=>name+' × '+count).join(', ')}</p>}
+            </section>;
+          })}
+          <p>Uses started browser attempts and their recorded model costs. A receipt confirms submission, not publication.</p>
+        </details>}
         {row.humanDecisions > 0 && <p>{row.humanDecisions} live runs with a recorded human decision</p>}
         {row.queue && <p>Average Rogly admission time · {(row.queue.meanMs / 1000).toFixed(2)} seconds across {row.queue.calls} measured calls</p>}
         {Object.entries(row.blockers).map(([reason,count]) => <p key={reason}>{reason} · {count}</p>)}

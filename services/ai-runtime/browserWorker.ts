@@ -298,7 +298,7 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','retained_submission_handoff','live_handoff_stream','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','retained_submission_handoff','live_handoff_stream','operator_layout_v2','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
         return;
       }
       if (!(req.method === 'GET' && req.url === '/audio/health') && (req.method !== 'POST' || !['/audio/generate','/audio/cancel','/video/render','/video/cancel','/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? ''))) {
@@ -376,10 +376,16 @@ export function startBrowserWorkerServer() {
           const ticket = liveTicket(raw.sessionId, raw.revision); // before writeHead: a throw must reach the 500 handler, not crash the worker
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(ticket)); return;
         }
+        if (raw?.mode === 'operator_frame') {
+          if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80 || !Number.isInteger(raw.revision)) { res.writeHead(400); res.end(); return; }
+          const { inspectOperatorSession } = await import('./formSessions');
+          const frame = await inspectOperatorSession(raw.sessionId,raw.revision);
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({frame})); return;
+        }
         if (raw?.mode === 'guided_step') {
           if (typeof raw.sessionId !== 'string' || raw.sessionId.length > 80) { res.writeHead(400); res.end(); return; }
           const { advanceFormSession } = await import('./formSessions');
-          const result = await advanceFormSession({ sessionId: raw.sessionId, revision: raw.revision, decision: raw.decision, accountSecret: raw.accountSecret, cancel: raw.cancel === true, resume: raw.resume === true });
+          const result = await advanceFormSession({ sessionId: raw.sessionId, revision: raw.revision, decision: raw.decision, accountSecret: raw.accountSecret, cancel: raw.cancel === true, resume: raw.resume === true, frameKey:raw.frameKey });
           res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(result)); return;
         }
         const input = publicSubmissionSchema.safeParse(raw);

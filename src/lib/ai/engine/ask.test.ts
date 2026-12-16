@@ -19,6 +19,13 @@ beforeEach(() => {
 });
 
 describe('askEngine', () => {
+  it('never sends a layout to an unapproved profile or paid route on a free pass',async()=>{
+    engine.selection={primary:paid,fallback:free};
+    const request={...input,level:'free' as const,need:'vision' as const,images:['data:image/png;base64,YQ=='],maxAttempts:1};
+    expect(await askEngine({...request,allowedProfiles:['p2']})).toBeNull();
+    expect(await askEngine({...request,allowedProfiles:[]})).toBeNull();
+    expect(chat).not.toHaveBeenCalled();
+  });
   it('falls back to the existing free worker if another call claims the daily pool first', async () => {
     engine.selection = { sharedChoice: { ...paid, free: true, sharedAllowance: true }, primary: free, fallback: null };
     chat.mockResolvedValueOnce({ role: 'status', text: 'shared_token_allowance', failureCategory: 'unavailable' }).mockResolvedValueOnce(ok('ready'));

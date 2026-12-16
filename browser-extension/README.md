@@ -2,6 +2,10 @@
 
 This Manifest V3 Chrome/Edge extension fills a prepared Nucleas listing in the person's own browser. It uses that browser's existing login. Choose **Submit in my browser** to run supported free listings. The extension follows same-origin steps, pauses for human checks, reserves one send with Nucleas and reports explicit listing confirmations. Lost receipts require verification. Choose **Fill in my browser** to retain manual control.
 
+## Take control
+
+Press Escape or click a page field to pause automatic work. For an empty input that Nucleas did not recognize, choose a prepared value in the assistant and continue. Nucleas keeps existing entries. Check the form before approving the send. The tab stays on your computer.
+
 ## Install
 
 Load this directory unpacked from `chrome://extensions` (or `edge://extensions`) with Developer mode enabled. Keep the directory in place. Alternatively download and extract `/desktop/form-fill/extension.zip` from Nucleas. On updates, replace the files and select Reload on the extensions page. This unpacked build does not auto-update from the Web Store.

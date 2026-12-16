@@ -112,7 +112,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
 }
 
 /** Claims exactly once. A lost response is uncertain, never permission to send again. */
-export async function executeLinkSubmission(opportunityId: string): Promise<void> {
+export async function executeLinkSubmission(opportunityId: string, correction?:string): Promise<void> {
     const row = await LinkOpportunity.findOneAndUpdate({ _id: opportunityId, 'submission.state': 'queued' }, {
         $unset: { 'submission.observerSession': '' },
         $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(), 'submission.message': 'Inspecting the form and preparing the verified fields.' },
@@ -173,7 +173,7 @@ export async function executeLinkSubmission(opportunityId: string): Promise<void
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
             companyId: String(row.companyId), submissionContact: identity.contact,
-            ...(row.submission?.receipt?.handoff ? { resume: row.submission.receipt.handoff } : {}),
+            ...(row.submission?.receipt?.handoff ? { resume: row.submission.receipt.handoff, correction } : {}),
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
             onSession: async id => {
                 await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.startedAt': row.submission?.startedAt }, { $set: { 'submission.observerSession': id } });

@@ -11,7 +11,7 @@ import { executeLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 
 export const maxDuration = 800;
-const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close','observe','take_control']), input: humanInputSchema.optional() }).strict();
+const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close','observe','take_control']), correction: z.string().trim().max(360).optional(), input: humanInputSchema.optional() }).strict();
 export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ key: rateLimitKey(request, 'submission-handoff'), limit: 120, windowMs: 60_000 });
     if (limited) return limited;
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
         if (body.data.action === 'resume') {
             const claimed = await LinkOpportunity.updateOne(filter, { $set: { status: 'approved', 'submission.automatic': false, 'submission.state': 'queued', 'submission.requestedAt': new Date(), 'submission.requestedBy': viewer.userId, 'submission.message': 'Resuming the retained page; no new submission is being started.' }, $push: { history: { at: new Date(), status: row.status, userId: viewer.userId, note: 'Requested continuation of the retained browser.', submission: row.submission } } });
             if (!claimed.modifiedCount) return NextResponse.json({ error: 'Another person already continued this session.' }, { status: 409 });
-            after(() => executeLinkSubmission(String(row._id)));
+            after(() => executeLinkSubmission(String(row._id),body.data.correction));
             return NextResponse.json({ ok: true });
         }
         if (body.data.action === 'close') {

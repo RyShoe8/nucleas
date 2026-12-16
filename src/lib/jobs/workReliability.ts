@@ -1,4 +1,6 @@
 import 'server-only';
+import {operatorOutcomes} from '../operator/outcomes';
+import { listingMetrics } from '../operator/metrics';
 import { Types } from 'mongoose';
 import { AiRun } from '@/lib/models/AiControl';
 import { Job, JobRun } from '@/lib/models/Job';
@@ -33,12 +35,13 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     comparisons.set(jobId, pair);
     return at < rollout ? pair.before : pair.after;
   }
-  const [jobs, runs, opportunities, deliveries, queueSamples] = await Promise.all([
+  const [jobs, runs, opportunities, deliveries, queueSamples, operatorRoutes] = await Promise.all([
     Job.find({ organizationId }).select('companyId design.title design.skill createdAt events.action events.at events.note').lean(),
     JobRun.find({ organizationId, startedAt: { $gte: since, $lte: now } })
       .select('jobId status startedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
     LinkOpportunity.find({ organizationId })
-      .select('jobId opportunityUrl values.opportunity_type values.type history.at history.status history.userId history.verification history.submission.receipt.confirmation submission.receipt.confirmation submission.finishedAt submittedAt').lean(),
+      .select(['jobId opportunityUrl values.opportunity_type values.type history.at history.status history.userId history.verification submittedAt',
+        ...['submission','history.submission'].flatMap(prefix=>['attemptId','startedAt','finishedAt','state','receipt.confirmation','receipt.status','receipt.message','receipt.progress','receipt.handoff.revision','receipt.costMicros','receipt.modelPath.free','receipt.modelPath.costMicros','receipt.operator'].map(key=>prefix+'.'+key))].join(' ')).lean(),
     PublishDelivery.aggregate<{ _id: Types.ObjectId; posted: number; uncertain: number; postedBefore: number; postedAfter: number }>([
       { $match: { organizationId, $or: [{ postedAt: { $gte: since, $lte: now }, status: 'posted' }, { status: 'uncertain' }] } },
       { $group: { _id: '$jobId', posted: { $sum: { $cond: [{ $eq: ['$status', 'posted'] }, 1, 0] } },
@@ -51,6 +54,7 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
       { $match: { organizationId, startedAt: { $gte: since, $lte: now }, workId: { $type: 'objectId' }, dispatchWaitMs: { $type: 'number' } } },
       { $group: { _id: '$workId', calls: { $sum: 1 }, meanMs: { $avg: '$dispatchWaitMs' } } },
     ]),
+    operatorOutcomes(organizationId,since,now),
   ]);
   const stats = new Map<string, { jobId: string; companyId: string; title: string; runs: number; completed: number; failed: number; planningFailures: number; trialRuns: number; unknownCosts: number; failedCostMicros: number; blockers: Record<string, number>; researchPasses: number; posted: number; uncertain: number; creditedDestinations: number; recalledLeads: number; confirmedFacts: number; humanDecisions: number }>();
   let created = 0;
@@ -148,8 +152,9 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     if (row && date >= since && date <= now) row.creditedDestinations++;
   }
   const queueByJob = new Map(queueSamples.map(sample => [String(sample._id), sample]));
-  const rows = [...stats.values()].filter(r => r.runs || r.planningFailures || r.creditedDestinations || r.posted || r.uncertain)
+  const browser = listingMetrics(opportunities,before??since,after??now,rollout);
+  const rows = [...stats.values()].filter(r => r.runs || r.planningFailures || r.creditedDestinations || r.posted || r.uncertain || browser.has(r.jobId))
     .sort((a,b) => b.failed + b.planningFailures - a.failed - a.planningFailures)
-    .map(row => ({ ...row, queue: queueByJob.get(row.jobId), comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
-  return { comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
+    .map(row => ({ ...row, browser:browser.get(row.jobId), queue: queueByJob.get(row.jobId), comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
+  return { operatorRoutes, comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
 }

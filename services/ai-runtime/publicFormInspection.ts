@@ -129,7 +129,10 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
   const listingFields = !!form.querySelector('textarea,input[type="url"],input[name*="website"],input[name*="company"],input[name*="product"],input[name*="tagline"]');
   if(form.closest('footer,nav,aside,[role="search"]') || /newsletter|mailing.?list|site.?search/i.test(purpose) && !listingFields) return [];
   if(!listingFields && /\b(?:newsletter|mailing list|site search)\b/i.test(form.innerText)) return [];
-  if(!visible(form) || !inFlow && !/\b(?:add|submit|suggest|create)\b.{0,50}\b(?:site|website|listing|resource|business|product|service|community)\b|\bdirectory\s+(?:listing|submission)\b/i.test(text)) return [];
+  // Inline labels and buttons can run together in innerText.
+  const captions=elements.filter(el=>visible(el)&&!el.disabled&&el.type==='submit')
+    .map(el=>clean(el.tagName==='INPUT'?el.value:el.innerText)).join(' ');
+  if(!visible(form) || !inFlow && !/\b(?:add|submit|suggest|create)\b.{0,50}\b(?:site|website|listing|resource|business|product|service|community)\b|\bdirectory\s+(?:listing|submission)\b/i.test(text+(listingFields?' '+captions:''))) return [];
   form.setAttribute('data-nucleas-public-form',String(index));
   form.querySelectorAll('[data-nucleas-public-field],[data-nucleas-public-submit]').forEach(el=>{el.removeAttribute('data-nucleas-public-field');el.removeAttribute('data-nucleas-public-submit');});
   const root = '[data-nucleas-public-form="'+index+'"]';

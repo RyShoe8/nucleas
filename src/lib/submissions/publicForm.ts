@@ -64,6 +64,7 @@ export interface PublicSubmissionResult {
     /** Read-only main-document retries; URLs omit query strings. Never a replay of a submitted form. */
     navigationRetries?: { url: string; status: number }[];
     learning?: { reused: number; learned: number; unavailable: boolean };
+    operator?: import('../operator/controller').OperatorEvent[];
     account?: import('./accountFlow').DirectoryAccountReceipt;
 }
 

@@ -7,7 +7,7 @@
     "animation:cli": "node vendor/rigby/bin/rigby.js",
     "prebuild": "npm run extension:package && node scripts/copy-ffmpeg-core.mjs && npm run animation:build && npm run video:prepare && npm run three-d:prepare",
     "extension:package": "node scripts/package-browser-extension.cjs",
-    "extension:test": "node --test browser-extension/packet.test.cjs browser-extension/worker.test.cjs",
+    "extension:test": "node --test browser-extension/packet.test.cjs browser-extension/worker.test.cjs browser-extension/collaboration.test.cjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

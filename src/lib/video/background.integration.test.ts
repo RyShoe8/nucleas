@@ -35,6 +35,16 @@ it('sends renders to the video-only worker first and falls back to the main work
  mocks.fetch.mockClear();await cancelVideoRender(viewer,company,run.id);
  expect(mocks.fetch.mock.calls.map(c=>c[0]).sort()).toEqual(['https://worker.example/video-worker/video/cancel','https://worker.example/video/cancel']);
 });
+it('reconciles a promoted export before retrying an expired render',async()=>{
+ const {run,token}=await dispatched();
+ await videoRenderCallback(run.id,token,{action:'upload',size:1234,sha256:'f'.repeat(64),technical:{width:640,height:360,duration:2,frameDecoded:true}});
+ const saved=await VideoRender.findById(run.id);
+ await VideoFile.updateOne({_id:saved!.outputFileId},{$set:{state:'complete'},$unset:{expiresAt:1}});
+ await VideoRender.updateOne({_id:run.id},{$set:{leaseUntil:new Date(0)}});
+ await dispatchVideoRenders();
+ expect((await VideoRender.findById(run.id))?.status).toBe('completed');
+ expect(mocks.fetch).toHaveBeenCalledOnce();
+});
 it('rotates the callback token after an interrupted attempt',async()=>{
  const{run,token}=await dispatched();await VideoRender.updateOne({_id:run.id},{$set:{leaseUntil:new Date(0)}});await dispatchVideoRenders();await expect(authorizeVideoRender(run.id,token)).rejects.toThrow();expect((await VideoRender.findById(run.id))?.attempts).toBe(2);
  await VideoRender.updateOne({_id:run.id},{$set:{leaseUntil:new Date(0)}});await dispatchVideoRenders();expect((await VideoRender.findById(run.id))?.status).toBe('failed');

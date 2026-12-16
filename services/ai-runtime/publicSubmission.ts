@@ -26,7 +26,7 @@ function listingControl(page: FormPage, field: {selector: string; type: string})
 
 /** Fill known plain fields before handing over. Never click, submit, overwrite human input,
  * accept consent, fill passwords, or interact with the challenge itself. */
-export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput, keepHumanValues = false) {
+export async function prefillHumanFields(page: FormPage, forms: PublicForm[], input: import('../../src/lib/submissions/publicForm').PublicSubmissionInput, keepHumanValues = false, onlySelector?:string) {
     const eligible=forms.filter(form=>new URL(form.action).origin===new URL(input.url).origin
         && form.blocked.every(reason=>/captcha|bot challenge/i.test(reason)||accountBlocker(reason))
         && !/\b(?:checkout|payment required|card number)\b/i.test(form.text));
@@ -39,6 +39,7 @@ export async function prefillHumanFields(page: FormPage, forms: PublicForm[], in
     }
     const prepared = preparePublicForm(form, input, { keepHumanValues });
     for (const field of form.fields) {
+        if(onlySelector && field.selector!==onlySelector)continue;
         const label = field.question || field.label || field.name || 'Unnamed field';
         if (field.filled || field.checked || field.selected) { report.preserved.push(label); continue; }
         const value = prepared.values.find(v => v.selector === field.selector)?.value;
@@ -613,6 +614,18 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!fresh[decision.form] || (decision.action==='advance' || decision.action==='continue_flow' ? publicFormChanges(form,fresh[decision.form]).length>0 : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
                 const formBlockers = form.blocked.filter(reason => !(['account','inspect','choose'].includes(decision.action) && input.accountAccess && accountBlocker(reason)));
                 if (formBlockers.length) return handoff(formBlockers.join(' '), formBlockers);
+                if(decision.action==='prefill'){
+                    const current=fresh[decision.form];
+                    const field=current.fields[decision.field];
+                    const problem=validateFormDecision(decision,{...observation,forms:fresh},input);
+                    if(problem || !field || publicFormChanges(form,current).length){
+                        feedback=problem||'The form changed before the field could be filled.';
+                        continue;
+                    }
+                    const report=await prefillHumanFields(page,[current],input,true,field.selector);
+                    feedback=report.filled.length===1?'One approved field was filled and verified. Recheck remaining requirements.':'The field could not be verified. Recheck the current controls.';
+                    continue;
+                }
                 if (decision.action === 'account') {
                     if (accountAttempts.has(decision.mode)) return handoff('This account step was already attempted. Recover the account through its inbox instead of repeating registration or sign-in.');
                     credentials = options.takeAccountSecret?.()?.credentials;
