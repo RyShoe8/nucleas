@@ -14,6 +14,7 @@ import BrandVoiceResult from './BrandVoiceResult';
 import { manualArtifact } from '@/lib/jobs/output';
 import { redditPostFromRecord, subredditSubmitUrl } from '@/lib/jobs/redditPost';
 import { costSummary, type ModelStep } from '@/lib/jobs/modelPath';
+import { failedRunSummary } from './runPresentation';
 import type { PublishingView } from '@/lib/publishing/engine';
 import { linkNeedsAction } from './linkAttention';
 
@@ -633,6 +634,7 @@ export function Results({ job, run, view = 'all', onChange, hideFix = false }: {
 }
 
 export function RunBlock({ job, run, onChange, onView, inlineResult = false }: { job: JobView; run: JobRunView; onChange: (j: JobView) => void; onView: (run: JobRunView) => void; inlineResult?: boolean }) {
+    const failure = failedRunSummary(run);
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const decide = async (action: 'accept_run' | 'reject_run') => {
@@ -674,10 +676,13 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                     </details>
                 </div>
             ) : null}
-            {run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
+            {failure ? <div className="space-y-1 text-sm break-words">
+                <p><strong className="text-amber-400">Why it stopped</strong> · {failure.reason}</p>
+                {failure.tried && <p className="text-text-secondary"><strong>What it tried</strong> · {failure.tried}</p>}
+            </div> : run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
             {(error || needsErrorHelp(run, job.design?.skill)) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} error={error ?? undefined} /><DismissAttention job={job} onChange={onChange} /></div>}
-            {run.status === 'failed' && !run.output ? (
-                <button type="button" className={BUTTON} onClick={() => onView(run)}>View run results</button>
+            {run.status === 'failed' && (!run.output || inlineResult) ? (
+                <button type="button" className={BUTTON} onClick={() => onView(run)}>{run.output ? 'View evidence & details' : 'View run results'}</button>
             ) : null}
             {run.output && !inlineResult ? (
                 <div className="flex items-center justify-between gap-3 rounded border border-border bg-background-elevated/40 p-2">

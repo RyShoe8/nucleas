@@ -41,7 +41,7 @@ export default function ResultReview({ job, run, onChange, onEvidence }: { job: 
             {revision.current !== (run.editorRevision ?? 0) && <ErrorMessage className="text-amber-300">Another editor saved a newer version. Your text is preserved here, but saving this version will be blocked until you refresh and compare.</ErrorMessage>}
             <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t border-border bg-background py-3"><button type="button" disabled={busy || !field} className="ui-button-primary" onClick={() => void save()}>{busy ? 'Saving…' : 'Save draft revision'}</button><button type="button" disabled={busy} className="ui-button" onClick={() => { if (!fields.some(f => f.value !== f.original) || window.confirm('Discard your unsaved draft changes?')) setEditing(false); }}>Cancel editing</button></div>
         </section> : <>
-            {run.output && <Results job={job} run={run} view="content" />}
+            {run.output && !(run.status === 'failed' && job.design?.skill === 'link_building') && <Results job={job} run={run} view="content" />}
             {editable && <button className="ui-button" type="button" onClick={start}>Edit draft</button>}
             <RunBlock job={job} run={run} onChange={onChange} onView={onEvidence} inlineResult />
         </>}
