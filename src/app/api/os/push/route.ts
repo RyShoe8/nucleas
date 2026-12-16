@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
+import { PushDevice } from '@/lib/models/PushDevice';
 import { deviceCount, subscribeDevice, unsubscribeDevice, vapidKeys } from '@/lib/push/send';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,13 @@ export async function GET(request: NextRequest) {
 /** Signs this browser up for Needs You notifications. */
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
-  const result = await subscribeDevice(viewer, (await request.json().catch(() => ({}))) ?? {});
+  const body = (await request.json().catch(() => null)) ?? {};
+  // Check the endpoint in a POST body so the private push address never enters URL logs.
+  if (typeof body.checkEndpoint === 'string') {
+    const active = await PushDevice.exists({ endpoint: body.checkEndpoint, userId: viewer.userId, organizationId: viewer.organizationId });
+    return NextResponse.json({ active: Boolean(active) }, { headers });
+  }
+  const result = await subscribeDevice(viewer, body);
   return result.ok ? NextResponse.json({ ok: true }, { headers }) : NextResponse.json({ error: result.error }, { status: 400, headers });
 }
 

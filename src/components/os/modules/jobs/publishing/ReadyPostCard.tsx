@@ -37,6 +37,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const [editing, setEditing] = useState(false);
     const [title, setTitle] = useState(delivery.title ?? '');
     const [body, setBody] = useState(delivery.body);
+    const [recorded, setRecorded] = useState(false);
     const [marking, setMarking] = useState(false);
     const [postedUrl, setPostedUrl] = useState('');
     const [fieldValues, setFieldValues] = useState<Record<string, string | boolean>>({});
@@ -49,6 +50,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         if (res.error || !res.job) return setError(res.error ?? 'Failed');
         setEditing(false);
         setMarking(false);
+        if (label === 'posted') setRecorded(true);
         onChange(res.job);
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
     };
@@ -163,6 +165,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         );
     }
 
+    if (recorded || delivery.status === 'posted') return <p role="status" className="ui-card p-3 text-sm">{PLATFORM_LABEL[delivery.platform]} · Marked as posted.</p>;
+
     return (
         <article data-delivery-id={delivery.id} className="ui-card space-y-2 p-3 text-sm">
             <header className="flex items-center gap-2">
@@ -218,19 +222,24 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 </section>
             ) : null}
 
-            {marking ? (
-                <div className="flex flex-wrap items-center gap-2">
-                    <input className="ui-control min-w-0 flex-1" value={postedUrl} onChange={(e) => setPostedUrl(e.target.value)} placeholder="Link to the live post (optional)" aria-label="Link to the live post" />
-                    <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void run('posted', { action: 'mark_posted', postedUrl })}>{busy === 'posted' ? 'Saving…' : 'Done'}</button>
-                    <button type="button" className="ui-button" onClick={() => setMarking(false)}>Cancel</button>
-                </div>
-            ) : !editing ? (
+            {!editing && <div className="flex flex-wrap items-center gap-2">
+                <input className="ui-control min-w-0 flex-1 basis-48" type="url" disabled={busy !== null} value={postedUrl}
+                    onChange={e=>setPostedUrl(e.target.value)} placeholder="Live post link (optional)" aria-label="Link to the live post" />
+                {marking && delivery.following?.length ? <>
+                    <p className="w-full text-sm" role="status">This will also publish to {delivery.following.map(f=>PLATFORM_LABEL[f.platform]).join(' and ')}.</p>
+                    <button type="button" className="ui-button-primary" disabled={busy !== null} onClick={() => void run('posted', {action:'mark_posted', postedUrl})}>{busy === 'posted' ? 'Saving…' : 'Confirm and publish'}</button>
+                    <button type="button" className="ui-button" disabled={busy !== null} onClick={() => setMarking(false)}>Cancel</button>
+                </> : <button type="button" className="ui-button-primary" disabled={busy !== null}
+                    onClick={() => delivery.following?.length ? setMarking(true) : void run('posted', {action:'mark_posted',postedUrl})}>
+                    {busy === 'posted' ? 'Saving…' : delivery.following?.length ? 'Mark as posted…' : 'Mark as posted'}
+                </button>}
+            </div>}
+            {!editing && !marking ? (
                 <div className="flex flex-wrap gap-1.5">
                     {isReddit && delivery.title ? <button type="button" className="ui-button" onClick={() => void copy('title', delivery.title!)}>{copied === 'title' ? 'Copied' : 'Copy title'}</button> : null}
                     <button type="button" className="ui-button" onClick={() => void copy('body', fullText)}>{copied === 'body' ? 'Copied' : isReddit ? 'Copy body' : 'Copy post'}</button>
                     {open ? <a href={open} target="_blank" rel="noreferrer" className="ui-button">{isReddit ? `Open r/${subreddit}` : `Open ${PLATFORM_LABEL[delivery.platform]}`} ↗</a> : null}
                     {canPostNow ? <button type="button" className="ui-button" disabled={busy !== null || delivery.status !== 'ready'} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Posting…' : 'Post it for me'}</button> : null}
-                    <button type="button" className="ui-button-primary" onClick={() => setMarking(true)}>Mark as posted</button>
                     <span className="flex-1" />
                     <button type="button" className="ui-button" onClick={() => setEditing(true)}>Edit</button>
                     <button type="button" className="min-h-[36px] px-2 text-[11px] text-text-secondary hover:text-text-primary sm:min-h-0 sm:px-0" disabled={busy !== null} onClick={() => window.confirm('Skip this post? Nobody will be asked to post it.') && void run('skip', { action: 'skip_post' })}>Skip</button>

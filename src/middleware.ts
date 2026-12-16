@@ -20,7 +20,7 @@ export function middleware(request: NextRequest) {
     response.cookies.delete('connection-login-return');
     return response;
   }
-  if (pathname === '/desktop/connect' || pathname === '/desktop/connection-complete') {
+  if (pathname === '/desktop/notifications' || pathname === '/desktop/connect' || pathname === '/desktop/connection-complete') {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-nucleas-shell', 'minimal');
     return NextResponse.next({ request: { headers: requestHeaders } });
