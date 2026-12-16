@@ -11,6 +11,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
     const [task,setTask]=useState(initialGoal||''),[frame,setFrame]=useState<DesktopFrame>(),[busy,setBusy]=useState(false);
     const [suggestion,setSuggestion]=useState<Suggestion>(),[message,setMessage]=useState(''),[filter,setFilter]=useState('');
     const [steps,setSteps]=useState<string[]>([]);
+    const [canEscalate,setCanEscalate]=useState(false),[allowPaid,setAllowPaid]=useState(false);
     const [vision,setVision]=useState(false);
     const active=useRef<AbortController|null>(null);
     useEffect(()=>{
@@ -19,7 +20,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
             if(controller.signal.aborted)return;
             if(data.error)throw Error(data.error);
             if(data.companies)setCompanies(data.companies);
-            if(data.members){setVision(!!data.vision);setMembers(data.members);const selected=data.members.find((m:Option&{role:string;primary:boolean})=>
+            if(data.members){setCanEscalate(!!data.canEscalate);setVision(!!data.vision);setMembers(data.members);const selected=data.members.find((m:Option&{role:string;primary:boolean})=>
                 initialMember&&company===initialCompany?m.id===initialMember:initialRole?m.role===initialRole&&m.primary:true);
                 setMember(selected?.id||'');}
         }).catch(()=>{if(!controller.signal.aborted)setMessage('Employee selection unavailable. You can still use the local controls.');});
@@ -82,7 +83,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
                 }
                 for(let turn=0;turn<3;turn++){
                 const response=await fetch('/api/os/operator',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-                    body:JSON.stringify({company,member,task,previous:prior.slice(-6),controls:abstractControls(current.controls)})});
+                    body:JSON.stringify({company,member,task,allowPaid,previous:prior.slice(-6),controls:abstractControls(current.controls)})});
                 const data=await response.json();
                 if(controller.signal.aborted)return;
                 if(data.error)throw Error(data.error);
@@ -106,7 +107,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
                 if(controller.signal.aborted)return;
                 if(result?.cancelled){setMessage('Cancelled. No action taken.');return;}
                 if(input.mode==='act'&&frame)setSteps(s=>[...s,frame.controls.findIndex(c=>c.id===input.id)+' '+input.action]);
-                if(input.mode==='pick'||input.mode==='stop')setSteps([]);
+                if(input.mode==='pick'||input.mode==='stop'){setAllowPaid(false);setSteps([]);}
                 setFrame(result?.layout?result:undefined);setFilter('');
                 if(result?.changed!==undefined)setMessage(result.changed?'The controls changed. Check the result.':'No visible change. Check the application before continuing.');
             }
@@ -127,19 +128,20 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
         {message&&<p role="status">{message}</p>}
         {frame&&<>
             <fieldset className="flex flex-wrap gap-2" disabled={busy}>
-                <select disabled={!!initialGoal} className="ui-input" aria-label="Company" value={company} onChange={e=>{setVision(false);setCompany(e.target.value);setMember('');setTask('');setMembers([]);setSuggestion(undefined);setSteps([]);}}>
+                <select disabled={!!initialGoal} className="ui-input" aria-label="Company" value={company} onChange={e=>{setAllowPaid(false);setCanEscalate(false);setVision(false);setCompany(e.target.value);setMember('');setTask('');setMembers([]);setSuggestion(undefined);setSteps([]);}}>
                     <option value="">Local controls only</option>{companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                {company&&<select disabled={!!initialGoal} aria-label="Employee" className="ui-input" value={member} onChange={e=>{setMember(e.target.value);setSuggestion(undefined);setSteps([]);}}>
+                {company&&<select disabled={!!initialGoal} aria-label="Employee" className="ui-input" value={member} onChange={e=>{setAllowPaid(false);setMember(e.target.value);setSuggestion(undefined);setSteps([]);}}>
                     {!member&&<option value="">Choose an active employee</option>}{members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>}
                 {member&&<><input className="ui-input flex-1" aria-label="Goal" value={task} maxLength={500} onChange={e=>{setTask(e.target.value);setSuggestion(undefined);setSteps([]);}} placeholder="What are you trying to do?"/>
                 <button className="ui-button-primary" disabled={!task.trim()||!frame.controls.length} onClick={()=>void request('suggest')}>Suggest next step</button>
                 <button className="ui-button" disabled={!task.trim()||!frame.controls.length} onClick={()=>void request('run')}>Navigate · up to 3 steps</button>
                 {vision?<button type="button" className="ui-button" disabled={!task.trim()} onClick={()=>void request('visual')}>Preview visual action</button>:<small>Visual actions need an approved vision profile.</small>}
+                {canEscalate&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowPaid} onChange={e=>setAllowPaid(e.target.checked)}/>Allow one paid Medium attempt per decision if free models fail · redacted controls only</label>}
                 <small>Leave private details out of the goal. Each visual action asks before sharing the image and again before acting.</small></>}
             </fieldset>
-            {member&&company&&(frame.app?<OperatorWorkflow key={[company,member,work,frame.app].join('/')} {...{company,member,work,frame,task,busy,active,setFrame,setBusy,setMessage}}/>:<small>Update the desktop app for resumable tasks.</small>)}
+            {member&&company&&(frame.app?<OperatorWorkflow key={[company,member,work,frame.app].join('/')} {...{company,member,work,frame,task,allowPaid,busy,active,setFrame,setBusy,setMessage}}/>:<small>Update the desktop app for resumable tasks.</small>)}
             <input className="ui-input w-full" aria-label="Find control" placeholder="Find a control…" value={filter} onChange={e=>setFilter(e.target.value)}/>
             {!frame.controls.length&&<p>No accessible controls found. Try a visual action or refresh after opening another panel.</p>}
             {frame.controls.map((c,index)=>({c,index})).filter(({c})=>(c.label+' '+c.kind).toLowerCase().includes(filter.toLowerCase()))

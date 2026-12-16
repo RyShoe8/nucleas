@@ -374,10 +374,16 @@ export async function selectModel(
   organizationId: string,
   need: Need,
   level: CostLevel,
-  options: { models?: AvailableModel[]; settings?: Omit<EngineSettings, 'defaultCostLevel'>; plainTokenBound?: number; editorial?: boolean } = {}
+  options: { models?: AvailableModel[]; settings?: Omit<EngineSettings, 'defaultCostLevel'>; plainTokenBound?: number; editorial?: boolean; operatorPass?: {exclude:readonly string[]; profiles?:readonly string[]; model?:string; paid:boolean} } = {}
 ): Promise<Selection> {
-  const models = await withContentScores(organizationId, options.models ?? (await listAvailableModels()), need);
+  const pool = await withContentScores(organizationId, options.models ?? (await listAvailableModels()), need);
   const settings = options.settings ?? (await readEngineSettings(organizationId));
+  const pass = options.operatorPass;
+  const models = !pass ? pool : pool.filter(m =>
+    !pass.exclude.includes(m.model) && (!pass.profiles || pass.profiles.includes(m.profileId)) &&
+    (!pass.model || m.model === pass.model) && !m.benched && (!pass.paid ||
+      (!m.free && m.autoEligible && m.blendedPricePer1M != null &&
+       m.blendedPricePer1M <= (settings.priceCeilings.medium ?? Infinity))));
   const pin = settings.overrides?.[level]?.[need];
   if (pin) {
     const pinned = models.find((m) => m.profileId === pin.profileId && m.model === pin.model && !m.benched);
@@ -386,7 +392,7 @@ export async function selectModel(
   }
   const auto = options.editorial && need === 'write' ? selectEditorialFrom(models, level, settings.priceCeilings) : selectFrom(models, need, level, settings.priceCeilings);
   const bound = options.plainTokenBound;
-  if (bound && (auto.primary?.free || level === 'free') && settings.sharedProfile && settings.sharedFrom && +new Date(settings.sharedFrom) <= Date.now()) {
+  if (!pass?.paid && bound && (auto.primary?.free || level === 'free') && settings.sharedProfile && settings.sharedFrom && +new Date(settings.sharedFrom) <= Date.now()) {
     const remaining = await allowanceRemaining().catch(() => null);
     const candidates = models.filter(m => {
       const pool = openAiPool(m.model);

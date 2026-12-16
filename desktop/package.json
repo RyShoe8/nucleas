@@ -86,6 +86,11 @@
     ],
     "extraResources": [
       {
+        "from": "../browser-extension",
+        "to": "browser-extension",
+        "filter": ["manifest.json", "*.js", "panel.html", "panel.css", "icon.png"]
+      },
+      {
         "from": "native/bin/TaskbarLayout.exe",
         "to": "native/TaskbarLayout.exe"
       },

@@ -30,6 +30,20 @@ const PAID = [
 ];
 const ALL = [...ROGLY, ...PAID];
 
+it('skips the failed desktop model even if pinned and applies the paid ceiling before routing',async()=>{
+  const models=[model('text-second',true,0),...ALL];
+  const settings={priceCeilings:{...DEFAULT_PRICE_CEILINGS,medium:3},overrides:{
+    free:{plan:{profileId:ROGLY[0].profileId,model:ROGLY[0].model}},
+    medium:{plan:{profileId:PAID[2].profileId,model:PAID[2].model}}
+  }};
+  const retry=await selectModel('org','plan','free',{models,settings,operatorPass:{exclude:[ROGLY[0].model],paid:false}});
+  expect(retry.primary?.free).toBe(true);
+  expect(retry.primary?.model).not.toBe(ROGLY[0].model);
+  const paid=await selectModel('org','plan','medium',{models,settings,operatorPass:{exclude:[],paid:true}});
+  expect(paid.primary?.free).toBe(false);
+  expect(PAID.find(m=>m.model===paid.primary?.model)?.blendedPricePer1M).toBeLessThanOrEqual(3);
+});
+
 it('matches direct Claude pricing and prefers its credential across decimal and hyphen versions', () => {
   const row = { id: 'claude-sonnet-4.5', provider: 'anthropic', mode: 'chat', input: 3, output: 15, cacheRead: 0.3, variable: false, supportsReasoning: true };
   expect(findRegistryRow('claude-sonnet-4-5-20250929', 'anthropic', [row])).toEqual(row);

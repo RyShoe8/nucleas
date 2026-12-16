@@ -106,9 +106,9 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  * maxAttempts: optional cap on models called, including the primary and fallback.
  * onFailure: told about each model that gave no answer and why, so callers can record it.
  */
-export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean; allowedModel?:string; allowedProfiles?: readonly string[] }): Promise<EngineAnswer | null> {
+export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean; operatorExclude?:readonly string[]; allowedModel?:string; allowedProfiles?: readonly string[] }): Promise<EngineAnswer | null> {
   const settings = await readEngineSettings(input.organizationId);
-  const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
+  const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings, operatorPass:input.operatorExclude ? {exclude:input.operatorExclude,profiles:input.allowedProfiles,model:input.allowedModel,paid:input.level==='medium'} : undefined, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
   if (!pick.primary && !pick.sharedChoice) {
     input.onFailure?.({ model: 'none', reason: `No model is available for "${input.need}" work. Check AI settings.` });
     return null;
@@ -117,6 +117,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
   let remaining = input.maxAttempts === undefined ? Infinity : Math.max(1, Math.floor(input.maxAttempts));
   const attempt = async (choice: ModelChoice, request: AskInput) => {
+    if (input.operatorExclude && (input.operatorExclude.includes(choice.model) || choice.free !== (input.level==='free') || input.signal?.aborted)) return null;
     if (input.allowedModel && input.allowedModel!==choice.model) return null;
     if (input.allowedProfiles && (!input.allowedProfiles.includes(choice.profileId) || input.maxAttempts === undefined || (input.level === 'free' && !choice.free))) return null;
     if (remaining <= 0) return null;
@@ -128,7 +129,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
     }});
     // An account that rejects the request did no useful model work. Do not let empty
     // accounts exhaust the inference retry allowance before reaching a funded one.
-    if (rejectedAccount && !input.allowedProfiles) remaining++;
+    if (rejectedAccount && !input.allowedProfiles && !input.operatorExclude) remaining++;
     return result;
   };
   // Remember why each model failed: a credential with no credits takes its other models out too.
@@ -142,7 +143,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   if (pick.sharedChoice) {
     const text = await attempt(pick.sharedChoice, tracked);
     if (text) return answered(text, pick.sharedChoice, false);
-    if (failures.get(pick.sharedChoice.model)?.includes('shared_token_allowance')) remaining++;
+    if (!input.operatorExclude && failures.get(pick.sharedChoice.model)?.includes('shared_token_allowance')) remaining++;
   }
   if (!pick.primary) return null;
   const text = await attempt(pick.primary, tracked);

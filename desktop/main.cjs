@@ -103,6 +103,28 @@ function listenInBackground() {
     taskbar?.message('Voice did not start. Open Ask Nucleas to check that you are signed in.');
   }, 20000);
 }
+async function setupFormAssistant() {
+  const folder = path.join(app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..'), 'browser-extension');
+  if (!fs.existsSync(path.join(folder, 'manifest.json'))) {
+    dialog.showErrorBox('Nucleas Form Assistant', 'Extension files are missing. Update or reinstall Nucleas.');
+    return;
+  }
+  const { response } = await dialog.showMessageBox({
+    title: 'Nucleas Form Assistant',
+    message: 'Enable form filling in your browser',
+    detail: [
+      'Use the Chrome Web Store when available. For Edge or manual installation:',
+      '1. Open chrome://extensions or edge://extensions in the profile you use for listings.',
+      '2. Enable Developer mode and choose Load unpacked.',
+      '3. Paste the folder path copied below and select the folder.',
+      'If you already loaded this folder, use Reload instead. Disable any separate ZIP copy first.',
+    ].join('\n\n'),
+    buttons: ['Open Chrome Web Store', 'Copy folder path', 'Cancel'], cancelId: 2,
+  });
+  if (response === 0) await shell.openExternal('https://chromewebstore.google.com/detail/ioaicilhhglgjpjffpceconeclcikhif');
+  if (response === 1) require('electron').clipboard.writeText(folder);
+}
+
 function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -118,6 +140,7 @@ function trayMenu() {
     ...(taskbarError ? [{ label: 'Floating bar unavailable · retry', click: () => { configureTaskbar(); trayMenu(); } }] : []),
     { label: 'Quit when I close the Office', type: 'checkbox', checked: saved.quitOnClose === true, click: item => { saved.quitOnClose = item.checked; persist(); trayMenu(); } },
     { label: 'Check for updates', click: checkUpdates },
+    { label: 'Set up browser extension…', click: setupFormAssistant },
     { label: 'Forget microphone approval', enabled: saved.devicePermissions?.microphoneApproved === true, click: () => devicePermissions?.forgetMicrophone() },
     { label: 'Quit Nucleas', click: () => { quitting = true; app.quit(); } },
   ]));

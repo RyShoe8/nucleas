@@ -4,7 +4,7 @@ import {abstractControls,type DesktopFrame} from '@/lib/operator/desktop';
 import {compile,goal,labelKey,type Objective,type Run,type Tool} from '@/lib/operator/workflow';
 import {execute} from '@/lib/operator/execute';
 
-type Props={company:string;member:string;work?:string;frame:DesktopFrame;task:string;busy:boolean;
+type Props={company:string;member:string;work?:string;frame:DesktopFrame;task:string;allowPaid:boolean;busy:boolean;
     active:RefObject<AbortController|null>;setFrame:(frame:DesktopFrame)=>void;setBusy:(v:boolean)=>void;setMessage:(v:string)=>void};
 type Library={runs:Run[];tools:Tool[];manager:boolean};
 async function post(path:string,body:object,signal:AbortSignal){
@@ -14,7 +14,7 @@ async function post(path:string,body:object,signal:AbortSignal){
     if(!response.ok)throw Error(data.error||'Unable to save. Reload the checkpoint.');
     return data;
 }
-export default function OperatorWorkflow({company,member,work,frame,task,busy,active,setFrame,setBusy,setMessage}:Props){
+export default function OperatorWorkflow({company,member,work,frame,task,allowPaid,busy,active,setFrame,setBusy,setMessage}:Props){
     const app=frame.app!.toLowerCase();
     const [library,setLibrary]=useState<Library>(),[target,setTarget]=useState(''),[state,setState]=useState<Objective['state']>('visible');
     const [name,setName]=useState(''),[gap,setGap]=useState(''),[version,reload]=useState(0);
@@ -55,7 +55,7 @@ export default function OperatorWorkflow({company,member,work,frame,task,busy,ac
                     setProgress(run.trace.length+' steps verified · '+(run.pending?.move.op||'checking goal'));
                     return run;
                 },
-                propose:async(current,previous)=>(await post('operator',{company,member,task:start.task,previous,controls:abstractControls(current.controls)},signal)).proposal
+                propose:async(current,previous)=>(await post('operator',{company,member,allowPaid,task:start.task,previous,controls:abstractControls(current.controls)},signal)).proposal
             });
             setMessage(result.status==='complete'?'Window check passed · '+result.objective.state+'. This verifies local state only.':result.reason||'Paused');
         });

@@ -8,6 +8,8 @@ Press Escape or click a page field to pause automatic work. For an empty input t
 
 ## Install
 
+[Chrome Web Store listing](https://chromewebstore.google.com/detail/ioaicilhhglgjpjffpceconeclcikhif) once approved. Install only one copy. Manual setup remains available below.
+
 Load this directory unpacked from `chrome://extensions` (or `edge://extensions`) with Developer mode enabled. Keep the directory in place. Alternatively download and extract `/desktop/form-fill/extension.zip` from Nucleas. On updates, replace the files and select Reload on the extensions page. This unpacked build does not auto-update from the Web Store.
 
 In a prepared opportunity choose **Fill in my browser**. Approve access to the particular destination the first time. Matching plain fields, text areas, rich text, dates, and native selects are filled. Existing values and edits are preserved. Review and submit yourself. On later same-origin pages, the entry stays available for 30 minutes; use **Fill this step** for delayed or multi-step forms. Pin the extension to see or copy all prepared fields.
