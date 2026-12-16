@@ -2,7 +2,8 @@
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import FixErrorButton from '../FixErrorButton';
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { PostConfirmed } from './confirmedPosts';
 import { slugifyTitle } from '@/lib/blog/slugify';
 import { PLATFORM_RULES, manualPostText } from '@/lib/publishing/compose';
 import { PLATFORM_LABEL, MANUAL_ONLY } from '@/lib/publishing/config';
@@ -31,6 +32,8 @@ function openUrl(delivery: DeliveryView, subreddit: string | null): string | nul
  */
 export default function ReadyPostCard({ jobId, companyName, delivery, subreddit, formUrl = null, onChange }: { jobId: string; companyName?: string; delivery: DeliveryView; subreddit: string | null; formUrl?: string | null; onChange: (job: JobView) => void }) {
     const wm = useWindowManager();
+    const confirmInPanel = useContext(PostConfirmed);
+    const [saved, setSaved] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
@@ -52,7 +55,9 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         setEditing(false);
         setMarking(false);
         if (label === 'posted') {
-            window.dispatchEvent(new CustomEvent('nucleas:post-confirmed', { detail: { jobId, deliveryId: delivery.id } }));
+            setSaved(true);
+            confirmInPanel?.(res.job?.publishing?.recent.find(d => d.id === delivery.id && d.status === 'posted')
+                ?? { ...delivery, status: 'posted', postedUrl: null, error: null, following: undefined });
         }
         if (res.job) onChange(res.job);
         else void readDelivery(jobId, delivery.id).then(job => { if (job) onChange(job); });
@@ -80,7 +85,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const cancelEdit = () => { setEditing(false); setTitle(delivery.title ?? ''); setBody(delivery.body); };
     const saveEdit = () => run('edit', { action: 'edit_post', body, ...(isReddit ? { title } : {}) });
 
-    if (delivery.status === 'posted') return null;
+    if (saved || delivery.status === 'posted') return null;
     if (busy === 'checking') return <p role="status" className="ui-card p-3 text-sm">Checking whether the post was saved…</p>;
     if (delivery.status === 'publishing') {
         return <div className="ui-card p-3 text-xs text-sky-400">{delivery.platform === 'admin' ? `Adding “${delivery.itemTitle}” to the admin…` : `Posting “${delivery.itemTitle}” to ${PLATFORM_LABEL[delivery.platform]}…`}</div>;

@@ -1,4 +1,5 @@
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
+import { PLATFORM_LABEL } from '@/lib/publishing/config';
 
 type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & {
     design?: { skill?: string; schedule?: { kind: string; goal?: { period: string } } } | null;
@@ -11,6 +12,19 @@ export function goalLabel(job: Pick<WorkSummary, 'design' | 'goalProgress'>) {
     if (schedule?.kind !== 'goal' || !schedule.goal || !progress || progress.target <= 0) return '';
     const noun = job.design?.skill === 'link_building' ? 'link' : 'result';
     return `${progress.completed}/${progress.target} ${noun}${progress.target === 1 ? '' : 's'} this ${schedule.goal.period}`;
+}
+
+/** Legacy campaign rows predate delivery IDs. Require a unique match within that run. */
+export function hasPostedReceipt(job: WorkSummary, values: Record<string, unknown>) {
+    const run = job.runs[0];
+    if (!run || run.dryRun || !job.publishing?.recent?.length) return false;
+    const matches = job.publishing.recent.filter(post => {
+        if (post.status !== 'posted' || PLATFORM_LABEL[post.platform] !== values.platform) return false;
+        if (values.delivery_id) return values.delivery_id === post.id;
+        return run.finishedAt && post.createdAt >= run.startedAt && post.createdAt <= run.finishedAt
+            && post.link && post.link === values.target_url && post.body === values.post_copy;
+    });
+    return matches.length === 1;
 }
 
 /** Run output describes the last check. Only the scheduler awards goal credit. */
@@ -37,9 +51,10 @@ function lastOutcome(job: WorkSummary) {
             if (source?.type === 'mailbox' && /^deals?$/i.test(source.noun)) return prefix + 'No new deals';
             return prefix + 'No new posts';
         }
-        const posted = rows.filter(r => r.values.status === 'Posted').length;
-        const added = rows.filter(r => r.values.status === 'Posted' && r.values.platform === 'Admin').length;
-        const uncertain = rows.filter(r => r.values.status === 'Awaiting delivery confirmation').length;
+        const delivered = rows.filter(r => r.values.status === 'Posted' || hasPostedReceipt(job, r.values));
+        const posted = delivered.length;
+        const added = delivered.filter(r => r.values.platform === 'Admin').length;
+        const uncertain = rows.filter(r => r.values.status === 'Awaiting delivery confirmation' && !delivered.includes(r)).length;
         const drafts = count - posted - uncertain;
         return prefix + [
             posted > added && `${posted - added} posted`,

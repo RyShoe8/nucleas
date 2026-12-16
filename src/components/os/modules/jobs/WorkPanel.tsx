@@ -11,11 +11,12 @@ import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, type PublishPlatform } from '@/lib/publishing/config';
 import { manualArtifact } from '@/lib/jobs/output';
 import ResultReview from '../workspace/ResultReview';
-import { withoutConfirmedPosts } from './publishing/confirmedPosts';
+import { PostConfirmed, withoutConfirmedPosts } from './publishing/confirmedPosts';
+import type { DeliveryView } from '@/lib/publishing/engine';
 import RunHistory from '../workspace/RunHistory';
 import WorkSurface, { type WorkSection } from '../workspace/WorkSurface';
 import WorkReferences from '../workspace/WorkReferences';
-import { workState } from '@/lib/work/presentation';
+import { hasPostedReceipt, workState } from '@/lib/work/presentation';
 import { LiveExchange } from '../TeamEvidence';
 import MarketingPlanEditor from './MarketingPlanEditor';
 import ResponsibilityEditor from './ResponsibilityEditor';
@@ -91,7 +92,7 @@ function TodoTab({ job, focus, onChange, onViewRun, clearedPost }: { job: JobVie
             {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && (reviewRun.status === 'running' || reviewRun.status === 'failed' && focus?.kind === 'run') ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
-            {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : publishing && clearedPost && reviewRun?.status === 'completed' ? (
+            {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : publishing && reviewRun?.status === 'completed' && (clearedPost || (reviewRun === job.runs[0] && reviewRun.output?.records.some(r => r.values.status !== 'Posted' && hasPostedReceipt(job, r.values)))) ? (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                     {!waiting && <span role="status">No posts waiting for you.</span>}
                     <button type="button" className="ui-button" onClick={() => onViewRun(reviewRun)}>View last run</button>
@@ -280,17 +281,7 @@ function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (ru
 }
 
 export default function WorkPanel({ job: source, focus, onChange, onFocusRun, embedded = false }: { embedded?: boolean; job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
-    const [confirmed, setConfirmed] = useState<Set<string>>(() => new Set());
-    useEffect(() => {
-        const posted = (event: Event) => {
-            const { jobId, deliveryId } = (event as CustomEvent).detail;
-            if (jobId !== source.id) return;
-            setConfirmed(previous => new Set(previous).add(deliveryId));
-            setResultRunId(undefined);
-        };
-        window.addEventListener('nucleas:post-confirmed', posted);
-        return () => window.removeEventListener('nucleas:post-confirmed', posted);
-    }, [source.id]);
+    const [confirmed, setConfirmed] = useState<Map<string, DeliveryView>>(() => new Map());
     const job = withoutConfirmedPosts(source, confirmed);
     const [section, setSection] = useState<WorkSection>('result');
     const [viewRunId, setViewRunId] = useState<string | null>(null);
@@ -351,7 +342,12 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
     const schedule = job.design?.schedule;
     const cadence = workCadence(job);
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
-    return <WorkSurface embedded={embedded} title={workHeading(job)} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
+    return <PostConfirmed.Provider value={post => {
+        setConfirmed(previous => new Map(previous).set(post.id, post));
+        setResultRunId(undefined);
+        setNotice(post.platform === 'admin' ? 'Marked as added.' : `${PLATFORM_LABEL[post.platform]} marked as posted.`);
+    }}>
+    <WorkSurface embedded={embedded} title={workHeading(job)} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
         actions={<div className="flex flex-wrap items-center gap-2">{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && job.error !== job.runs[0]?.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
@@ -374,5 +370,5 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
             <HistoryTab job={job} onChange={changed} onViewRun={async id => { const res = await fetch(`/api/os/jobs/${job.id}?runId=${id}`, { cache: 'no-store' }); const body = await res.json(); if (!res.ok || !body.job) throw Error(body.error ?? 'Could not load this run.'); onFocusRun?.(id); changed(body.job); setViewRunId(id); }} />
         </div>}
         settings={<SettingsTab job={job} onChange={changed} />}
-    />;
+    /></PostConfirmed.Provider>;
 }

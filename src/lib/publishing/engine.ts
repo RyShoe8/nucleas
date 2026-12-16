@@ -878,12 +878,12 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
         ...(!written ? { error: prepared.problem ?? (channel.mode === 'auto' ? 'Nucleas could not write this post, so it was not posted automatically. Check it and post it by hand.' : 'No model wrote this, so it shows the plain facts. Check it before posting.') } : {}),
       });
       if (held) {
-        records.push(record(channel.platform, draft, facts, { status: 'Waiting for the Reddit post' }));
+        records.push(record(channel.platform, draft, facts, { delivery_id: String(delivery._id), status: 'Waiting for the Reddit post' }));
         continue;
       }
       if (!auto) {
         ready.push(`${PLATFORM_LABEL[channel.platform]}: ${facts.title}`);
-        records.push(record(channel.platform, draft, facts, { status: 'Ready to post' }));
+        records.push(record(channel.platform, draft, facts, { delivery_id: String(delivery._id), status: 'Ready to post' }));
         continue;
       }
       const outcome: PostOutcome & { screenshot?: string | null; warning?: string } = channel.platform === 'admin'
@@ -901,13 +901,13 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
         const message = 'Check whether the destination received the post. ' + outcome.error.message;
         await PublishDelivery.updateOne({ _id: delivery._id, status: 'publishing' }, { $set: { status: 'uncertain', error: message.slice(0, 1000), ...shot } });
         problems.push(message);
-        records.push(record(channel.platform, draft, facts, { status: 'Awaiting delivery confirmation' }));
+        records.push(record(channel.platform, draft, facts, { delivery_id: String(delivery._id), status: 'Awaiting delivery confirmation' }));
         continue;
       }
       // Not lost: the post becomes a card a person can post by hand (or retry once the account is fixed).
       await PublishDelivery.updateOne({ _id: delivery._id }, { $set: { status: 'ready', error: `Could not ${channel.platform === 'admin' ? 'add it' : 'post'} automatically: ${outcome.error.message}`.slice(0, 1000), ...shot } });
       ready.push(`${PLATFORM_LABEL[channel.platform]}: ${facts.title} (automatic post failed)`);
-      records.push(record(channel.platform, draft, facts, { status: 'Ready to post (automatic post failed)' }));
+      records.push(record(channel.platform, draft, facts, { delivery_id: String(delivery._id), status: 'Ready to post (automatic post failed)' }));
       if (outcome.error.code === 'needs_reauth' || outcome.error.code === 'needs_permission') {
         await demoteChannel(job._id, channel.platform, outcome.error.message);
         problems.push(`${PLATFORM_LABEL[channel.platform]} was switched to manual: ${outcome.error.message}`);
