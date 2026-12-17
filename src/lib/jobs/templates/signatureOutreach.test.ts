@@ -15,4 +15,14 @@ describe('signature evidence fields', () => {
     }
     expect(upgradeSignatureFields(legacy).schedule).toEqual(legacy.schedule);
   });
+  it('never asks research for what Nucleas makes, in new and older saved jobs', () => {
+    const current = signatureOutreachDesign();
+    const legacy = { ...current, fields: current.fields.map(field => ({ ...field, required: field.key !== 'feed' && field.key !== 'role' })) };
+    for (const design of [current, upgradeSignatureFields(legacy)]) {
+      for (const key of ['primary_color', 'secondary_color', 'preset', 'cta_type', 'post']) {
+        expect(design.fields.find(f => f.key === key)?.required).toBe(false);
+      }
+      expect(design.fields.find(f => f.key === 'cta_url')?.required).toBe(true);
+    }
+  });
 });

@@ -20,6 +20,7 @@ import { upgradeSignatureFields } from './templates/signatureOutreach';
 import { qualifySignatureProspect, tidyPost, withoutColorGaps, withoutFalseFutureGaps, withoutFilledGaps } from './signatureQualification';
 import { captureOutreach } from './signatureOutreach';
 import { fillBrandColors } from './brandColors';
+import { blueskyHandle, chooseCtaType, chooseLayout, cleanPostReply, fallbackPost, spotlightPostProblem, spotlightPostPrompt } from './spotlightDesign';
 import { checkPages, describeChecks, type PageCheck } from '@/lib/ai/research/pageChecks';
 import { sameUrl } from '@/lib/ai/evidenceUrl';
 import { CHECKED_IN_CODE_RULE, recordLinks, gapCheckPrompt, gapCheckRequest, jobMethod, readGapCheck, RESEARCH_METHOD, runJobMethod, WHAT_COUNTS_RULE, WORKER_RULES } from '@/lib/ai/research/standard';
@@ -655,7 +656,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       : '\nThis is a blog showcase: prefer a prospect with an official RSS or Atom feed. If your strongest prospect has none, submit it anyway with feed empty and say so in gaps; the signature then shows its CTA instead. A missing feed never disqualifies a prospect.';
   }
   if (activeDesign.skill === 'signature_outreach') {
-    activeDesign.instructions += '\nQUALIFY BEFORE DESIGN: screen a broad pool of external small businesses, then choose only a qualified prospect. Any size from a solo founder or one-person business up to 25 people qualifies. Return numeric team_size (the count the evidence indicates), exact team_source, a verbatim team_quote showing the company is that small, such as a founder saying they run it alone, a stated size like "a small team of 12", or a team page listing, growth_source, growth_quote and growth_date (YYYY-MM-DD within the last year). Growth means hiring, funding, expansion or launch, not routine posts. A solo founder launching a new product or service counts. Only a Bluesky profile linked from the company site qualifies, so skip any company without one. Outreach is on Bluesky only. Start from the rarest requirement, a company Bluesky profile: find companies through their Bluesky profiles or through company sites that link to Bluesky, confirm the site links back, and only then check team and growth. Do not begin from a general software directory. Never reject a company for lacking an exact headcount: give your best count from the evidence and submit it, because Nucleas checks the quote on the page and judges it. A hosted blog of the company itself, such as its Substack, counts as its site. Leave brand colors empty unless the site states them: Nucleas reads them from the logo and the website. Write the post as finished text with no brackets or labels. ' + SUBMIT_STRONGEST + ' Do not reject a company yourself over where a feed link sits or how large a logo is: Nucleas tests both. Include these exact URLs in sources plus person_source, contact_source, feed and cta_url. Use all required fields in values. If evidence is missing, investigate another candidate. No invented examples or placeholder data.';
+    activeDesign.instructions += '\nQUALIFY BEFORE DESIGN: screen a broad pool of external small businesses, then choose only a qualified prospect. Any size from a solo founder or one-person business up to 25 people qualifies. Return numeric team_size (the count the evidence indicates), exact team_source, a verbatim team_quote showing the company is that small, such as a founder saying they run it alone, a stated size like "a small team of 12", or a team page listing, growth_source, growth_quote and growth_date (YYYY-MM-DD within the last year). Growth means hiring, funding, expansion or launch, not routine posts. A solo founder launching a new product or service counts. Only a Bluesky profile linked from the company site qualifies, so skip any company without one. Outreach is on Bluesky only. Start from the rarest requirement, a company Bluesky profile: find companies through their Bluesky profiles or through company sites that link to Bluesky, confirm the site links back, and only then check team and growth. Do not begin from a general software directory. Never reject a company for lacking an exact headcount: give your best count from the evidence and submit it, because Nucleas checks the quote on the page and judges it. A hosted blog of the company itself, such as its Substack, counts as its site. Leave brand colors, preset, cta_type and post empty, even if older instructions above ask for them: Nucleas reads the colors, chooses the layout and CTA block and writes the Bluesky post itself after it verifies the prospect. Your job is the evidence. ' + SUBMIT_STRONGEST + ' Do not reject a company yourself over where a feed link sits or how large a logo is: Nucleas tests both. Include these exact URLs in sources plus person_source, contact_source, feed and cta_url. Use all required fields in values. If evidence is missing, investigate another candidate. No invented examples or placeholder data.';
   }
   const tools = await buildAssistantTools(viewer, [profile]);
   const today = new Date().toISOString().slice(0, 10);
@@ -1407,6 +1408,43 @@ Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`,
 
     let prospectEvidence = '';
     let signatureQueued = false;
+    // Nucleas makes the signature's layout, CTA block and post itself once the evidence holds. Research only finds facts.
+    const composeSpotlight = async (values: Record<string, unknown>) => {
+      values.preset = chooseLayout(values);
+      values.cta_type = chooseCtaType(values);
+      if (!String(values.cta_label ?? '').trim()) values.cta_label = `Visit ${String(values.company ?? '').trim() || 'the site'}`.slice(0, 40);
+      const handle = blueskyHandle(String(values.social ?? ''));
+      if (!handle) return;
+      const current = tidyPost(String(values.post ?? ''));
+      if (!spotlightPostProblem(current, handle)) { values.post = current; return; }
+      await progress(run._id, owner, 'Writing the Bluesky post for the signature', { stage: 'validating', percent: 66 });
+      const writer = (await selectModel(org, 'write', level, { models: models.filter(m => !exhaustedProfiles.has(m.profileId)), settings }).catch(() => null))?.primary;
+      let post = '';
+      let problem: string | null = 'No writing model is available.';
+      for (let attempt = 0; writer && attempt < 2 && problem; attempt++) {
+        const prompt = spotlightPostPrompt(values, handle, Boolean(String(values.feed ?? '').trim()), voiceContext);
+        const turn = await attemptCompanyCredentialChat({
+          organizationId: org, projectId: assistantLedgerProjectId(org), userId: viewer.userId,
+          modelProfileId: writer.profileId, model: writer.model, projectName: profile.name, standIn: { need: 'write', level },
+          systemPrompt: prompt.system, userText: attempt ? `${prompt.user}\n\nYour last draft was rejected: ${problem} Write it again.` : prompt.user, priorTurns: [],
+          includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, disableLookupAssist: true,
+          stopOnUpstreamFailure: true, maxOutputTokensOverride: 600, signal: AbortSignal.timeout(60_000),
+        }).catch((error: unknown) => ({ role: 'status' as const, text: error instanceof Error ? error.message : 'The writer failed.', costMicros: 0, model: writer.model }));
+        cost += turn.costMicros ?? 0;
+        usedModels.push(writer.model);
+        recordStep('work', attempt ? 'Rewrite the spotlight post' : 'Write the spotlight post', served(writer, turn), 'auto', attempt > 0, turn.costMicros ?? null, turn.role === 'assistant' ? undefined : turn.text);
+        if (turn.role !== 'assistant') break;
+        post = tidyPost(cleanPostReply(turn.text));
+        problem = spotlightPostProblem(post, handle);
+        modelPath[modelPath.length - 1].outcome = stepText(problem ? `Draft rejected: ${problem}` : post);
+      }
+      // A verified prospect still gets its signature: a plain, true post stands in, and the person edits it on the card.
+      if (problem) {
+        post = fallbackPost(values, handle);
+        output.gaps.push(`The Bluesky post is a plain stand-in because the writer could not draft one (${problem}). Edit it on the card before posting.`);
+      }
+      values.post = post;
+    };
     if (activeDesign.skill === 'signature_outreach') {
       const previousSearches: string[] = [];
       const ruledOutProspects: string[] = [];
@@ -1421,7 +1459,7 @@ Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`,
           if (output.records.length !== 1) throw new Error('Research one qualified prospect from a shortlist of small businesses.');
           await readySpotlightRecord(output);
           issues = checkRecords(activeDesign.fields, output);
-          prospectEvidence = await qualifySignatureProspect(output.records[0].values, output.records[0].sources, excludedProspects, requireBlogShowcase, output.gaps);
+          prospectEvidence = await qualifySignatureProspect(output.records[0].values, output.records[0].sources, excludedProspects, requireBlogShowcase, output.gaps, composeSpotlight);
           break;
         } catch (error) {
           const problem = error instanceof Error ? error.message : 'Prospect qualification failed';
@@ -1514,8 +1552,10 @@ Open the primary pages. Return JSON with records, sources on the record, summary
             attempt = MAX_PROSPECT_RETRIES - 2;
             continue;
           }
+          // A shortlist with no single qualified prospect is a research pass: its leads are saved for the next run, not a failure.
+          if (output.records.length > 1) await saveSpotlightLeads(output.records).catch(() => false);
           await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues } });
-          if (!run.dryRun && activeDesign.schedule.kind !== 'once' && !output.records.length
+          if (!run.dryRun && activeDesign.schedule.kind !== 'once' && output.records.length !== 1
               && !modelPath.at(-1)?.error && (researchStats.verified > 0 || (researchStats.discovered > 0 && researchStats.opened > 0))) {
             const now = new Date();
             const savedNames = [...shortlistSaved].join(', ');
@@ -1740,7 +1780,7 @@ Open the primary pages. Return JSON with records, sources on the record, summary
             if (output.records.length !== 1) throw new Error('Exactly one qualified prospect is required.');
             await readySpotlightRecord(output);
             issues = checkRecords(activeDesign.fields, output);
-            prospectEvidence = await qualifySignatureProspect(output.records[0].values, output.records[0].sources, excludedProspects, requireBlogShowcase, output.gaps);
+            prospectEvidence = await qualifySignatureProspect(output.records[0].values, output.records[0].sources, excludedProspects, requireBlogShowcase, output.gaps, composeSpotlight);
           } catch (error) {
             issues.push({ record: 0, field: 'qualification', problem: error instanceof Error ? error.message : 'Qualification failed.' });
             break;

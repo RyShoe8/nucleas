@@ -152,9 +152,9 @@ type ConceptPage = { links?: string[]; whole: string };
  * The checks a record must pass before a signature can be made from it, with each failure naming what to fix and where.
  * They run before review, while there is still a chance to fix them, and again just before the picture is made.
  */
-export function conceptProblem(values: Record<string, unknown>, pages: { home: ConceptPage; person: ConceptPage; contact: ConceptPage }): string | null {
+export function conceptProblem(values: Record<string, unknown>, pages: { home: ConceptPage; person: ConceptPage; contact: ConceptPage }, evidenceOnly = false): string | null {
     const read = (key: string) => String(values[key] ?? '').trim();
-    for (const key of ['first_name', 'last_name', 'email', 'social', 'post']) {
+    for (const key of ['first_name', 'last_name', 'email', 'social', ...(evidenceOnly ? [] : ['post'])]) {
         if (!read(key)) return `Missing ${key}.`;
     }
     const personPage = read('person_source');
@@ -166,6 +166,7 @@ export function conceptProblem(values: Record<string, unknown>, pages: { home: C
     const social = read('social').replace(/\/$/, '').toLowerCase();
     if (!(pages.home.links ?? []).some(link => link.replace(/\/$/, '').toLowerCase() === social)) return `The official homepage must link to this social profile: ${read('social')}.`;
     const handle = /^https:\/\/bsky\.app\/profile\/([\w.-]+)$/.exec(social)?.[1];
+    if (evidenceOnly) return null;
     const mentions = read('post').match(/@[a-z0-9_.-]+/gi) ?? [];
     if (!handle || !mentions.some(mention => mention.replace(/[.]$/, '').toLowerCase() === `@${handle}`)) return `The post must tag the verified company profile: @${handle ?? 'its Bluesky handle'}.`;
     if (Array.from(read('post')).length > 300) return 'The Bluesky post is over 300 characters.';
@@ -214,8 +215,11 @@ function dropFeed(values: Record<string, unknown>, gaps: string[], reason: strin
  * finished post of 300 characters or fewer with no links.
  *
  * NOT ESSENTIAL (recorded in `gaps`, never a failure): the blog feed, even on a blog-showcase run, and the role.
+ *
+ * NOT RESEARCH AT ALL: the layout, CTA block, colors and post. Nucleas makes them (`compose`) once the evidence holds,
+ * so a prospect is never failed because research did not draft them.
  */
-export async function qualifySignatureProspect(values: Record<string, unknown>, sources: string[], excluded: string[], needsBlog: boolean, gaps: string[] = []) {
+export async function qualifySignatureProspect(values: Record<string, unknown>, sources: string[], excluded: string[], needsBlog: boolean, gaps: string[] = [], compose?: (values: Record<string, unknown>) => Promise<void>) {
     const parsed = prospectQualification.safeParse(values);
     if (!parsed.success) {
         const missing = parsed.error.issues.filter(issue => issue.code === 'invalid_type' && issue.received === 'undefined').map(issue => issue.path.join('.'));
@@ -266,13 +270,28 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
     const pageAt = (url: string) => pages.find(page => page.url === url) ?? { whole: '', links: [] as string[] };
     // The role is settled here, in the page's own words or blank, so a paraphrased title never fails the run.
     values.role = settledRole(pageAt(String(values.person_source)).whole, String(values.first_name ?? ''), String(values.last_name ?? ''), String(values.role ?? ''));
+    // Checked before anything is made, so a prospect that fails on evidence costs no drafting.
+    const evidenceProblem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) }, true);
+    if (evidenceProblem) throw new Error(evidenceProblem);
+    const opened = pages.map(page => `Opened primary source: ${page.url}\n${page.text.slice(0, 6500)}`).join('\n\n');
+    const feedNote = await settleFeed(values, sources, gaps, needsBlog, {
+        isOfficial, homeLinks: pageAt(candidate.website).links, official, website: candidate.website, host,
+    });
+    // The evidence holds, so Nucleas now makes the layout, CTA block and post itself, before the finished concept is checked.
+    if (compose) await compose(values);
     const problem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) });
     if (problem) throw new Error(problem);
-    const opened = pages.map(page => `Opened primary source: ${page.url}\n${page.text.slice(0, 6500)}`).join('\n\n');
+    return feedNote ? `${opened}\n\n${feedNote}` : opened;
+}
+
+/** Keeps a feed that is the company's own and holds articles, or drops it with a gap. Returns what Nucleas confirmed. */
+async function settleFeed(values: Record<string, unknown>, sources: string[], gaps: string[], needsBlog: boolean, site: {
+    isOfficial: (url: string) => boolean; homeLinks: string[]; official: Set<string>; website: string; host: (raw: string) => string;
+}): Promise<string> {
     const feed = String(values.feed ?? '').trim();
     if (!feed) {
         if (needsBlog) dropFeed(values, gaps, '');
-        return opened;
+        return '';
     }
     const feedProblem = (() => {
         try { assertSafePublicHttpsUrl(feed); } catch { return `${feed} is not a public https address.`; }
@@ -280,13 +299,13 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
     })();
     if (feedProblem) {
         dropFeed(values, gaps, feedProblem);
-        return opened;
+        return '';
     }
-    if (!isOfficial(feed) && !pageAt(candidate.website).links.includes(feed)) {
-        const hosted = official.size ? official : await officialPublishingHosts(candidate.website);
-        if (!hosted.has(host(feed))) {
+    if (!site.isOfficial(feed) && !site.homeLinks.includes(feed)) {
+        const hosted = site.official.size ? site.official : await officialPublishingHosts(site.website);
+        if (!hosted.has(site.host(feed))) {
             dropFeed(values, gaps, `${feed} is not on the company's own site.`);
-            return opened;
+            return '';
         }
     }
     if (!sources.some(source => source.replace(/\/$/, '') === feed.replace(/\/$/, ''))) sources.push(feed);
@@ -294,12 +313,12 @@ export async function qualifySignatureProspect(values: Record<string, unknown>, 
     // The signature is rendered from the feed, so one that cannot be read now would fail the picture later.
     if (text === null) {
         dropFeed(values, gaps, `${feed} could not be opened.`);
-        return opened;
+        return '';
     }
     const entries = feedEntries(text);
     if (!entries) {
         dropFeed(values, gaps, `${feed} is not an RSS or Atom feed with articles in it.`);
-        return opened;
+        return '';
     }
-    return `${opened}\n\nNucleas opened the feed ${feed}: it belongs to the company and holds ${entries} articles.`;
+    return `Nucleas opened the feed ${feed}: it belongs to the company and holds ${entries} articles.`;
 }

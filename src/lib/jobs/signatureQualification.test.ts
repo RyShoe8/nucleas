@@ -157,6 +157,19 @@ describe('signature prospect qualification', () => {
     await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false)).resolves.toContain('Opened primary source');
   });
 
+  it('qualifies a prospect research left without a post, and lets Nucleas write it only after the evidence holds', async () => {
+    worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: 'shortened', plainText: `${candidate.team_quote} ${candidate.growth_quote} ${new Date().toISOString().slice(0, 10)} Ana Lee, Founder ana@smallcompany.com` }));
+    const values: Record<string, unknown> = { ...candidate, first_name: 'Ana', last_name: 'Lee', email: 'ana@smallcompany.com', growth_date: new Date().toISOString().slice(0, 10), person_source: candidate.team_source, contact_source: candidate.team_source, cta_url: 'https://smallcompany.com/buy' };
+    const compose = vi.fn(async (record: Record<string, unknown>) => { record.post = '@smallcompany.com How did the launch go?'; });
+    await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, [], compose)).resolves.toContain('Opened primary source');
+    expect(compose).toHaveBeenCalledOnce();
+    expect(values.post).toContain('@smallcompany.com');
+    // A prospect whose evidence fails is never drafted for.
+    compose.mockClear();
+    await expect(qualifySignatureProspect({ ...values, post: '', email: 'nobody@elsewhere.com' }, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, [], compose)).rejects.toThrow('is not listed');
+    expect(compose).not.toHaveBeenCalled();
+  });
+
   it('rejects a current date invented for an undated announcement even when its quote exists', async () => {
     worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: `${candidate.team_quote} ${candidate.growth_quote} Ana Lee, Founder ana@smallcompany.com` }));
     const values = { ...candidate, growth_date: new Date().toISOString().slice(0, 10), person_source: candidate.team_source, contact_source: candidate.team_source, cta_url: 'https://smallcompany.com/buy' };
