@@ -477,7 +477,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   let costUnknown = false;
   const fail = async (error: string, details: { costMicros?: number; models?: string[]; blocker?: string } = {}) => {
     const now = new Date();
-    const failed = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { status: 'failed', error: error.slice(0, 1000), finishedAt: now, progressState: { stage: 'complete', label: 'Run stopped', percent: 100, updatedAt: now }, modelPath, costUnknown, ...details }, $unset: { leaseExpiresAt: '', researchCheckpoint: '' } });
+    const failed = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { status: 'failed', error: error.slice(0, 8000), finishedAt: now, progressState: { stage: 'complete', label: 'Run stopped', percent: 100, updatedAt: now }, modelPath, costUnknown, ...details }, $unset: { leaseExpiresAt: '', researchCheckpoint: '' } });
     if (!failed.modifiedCount) return;
     // A failed sample must not strand its parent in "testing" with no available action.
     // Return it to the approved-design screen so the person can inspect the error and retry.

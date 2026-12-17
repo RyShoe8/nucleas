@@ -145,7 +145,9 @@ const runSchema = new Schema(
     costMicros: { type: Number, default: 0 },
     decidedByUserId: { type: Schema.Types.ObjectId },
     decisionNote: { type: String, maxlength: 500 },
-    error: { type: String, maxlength: 1000 },
+    error: { type: String, maxlength: 8000 },
+    /** The stop reason rewritten in plain English for people, made once when someone first views the failed run. */
+    plainReason: { type: String, maxlength: 6000 },
   },
   { timestamps: true }
 );

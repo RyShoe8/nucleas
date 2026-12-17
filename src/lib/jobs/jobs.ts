@@ -63,6 +63,7 @@ const OPEN: JobStatus[] = ['designing', 'needs_answers', 'proposed', 'testing', 
 const STUCK_MS = 20 * 60 * 1000;
 
 export interface JobRunView {
+  plainReason?: string | null;
   outcomeKind?: 'research_progress';
   editorRevision?: number;
   editHistory?: ({ revision: number; output: JobRunOutput; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
@@ -167,6 +168,7 @@ type JobLean = {
 };
 
 type RunLean = {
+  plainReason?: string;
   outcomeKind?: 'research_progress';
   quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
   decisionNote?: string;
@@ -219,6 +221,7 @@ function runView(r: RunLean, includeHistory = false): JobRunView {
     modelPath: Array.isArray(r.modelPath) ? r.modelPath : [],
     costUnknown: r.costUnknown === true,
     error: r.error ?? null,
+    plainReason: r.plainReason ?? null,
   };
 }
 

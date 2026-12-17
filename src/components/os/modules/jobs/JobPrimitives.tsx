@@ -78,6 +78,8 @@ export interface LinkOpportunityView {
 }
 
 export interface JobRunView {
+    /** The stop reason in plain English, written once by AI when someone first views the failed run. */
+    plainReason?: string | null;
     outcomeKind?: 'research_progress';
     editorRevision?: number;
     editHistory?: ({ revision: number; output: NonNullable<JobRunView['output']>; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
@@ -652,6 +654,7 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
         onChange(res.job);
         if (action === 'accept_run' && job.design?.skill === 'brand_voice') window.dispatchEvent(new Event('nucleas:voice-generated'));
     };
+    const plain = usePlainReason(job.id, run);
     const who = ownerOf(job), first = job.ownerName ? who.split(' ')[0] : 'The team';
     const problem = Boolean(error) || needsErrorHelp(run, job.design?.skill);
     const pill = run.status === 'running' ? { label: 'Working', tone: 'border-sky-400/40 text-sky-300' }
@@ -678,7 +681,13 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
                 </div>
             ) : null}
             {failure ? <div className="space-y-1 text-sm break-words">
-                <p>{failure.reason}</p>
+                {plain.text ? <>
+                    <p className="whitespace-pre-wrap">{plain.text}</p>
+                    <details className="text-xs text-text-secondary"><summary className="cursor-pointer">What the system recorded</summary><p className="mt-1 whitespace-pre-wrap">{failure.reason}</p></details>
+                </> : <>
+                    <p className="whitespace-pre-wrap">{failure.reason}</p>
+                    {plain.loading && <p role="status" className="text-xs text-text-secondary">Putting this in plain English…</p>}
+                </>}
                 {failure.tried && <p className="text-xs text-text-secondary">What {first === 'The team' ? 'the team' : first} tried: {failure.tried.charAt(0).toLowerCase() + failure.tried.slice(1)}</p>}
             </div> : run.error && run.status !== 'running' ? <p className="text-sm">{run.error}</p> : null}
             {run.status === 'needs_review' && job.canManage ? (
@@ -711,6 +720,22 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
             {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
         </section>
     );
+}
+
+/** A stopped run's reason in plain English: saved on the run, or written once the first time someone sees it. */
+function usePlainReason(jobId: string, run: JobRunView) {
+    const [fetched, setFetched] = useState<{ runId: string; text: string | null } | null>(null);
+    const want = run.status === 'failed' && !run.plainReason;
+    useEffect(() => {
+        if (!want) return;
+        const controller = new AbortController();
+        void fetch(`/api/os/jobs/${jobId}/explain`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ runId: run.id }), signal: controller.signal })
+            .then(r => r.ok ? r.json() : { text: null }).then((b: { text?: string | null }) => setFetched({ runId: run.id, text: b.text ?? null }))
+            .catch(() => { if (!controller.signal.aborted) setFetched({ runId: run.id, text: null }); });
+        return () => controller.abort();
+    }, [jobId, run.id, want]);
+    const text = run.plainReason ?? (fetched?.runId === run.id ? fetched.text : null);
+    return { text, loading: want && fetched?.runId !== run.id };
 }
 
 /** The teammate who owns the work, by the name people see. */
