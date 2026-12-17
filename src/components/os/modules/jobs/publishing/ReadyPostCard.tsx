@@ -38,14 +38,19 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState<string | null>(null);
     const [editing, setEditing] = useState(false);
-    const editor = useRef<HTMLDialogElement>(null);
+    const editor = useRef<HTMLTextAreaElement>(null);
+    const editButton = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef(false);
     const [editSaved, setEditSaved] = useState(false);
     useLayoutEffect(() => {
-        const dialog = editor.current;
-        if (!editing || !dialog) return;
-        dialog.showModal();
-        dialog.querySelector('textarea')?.focus({ preventScroll: true });
-        return () => dialog.close();
+        if (editing && editor.current) {
+            restoreFocus.current = true;
+            editor.current.focus({ preventScroll: true });
+            editor.current.closest('article')?.scrollIntoView({ block: 'nearest' });
+        } else if (!editing && restoreFocus.current) {
+            restoreFocus.current = false;
+            editButton.current?.focus();
+        }
     }, [editing]);
     const [title, setTitle] = useState(delivery.title ?? '');
     const [body, setBody] = useState(delivery.body);
@@ -56,11 +61,12 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const run = async (label: string, payload: Record<string, unknown>) => {
         setBusy(label);
         setError(null);
-        const res = label === 'posted'
-            ? await confirmPosted(jobId, delivery.id, postedUrl, () => setBusy('checking'))
+        const res = await (label === 'posted'
+            ? confirmPosted(jobId, delivery.id, postedUrl, () => setBusy('checking'))
             : label === 'edit' && delivery.platform !== 'admin'
-            ? await savePostCopy(jobId, delivery.id, body, delivery.platform === 'reddit' ? title : undefined)
-            : await act(jobId, { deliveryId: delivery.id, ...payload });
+            ? savePostCopy(jobId, delivery.id, body, delivery.platform === 'reddit' ? title : undefined)
+            : act(jobId, { deliveryId: delivery.id, ...payload })
+        ).catch(() => ({ error: 'Could not confirm the change. Check the saved post before retrying.', job: undefined }));
         setBusy(null);
         if (res.error || (!res.job && label !== 'posted')) return setError(res.error ?? 'Failed');
         setEditing(false);
@@ -197,43 +203,46 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     }
 
 
+    // Keep the editor inside the active work surface. A native modal makes the
+    // entire document inert, including other retained work panels.
+    if (editing) return (
+        <article data-delivery-id={delivery.id} className="ui-card space-y-3 p-3 text-sm"
+            aria-label={`Edit ${PLATFORM_LABEL[delivery.platform]} post`}
+            onKeyDown={e => {
+                e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    cancelEdit();
+                } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    if (!busy && body.trim()) void saveEdit();
+                }
+            }}>
+            <h3 className="truncate font-semibold">Edit {PLATFORM_LABEL[delivery.platform]} post · {delivery.itemTitle}</h3>
+            {isReddit ? <input className="ui-control w-full font-semibold" disabled={busy !== null} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} aria-label="Title" /> : null}
+            <textarea ref={editor} rows={12} className="ui-control w-full min-h-32 max-h-[48dvh] resize-y leading-relaxed" disabled={busy !== null} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Post" />
+            {error && <p role="alert" className="max-h-20 overflow-auto text-xs text-red-400">{error}</p>}
+            <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="ui-button-primary" disabled={busy !== null || !body.trim()} onClick={() => void saveEdit()}>{busy === 'edit' ? 'Saving…' : 'Save'}</button>
+                <button type="button" className="ui-button" disabled={busy !== null} onClick={cancelEdit}>Cancel</button>
+                <span className="flex-1" />
+                {limit ? <span className={`text-[11px] tabular-nums ${over ? 'text-red-400' : 'text-text-secondary'}`} aria-live="polite">{length} / {limit}{over ? ' · too long for this platform' : ''}</span> : null}
+            </div>
+        </article>
+    );
+
     return (
         <article data-delivery-id={delivery.id} className="ui-card space-y-2 p-3 text-sm">
             <header className="flex items-center gap-2">
                 <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">{PLATFORM_LABEL[delivery.platform]}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}{isReddit && subreddit ? ` · r/${subreddit}` : ''}</span>
                 {editSaved && <span role="status" className="text-xs text-primary">Changes saved</span>}
-                <button type="button" className="ui-button" disabled={busy !== null || marking} aria-haspopup="dialog" onClick={startEdit}>Edit</button>
+                <button type="button" className="ui-button" disabled={busy !== null || marking} ref={editButton} onClick={startEdit}>Edit</button>
             </header>
             {(delivery.error || error || delivery.status === 'failed') && <FixErrorButton jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
             {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
 
-            {editing && (
-              <dialog ref={editor} aria-label={`Edit ${PLATFORM_LABEL[delivery.platform]} post`}
-                style={{ margin: 'auto', width: 'min(42rem, 94vw)', maxHeight: '94dvh' }}
-                className="rounded-2xl border border-border bg-background-card text-text-primary shadow-2xl backdrop:bg-black/60"
-                onCancel={e => { e.preventDefault(); cancelEdit(); }}
-                onKeyDown={e => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                        e.preventDefault();
-                        if (!busy && body.trim()) void saveEdit();
-                    }
-                }}>
-                <div className="flex flex-col gap-3 p-4" style={{ height: 'min(38rem, 92dvh)' }}>
-                    <h3 className="truncate font-semibold">Edit {PLATFORM_LABEL[delivery.platform]} post · {delivery.itemTitle}</h3>
-                    {isReddit ? <input className="ui-control w-full font-semibold" disabled={busy !== null} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} aria-label="Title" /> : null}
-                    <textarea className="ui-control w-full flex-1 resize-none leading-relaxed" disabled={busy !== null} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Post" />
-                    {error && <p role="alert" className="max-h-20 overflow-auto text-xs text-red-400">{error}</p>}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" className="ui-button-primary" disabled={busy !== null || !body.trim()} onClick={() => void saveEdit()}>{busy === 'edit' ? 'Saving…' : 'Save'}</button>
-                        <button type="button" className="ui-button" disabled={busy !== null} onClick={cancelEdit}>Cancel</button>
-                        <span className="flex-1" />
-                        {limit ? <span className={`text-[11px] tabular-nums ${over ? 'text-red-400' : 'text-text-secondary'}`} aria-live="polite">{length} / {limit}{over ? ' · too long for this platform' : ''}</span> : null}
-                    </div>
-                </div>
-              </dialog>
-            )}
                 <div
                     className={`space-y-1 rounded ${marking ? '' : 'cursor-text hover:bg-background-elevated/50'}`}
                     title={marking ? undefined : 'Click to edit'}
@@ -267,7 +276,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 </section>
             ) : null}
 
-            {!editing && <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <input className="ui-control min-w-0 flex-1 basis-48" type="url" disabled={busy !== null} value={postedUrl}
                     onChange={e=>setPostedUrl(e.target.value)} placeholder="Live post link (optional)" aria-label="Link to the live post" />
                 {marking && delivery.following?.length ? <>
@@ -278,8 +287,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     onClick={() => delivery.following?.length ? setMarking(true) : void run('posted', {action:'mark_posted',postedUrl})}>
                     {busy === 'posted' ? 'Saving…' : delivery.following?.length ? 'Mark as posted…' : 'Mark as posted'}
                 </button>}
-            </div>}
-            {!editing && !marking ? (
+            </div>
+            {!marking ? (
                 <div className="flex flex-wrap gap-1.5">
                     {isReddit && delivery.title ? <button type="button" className="ui-button" onClick={() => void copy('title', delivery.title!)}>{copied === 'title' ? 'Copied' : 'Copy title'}</button> : null}
                     <button type="button" className="ui-button" onClick={() => void copy('body', fullText)}>{copied === 'body' ? 'Copied' : isReddit ? 'Copy body' : 'Copy post'}</button>

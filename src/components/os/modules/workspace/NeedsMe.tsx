@@ -16,7 +16,7 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
   const [loaded, setLoaded] = useState(false), [fetchedAt, setFetchedAt] = useState(0), [notice, setNotice] = useState('');
   const load = useCallback(async (signal: AbortSignal) => {
     const started = Date.now();
-    try { const response = await fetch('/api/os/attention', { signal }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setFetchedAt(started); setLoaded(true); setInterval(data.intervalMinutes); setSound(data.soundEnabled!==false); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
+    try { const response = await fetch('/api/os/attention', { signal, cache: 'no-store' }); if (!response.ok) throw Error('Could not load your review requests.'); const data = await response.json(); if (!signal.aborted) { setItems(data.items); setFetchedAt(started); setLoaded(true); setInterval(data.intervalMinutes); setSound(data.soundEnabled!==false); setError(''); } } catch (e) { if (!signal.aborted) setError(e instanceof Error ? e.message : 'Could not load notifications.'); }
   }, []);
   useEffect(() => {
     let c: AbortController;
@@ -36,23 +36,17 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
   }, [load]);
   const pending=(i:AttentionItem)=>[i.payload.jobId&&`job:${i.payload.jobId}`,i.payload.responsibilityId&&`responsibility:${i.payload.responsibilityId}`].some(k=>k&&(changedAt[k]??0)>fetchedAt);
   const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&roleMatches(role,i.payload.role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));
-  const [picked, setPicked] = useState<string>();
-  const current = visible.find(i => i.id === picked) ?? visible[0];
-  const groups=[...new Set(visible.map(i=>i.companyId))].map(id=>({id,name:visible.find(i=>i.companyId===id)!.companyName,items:visible.filter(i=>i.companyId===id)}));
   return <div className="space-y-4"><p className="attention-intro">{visible.length ? `${visible.length} ${visible.length === 1 ? 'decision' : 'decisions'} waiting for you. ` : 'Your personal review queue.'}</p>{error && <ErrorMessage>{error}</ErrorMessage>}{notice && <p role="status" className="text-sm text-text-secondary">{notice}</p>}
-    {!loaded && !error ? <p role="status">Loading your requests…</p> : !visible.length && !error ? <div className="attention-empty"><span className="surface-icon"><SurfaceIcon name="result" /></span><strong>You’re all caught up</strong><p>New decisions will appear here when the team needs you.</p></div> : current && <section className="space-y-3" aria-label="Current decision">
-      {visible.length > 1 && <label className="block text-sm">Review request<select className="ui-control ml-2 max-w-full" value={current.id} onChange={e => setPicked(e.target.value)}>
-        {groups.map(group => <optgroup key={group.id} label={group.name}>{group.items.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</optgroup>)}
-      </select></label>}
-      <article key={current.id} className="space-y-3 rounded-xl border border-border bg-background-card p-4">
+    {!loaded && !error ? <p role="status">Loading your requests…</p> : !visible.length && !error ? <div className="attention-empty"><span className="surface-icon"><SurfaceIcon name="result" /></span><strong>You’re all caught up</strong><p>New decisions will appear here when the team needs you.</p></div> : <section className="space-y-3" aria-label="Review requests">
+      {visible.map(current => <article key={current.id} className="space-y-3 rounded-xl border border-border bg-background-card p-4">
         <p className="text-xs text-text-secondary">{[current.companyName, current.employeeName].filter(Boolean).join(' · ')}</p>
-        <h3 className="text-lg font-semibold">{current.title}</h3><p className="text-sm">{current.detail}</p>
-        <AttentionAnswer item={current} onAnswered={message => { setItems(old => old.filter(i => i.id !== current.id)); setPicked(undefined); setNotice(message); }} />
+        <h3 className="text-lg font-semibold">{current.title}</h3><p className="break-words text-sm">{current.detail}</p>
+        <AttentionAnswer item={current} onAnswered={message => { setItems(old => old.filter(i => i.id !== current.id)); setNotice(message); }} />
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={current.answer ? 'ui-button' : 'ui-button-primary'} onClick={() => onOpen(current)}>{current.answer ? 'Details' : 'Review request'}</button>
-          <SnoozeAttention itemId={current.id} onSnoozed={() => { setItems(old => old.filter(i => i.id !== current.id)); setPicked(undefined); }} />
+          <SnoozeAttention itemId={current.id} onSnoozed={() => { setItems(old => old.filter(i => i.id !== current.id)); }} />
         </div>
-      </article>
+      </article>)}
     </section>}
     <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm">Notification preferences</summary><PushToggle />
     <label className="flex items-center gap-2 py-2 text-sm">

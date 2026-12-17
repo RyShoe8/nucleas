@@ -73,6 +73,7 @@ function WorkContent({ payload, embedded }: Pick<Partial<ModuleRenderContext>, '
     const [previousRoute, setPreviousRoute] = useState(routeKey);
     if (previousRoute !== routeKey) {
         setPreviousRoute(routeKey);
+        if (payload?.view === 'review') setQuery('');
         setView(payload?.view ?? (initial || payload?.responsibilityId ? view : 'active'));
         setResponsibilityId(payload?.responsibilityId);
         if (initial) openJob(initial);
