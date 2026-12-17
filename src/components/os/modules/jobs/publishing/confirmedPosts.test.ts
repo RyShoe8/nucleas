@@ -39,12 +39,14 @@ it('updates the launch tally before refresh and after reopening a legacy run', a
         status: 'active', design: { skill: 'social_publish' },
         runs: [{ status: 'completed', startedAt: '2026-12-16T21:00:40.061Z', finishedAt: '2026-12-16T21:02:33.000Z',
             output: { records: [{ values: { status: 'Posted' } }, { values: { status: 'Posted' } }, { values: record }] } }],
-        publishing: { ready: [post], recent: [] },
+        publishing: { ready: [post], recent: [], source: { type: 'site', publishedGames: true } },
     } as unknown as JobView;
     const receipt = { ...job.publishing!.ready[0], status: 'posted' as const };
     const next = withoutConfirmedPosts(job, new Map([[receipt.id, receipt]]));
     expect(workState(next).label).toBe('3 posted');
     expect(workState(withoutConfirmedPosts(next, new Map())).label).toBe('3 posted');
+    receipt.body = 'Updated by the review team';
+    expect(workState(next).label).toBe('3 posted');
     receipt.createdAt = '2026-12-15T21:02:32.685Z';
     expect(workState(next).label).toBe('2 posted · 1 draft prepared');
     Object.assign(record, { delivery_id: 'a' });

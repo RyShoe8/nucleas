@@ -35,12 +35,25 @@ export async function confirmPosted(jobId: string, deliveryId: string, postedUrl
  */
 export async function postJobAction(jobId: string, body: Record<string, unknown>): Promise<{ job?: JobView; runId?: string; error?: string }> {
     try {
-        const res = await fetch(`/api/os/jobs/${jobId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const res = await fetch(`/api/os/jobs/${jobId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+            ...(body.action === 'edit_post' && typeof body.body === 'string' ? { signal: AbortSignal.timeout(12000) } : {}) });
         const data = (await res.json().catch(() => ({}))) as { job?: JobView; runId?: string; error?: string };
         return res.ok ? data : { error: data.error ?? `Failed (${res.status})` };
     } catch {
         return { error: 'Could not reach Nucleas. Check your connection and try again.' };
     }
+}
+
+/** Keep the editor open unless the exact delivery contains the submitted text. */
+export async function savePostCopy(jobId: string, deliveryId: string, body: string, title?: string): Promise<{ job?: JobView; error?: string }> {
+    const result = await postJobAction(jobId, { action: 'edit_post', deliveryId, body, ...(title !== undefined ? { title } : {}) });
+    const matches = (job?: JobView | null) => job?.publishing?.ready.some(post =>
+        [post, ...(post.following ?? [])].some(item => item.id === deliveryId && item.body === body.trim()
+            && (title === undefined || (item.title ?? '') === title.trim())));
+    if (matches(result.job)) return result;
+    const fresh = await readDelivery(jobId, deliveryId);
+    if (fresh && matches(fresh)) return { job: fresh };
+    return { error: result.error || 'Could not verify the saved text. Your edits are still here.' };
 }
 
 /** The job as the server has it now, or null when it could not be loaded. */

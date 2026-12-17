@@ -21,8 +21,11 @@ export function hasPostedReceipt(job: WorkSummary, values: Record<string, unknow
     const matches = job.publishing.recent.filter(post => {
         if (post.status !== 'posted' || PLATFORM_LABEL[post.platform] !== values.platform) return false;
         if (values.delivery_id) return values.delivery_id === post.id;
+        const source = job.publishing?.source;
+        const launch = source?.type === 'site' && source.publishedGames;
         return run.finishedAt && post.createdAt >= run.startedAt && post.createdAt <= run.finishedAt
-            && post.link && post.link === values.target_url && post.body === values.post_copy;
+            && post.link && post.link === values.target_url && (post.body === values.post_copy ||
+                (launch && run.output?.records.filter(row => row.values.platform === values.platform && row.values.target_url === post.link).length === 1));
     });
     return matches.length === 1;
 }

@@ -1,7 +1,21 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { confirmPosted } from './jobApi';
+import { confirmPosted, savePostCopy } from './jobApi';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('verifies the edited title and body after a lost save response without sending the edit twice', async () => {
+    const job = { publishing: { ready: [{ id: 'post', title: 'New title', body: 'Updated text' }] } };
+    const request = vi.fn().mockRejectedValueOnce(new Error('Timeout')).mockResolvedValueOnce(Response.json({ job }));
+    vi.stubGlobal('fetch', request);
+    expect(await savePostCopy('job', 'post', 'Updated text', 'New title')).toEqual({ job });
+    expect(request.mock.calls.map(([, init]) => init.method ?? 'GET')).toEqual(['POST', 'GET']);
+});
+
+it('does not report success when a different delivery matches or the title stayed stale', async () => {
+    const job = { publishing: { ready: [{ id: 'other', title: 'New', body: 'Updated' }, { id: 'post', title: 'Old', body: 'Updated' }] } };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ job })));
+    expect((await savePostCopy('job', 'post', 'Updated', 'New')).error).toContain('Could not verify');
+});
 
 it('accepts a matching receipt without waiting for a full job refresh', async () => {
     const request = vi.fn().mockResolvedValue(Response.json({ postedId: 'post' }));
