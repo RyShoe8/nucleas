@@ -48,7 +48,7 @@ export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: 
         {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {job ? <WorkPanel key={job.id} job={job} onFocusRun={setHistoryRunId} focus={deliveryId ? { kind: 'delivery', id: deliveryId } : opportunityId ? { kind: 'opportunity', id: opportunityId } : runId ? { kind: 'run', id: runId } : undefined} onChange={next => { mutation.current += 1; setJob(old => old ? { ...next, runs: [...next.runs, ...old.runs.filter(r => !next.runs.some(n => n.id === r.id))] } : next); setRevision(n => n + 1); window.dispatchEvent(new Event('nucleas:jobs-changed')); }} /> : !error && <p className="text-text-secondary">Loading work…</p>}
         {job?.id===jobId&&job.teamRole&&executionRoute({kind:'application',desktop:typeof window!=='undefined'&&!!window.nucleasDesktop?.operator})==='desktop'&&
-            <details key={job.id} className="rounded-xl border border-border p-3" onToggle={e=>setOperatorOpen(e.currentTarget.open)}>
+            <details key={`operator:${job.id}`} className="rounded-xl border border-border p-3" onToggle={e=>setOperatorOpen(e.currentTarget.open)}>
                 <summary className="cursor-pointer font-semibold">Use a desktop app for this work</summary>
                 {operatorOpen&&<DesktopOperator work={job.id} key={[job.id,job.companyId,job.teamRole,job.assignedMemberId].join('/')} initialCompany={job.companyId} initialMember={job.assignedMemberId} initialRole={job.teamRole} initialGoal={workHeading(job).slice(0,500)}/>}
             </details>}
