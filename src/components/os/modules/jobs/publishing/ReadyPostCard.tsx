@@ -1,6 +1,7 @@
 'use client';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TalkItThrough from '../TalkItThrough';
+import PlainFailure from '../PlainFailure';
 
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { PostConfirmed } from './confirmedPosts';
@@ -126,7 +127,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}</span>
                 </header>
                 {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
-            {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
+            {delivery.error ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
                 {delivery.heldFor === 'reddit' ? (
                     <p className="rounded border border-border p-2 text-xs text-text-secondary">
                         Waiting for the Reddit post. When you post it, this takes on your Reddit edits{delivery.status === 'ready' ? ' and goes out' : ''}. If the Reddit card is not handled{delivery.holdUntil ? ` by ${new Date(delivery.holdUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ' within a day'}, it goes out as written.
@@ -241,7 +242,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 <button type="button" className="ui-button" disabled={busy !== null || marking} ref={editButton} onClick={startEdit}>Edit</button>
             </header>
             {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
-            {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
+            {delivery.error ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
 
                 <div
                     className={`space-y-1 rounded ${marking ? '' : 'cursor-text hover:bg-background-elevated/50'}`}

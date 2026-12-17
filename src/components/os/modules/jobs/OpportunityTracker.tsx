@@ -1,5 +1,6 @@
 'use client';
 import TalkItThrough from './TalkItThrough';
+import PlainFailure from './PlainFailure';
 import { useEffect, useState } from 'react';
 import { ownerOf, post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
@@ -166,7 +167,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             </ol>}
             {next}
         </section>}
-        {!error && stop && !retained && !done && !inflight && <TalkItThrough jobId={job.id} runId={o.runId} opportunityId={o.id} name={ownerOf(job)} />}
+        {!error && stop && !retained && !done && !inflight && <><PlainFailure jobId={job.id} opportunityId={o.id} raw={[stop.title, ...stop.reasons].filter(Boolean).join('\n')} /><TalkItThrough jobId={job.id} runId={o.runId} opportunityId={o.id} name={ownerOf(job)} /></>}
         {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p>{isSubmissionInboxError(error) ? <button type="button" className="ui-button" aria-expanded={fixInbox} onClick={() => setFixInbox(open => !open)}>Change the email</button> : <TalkItThrough jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} name={ownerOf(job)} />}</div>}
         {error && fixInbox && isSubmissionInboxError(error) && <div className="space-y-2"><SubmissionContactEditor job={job} onChange={onChange} onSaved={() => { setFixInbox(false); setError(''); }} /><p className="text-xs text-text-secondary">After the inbox shows as connected, choose Submit again.</p></div>}
         <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Details</summary><div className="mt-4 space-y-6">
