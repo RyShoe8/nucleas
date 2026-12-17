@@ -128,7 +128,7 @@ it('notifies about manual and uncertain submissions, not submissions still in fl
  await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:new Types.ObjectId(),fingerprint:'link',opportunityUrl:'https://directory.org/add',status:'approved',values:{},submission:{state:'queued'}});
  expect(await attentionFor(owner)).toEqual([]);
  await LinkOpportunity.updateMany({jobId:job._id},{$set:{'submission.state':'manual'}});
- expect((await attentionFor(owner))[0]?.detail).toMatch(/prepared link submission/i);
+ expect((await attentionFor(owner))[0]?.detail).toMatch(/finish the directory listing/i);
  await LinkOpportunity.updateMany({jobId:job._id},{$set:{'submission.state':'uncertain'}});
  expect((await attentionFor(owner))[0]?.detail).toMatch(/received the listing/i);
 });

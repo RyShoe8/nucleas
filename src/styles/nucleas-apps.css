@@ -369,3 +369,12 @@ body.nucleas-os .settings-surface .nucleas-app-tabs button[aria-selected=true] {
 body.nucleas-os .work-heading h2, body.nucleas-os .directory-heading h2 { font-size: 26px; font-weight: 700; letter-spacing: -.025em; }
 body.nucleas-os .ui-card, body.nucleas-os .ui-card-interactive { border-radius: 14px; }
 @media (max-width: 520px) { body.nucleas-os .nucleas-app-section-header { padding: 14px 14px 0; } body.nucleas-os .nucleas-app-tabs { max-width: 100%; overflow-x: auto; } }
+
+.submission-progress { display:flex; gap:6px; list-style:none; padding:0; }
+.submission-progress li { flex:1; padding:6px 2px; border-top:3px solid var(--border); font-size:12px; color:var(--text-secondary); }
+.submission-progress li[aria-current], .submission-progress li[data-complete=true] { border-color:var(--primary); color:var(--primary-hover); }
+.submission-progress li[aria-current] { font-weight:700; color:var(--text-primary); }
+.work-home .review-request { display:flex; flex-wrap:wrap; align-items:center; gap:14px; padding:16px; border:1px solid var(--border); border-radius:14px; background:var(--background-card); }
+.review-request .attention-answer { order:3; flex-basis:100%; padding:0; }
+.review-request .review-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.review-actions > div { padding:0; }

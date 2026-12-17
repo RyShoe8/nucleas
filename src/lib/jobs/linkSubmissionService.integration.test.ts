@@ -3,7 +3,7 @@ import mongoose, { Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 const worker = vi.hoisted(() => vi.fn());
 const screenshot=vi.hoisted(()=>vi.fn());
-vi.mock('./listingScreenshot',()=>({findListingScreenshot:screenshot}));
+vi.mock('./listingScreenshot',()=>({findListingImages:screenshot}));
 const support = vi.hoisted(() => vi.fn());
 const ask = vi.hoisted(() => vi.fn());
 const actor = vi.hoisted(() => vi.fn());
@@ -269,13 +269,17 @@ describe('durable link submission delivery', () => {
     it.each([false,true])('resumes the original session with the same screenshot (legacy=%s)',async legacy=>{
         const f=await fixture();
         const image='https://business.org/platform.png';
-        screenshot.mockResolvedValue(image);
+        screenshot.mockResolvedValue({screenshots:legacy?[image]:[image,'https://business.org/view.png'],logo:legacy?undefined:'https://business.org/logo.png'});
         worker.mockResolvedValueOnce({state:'finished',result:{status:'manual',message:'Human review',url:'https://directory.org/add',handoff:{sessionId:'original-session',revision:3,expiresAt:new Date(Date.now()+900000).toISOString()}}});
         await requestLinkSubmission(viewer,f.jobId,f.id);
         await executeLinkSubmission(f.id);
         expect(worker.mock.calls[0][1].fields).toContainEqual({label:'Platform screenshot',value:image});
+        if(!legacy)expect(worker.mock.calls[0][1].fields).toEqual(expect.arrayContaining([
+            {label:'Logo',value:'https://business.org/logo.png'},
+            {label:'Platform screenshot 2',value:'https://business.org/view.png'},
+        ]));
         await LinkOpportunity.updateOne({_id:f.id},{$set:{'submission.state':'queued'},...(legacy?{$unset:{'submission.receipt.handoff.repositoryScreenshot':''}}:{})});
-        if(!legacy)screenshot.mockResolvedValue('https://business.org/replacement.png');
+        if(!legacy)screenshot.mockResolvedValue({screenshots:['https://business.org/replacement.png']});
         await executeLinkSubmission(f.id);
         expect(worker.mock.calls[1][1]).toEqual({mode:'guided_step',sessionId:'original-session',revision:3,resume:true});
         expect(screenshot).toHaveBeenCalledTimes(legacy?2:1);

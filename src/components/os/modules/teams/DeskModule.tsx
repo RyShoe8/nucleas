@@ -51,10 +51,10 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
     const tool = specialist && focus.deskTool !== 'desk' ? ModuleRegistry.get(focus.deskTool) : undefined;
     const allowed = tool && (tool.permissions === 'admin' ? admin : tool.permissions === 'manager' ? canManage : true);
     return <section className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2">
+      {!(windowId.startsWith('workspace-') && focus === payload) && <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2">
         <button className="ui-button" onClick={() => setFocus(null)}>← {name}’s desk</button>
         <span className="text-sm text-text-secondary">{[payload.companyName, TEAM[role].name].filter(Boolean).join(' · ')}</span>
-      </header>
+      </header>}
       <div className="min-h-0 flex-1 overflow-auto">
         {specialist ? allowed ? tool.render({ windowId, moduleId: tool.id, payload: focus }) : <p role="status">This tool is unavailable.</p>
           : focus.create && canManage ? <GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} onCancel={() => setFocus(null)} onCreated={jobId => setFocus({ jobId })} onResponsibility={responsibilityId => setFocus({ responsibilityId })} />

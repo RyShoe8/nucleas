@@ -10,7 +10,6 @@ type Image = Awaited<ReturnType<typeof submissionAsset>>;
 // the verified company origin, without path, query parameters or directory cookies.
 export async function listingImage(input: PublicSubmissionInput, safe: SafeUrl, options: Pick<Options,'allowInsecure'|'executablePath'>): Promise<Image> {
     const sources = [...new Set(input.fields.filter(f => /screen[ _-]?shot/i.test(f.label) && /^https:\/\//i.test(f.value)).map(f => f.value))];
-    if (sources.length > 1) throw Error('Several screenshots match. Choose one before uploading.');
     if (sources.length) return submissionAsset(sources[0], safe, 'image/png,image/jpeg', fetch, true);
     const home = new URL('/', input.targetUrl);
     if (!await safe(home.href)) throw Error('The company homepage could not be verified.');

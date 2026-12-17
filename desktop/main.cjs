@@ -444,6 +444,26 @@ else {
     });
     ipcMain.handle('windows:list', event => { if (!moduleSender(event)) throw Error('Not allowed'); return listWindows(windows); });
     ipcMain.handle('windows:control', (event, id, action) => { if (!moduleSender(event)) throw Error('Not allowed'); return controlWindow(windows, id, action); });
+    ipcMain.handle('directory:open', async (event, url) => {
+      if (!moduleSender(event) || !trustedRemote(event.senderFrame.url) || typeof url !== 'string' ||
+          !externalUrl(url) || new URL(url).protocol !== 'https:' || trustedRemote(url)) throw Error('Invalid directory address.');
+      // Manual fallback only. No app cookies, desktop bridge, permissions or popups.
+      const destination = new URL(url);
+      const parent = BrowserWindow.fromWebContents(event.sender);
+      const win = new BrowserWindow({ parent, show:false, width:1040, height:780, autoHideMenuBar:true,
+        title:destination.origin, webPreferences:{partition:'listing-' + require('node:crypto').randomUUID(),
+          sandbox:true, contextIsolation:true, nodeIntegration:false, webSecurity:true} });
+      win.webContents.session.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
+      win.webContents.session.setPermissionCheckHandler(()=>false);
+      win.webContents.session.on('will-download',e=>e.preventDefault());
+      win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+      win.on('page-title-updated', e=>e.preventDefault());
+      const restrict = (e,target) => { if (!externalUrl(target) || new URL(target).origin !== destination.origin) e.preventDefault(); };
+      win.webContents.on('will-navigate',restrict);
+      win.webContents.on('will-redirect',restrict);
+      try { await win.loadURL(destination.href); if (!win.isDestroyed()) win.show(); }
+      catch { if (!win.isDestroyed()) win.destroy(); throw Error('The directory could not load in Nucleas.'); }
+    });
     ipcMain.handle('module:open', (event, value) => { if (!moduleSender(event)) throw new Error('Not allowed'); return openModule(value); });
     ipcMain.handle('ask:pending', event => { if (!askSender(event)) throw new Error('Not allowed'); return questions.peek(); });
     ipcMain.handle('ask:accept', (event, id) => { if (!askSender(event)) throw new Error('Not allowed'); return questions.accept(id); });

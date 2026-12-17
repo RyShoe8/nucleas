@@ -9,6 +9,7 @@ declare global {
             captureState?: (active: boolean) => Promise<void>;
             listWindows?: () => Promise<import('./windowCommand').CommandWindow[]>;
             controlWindow?: (id:string,action:'close'|'minimize'|'restore') => Promise<{ok:boolean;message?:string}>;
+            openDirectory?: (url: string) => Promise<void>;
             openModule: (moduleId: string, payload?: Record<string, string>) => Promise<void>;
             /** The main Nucleas window asked this window to start listening. Returns a function that stops listening for it. */
             speechActivity?: (active: boolean) => Promise<void>;

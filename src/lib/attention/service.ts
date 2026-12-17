@@ -95,8 +95,8 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     if (inFlight.has(String(link.jobId))) continue;
     const action = browserHandoffAction(link.submission?.receipt);
     const detail = action ?? (link.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'
-      : link.submission?.state === 'needs_human' ? 'Finish the required human step for this listing' : link.submission?.state === 'manual' ? 'Complete the prepared link submission'
-      : link.status === 'approved' ? 'Complete the approved link submission' : 'Review a link opportunity');
+      : link.submission?.state === 'needs_human' ? 'Finish the required human step for this listing' : link.submission?.state === 'manual' ? 'Finish the directory listing'
+      : link.status === 'approved' ? 'Submit the approved listing' : 'Review a directory listing');
     jobItem(String(link.jobId), `link:${link._id}`, detail, link.updatedAt, { opportunityId: String(link._id) });
   }
   for (const r of latestRuns) if (r.run.status === 'failed' && !r.run.dryRun && ['active', 'ready'].includes(byJob.get(String(r._id))?.status ?? '')) jobItem(String(r._id), `run:${r.run._id}`, 'The latest run failed and needs help', r.run.updatedAt);
@@ -154,7 +154,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const { runId: _run, opportunityId: _opportunity, deliveryId: _delivery, ...payload } = first.payload;
     const destination = group.length === 1 ? first.payload : payload;
     grouped.push({ ...first, id, payload: destination, href: attentionLink('work', destination), answer: group.length === 1 ? first.answer : undefined,
-      detail: group.length === 1 ? first.detail : `${group.length} pending decisions · Review this responsibility’s current work and saved results`,
+      detail: group.length === 1 ? first.detail : `${group.length} pending decisions · Review them one at a time`,
       since: group.map(item => item.since).sort()[0],
     });
   }

@@ -40,7 +40,7 @@ function WorkspaceHost({ children, companyId, companyName }: { children: ReactNo
             <div className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-4 py-2">
                 <button className="ui-button" onClick={() => setStack(s => s.slice(0, -1))}>← {backLabel ?? 'Back'}</button>
                 <span className="min-w-0 flex-1 text-sm">{[current.payload?.companyName || companyName, ModuleRegistry.get(current.moduleId)?.title].filter(Boolean).join(' · ')}</span>
-                <button className="ui-button text-xs" onClick={() => parent.open(current.moduleId, { payload: current.payload })}>Open separately ↗</button>
+                {current.moduleId !== 'desk' && <button className="ui-button text-xs" onClick={() => parent.open(current.moduleId, { payload: current.payload })}>Open separately ↗</button>}
             </div>
             <div className="nucleas-module-viewport min-h-0 flex-1 overflow-auto">{stack.map((entry, index) => <Activity key={index} mode={index === stack.length - 1 ? 'visible' : 'hidden'}>{ModuleRegistry.get(entry.moduleId)?.render({ windowId: `workspace-${index}-${entry.moduleId}`, moduleId: entry.moduleId, payload: entry.payload })}</Activity>)}</div>
         </div>}

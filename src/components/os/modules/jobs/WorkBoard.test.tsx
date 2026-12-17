@@ -31,7 +31,7 @@ describe('what a job needs from a person', () => {
       runs: [{ id: 'r1', status: 'needs_review', dryRun: false, startedAt: '2026-11-11T00:00:00Z', finishedAt: '2026-11-11T01:00:00Z' }],
       opportunities: [{ id: 'o1', status: 'recommended', values: { opportunity_type: 'Resource page' }, updatedAt: '2026-11-09T00:00:00Z' }, { id: 'o2', status: 'submitted', values: {}, updatedAt: '2026-11-09T00:00:00Z' }],
     }));
-    expect(items.map((i) => i.label)).toEqual(['Prepare, submit or skip a link opportunity: Resource page', 'Review a finished result']);
+    expect(items.map((i) => i.label)).toEqual(['Review a listing: Resource page', 'Review a finished result']);
   });
 
   it('needs nothing from a quiet job', () => {
@@ -117,4 +117,18 @@ it('puts failure and recovery first, leaving the full generation brief in settin
 it('does not offer a second plan approval beside a trial-result review', () => {
   const current = job({ status: 'proposed', runs: [{ id: 'review', status: 'needs_review', dryRun: true, startedAt: '2026-12-02T10:00:00Z' }] });
   expect(queueFor(current)).toHaveLength(1); expect(queueFor(current)[0].target.kind).toBe('run');
+});
+
+it('shows one directory and a single handoff instruction without opening another page',()=>{
+  const reason = 'Choose the category that best fits.';
+  const opportunity = { id:'one', updatedAt:'2026-12-16T00:00:00Z', runId:'run', status:'approved', opportunityUrl:'https://directory.example/add', targetUrl:'https://playbound.club/',
+    values:{listing_cost:'free'}, sources:[], submission:{state:'manual',receipt:{handoff:{expiresAt:'2099-01-01T00:00:00Z'},stop:{step:1,reasons:[reason]}}} };
+  const current = job({opportunities:[{...opportunity,id:'two',submission:undefined},opportunity]});
+  const html = renderToStaticMarkup(createElement(JobPanel,{job:current,onChange:()=>{}}));
+  expect(html).toContain('data-opportunity-id="one"');
+  expect(html).not.toContain('data-opportunity-id="two"');
+  expect(html).toContain('Open form here');
+  expect(html).not.toContain('Fill in my browser');
+  expect(html.split('Receipt &amp; tracking')[0]).not.toContain('Stopped at step 1');
+  expect(html).not.toContain('href="https://directory.example/add"');
 });

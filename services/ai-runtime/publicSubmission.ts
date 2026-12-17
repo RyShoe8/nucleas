@@ -10,6 +10,7 @@ import { FORM_TIMING } from '../../src/lib/submissions/timing';
 import { confirmedReceiptEntry, matchingDraft, RECEIPT_INSPECTION_SCRIPT, safeReceiptLink, type ReceiptInspection } from '../../src/lib/submissions/receiptInspection';
 import {matchesReactiveAction, matchesReactiveLookup} from '../../src/lib/submissions/reactiveForm';
 import {submissionAsset} from './submissionAsset';
+import { fillGallery } from './listingGallery';
 import {ScreenshotUpload} from './listingUpload';
 import { humanNotice } from './humanNotices';
 export { PUBLIC_FORMS_SCRIPT } from './publicFormInspection';
@@ -217,6 +218,7 @@ async function waitForStep(page: FormPage, before: StepSnapshot, button: string,
 export async function submitPublicListing(raw: unknown, options: Pick<Options, 'allowInsecure' | 'executablePath'> & { decide?: (observation: FormObservation) => Promise<FormDecision>; takeAccountSecret?: () => AccountSecret | undefined; onPage?: (page: FormPage) => void; humanHandoff?: (page: FormPage, receipt: PublicSubmissionResult) => Promise<boolean> } = {}): Promise<PublicSubmissionResult> {
     const input = publicSubmissionSchema.parse(raw);
     const screenshotUpload = new ScreenshotUpload();
+    const stagedImages = new Map<string,string>();
     if (!options.allowInsecure && (!isSafePublicHttpsUrl(input.url) || !isSafePublicHttpsUrl(input.targetUrl))) throw Error('A public HTTPS destination and company URL are required.');
     let armedAction = '';
     let armedForm:PublicForm|undefined;
@@ -280,7 +282,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let currentUrl = input.url;
     const result = (status: PublicSubmissionResult['status'], message: string): PublicSubmissionResult => redact({ status, message, url: currentUrl, steps, actions: [...actions], fields: [...filled].map(([label, value]) => ({ label, value })), ...(account ? { account } : {}), ...(stop ? { stop } : {}), ...(navigationRetries.length ? { navigationRetries } : {}) });
     const handoff = (message: string, reasons = [message]) => {
-        const nextAction = 'Use the prepared entry to open the form in your own browser. This starts a separate session; the site may return to its first step. Mark it submitted only after the site confirms receipt.';
+        const nextAction = 'Check the form in Nucleas. Mark it submitted only after the site confirms receipt.';
         stop = { step: observation?.step ?? steps.length + 1, url: currentUrl, title: observation?.title ?? '', reasons: reasons.slice(0,12), nextAction, browserSession: 'closed', ...(continuation || approvedContinuation ? { pendingStep: true } : {}), headings: observation?.headings ?? [], alerts: observation?.alerts ?? [], buttons: observation?.forms.flatMap(form => form.buttons?.map(button => button.label) ?? []).slice(0,12) ?? [] };
         const partial = actions.some(action => action.kind === 'continue');
         const receipt = result(listingSent || unidentifiedWrite || (partial && !options.humanHandoff) ? 'uncertain' : 'manual', `Stopped at step ${stop.step}. ${message}${listingSent ? ' A listing submission was attempted; check the destination before retrying.' : unidentifiedWrite ? ' An unidentified write may have sent the listing; check before retrying.' : partial ? ' Earlier steps sent data. No final listing submission was observed.' : account ? ' Account access is separate; no listing was sent.' : ''}`);
@@ -484,6 +486,31 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 continue;
             }
             if (blockers.length) return handoff(blockers.join(' '), blockers);
+            // File widgets often sit outside the list of visible fields. Stage public assets before
+            // asking the model for help. This never arms a POST or changes the final-send checks.
+            if (!checkingReceipt && !listingSent && !unidentifiedWrite && !pageFailure() && hasListingFields &&
+                new URL(currentUrl).origin === new URL(input.url).origin) {
+                const listings = forms.filter(form => !form.transport && !form.blocked.length &&
+                    new URL(form.action).origin === new URL(input.url).origin &&
+                    form.fields.some(field => field.type === 'url' || /website/i.test(field.name)) &&
+                    !/checkout|credit card|payment required|card number|billing/i.test(form.text));
+                if (listings.length === 1) {
+                    const form = listings[0];
+                    const key = currentUrl + ' ' + form.selector;
+                    if (!stagedImages.has(key)) {
+                        try {
+                            const selected = await fillGallery(page,form.selector,input,publicUrl,options);
+                            if (selected.length) {
+                                stagedImages.set(key, 'Image controls on this page: ' + selected.join(', ') + '. Do not ask for these images again. This does not confirm submission.');
+                                continue; // Reinspect after the widget updates its previews.
+                            }
+                        } catch (error) {
+                            stagedImages.set(key, error instanceof Error ? error.message : 'Check the image previews.');
+                        }
+                    }
+                    if (stagedImages.has(key)) observation.feedback = [observation.feedback,stagedImages.get(key)].filter(Boolean).join(' ');
+                }
+            }
             const candidates = forms.map(form => ({ form, ...preparePublicForm(form, input, context) }));
             if (!checkingReceipt && !listingSent && !unidentifiedWrite && !continuation && !pageFailure() && candidates.length === 1) {
                 const candidate = candidates[0];

@@ -1,5 +1,6 @@
 import 'server-only';
-import {findListingScreenshot} from './listingScreenshot';
+import {brandMediaSources} from '@/lib/brandAssets/brandAssets';
+import {findListingImages} from './listingScreenshot';
 import { insideWorkWindow } from './schedule';
 import { jobScheduleSchema } from './schema';
 import { Types } from 'mongoose';
@@ -159,19 +160,29 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
         const targetHost = new URL(row.targetUrl).hostname.toLowerCase();
         const ownsTarget = company.websites.some(site => { try { const host = new URL(site.includes('://') ? site : `https://${site}`).hostname.toLowerCase().replace(/^www\./, ''); return targetHost === host || targetHost.endsWith(`.${host}`); } catch { return false; } });
         if (!ownsTarget) throw Error('The target link does not belong to one of this company’s verified websites.');
-        const fields=withCompanyFacts(packet.fields.filter(field => field.value), company);
         const handoff:PublicSubmissionResult['handoff']=row.submission?.receipt?.handoff;
+        // A retained browser must keep the exact approved inputs, even when the repository changes.
+        const fields = withCompanyFacts(packet.fields.filter(field => field.value), company);
         const input = publicSubmissionSchema.parse({ url: packet.page, targetUrl: row.targetUrl, companyName: company.name, contactEmail:identity.contact.email, description: packet.description,
-            fields,
-            ...(job.linkBuilding?.review === 'before_submit' ? { reviewBeforeSubmit: true } : {}) });
-        let repositoryScreenshot=handoff?.repositoryScreenshot;
-        // Older receipts kept only a digest. Try the plain package first. Rediscover an asset
-        // only if needed; the planner still requires the original digest before resuming.
-        if(repositoryScreenshot===undefined && (!handoff || listingInputDigest({...input,accountAccess:true})!==handoff.inputDigest)
-            && input.fields.length<40 && !input.fields.some(field=>/screen[ -]?shot/i.test(field.label)&&isSafePublicHttpsUrl(field.value))){
-            repositoryScreenshot=await findListingScreenshot(String(row.organizationId),String(row.companyId),row.targetUrl);
+            fields, ...(job.linkBuilding?.review === 'before_submit' ? { reviewBeforeSubmit: true } : {}) });
+        let listingLogo = handoff?.listingLogo;
+        let screenshots = handoff?.repositoryScreenshot ? [handoff.repositoryScreenshot, ...(handoff.extraScreenshots ?? [])] : [];
+        const existing = input.fields.filter(field => /screen[ _-]?shot/i.test(field.label) && isSafePublicHttpsUrl(field.value)).map(field=>field.value);
+        if (!handoff || (handoff.repositoryScreenshot === undefined && !existing.length && listingInputDigest({...input,accountAccess:true}) !== handoff.inputDigest)) {
+            const brand = !handoff ? await brandMediaSources(new Types.ObjectId(String(row.organizationId)), String(row.companyId)).catch(()=>null) : null;
+            const logo = [brand?.logoUrl, company.logo, brand?.iconUrl].find(url=>url && isSafePublicHttpsUrl(url));
+            const images = await findListingImages(String(row.organizationId),String(row.companyId),row.targetUrl,!logo && !handoff).catch(()=>null);
+            if (!handoff) listingLogo = logo || images?.logo || null;
+            screenshots = (images?.screenshots ?? []).filter(url=>!existing.includes(url)).slice(0,handoff ? 1 : Math.max(0,3-existing.length));
         }
-        if(repositoryScreenshot && input.fields.length<40)input.fields.push({label:'Platform screenshot',value:repositoryScreenshot});
+        if (listingLogo) {
+            const field = input.fields.find(f=>f.label.toLowerCase()==='logo');
+            if (field) field.value=listingLogo;
+            else if(input.fields.length<40) input.fields.push({label:'Logo',value:listingLogo});
+        }
+        for(const [index,value] of screenshots.entries()) {
+            if(input.fields.length<40)input.fields.push({label:index ? 'Platform screenshot '+(index+1) : 'Platform screenshot', value});
+        }
         if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
         const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
@@ -187,7 +198,7 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
         }); });
         if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
         receipt = {...returned,submissionContact:identity.contact};
-        if(receipt.handoff)receipt.handoff={...receipt.handoff,repositoryScreenshot:repositoryScreenshot??null};
+        if(receipt.handoff)receipt.handoff={...receipt.handoff,repositoryScreenshot:screenshots[0]??null,extraScreenshots:screenshots.slice(1),listingLogo};
     } catch (error) {
         const refused = error instanceof BrowserWorkerError && [400, 401, 403, 404, 405, 413, 422].includes(error.status);
         const uncertain = dispatched && !refused;

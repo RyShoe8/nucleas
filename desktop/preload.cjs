@@ -10,6 +10,7 @@ if (local || location.origin === 'https://nucleas.app') {
     voiceMessage: text => ipcRenderer.invoke('voice:message', String(text).slice(0, 500)),
     pendingVoice: () => ipcRenderer.invoke('voice:pending'),
     captureState: active => ipcRenderer.invoke('capture:state', Boolean(active)),
+    openDirectory: url => ipcRenderer.invoke('directory:open', url),
     showLauncher: () => ipcRenderer.invoke('launcher:show'),
     listWindows: () => ipcRenderer.invoke('windows:list'),
     ...(!local&&process.platform==='win32'?{gam:request=>ipcRenderer.invoke('gam:request',request),operator:request=>ipcRenderer.invoke('operator:request',request)}:{}),

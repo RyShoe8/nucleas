@@ -51,11 +51,11 @@ export function queueFor(job: JobView): QueueItem[] {
         if (['queued', 'submitting'].includes(opportunity.submission?.state ?? '')) continue;
         if (!linkNeedsAction(opportunity.status)) continue;
         const what = String(opportunity.values.opportunity_type ?? '').trim();
-        const label = opportunity.status === 'recommended' ? `Prepare, submit or skip a link opportunity${what ? `: ${what}` : ''}`
+        const label = opportunity.status === 'recommended' ? `Review a listing${what ? `: ${what}` : ''}`
             : opportunity.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'
-            : opportunity.submission?.state === 'needs_human' ? 'Needs you: finish a directory listing that hit a CAPTCHA'
-            : opportunity.submission?.state === 'manual' ? 'Complete the listing with its prepared submission package'
-            : opportunity.status === 'approved' ? 'Submit an approved link or use its prepared package'
+            : opportunity.submission?.state === 'needs_human' ? 'Complete the directory’s security check'
+            : opportunity.submission?.state === 'manual' ? 'Finish the directory listing'
+            : opportunity.status === 'approved' ? 'Submit the approved listing'
                 : 'Update a link opportunity';
         add(`link:${opportunity.id}`, label, opportunity.updatedAt, { kind: 'opportunity', id: opportunity.id });
     }

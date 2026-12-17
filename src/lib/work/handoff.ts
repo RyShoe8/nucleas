@@ -5,9 +5,11 @@ export function browserHandoffAction(receipt?: {
 } | null, now = Date.now()) {
   if (!receipt?.handoff) return null;
   const expiry = new Date(receipt.handoff.expiresAt ?? '').getTime();
-  if (!Number.isFinite(expiry) || expiry <= now) return 'Check the destination for a saved result before restarting the expired session';
+  if (!Number.isFinite(expiry) || expiry <= now) return 'The session expired. Check for a saved listing before starting again.';
   const reasons = (receipt.stop?.reasons ?? []).join(' ');
-  if (/captcha|security challenge|human verification/i.test(reasons)) return 'Complete the security check in the retained browser, then continue automation';
-  if (/one.time code|verification code|two.factor/i.test(reasons)) return 'Complete account verification in the retained browser, then continue automation';
-  return receipt.stop?.nextAction?.trim().slice(0, 400) || 'Open the retained browser and complete the requested step';
+  if (/captcha|security challenge|human verification/i.test(reasons)) return 'Complete the security check in Nucleas.';
+  if (/one.time code|verification code|two.factor/i.test(reasons)) return 'Verify the account in Nucleas.';
+  if (/sign.?in|log.?in|password/i.test(reasons)) return 'Sign in to continue the listing.';
+  if (/review before sending/i.test(reasons)) return 'Check the filled form before sending it.';
+  return receipt.stop?.reasons?.[0]?.trim().slice(0, 240) || 'Finish the form in Nucleas.';
 }

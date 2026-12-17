@@ -48,7 +48,7 @@ export interface PublicSubmissionResult {
     fieldReport?: HandoffFieldReport;
     handoffCount?: number;
     /** Opaque worker capability; only authorized submission endpoints may use it. */
-    handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string; repositoryScreenshot?: string | null };
+    handoff?: { sessionId: string; revision: number; expiresAt: string; inputDigest?: string; repositoryScreenshot?: string | null; extraScreenshots?: string[]; listingLogo?: string | null };
     progress?: 'details_entered' | 'account_created' | 'awaiting_moderation' | 'receipt_confirmed';
     status: 'submitted' | 'manual' | 'uncertain';
     message: string;
@@ -69,7 +69,7 @@ export interface PublicSubmissionResult {
 }
 
 const norm = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-function imagePurpose(label:string) {
+export function imagePurpose(label:string) {
     const words = label.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]/g,' ').toLowerCase();
     if (/\bscreen\s*shots?\b/.test(words)) return 'screenshot';
     if (/\b(?:cover|banner|header image)\b/.test(words)) return 'cover';
@@ -148,17 +148,19 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
     if (!form.button) problems.push(form.buttons?.length ? `Choose between these submission buttons: ${form.buttons.map(button => button.label).join(', ')}.` : 'No usable submission button was found.');
     const values: { selector: string; label: string; name: string; type: string; value: string }[] = [];
     let linksToCompany = false;
+    let screenshotIndex = 0;
     for (const field of form.fields) {
         if(field.type==='file'){
-            if(field.filled)continue;
             const purpose=imagePurpose(field.label+' '+field.name);
+            const index = purpose === 'screenshot' ? screenshotIndex++ : 0;
+            if(field.filled)continue;
             const matches=input.fields.filter(candidate=>{
                 if(!/^https:\/\/\S+$/i.test(candidate.value))return false;
                 return purpose ? imagePurpose(candidate.label)===purpose : norm(candidate.label)===norm(field.label)||norm(candidate.label)===norm(field.name);
             });
             const valuesForSlot=[...new Set(matches.map(candidate=>candidate.value))];
             const mapped=context.mappedValues?.[field.selector];
-            const value=mapped && valuesForSlot.includes(mapped) ? mapped : valuesForSlot.length===1 ? valuesForSlot[0] : undefined;
+            const value=purpose === 'screenshot' ? valuesForSlot[index] : mapped && valuesForSlot.includes(mapped) ? mapped : valuesForSlot.length===1 ? valuesForSlot[0] : undefined;
             if(value && !form.transport){values.push({selector:field.selector,label:field.label,name:field.name,type:field.type,value});continue;}
             if(field.required)problems.push(`${field.label||field.name}: requires a person (${form.transport?'reactive upload':'no prepared public image URL'}).`);
             continue;

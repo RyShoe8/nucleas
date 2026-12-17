@@ -23,7 +23,7 @@ export function SubmissionMonitor({opportunityId,onControlRequested,onFinished}:
                     const data=await response.json();
                     if(controller.signal.aborted)return;
                     // The attempt ended (often at a CAPTCHA): reload the card so it shows the next step instead of waiting forever.
-                    if(data.finished){setImage('');setMessage('The bot stopped. Loading the next step…');finished.current?.();return;}
+                    if(data.finished){setImage('');setMessage('Checking the result…');finished.current?.();return;}
                     setImage(data.image||'');setMessage(data.ready?'':'Starting the browser. The preview appears once the site loads.');
                 }
             } catch {if(!controller.signal.aborted){setImage('');setMessage('Preview temporarily unavailable.');}}
@@ -41,8 +41,8 @@ export function SubmissionMonitor({opportunityId,onControlRequested,onFinished}:
         } catch {setRequested(false);setMessage('Control is unavailable. Refresh the work to see its latest state.');}
     }
     return <section className="space-y-2">
-        <p role="status">{requested?'Control requested. Waiting for the current action to finish.':'Nucleas is working'}</p>
-        <button className="ui-button" onClick={()=>setWatch(v=>!v)}>{watch?'Hide browser preview':'Watch browser'}</button>
+        <p role="status">{requested?'Control requested. Waiting for the current action to finish.':'Nucleas is filling out the form.'}</p>
+        <button className="ui-button" onClick={()=>setWatch(v=>!v)}>{watch?'Hide browser preview':'Show progress'}</button>
         {watch&&<><button className="ui-button-primary" disabled={requested||!image} onClick={()=>void takeControl()}>Take control</button>{message&&<p role="status">{message}</p>}
         {image&&<img alt="Read-only preview of the submission in progress" className="max-w-full rounded-lg" src={`data:image/jpeg;base64,${image}`}/>}</>}
     </section>;
@@ -115,20 +115,27 @@ export default function SubmissionBrowser({opportunityId,humanStep,report,alerts
         window.addEventListener('keydown',exit);return()=>window.removeEventListener('keydown',exit);
     },[expanded]);
     const browser = <section className={`submission-browser space-y-3 ${expanded?'fixed inset-3 z-[2147483000] flex flex-col overflow-hidden rounded-xl border border-border bg-background p-4 shadow-2xl':''}`} aria-label="Retained submission browser">
-        {report&&<div className="space-y-1 rounded-lg border border-border p-3 text-sm">
-            <p>{report.filled.length} fields filled and verified · {report.preserved.length} existing entries kept</p>
-            {report.detail&&<p>{report.detail}</p>}
-            {report.remaining.length>0&&<ul>{report.remaining.map((f,i)=><li key={i}><strong>{f.label}</strong> — {f.reason}</li>)}</ul>}
-            {(report.filled.length+report.preserved.length)>0&&<details><summary>Field details</summary>{[...report.filled,...report.preserved].join(', ')}</details>}
+        <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 basis-60 text-sm font-medium">{humanStep}</p>
+            {!live && !open ? <button type="button" className="ui-button-primary" disabled={finishing || busy} onClick={()=>{setNotice('');setLive(true);}}>Open form here</button>
+              : <button type="button" className="ui-button-primary" disabled={finishing||dictating} onClick={()=>{setLive(false);void send('resume');}}>{finishing?'Checking…':'Continue automation'}</button>}
+        </div>
+        {alerts?.filter(alert=>alert!==humanStep).map((alert,i)=><p key={i} className="text-sm text-amber-300">{alert}</p>)}
+        {(open||live) && <div className="flex flex-wrap items-center gap-3 text-xs">
+            <button type="button" className="underline" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'Exit full screen':'Full screen'}</button>
+            {!live && <button type="button" className="underline" onClick={()=>void send('frame')}>Refresh form</button>}
+            <OperatorNote key={opportunityId+":"+handoffCount} disabled={finishing} busy={setDictating} change={text=>{correction.current=text;}}/>
         </div>}
-        {(handoffCount??0)>1&&<p role="status">Returned for your input again · handoff {handoffCount}</p>}
-        {alerts?.map((alert,i)=><p key={i} className="text-sm">Site message · {alert}</p>)}
-        <ol className="space-y-3">
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">1</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Take over the browser</p><p className="text-xs text-text-secondary">You have control of the same browser Nucleas was using.</p><button className={open||live?'ui-button':'ui-button-primary'} disabled={finishing} onClick={()=>{setNotice('');if(!open&&!live){setLive(true);return;}visible.current=true;lastInteraction.current=Date.now();void send('frame');}}>{live?'Live browser open':open?'Refresh browser':'Take over browser'}</button></div></li>
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">2</span><div className="min-w-0 flex-1"><p className="text-sm font-medium">{humanStep}</p><p className="text-xs text-text-secondary">Optional fields can stay blank. Complete only the required fields or checks the site flags.</p></div></li>
-            <li className="flex gap-3"><span aria-hidden="true" className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border text-xs font-semibold">3</span><div className="min-w-0 flex-1 space-y-2"><p className="text-sm font-medium">Hand it back</p><p className="text-xs text-text-secondary">Nucleas will inspect this page and continue with your entries.</p><OperatorNote key={opportunityId+":"+handoffCount} disabled={finishing} busy={setDictating} change={text=>{correction.current=text;}}/><button className={open||live?'ui-button-primary':'ui-button'} disabled={finishing||dictating} onClick={()=>{setLive(false);void send('resume');}}>Continue automation</button></div></li>
-        </ol>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">{(open||live)&&<><button className="ui-button" aria-pressed={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'Exit expanded view':'Expand browser'}</button><button className="ui-button" onClick={()=>{visible.current=false;setLive(false);setOpen(false);setExpanded(false);}}>Hide browser</button></>}<button type="button" className="underline disabled:opacity-50" disabled={finishing} onClick={()=>{setLive(false);void send('close');}}>Close session without submitting</button><span>Actions affect the real site. The session closes after 15 idle minutes.</span></div>
+        <details className="text-xs text-text-secondary">
+            <summary className="cursor-pointer">Form details · closes after 15 idle minutes</summary>
+            {report&&<div className="space-y-1 p-2">
+                <p>{report.filled.length} filled · {report.preserved.length} kept</p>
+                <p>{[...report.filled,...report.preserved].join(', ')}</p>
+                {report.detail&&<p>{report.detail}</p>}
+                {report.remaining.map((f,i)=><p key={i}>{f.label} — {f.reason}</p>)}
+            </div>}
+            <button type="button" className="underline" disabled={finishing} onClick={()=>{setLive(false);void send('close');}}>Close without submitting</button>
+        </details>
         {notice&&<p role="status" className="text-xs text-amber-300">{notice}</p>}
         {live&&!finishing&&<LiveBrowser opportunityId={opportunityId} expanded={expanded} startAtActualSize={/captcha|security challenge|verify you are human/i.test(humanStep)} onFallback={reason=>{setLive(false);setNotice(reason);visible.current=true;lastInteraction.current=Date.now();void send('frame');}} onEnded={()=>{setLive(false);setExpanded(false);changed.current();window.dispatchEvent(new Event('nucleas:jobs-changed'));}}/>}
         {error&&<ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage>}
