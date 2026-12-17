@@ -16,7 +16,7 @@ export default function TalkItThrough({ jobId, runId, deliveryId, opportunityId,
     const wm = useWindowManager();
     const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [note, setNote] = useState('');
     const who = name?.split(' ')[0] || 'your teammate';
-    const repair = () => wm.open('assistant', { payload: { fixJobId: jobId, askId: crypto.randomUUID(), ...(runId ? { fixRunId: runId } : {}), ...(deliveryId ? { fixDeliveryId: deliveryId } : {}), ...(opportunityId ? { fixOpportunityId: opportunityId } : {}), ...(error ? { fixError: error.slice(0, 1800) } : {}) } });
+    const repair = () => wm.open('assistant', { payload: { fixJobId: jobId, askId: crypto.randomUUID(), ...(runId ? { fixRunId: runId } : {}), ...(deliveryId ? { fixDeliveryId: deliveryId } : {}), ...(opportunityId ? { fixOpportunityId: opportunityId } : {}), ...(error ? { fixError: error.slice(0, 12000) } : {}) } });
     const retry = async () => {
         setBusy(true); setNote('');
         const res = await postJobAction(jobId, { action: 'run_now' });

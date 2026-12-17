@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
   if (request.headers.get('prefer') === 'respond-async') {
     const requestId = request.headers.get('idempotency-key');
     if (!requestId || !/^[a-z\d-]{16,80}$/i.test(requestId)) return NextResponse.json({ error: 'A request identifier is required.' }, { status: 400 });
-    if ((!input.text.trim() && !attachments.length) || input.text.length > 8000) return NextResponse.json({ error: 'Message must be 1–8000 characters.' }, { status: 400 });
+    if ((!input.text.trim() && !attachments.length) || input.text.length > 32000) return NextResponse.json({ error: 'Message must be 1–32,000 characters.' }, { status: 400 });
     try {
       const { signal: _signal, ...savedInput } = input;
       return NextResponse.json({ requestId: await enqueueAssistant(viewer, savedInput, requestId) }, { status: 202, headers: { 'Cache-Control': 'private, no-store' } });

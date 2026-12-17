@@ -1,8 +1,8 @@
 import type { JobRunView } from './JobPrimitives';
 
+/** The whole reason, tidied: never cut short, so people see everything that went wrong. */
 function brief(text: string) {
-    const line = text.replace(/\s+/g, ' ').trim();
-    return line.length > 190 ? line.slice(0, 187).replace(/\s+\S*$/, '') + '…' : line;
+    return text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /** Summarize recorded actions and checks without relying on the rejected draft's claims. */
