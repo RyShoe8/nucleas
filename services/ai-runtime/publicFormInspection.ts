@@ -40,7 +40,7 @@ export const ACCOUNT_EVIDENCE_SCRIPT = String.raw`(() => {
  const links=[...document.querySelectorAll('a[href]')].filter(visible).filter(el=>/^(?:sign ?up|register|create (?:an? )?account|sign ?in|log ?in|join (?:now|free))(?:\s+here)?$/i.test(clean(el.innerText)) || /^create one$/i.test(clean(el.innerText)) && /\b(?:no account|need an account|have an account)\b/i.test(clean(el.parentElement?.innerText).slice(0,180))).flatMap(el=>{try{const url=new URL(el.href);return url.origin===location.origin?[{label:clean(el.innerText).slice(0,100),url:url.href}]:[];}catch{return [];}}).slice(0,8);
  const signedIn=[...document.querySelectorAll('a,button,input[type="submit"]')].some(el=>visible(el)&&
    [el.getAttribute('aria-label'),el.innerText,el.value].some(label=>/^(?:sign[ -]?out|log[ -]?out)$/i.test(clean(label).replace(/[\uE000-\uF8FF]/g,'').trim())));
- const requirement=messages.find(text=>/\b(?:register|sign ?up|sign ?in|log ?in|create (?:an? )?account)\b.{0,80}\b(?:to|before|in order to)\b.{0,60}\b(?:submit|continue|proceed|add|list|complete)\b/i.test(text))?.slice(0,300);
+ const requirement=messages.find(text=>/\b(?:register|sign ?up|sign ?in|log ?in|create (?:an? )?account)\b.{0,80}\b(?:to|before|in order to)\b.{0,60}\b(?:submit|continue|proceed|add|list|complete)\b|\b(?:unable to (?:verify|confirm) (?:your )?(?:authentication|session|login)|not (?:authenticated|logged in|signed in)|(?:please|you must|you need to) (?:sign|log) ?in)\b/i.test(text))?.slice(0,300);
  const emailVerified=/(?:your )?(?:email(?: address)?|account)\s+(?:(?:has been|is|was)\s+)?(?:successfully\s+)?(?:verified|confirmed|activated)\b/i.test(message)&&!/(?:not|isn't|wasn't)\s+(?:yet\s+)?(?:verified|confirmed|activated)/i.test(message);
  const verificationPending=!emailVerified&&(/(?:check|sent (?:to|an?|you)|verify|confirm).{0,60}(?:e-?mail|inbox)|(?:verification|confirmation|activation).{0,30}(?:link|code|e-?mail)/i.test(message));
  return {links,signedIn,emailVerified,verificationPending,required:!signedIn&&!!requirement,...(requirement?{requirement}:{})};
@@ -207,8 +207,11 @@ export const CLICKABLE_ELEMENTS_SCRIPT = String.raw`(() => {
   if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) { const top = document.elementFromPoint(cx, cy); if (!top || !(el === top || el.contains(top) || top.contains(el))) continue; }
   const label = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector('img[alt]')?.alt).slice(0, 100);
   // Listing entry links often live in the main navigation. Keep unrelated navigation out of the model's choices.
-  if (el.closest('header,footer,nav') && !(el.tagName === 'A' && /\b(?:submit|add|list|create|start|continue|edit)\b.{0,28}\b(?:project|product|company|community|listing|application|submission)\b/i.test(label))) continue;
-  if (!label || risky.test(label) || el.type === 'submit' || el.tagName !== 'A' && sending.test(label)) continue;
+  // A header "Sign In"/"Sign Up" button that only opens an account dialog (browse.fyi) is how some
+  // directories gate submission. Outside a form it sends nothing; the dialog's own POST stays guarded.
+  const accountOpener = /^(?:sign ?in|log ?in|sign ?up|register|create (?:an? )?account|join(?: free| now)?)$/i.test(label) && !el.closest('form') && !el.form;
+  if (el.closest('header,footer,nav') && !accountOpener && !(el.tagName === 'A' && /\b(?:submit|add|list|create|start|continue|edit)\b.{0,28}\b(?:project|product|company|community|listing|application|submission)\b/i.test(label))) continue;
+  if (!label || risky.test(label) || el.type === 'submit' && !accountOpener || el.tagName !== 'A' && !accountOpener && sending.test(label)) continue;
   if (el.tagName === 'A') { try { const url = new URL(el.href, location.href); if (url.origin !== location.origin || /^(?:javascript|mailto|tel):/i.test(el.getAttribute('href')||'')) continue; } catch { continue; } }
   if (el.tagName === 'LABEL' && !(el.control && ['checkbox','radio'].includes(el.control.type) && !el.control.hasAttribute('data-nucleas-public-field'))) continue;
   const wire = el.getAttribute('wire:click');
