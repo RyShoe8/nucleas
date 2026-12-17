@@ -1,7 +1,7 @@
 'use client';
-import FixErrorButton from './FixErrorButton';
+import TalkItThrough from './TalkItThrough';
 import { useEffect, useState } from 'react';
-import { post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
+import { ownerOf, post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import type { LinkSubmissionSupport } from '@/lib/jobs/linkSubmissionSupport';
 import { linkSubmissionPacket, manualSubmissionPage } from '@/lib/jobs/linkSubmission';
@@ -166,8 +166,8 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
             </ol>}
             {next}
         </section>}
-        {!error && stop && !retained && !done && !inflight && <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} />}
-        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p>{isSubmissionInboxError(error) ? <button type="button" className="ui-button" aria-expanded={fixInbox} onClick={() => setFixInbox(open => !open)}>Fix Error</button> : <FixErrorButton jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} />}</div>}
+        {!error && stop && !retained && !done && !inflight && <TalkItThrough jobId={job.id} runId={o.runId} opportunityId={o.id} name={ownerOf(job)} />}
+        {error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-red-400">{error}</p>{isSubmissionInboxError(error) ? <button type="button" className="ui-button" aria-expanded={fixInbox} onClick={() => setFixInbox(open => !open)}>Change the email</button> : <TalkItThrough jobId={job.id} runId={o.runId} opportunityId={o.id} error={error} name={ownerOf(job)} />}</div>}
         {error && fixInbox && isSubmissionInboxError(error) && <div className="space-y-2"><SubmissionContactEditor job={job} onChange={onChange} onSaved={() => { setFixInbox(false); setError(''); }} /><p className="text-xs text-text-secondary">After the inbox shows as connected, choose Submit again.</p></div>}
         <details className="text-sm"><summary className="cursor-pointer text-text-secondary">Details</summary><div className="mt-4 space-y-6">
             <p className="break-all">{o.opportunityUrl}</p>

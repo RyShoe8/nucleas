@@ -1182,7 +1182,7 @@ async function runAskOrchestratorUncapped(
           answer += '\n\n**Reviewable repair plan:** ' + (repairBuild.status === 'planning' ? 'Nucleas is inspecting its repository. The plan card below will update when it is ready for your review.' : 'The existing repair work is attached below; no duplicate was created.') + ' No repair or external retry has been executed.';
         } else answer += '\n\n**Repair plan could not be prepared:** ' + proposal.message;
       } catch {
-        answer += '\n\n**Repair planning could not start.** The diagnosis is retained, but no saved plan is confirmed. Retry Fix Error to recover the existing plan or prepare it.';
+        answer += '\n\n**Repair planning could not start.** The diagnosis is retained, but no saved plan is confirmed. Choose Fix it for me again to recover the existing plan or prepare it.';
       }
     } else {
       answer += '\n\n**Repair planning blocked:** ' + (!own ? "Connect Nucleas’s own repository to prepare an approval-held repair plan." : 'The exact saved work/run could not be verified. Restore that lookup before preparing repair work.');

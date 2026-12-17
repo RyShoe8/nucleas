@@ -1,5 +1,5 @@
 'use client';
-import FixErrorButton from './FixErrorButton';
+import TalkItThrough from './TalkItThrough';
 import DismissAttention from './DismissAttention';
 import { needsErrorHelp } from '@/lib/os/fixError';
 
@@ -27,7 +27,7 @@ import RotationEditor from './publishing/RotationEditor';
 import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
 import { NotifyPicker } from './publishing/Pickers';
-import { Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading, usd, type JobRunView, type JobView } from './JobPrimitives';
+import { ownerOf, Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading, usd, type JobRunView, type JobView } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
 import { useReviewPresence } from '../office/useReviewPresence';
@@ -359,9 +359,9 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
             {blockedPlan && <div className="space-y-2"><p className="text-sm">{missingProposal ? 'The saved approach could not be loaded. Rebuild it from the original request and answers.' : 'Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.'}</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
 
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} clearedPost={Boolean(resolved || confirmed.size) && !resultRunId} onChange={changed} onViewRun={openRun} />}
-            <details open={!!error || !job.design || job.runs[0]?.status === 'failed' || !job.runs.length || job.design.skill === 'link_building' && !job.opportunities.some(o=>['approved','recommended'].includes(o.status))} className="text-sm"><summary className="cursor-pointer text-text-secondary">Schedule and actions</summary><div className="mt-3 space-y-3">
+            <details open={!!error || !job.design || !job.runs.length || job.design.skill === 'link_building' && !job.opportunities.some(o=>['approved','recommended'].includes(o.status))} className="text-sm"><summary className="cursor-pointer text-text-secondary">Run again or check the schedule</summary><div className="mt-3 space-y-3">
             {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
-            <div className="flex flex-wrap items-center gap-2">{(error || ((job.error || job.status === 'failed') && !(job.runs[0] && needsErrorHelp(job.runs[0], job.design?.skill)))) && <FixErrorButton jobId={job.id} error={error || job.error || undefined} />}{(!job.runs[0] || !needsErrorHelp(job.runs[0], job.design?.skill)) && <DismissAttention job={job} onChange={changed} />}</div>
+            <div className="flex flex-wrap items-center gap-2">{(error || ((job.error || job.status === 'failed') && !(job.runs[0] && needsErrorHelp(job.runs[0], job.design?.skill)))) && <TalkItThrough jobId={job.id} error={error || job.error || undefined} name={ownerOf(job)} canRetry={canRun} onChange={changed} />}{(!job.runs[0] || !needsErrorHelp(job.runs[0], job.design?.skill)) && <DismissAttention job={job} onChange={changed} />}</div>
             {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.design?.skill === 'link_building' ? 'Research another opportunity' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
             </div></details>
         </div>}

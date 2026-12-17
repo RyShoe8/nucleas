@@ -1,6 +1,6 @@
 'use client';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
-import FixErrorButton from '../FixErrorButton';
+import TalkItThrough from '../TalkItThrough';
 
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { PostConfirmed } from './confirmedPosts';
@@ -125,7 +125,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">Admin</span>
                     <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}</span>
                 </header>
-                {(delivery.error || error || delivery.status === 'failed') && <FixErrorButton jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
+                {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
             {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
                 {delivery.heldFor === 'reddit' ? (
                     <p className="rounded border border-border p-2 text-xs text-text-secondary">
@@ -240,7 +240,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 {editSaved && <span role="status" className="text-xs text-primary">Changes saved</span>}
                 <button type="button" className="ui-button" disabled={busy !== null || marking} ref={editButton} onClick={startEdit}>Edit</button>
             </header>
-            {(delivery.error || error || delivery.status === 'failed') && <FixErrorButton jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
+            {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
             {delivery.error ? <p className="rounded border border-amber-400/40 bg-amber-400/5 p-2 text-xs text-amber-300">{delivery.error}</p> : null}
 
                 <div

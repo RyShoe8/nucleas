@@ -80,7 +80,7 @@ describe('the Work board', () => {
     expect(html).not.toContain('A newer warning');
     expect(html).toContain('aria-label="Work options"');
     expect(html).toContain('>Approve result<');
-    expect(html).toContain('>Decline result<');
+    expect(html).toContain('>Decline<');
   });
   it('keeps a historical link submission visible when opened from a notification', () => {
     const current = job({ opportunities: [{ id: 'old-opportunity', runId: 'older-run', status: 'submitted', opportunityUrl: 'https://directory.example/old', values: { opportunity_type: 'Resource listing' }, sources: [], targetUrl: null, liveLinkUrl: null }] });
@@ -102,8 +102,8 @@ it('shows the running attempt without a company saved-plan editor or duplicate h
   expect(html).not.toContain('Loading marketing plan');
   expect(html).not.toContain('<h2');
   expect(html).not.toContain('Delete responsibility');
-  expect(html).toContain('Run details');
-  expect(html).toContain('Generation');
+  expect(html).toContain('is working on it');
+  expect(html).toContain('Started');
 });
 
 it('puts failure and recovery first, leaving the full generation brief in settings', () => {

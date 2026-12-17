@@ -384,7 +384,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                 }
                 const response = await fetch(`/api/os/jobs/${encodeURIComponent(fixJobId!)}?${query}`,{cache:'no-store',signal:controller.signal});
                 const data = await response.json();
-                if (!response.ok || !data.job) throw Error('Could not load the saved error context. Reopen Fix Error from the work to retry.');
+                if (!response.ok || !data.job) throw Error('Could not load the saved error context. Open the work again and choose Fix it for me to retry.');
                 if (cancelled || sending.current) return;
                 const job = data.job as JobView;
                 const nextFocus = {companyId:job.companyId,companyName:job.companyName};

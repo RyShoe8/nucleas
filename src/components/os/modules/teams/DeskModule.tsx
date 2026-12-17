@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { executionRoute } from '@/lib/operator/routing';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import SurfaceIcon from '../../shell/SurfaceIcon';
@@ -13,7 +13,7 @@ import ModuleRegistry from '@/lib/os/moduleRegistry';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading, workCadence } from '../jobs/JobPrimitives';
-import { post } from '../comms/TeamChat';
+import DeskChat from './DeskChat';
 import type { JobView } from '../workspace/workTypes';
 import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
 import { Avatar, RequestCard } from './TeamParts';
@@ -167,60 +167,4 @@ function LiveView({ opportunityId }: { opportunityId: string }) {
     return () => { controller.abort(); stop(); };
   }, [opportunityId]);
   return <>{image ? <img alt="Live view of the browser, read only" src={`data:image/jpeg;base64,${image}`} /> : <p role="status" className="text-sm text-text-secondary">{note}</p>}</>;
-}
-
-interface Line { id: string; authorName: string; text: string; at: string; mine: boolean; teammateRole?: string }
-
-/** This person's own conversation with the teammate. Every message gets an answer; nothing here starts work by itself. */
-function DeskChat({ role, name }: { role: TeamRole; name: string }) {
-  const [room, setRoom] = useState(''), [lines, setLines] = useState<Line[] | null>(null), [text, setText] = useState('');
-  const [busy, setBusy] = useState(false), [thinking, setThinking] = useState(false), [error, setError] = useState('');
-  const end = useRef<HTMLDivElement>(null);
-  const first = firstName(name);
-  useEffect(() => {
-    let live = true;
-    void post('/api/os/teammates/desk', { role }).then(d => { if (live) setRoom(d.id); }).catch(e => { if (live) setError(e instanceof Error ? e.message : 'Could not open the conversation.'); });
-    return () => { live = false; };
-  }, [role]);
-  const load = async (id = room) => {
-    if (!id) return;
-    const r = await fetch(`/api/os/comms/team/${id}`, { cache: 'no-store' }); const d = await r.json().catch(() => ({}));
-    if (r.ok) setLines(d.messages);
-  };
-  useEffect(() => {
-    if (!room) return;
-    let live = true;
-    const tick = () => { if (live) void load(room).catch(() => undefined); };
-    queueMicrotask(tick); const stop = visibleInterval(tick, 10_000);
-    return () => { live = false; stop(); };
-  }, [room]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const box = end.current; if (box) box.scrollTop = box.scrollHeight; }, [lines?.length, thinking]);
-  const send = async (body: string) => {
-    body = body.trim(); if (!body || !room) return;
-    setBusy(true); setError('');
-    try {
-      await post(`/api/os/comms/team/${room}`, { text: body }); setText(''); await load();
-      setThinking(true);
-      await post(`/api/os/comms/team/${room}/room`, { action: 'ask' }); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not send.'); }
-    finally { setBusy(false); setThinking(false); }
-  };
-  return <div className="flex min-h-0 flex-1 flex-col">
-    <div ref={end} className={`${styles.msgs} flex-1`} aria-live="polite">
-      {lines === null && !error && <p role="status" className="text-sm text-text-secondary">Opening {first}&apos;s desk…</p>}
-      {lines?.length === 0 && <p className="text-sm text-text-secondary">Ask {first} anything about their work: what they are doing, what is left, or what they need from you.</p>}
-      {lines?.map(m => <div key={m.id} className={styles.msg}><Avatar name={m.teammateRole ? name : m.authorName} role={m.teammateRole ? role : undefined} />
-        <div className="min-w-0"><div className={styles.who}>{m.teammateRole ? name : m.mine ? 'You' : m.authorName}<small>{new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div><p>{m.text}</p></div></div>)}
-      {thinking && <p role="status" className="text-sm text-text-secondary">{first} is typing…</p>}
-    </div>
-    <div className={styles.compose}>
-      {error && <ErrorMessage>{error}</ErrorMessage>}
-      <div className={styles.sugs}>{['What are you working on?', 'What is left?', 'What do you need from me?'].map(s => <button key={s} type="button" className={styles.chip} disabled={busy || !room} onClick={() => void send(s)}>{s}</button>)}</div>
-      <form className={styles.composer} onSubmit={e => { e.preventDefault(); void send(text); }}>
-        <textarea rows={1} value={text} maxLength={4000} placeholder={`Talk to ${first} about this work`} aria-label={`Message ${first}`} disabled={busy || !room}
-          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(text); } }} />
-        <button type="submit" className={`${styles.btn} ${styles.pri}`} disabled={busy || !room || !text.trim()}>Send</button>
-      </form>
-    </div>
-  </div>;
 }

@@ -1,5 +1,5 @@
 'use client';
-import FixErrorButton from './FixErrorButton';
+import TalkItThrough from './TalkItThrough';
 import DismissAttention from './DismissAttention';
 import { needsErrorHelp } from '@/lib/os/fixError';
 import { resultDecision } from '@/lib/work/presentation';
@@ -17,6 +17,7 @@ import { costSummary, type ModelStep } from '@/lib/jobs/modelPath';
 import { failedRunSummary } from './runPresentation';
 import type { PublishingView } from '@/lib/publishing/engine';
 import { linkNeedsAction } from './linkAttention';
+import { memberName, memberOf } from './workQueue';
 
 // ---------- Types (mirror the server's JobView) ----------
 
@@ -580,7 +581,7 @@ export function Results({ job, run, view = 'all', onChange, hideFix = false }: {
         <div className="space-y-5 text-sm">
             {view !== 'content' && <ContentQualityDetails quality={run.quality} />}
             {run.error && <p className="text-sm text-amber-300">{run.error}</p>}
-            {view !== 'content' && !hideFix && needsErrorHelp(run, job.design?.skill) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
+            {view !== 'content' && !hideFix && needsErrorHelp(run, job.design?.skill) && <div className="flex flex-wrap items-center gap-2"><TalkItThrough jobId={job.id} runId={run.id} name={ownerOf(job)} />{onChange && <DismissAttention job={job} onChange={onChange} />}</div>}
             {run.output?.summary ? <section className="rounded-lg border border-border bg-background-elevated/40 p-4"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Summary</h3><p className="whitespace-pre-wrap leading-6">{run.output.summary}</p></section> : null}
             {view !== 'evidence' && records.map((r, i) => (
                 <article key={i} className="overflow-hidden rounded-lg border border-border">
@@ -651,65 +652,70 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
         onChange(res.job);
         if (action === 'accept_run' && job.design?.skill === 'brand_voice') window.dispatchEvent(new Event('nucleas:voice-generated'));
     };
+    const who = ownerOf(job), first = job.ownerName ? who.split(' ')[0] : 'The team';
+    const problem = Boolean(error) || needsErrorHelp(run, job.design?.skill);
+    const pill = run.status === 'running' ? { label: 'Working', tone: 'border-sky-400/40 text-sky-300' }
+        : run.status === 'needs_review' ? { label: 'Needs you', tone: 'border-amber-400/40 text-amber-300' }
+        : run.status === 'failed' ? { label: 'Stopped', tone: 'border-red-400/40 text-red-300' }
+        : run.status === 'rejected' ? { label: 'Declined', tone: 'border-border text-text-secondary' }
+        : problem ? { label: 'Needs a check', tone: 'border-amber-400/40 text-amber-300' }
+        : { label: 'Done', tone: 'border-emerald-400/40 text-emerald-300' };
+    const when = new Date(run.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     return (
-        <div className="rounded border border-border p-2 space-y-2">
-            <p className="text-xs font-medium">
-                {job.design?.schedule.kind === 'once' ? 'Generation' : run.dryRun ? 'Trial run' : 'Run'} · {new Date(run.startedAt).toLocaleString()} ·{' '}
-                <span className={run.status === 'failed' ? 'text-red-400' : run.status === 'needs_review' ? 'text-amber-400' : 'text-text-secondary'}>
-                    {run.status === 'needs_review' ? 'waiting for your review' : run.status}
-                </span>
-            </p>
+        <section aria-label="Next step" className="space-y-3 rounded-lg border border-border bg-background-elevated/40 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center gap-2">
+                <span className={`rounded-full border px-2 py-0.5 text-xs ${pill.tone}`}>{pill.label}</span>
+                <span className="text-xs text-text-secondary">{run.dryRun ? 'Trial run' : job.design?.schedule.kind === 'once' ? 'Started' : 'Run'} {when}</span>
+            </div>
             {run.status === 'running' ? (
-                <div className="rounded-lg border border-primary/25 bg-primary/5 p-3" role="status" aria-live="polite">
-                    <div className="flex items-center justify-between gap-3 text-xs">
-                        <span className="font-medium text-text-primary">{run.progressState.label}</span>
-                        <span className="tabular-nums text-text-secondary">{run.progressState.percent}%</span>
-                    </div>
+                <div role="status" aria-live="polite">
+                    <p className="text-sm">{first} is working on it. Now: {run.progressState.label}</p>
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" aria-label={`Progress: ${run.progressState.percent}%`}>
                         <div className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out" style={{ width: `${run.progressState.percent}%` }} />
                     </div>
-                    <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">Run details</summary><div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                        <span>Stage: {run.progressState.stage} · estimated progress</span>
-                        <span>Worker active {new Date(run.heartbeatAt ?? run.progressState.updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{run.attempt > 1 ? ` · recovery attempt ${run.attempt}` : ''}</span>
-                    </div>
-                    {run.progress.length > 1 ? <details className="mt-2"><summary className="cursor-pointer text-[10px] text-text-secondary hover:text-text-primary">Activity log</summary><ul className="mt-1 space-y-0.5 text-[11px] text-text-secondary">{run.progress.slice(-8).map((p, i, list) => <li key={`${p}-${i}`} className={i === list.length - 1 ? 'text-text-primary' : ''}>{i === list.length - 1 ? '● ' : '✓ '}{p}</li>)}</ul></details> : null}
-                    </details>
+                    <p className="mt-1 text-xs text-text-secondary">You can leave this screen. The result will wait here for you.</p>
+                    {run.progress.length > 1 ? <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">What {first === 'The team' ? 'the team' : first} has done so far</summary><ul className="mt-1 space-y-0.5 text-[11px]">{run.progress.slice(-8).map((p, i, list) => <li key={`${p}-${i}`} className={i === list.length - 1 ? 'text-text-primary' : ''}>{i === list.length - 1 ? '● ' : '✓ '}{p}</li>)}</ul>{run.attempt > 1 ? <p className="mt-1">Recovery attempt {run.attempt}</p> : null}</details> : null}
                 </div>
             ) : null}
             {failure ? <div className="space-y-1 text-sm break-words">
-                <p><strong className="text-amber-400">Why it stopped</strong> · {failure.reason}</p>
-                {failure.tried && <p className="text-text-secondary"><strong>What it tried</strong> · {failure.tried}</p>}
-            </div> : run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
-            {(error || needsErrorHelp(run, job.design?.skill)) && <div className="flex flex-wrap items-center gap-2"><FixErrorButton jobId={job.id} runId={run.id} error={error ?? undefined} /><DismissAttention job={job} onChange={onChange} /></div>}
-            {run.status === 'failed' && (!run.output || inlineResult) ? (
-                <button type="button" className={BUTTON} onClick={() => onView(run)}>{run.output ? 'View evidence & details' : 'View run results'}</button>
-            ) : null}
-            {run.output && !inlineResult ? (
-                <div className="flex items-center justify-between gap-3 rounded border border-border bg-background-elevated/40 p-2">
-                    <div className="min-w-0"><p className="text-xs line-clamp-2">{run.output.summary || `${run.output.records.length} result${run.output.records.length === 1 ? '' : 's'}`}</p><p className="text-[10px] text-text-secondary">{run.output.records.length} detailed result{run.output.records.length === 1 ? '' : 's'} · {run.issues.length} flagged check{run.issues.length === 1 ? '' : 's'}</p></div>
-                    <button type="button" className={PRIMARY} onClick={() => onView(run)}>View full results</button>
-                </div>
-            ) : null}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
-            {run.adminDraftLinks?.map((link, i) => <a key={link} className="block text-xs text-primary underline" href={link} target="_blank" rel="noreferrer">Open casino draft {i + 1} in Frugal Gambler admin</a>)}
-            {job.design?.skill === 'casino_discovery' && !run.adminDraftLinks?.length && run.status === 'completed' && Boolean(run.output?.records.length) && job.canManage ? (
-                <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void decide('accept_run')}>Add accepted results to Frugal Gambler admin as drafts</button>
-            ) : null}
+                <p>{failure.reason}</p>
+                {failure.tried && <p className="text-xs text-text-secondary">What {first === 'The team' ? 'the team' : first} tried: {failure.tried.charAt(0).toLowerCase() + failure.tried.slice(1)}</p>}
+            </div> : run.error && run.status !== 'running' ? <p className="text-sm">{run.error}</p> : null}
             {run.status === 'needs_review' && job.canManage ? (
-                <div className="sticky bottom-0 z-10 space-y-2 rounded-lg border border-border bg-background p-3">
+                <div className="space-y-2">
                     <p className="text-sm">{resultDecision(job, run.dryRun).detail}</p>
                     <div className="flex flex-wrap gap-2">
                     <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void decide('accept_run')}>
                         {busy === 'accept_run' ? 'Saving…' : resultDecision(job, run.dryRun).label}
                     </button>
                     <button type="button" className={BUTTON} disabled={busy !== null} onClick={() => void decide('reject_run')}>
-                        Decline result
+                        Decline
                     </button>
                     </div>
                 </div>
+            ) : run.status === 'completed' && !problem ? <p className="text-sm text-text-secondary">Nothing for you to do.{job.status === 'active' && job.nextRunAt ? ` Next run ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}</p> : null}
+            {run.adminDraftLinks?.map((link, i) => <a key={link} className="block text-xs text-primary underline" href={link} target="_blank" rel="noreferrer">Open casino draft {i + 1} in Frugal Gambler admin</a>)}
+            {job.design?.skill === 'casino_discovery' && !run.adminDraftLinks?.length && run.status === 'completed' && Boolean(run.output?.records.length) && job.canManage ? (
+                <button type="button" className={PRIMARY} disabled={busy !== null} onClick={() => void decide('accept_run')}>Add accepted results to Frugal Gambler admin as drafts</button>
             ) : null}
-        </div>
+            {run.output && !inlineResult ? (
+                <div className="flex items-center justify-between gap-3 rounded border border-border bg-background p-2">
+                    <p className="min-w-0 text-xs line-clamp-2">{run.output.summary || `${run.output.records.length} result${run.output.records.length === 1 ? '' : 's'}`}</p>
+                    <button type="button" className={BUTTON} onClick={() => onView(run)}>See the result</button>
+                </div>
+            ) : null}
+            {problem && run.status !== 'running' ? <div className="flex flex-wrap items-center gap-3"><TalkItThrough jobId={job.id} runId={run.id} error={error ?? undefined} name={who} canRetry={job.canManage && ['ready', 'active'].includes(job.status) && !jobIsBusy(job)} onChange={onChange} /><DismissAttention job={job} onChange={onChange} /></div> : null}
+            {run.status === 'failed' && (!run.output || inlineResult) ? (
+                <button type="button" className="text-xs text-text-secondary underline underline-offset-2" onClick={() => onView(run)}>Details of this run</button>
+            ) : null}
+            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
+        </section>
     );
+}
+
+/** The teammate who owns the work, by the name people see. */
+export function ownerOf(job: JobView): string {
+    return job.ownerName ?? memberName(memberOf(job));
 }
 
 export { default as OpportunityTracker } from './OpportunityTracker';
