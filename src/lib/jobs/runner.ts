@@ -13,7 +13,7 @@ import { rememberContentQuality } from '@/lib/companies/teamBoard';
 import { renderAdvice, teamAdviceForJob } from '@/lib/companies/teamConsult';
 import { teamLogWriter } from './jobs';
 import { TEAM, teamRoleFor } from '@/lib/companies/teamRoles';
-import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedPages, researchExclusions, researchReserve, saveScoutBatch, saveScreened, rememberQualificationGap } from './researchEvidence';
+import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedPages, researchExclusions, researchReserve, saveScoutBatch, saveScreened, rememberQualificationGap, spotlightShortlist, ResearchEvidence } from './researchEvidence';
 import 'server-only';
 import { changedMethod, planResearch, scoutSources, strategyBrief, type ResearchStrategy } from '@/lib/ai/orchestrator/researchStrategy';
 import { upgradeSignatureFields } from './templates/signatureOutreach';
@@ -692,6 +692,22 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   const researchStats = { discovered: 0, opened: 0, recalled: 0, needsCheck: 0, verified: 0, searchDown: false };
   const storeResearchStats = () => JobRun.updateOne({ _id: run._id, leaseOwner: owner }, { $set: { researchProgress: researchStats } });
   const screenedThisRun = new Set<string>();
+  const shortlistSaved = new Set<string>();
+  const saveSpotlightLeads = async (records: JobRunOutput['records'], previous = false) => {
+    const leads = spotlightShortlist(records, excludedDomains);
+    if (!leads.length) return false;
+    const domains = leads.map(item => new URL(item.website).hostname.replace(/^www\./, ''));
+    const existing = previous ? await ResearchEvidence.distinct('domain', { ...researchScope, domain: { $in: domains } }) : [];
+    const fresh = leads.filter((item, i) => !existing.includes(domains[i]) && !shortlistSaved.has(item.name));
+    if (!fresh.length) return !previous && leads.some(item => shortlistSaved.has(item.name));
+    const saved = await saveScreened(researchScope, fresh, excludedDomains, String(run._id));
+    saved.names.forEach(name => shortlistSaved.add(name));
+    researchStats.discovered += saved.discovered;
+    researchStats.opened += saved.opened;
+    researchStats.needsCheck = await leadsNeedingCheck(researchScope);
+    await storeResearchStats();
+    return saved.names.length > 0;
+  };
   let brief = '';
   const contentFindings: string[] = [];
   let workCalls = 0;
@@ -900,7 +916,16 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         { $group: { _id: '$researchFamily', runs: { $sum: 1 }, recordedCostMicros: { $sum: '$costMicros' },
           reviewedRecords: { $sum: { $cond: [{ $and: [{ $eq: ['$review.verdict', 'pass'] }, { $eq: [{ $size: { $ifNull: ['$issues', []] } }, 0] }] }, { $size: { $ifNull: ['$output.records', []] } }, 0] } } } },
       ]);
-      const reserve = await researchReserve(researchScope, excludedDomains);
+      let reserve = await researchReserve(researchScope, excludedDomains);
+      if (spotlight) {
+        const previous = await JobRun.findOne({ ...scope, jobId: job._id, status: 'failed',
+          error: /^Prospect qualification failed: Research one qualified prospect/, 'output.records.1': { $exists: true },
+          startedAt: { $gte: new Date(Date.now() - 30 * 86400000) },
+        }).sort({ startedAt: -1 }).select('output.records.values.company output.records.values.website output.records.values.person_source output.records.values.team_source output.records.values.feed output.records.sources').lean();
+        if (previous?.output?.records && await saveSpotlightLeads(previous.output.records, true)) {
+          reserve = await researchReserve(researchScope, excludedDomains);
+        }
+      }
       // Everything below depends on search, so say plainly when it is down instead of letting runs quietly find nothing.
       const searchCheck = await researchSearch('independent software company blog', { limit: 3, depth: 'lite', organizationId: org }).catch(() => null);
       if (!searchCheck?.hits.some(hit => !['wikipedia', 'duckduckgo_ia'].includes(hit.provider ?? ''))) {
@@ -1387,6 +1412,11 @@ Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`,
       const ruledOutProspects: string[] = [];
       let prospectFreshSearchUsed = false;
       for (let attempt = 0; attempt <= MAX_PROSPECT_RETRIES; attempt++) {
+        if (output.records.length > 1 && await saveSpotlightLeads(output.records)) {
+          output = { ...output, records: [] };
+          paidRecord = false;
+          issues = [];
+        }
         try {
           if (output.records.length !== 1) throw new Error('Research one qualified prospect from a shortlist of small businesses.');
           await readySpotlightRecord(output);
@@ -1488,7 +1518,8 @@ Open the primary pages. Return JSON with records, sources on the record, summary
           if (!run.dryRun && activeDesign.schedule.kind !== 'once' && !output.records.length
               && !modelPath.at(-1)?.error && (researchStats.verified > 0 || (researchStats.discovered > 0 && researchStats.opened > 0))) {
             const now = new Date();
-            await finishResearchPass('Prospect research saved for the next check. No qualified signature was produced or sent.',
+            const savedNames = [...shortlistSaved].join(', ');
+            await finishResearchPass((savedNames ? `Saved leads for follow-up: ${savedNames}. ` : 'Prospect research saved for the next check. ') + 'No qualified signature was produced or sent.',
               [problem, ...output.gaps], nextScheduledAt(activeDesign.schedule, now), now);
             return;
           }

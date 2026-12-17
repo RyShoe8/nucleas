@@ -30,6 +30,30 @@ const url = z.string().max(1500).refine(isSafePublicHttpsUrl);
 const lead = z.object({ name: z.string().trim().min(1).max(180), website: url, source: url });
 const host = (value: string) => new URL(value).hostname.toLowerCase().replace(/^www\./, '');
 
+/** Recover discovery hints, never validated signatures, from a worker's misplaced shortlist. */
+export function spotlightShortlist(records: { values: Record<string, unknown>; sources: string[] }[], excluded: Set<string>) {
+  if (records.length < 2) return [];
+  const candidates = new Map<string, { name: string; website: string; checked: string[]; gap: string; score: number }>();
+  for (const { values, sources } of records) {
+    const name = String(values.company ?? '').trim();
+    const checked = sources.filter(s => isSafePublicHttpsUrl(s));
+    const social = checked.find(s => /^https:\/\/bsky\.app\/profile\/[\w.-]+\/?$/i.test(s));
+    if (!name || !social) continue;
+    const team = [values.team_source, values.person_source].find((s): s is string => typeof s === 'string' && checked.includes(s));
+    const site = url.safeParse(values.website);
+    // Infer a missing origin only from a cited team page corroborated by a second company page.
+    const origin = site.success ? site.data : team && checked.some(s => s !== team && host(s) === host(team)) ? team : null;
+    if (!origin) continue;
+    const domain = host(origin);
+    const own = checked.filter(s => host(s) === domain);
+    if (!own.length || !allowed(domain, excluded) || /(^|\.)(bsky\.app|linkedin\.com|facebook\.com|instagram\.com|x\.com)$/.test(domain)) continue;
+    const score = Number(Boolean(team && own.includes(team))) * 2 + Number(Boolean(values.email)) + Number(Boolean(values.feed)) + Number(Boolean(values.growth_date && values.growth_source));
+    const gap = `Screening only. Verify the site links to ${social}, check team size and find a dated launch, hiring, expansion or funding announcement. Recheck: ${own.slice(0, 3).join(' ')}`;
+    if ((candidates.get(domain)?.score ?? -1) < score) candidates.set(domain, { name, website: new URL(origin).origin + '/', checked: own, gap, score });
+  }
+  return [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, 3);
+}
+
 export function researchExclusions(inventory: string, owned: string[]) {
   const excluded = new Set(owned.map(domain => domain.toLowerCase().replace(/^www\./, '')));
   type Site = { website_url?: string; login_url?: string };

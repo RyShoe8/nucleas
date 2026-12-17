@@ -958,6 +958,32 @@ describe('approving and the dry run', () => {
       await ResearchEvidence.deleteMany({});
     });
 
+    it('rescues cited studios from a misplaced shortlist and rechecks their sites before reuse', async () => {
+      const job = await proposed({ ...DESIGN, skill: 'signature_outreach', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
+      await Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });
+      mocks.select.mockResolvedValue({ primary: free, fallback: null });
+      const records = [
+        { values: { company: 'Stray Fawn Studio', person_source: 'https://strayfawnstudio.com/about-us/' },
+          sources: ['https://strayfawnstudio.com/about-us/', 'https://bsky.app/profile/strayfawnstudio.bsky.social', 'https://strayfawnstudio.com/presskit/'] },
+        { values: { company: 'Profile alone' }, sources: ['https://bsky.app/profile/other.bsky.social'] },
+      ];
+      mocks.browser.mockImplementation(async (url: string) => ({ url, text: 'x'.repeat(400), title: 'Studio', images: [], links: ['https://bsky.app/profile/strayfawnstudio.bsky.social', url+'about-us/', url+'presskit/'] }));
+      mocks.chat.mockImplementation(async ({ systemPrompt }) => {
+        if (systemPrompt.startsWith('Choose a concrete')) return answer(planner);
+        if (systemPrompt.startsWith('Scout public')) return answer(bare);
+        return answer(JSON.stringify({ records, summary: 'Only a shortlist', gaps: [] }), ['web_fetch']);
+      });
+      const started = await runNow(admin, job.id);
+      await executeJobRun(started.runId!);
+      const run = await JobRun.findById(started.runId).lean();
+      expect(run).toMatchObject({ status: 'completed', outcomeKind: 'research_progress', output: { records: [] } });
+      expect(run?.output?.summary).toContain('Stray Fawn Studio');
+      const rows = await ResearchEvidence.find({ companyId }).lean();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ website: 'https://strayfawnstudio.com/', staleRuns: 1, facts: expect.arrayContaining([expect.objectContaining({field:'bluesky'})]) });
+      expect(mocks.chat.mock.calls.some(([input]) => input.userText.includes('Finish verifying these saved leads') && input.userText.includes('Stray Fawn Studio'))).toBe(true);
+    });
+
     it('gives each saved lead a small job, saves what checks out, and passes it on', async () => {
       await saved();
       const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
