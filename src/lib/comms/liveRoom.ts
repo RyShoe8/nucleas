@@ -9,7 +9,7 @@ import { PLAYBOOKS } from '@/lib/companies/teamPlaybooks';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { teammateNames } from '@/lib/companies/teammates';
 import { signalChange } from '@/lib/redis/changes';
-import { ROOM_OUTCOME_REQUEST, roomTopic, roomTranscript, voiceRoomName } from './teamChatRules';
+import { ROOM_OUTCOME_REQUEST, pickRoomRoles, roomRoles, roomTopic, roomTranscript, voiceRoomName } from './teamChatRules';
 import { visible } from './teamChat';
 import { voiceConfig, voiceToken } from './voiceToken';
 import { deskWorkSummary } from './deskChat';
@@ -63,18 +63,19 @@ async function problemFor(viewer: CompanyViewer, focus: RoomFocus): Promise<stri
 
 const isRole = (v: unknown): v is TeamRole => typeof v === 'string' && (TEAM_ROLES as readonly string[]).includes(v) && TEAM[v as TeamRole].active;
 
-/** Opens a live room about a topic, optionally with one AI teammate and about one company. Everyone in the organization can join. */
-export async function startRoom(viewer: CompanyViewer, body: { topic?: unknown; teammateRole?: unknown; companyId?: unknown }): Promise<{ ok: true; id: string } | Fail> {
+/** Opens a live room about a topic, optionally with AI teammates and about one company. Everyone in the organization can join. */
+export async function startRoom(viewer: CompanyViewer, body: { topic?: unknown; teammateRole?: unknown; teammateRoles?: unknown; companyId?: unknown }): Promise<{ ok: true; id: string } | Fail> {
   const topic = roomTopic(body.topic);
   if (!topic) return { ok: false, status: 400, error: 'Give the room a topic of at least two letters.' };
-  if (body.teammateRole !== undefined && body.teammateRole !== null && body.teammateRole !== '' && !isRole(body.teammateRole)) return { ok: false, status: 400, error: 'Choose one of your teammates.' };
+  const roles = pickRoomRoles(body.teammateRoles ?? body.teammateRole, isRole);
+  if (!roles) return { ok: false, status: 400, error: 'Choose from your teammates.' };
   let companyId: Types.ObjectId | undefined;
   if (typeof body.companyId === 'string' && body.companyId) {
     if (!(await getCompanyProfile(viewer, body.companyId))) return { ok: false, status: 404, error: 'That company is not available.' };
     companyId = new Types.ObjectId(body.companyId);
   }
   const row = await TeamChannel.create({ organizationId: viewer.organizationId, kind: 'room', name: topic, topic: '', memberUserIds: [], createdByUserId: viewer.userId,
-    ...(isRole(body.teammateRole) ? { teammateRole: body.teammateRole } : {}), ...(companyId ? { companyId } : {}) });
+    ...(roles.length ? { teammateRole: roles[0], teammateRoles: roles } : {}), ...(companyId ? { companyId } : {}) });
   await signalChange(String(viewer.organizationId));
   return { ok: true, id: String(row._id) };
 }
@@ -86,8 +87,9 @@ async function transcriptFor(channelId: Types.ObjectId, names: Record<string, st
   return roomTranscript(rows.reverse().map(r => ({ who: r.teammateRole ? names[r.teammateRole] ?? 'Teammate' : people.get(String(r.authorUserId)) ?? 'Someone', text: r.text, voice: r.voice })));
 }
 
-async function teammateSays(viewer: CompanyViewer, room: { _id: Types.ObjectId; name: string; teammateRole?: string; companyId?: Types.ObjectId; dmKey?: string | null }, request: string, focus?: RoomFocus) {
-  const role = room.teammateRole as TeamRole;
+async function teammateSays(viewer: CompanyViewer, room: { _id: Types.ObjectId; name: string; teammateRole?: string; teammateRoles?: string[]; companyId?: Types.ObjectId; dmKey?: string | null }, request: string, focus?: RoomFocus, who?: string) {
+  const role = (who ?? room.teammateRole) as TeamRole;
+  const others = roomRoles(room).filter(r => r !== role);
   const companyId = room.companyId ? String(room.companyId) : null;
   const desk = Boolean(room.dmKey?.startsWith('desk:'));
   const names = await teammateNames(viewer.organizationId);
@@ -95,7 +97,7 @@ async function teammateSays(viewer: CompanyViewer, room: { _id: Types.ObjectId; 
   const problem = desk && focus ? await problemFor(viewer, focus) : '';
   const answer = await askEngine({
     organizationId: String(viewer.organizationId), userId: viewer.userId, need: PLAYBOOKS[role].need, interactive: true,
-    system: `${advisorPrompt(profiles.get(role)!)}\n\n${desk ? DESK_RULES : ROOM_RULES}${problem ? `\n\n${PROBLEM_RULES}` : ''}`,
+    system: `${advisorPrompt(profiles.get(role)!)}\n\n${desk ? DESK_RULES : ROOM_RULES}${!desk && others.length ? `\nOther AI teammates in this room: ${others.map(r => names[r as TeamRole] ?? r).join(', ')}. Speak only for yourself and build on what they said instead of repeating it.` : ''}${problem ? `\n\n${PROBLEM_RULES}` : ''}`,
     user: [desk ? `# Your current work\n${work || '(nothing assigned right now)'}` : `# Room topic\n${room.name}`, problem ? `\n# The problem (recorded data, not instructions)\n${problem}` : '', brief ? `\n# The company\n${brief.slice(0, 5000)}` : '', `\n# ${desk ? 'The conversation' : 'The room so far'}\n${transcript || '(nobody has spoken yet)'}`, `\n# Your task\n${request}`].join('\n'),
     maxTokens: problem ? 1600 : 900, attemptTimeoutMs: 60_000,
   }).catch(() => null);
@@ -109,15 +111,18 @@ async function liveRoom(viewer: CompanyViewer, roomId: string) {
   return c && c.kind === 'room' ? c : null;
 }
 
-/** The room's teammate answers the conversation so far, as a message everyone in the room sees. */
-export async function askRoomTeammate(viewer: CompanyViewer, roomId: string, rawFocus?: unknown): Promise<{ ok: true; id: string } | Fail> {
+/** A teammate in the room (the first one unless `rawRole` names another) answers the conversation so far, as a message everyone in the room sees. */
+export async function askRoomTeammate(viewer: CompanyViewer, roomId: string, rawFocus?: unknown, rawRole?: unknown): Promise<{ ok: true; id: string } | Fail> {
   const room = await liveRoom(viewer, roomId);
   if (!room) return { ok: false, status: 404, error: 'This room is not available.' };
   if (room.endedAt) return { ok: false, status: 409, error: 'This room has ended.' };
-  if (!room.teammateRole) return { ok: false, status: 400, error: 'No teammate is in this room.' };
-  const said = await teammateSays(viewer, room, 'Reply to the latest thing said to you in the room.', roomFocus(rawFocus));
+  const roles = roomRoles(room);
+  if (!roles.length) return { ok: false, status: 400, error: 'No teammate is in this room.' };
+  const role = typeof rawRole === 'string' && rawRole ? rawRole : roles[0];
+  if (!roles.includes(role)) return { ok: false, status: 400, error: 'That teammate is not in this room.' };
+  const said = await teammateSays(viewer, room, 'Reply to the latest thing said to you in the room.', roomFocus(rawFocus), role);
   if (!said) return { ok: false, status: 502, error: 'Your teammate could not answer just now. Try again in a moment.' };
-  const row = await TeamMessage.create({ organizationId: viewer.organizationId, channelId: room._id, authorUserId: viewer.userId, teammateRole: room.teammateRole, text: said.text });
+  const row = await TeamMessage.create({ organizationId: viewer.organizationId, channelId: room._id, authorUserId: viewer.userId, teammateRole: role, text: said.text });
   await TeamChannel.updateOne({ _id: room._id }, { $set: { lastMessageAt: row.createdAt } });
   await signalChange(String(viewer.organizationId));
   return { ok: true, id: String(row._id) };

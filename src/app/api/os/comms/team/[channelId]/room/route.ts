@@ -6,13 +6,13 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 const headers = { 'Cache-Control': 'private, no-store' };
 
-/** { action: 'ask', focus? } has the room's teammate reply (focus = the work problem a desk chat is about); { action: 'end' } ends the room and saves its outcome. */
+/** { action: 'ask', role?, focus? } has one of the room's teammates reply (the first unless role names another) (focus = the work problem a desk chat is about); { action: 'end' } ends the room and saves its outcome. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { action?: unknown; focus?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { action?: unknown; focus?: unknown; role?: unknown };
   const id = (await params).channelId;
   if (body.action === 'ask') {
-    const result = await askRoomTeammate(viewer, id, body.focus);
+    const result = await askRoomTeammate(viewer, id, body.focus, body.role);
     return result.ok ? NextResponse.json({ id: result.id }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
   }
   if (body.action === 'end') {

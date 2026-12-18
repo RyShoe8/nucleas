@@ -5,11 +5,11 @@ import User from '@/lib/models/User';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { signalChange } from '@/lib/redis/changes';
 import { teammateNames } from '@/lib/companies/teammates';
-import { canSee, channelName, dmKeyFor, messageText, unreadSince } from './teamChatRules';
+import { canSee, channelName, roomRoles, dmKeyFor, messageText, unreadSince } from './teamChatRules';
 
 type Fail = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; createdAt?: Date };
-export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; companyId: string | null; endedAt: string | null; outcome: string | null }
+export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; teammateRoles?: string[]; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; createdAt?: Date };
+export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; teammates: { role: string; name: string }[]; companyId: string | null; endedAt: string | null; outcome: string | null }
 export interface TeamChannelView { id: string; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; unread: boolean; lastMessageAt: string | null; withUserId?: string; room?: TeamRoomView }
 export interface TeamPerson { id: string; name: string }
 export interface TeamMessageView { id: string; authorUserId: string; authorName: string; text: string; at: string; mine: boolean; teammateRole?: string; voice?: boolean }
@@ -69,7 +69,8 @@ export async function openDirectMessage(viewer: CompanyViewer, body: { userId?: 
 }
 
 export function roomView(c: ChannelRow, names: Record<string, string>): TeamRoomView {
-  return { teammateRole: c.teammateRole ?? null, teammateName: c.teammateRole ? names[c.teammateRole] ?? null : null, companyId: c.companyId ? String(c.companyId) : null, endedAt: c.endedAt ? c.endedAt.toISOString() : null, outcome: c.outcome ?? null };
+  const teammates = roomRoles(c).map(role => ({ role, name: names[role] ?? 'Teammate' }));
+  return { teammateRole: teammates[0]?.role ?? null, teammateName: teammates[0]?.name ?? null, teammates, companyId: c.companyId ? String(c.companyId) : null, endedAt: c.endedAt ? c.endedAt.toISOString() : null, outcome: c.outcome ?? null };
 }
 
 export async function visible(viewer: CompanyViewer, channelId: string) {
