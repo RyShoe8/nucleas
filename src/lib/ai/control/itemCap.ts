@@ -5,7 +5,8 @@ import { readBudgetSettings } from './settings';
 /**
  * The cap on any single piece of work: one question, one run, one plan, one code change.
  *
- * An organization has two spending limits and only two: its monthly budget, and this. Whatever starts
+ * An organization has two spending limits: its monthly budget, and this. Jobs (runs, plans, publishing,
+ * listing submissions) are exempt and only stop at the monthly budget. Whatever else starts
  * a piece of work opens a scope; every paid model call made inside it, however deep (members, interns,
  * research, review), adds to one running total. Once the total reaches the organization's cap no
  * further paid call starts. Free models are not stopped, so work that can finish on them still does.
@@ -41,6 +42,11 @@ export function recordItemSpend(micros: number | null | undefined): void {
     if (typeof micros === 'number' && Number.isFinite(micros) && micros >= 0) scope.spentMicros += micros;
     else scope.costUnknown = true;
   }
+}
+
+/** Runs a job's work with no cap of its own: only the organization's monthly budget limits it. */
+export function withoutItemCap<T>(label: string, work: () => Promise<T>): Promise<T> {
+  return scopes.run({ label, capMicros: Number.POSITIVE_INFINITY, spentMicros: 0 }, work);
 }
 
 /** A durable target's remaining allowance, also charged to any enclosing request. */

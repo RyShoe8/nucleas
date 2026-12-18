@@ -32,7 +32,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
   const work = jobsFor(jobs, roles);
   const names = roles.map(r => nameOf(mates, r));
   const waiting = attentionFor(attention, work, names);
-  const spent = work.reduce((n, j) => n + j.spentThisMonthMicros, 0), budget = work.reduce((n, j) => n + j.monthlyBudgetMicros, 0);
+  const spent = work.reduce((n, j) => n + j.spentThisMonthMicros, 0);
   const companies = [...new Set(work.map(j => j.companyId))].map(cid => ({ id: cid, name: work.find(j => j.companyId === cid)!.companyName, jobs: work.filter(j => j.companyId === cid) }));
   const openDesk = (role: string, jobId?: string) => wm.open('desk', { payload: { role, ...(jobId ? { jobId } : {}) } });
   const give = (role: string) => wm.open('desk', { payload: { role, create: '1' } });
@@ -68,7 +68,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
       <div className={styles.stats}>
         <div className={`${styles.card} ${styles.stat}`}><b>{jobs ? work.length : '…'}</b><span>pieces of work across {companies.length} {companies.length === 1 ? 'company' : 'companies'}</span></div>
         <div className={`${styles.card} ${styles.stat}`}><b>{waiting.length}</b><span>waiting on you</span></div>
-        <div className={`${styles.card} ${styles.stat}`}><b>{money(spent)}</b><span>AI spend this month{budget ? `, of ${money(budget)} budget` : ''}</span></div>
+        <div className={`${styles.card} ${styles.stat}`}><b>{money(spent)}</b><span>AI spend this month</span></div>
       </div>
       <div className={styles.cols}>
         <section><h2 className={styles.colHead}>In progress</h2>
@@ -119,7 +119,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
         <p><strong>What {firstName(name)} does:</strong> {TEAM[role].remit}</p>
         <p><strong>How {firstName(name)} works:</strong> {TEAM[role].process}</p>
       </div>; })}
-      <p className={styles.note}>Review settings, schedules and budgets are set on each piece of work. Open it from Overview, or from All {space.label.toLowerCase()} work in Tools.</p>
+      <p className={styles.note}>Review settings and schedules are set on each piece of work. Open it from Overview, or from All {space.label.toLowerCase()} work in Tools.</p>
     </div>}
   </div>;
 }

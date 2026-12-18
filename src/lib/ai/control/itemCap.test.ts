@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 const caps: Record<string, number | null> = { acme: 500_000, other: 3_000_000, unset: null };
 vi.mock('./settings', () => ({ readBudgetSettings: async (organizationId: string) => ({ value: { itemCapMicros: caps[organizationId] ?? null } }) }));
 
-import { DEFAULT_ITEM_CAP_MICROS, itemCapRefusal, itemSpend, readItemCapMicros, recordItemSpend, withItemCap, withItemAllowance } from './itemCap';
+import { DEFAULT_ITEM_CAP_MICROS, itemCapRefusal, itemSpend, readItemCapMicros, recordItemSpend, withItemCap, withItemAllowance, withoutItemCap } from './itemCap';
 
 describe('the cap on a single piece of work', () => {
   it('honors a smaller enclosing request cap as well as the target allowance', async () => {
@@ -39,6 +39,17 @@ describe('the cap on a single piece of work', () => {
       });
       expect(await itemCapRefusal('acme')).not.toBeNull();
       expect(itemSpend()).toEqual({ spentMicros: 550_000, capMicros: 500_000 });
+    });
+  });
+
+  it('never caps a job, even inside a capped request', async () => {
+    await withItemCap('question', async () => {
+      recordItemSpend(400_000);
+      await withoutItemCap('run', async () => {
+        recordItemSpend(50_000_000);
+        expect(await itemCapRefusal('acme')).toBeNull();
+      });
+      expect(itemSpend()?.spentMicros).toBe(400_000);
     });
   });
 

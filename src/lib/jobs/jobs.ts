@@ -54,8 +54,8 @@ import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/
 import type { ConfirmedUnderstanding } from './designer';
 
 /**
- * Jobs: Nucleas designs them, a manager approves them (choosing review or automatic completion and
- * a monthly budget), a dry run shows a sample, then real runs deliver results.
+ * Jobs: Nucleas designs them, a manager approves them (choosing review or automatic completion),
+ * a dry run shows a sample, then real runs deliver results.
  */
 
 const OPEN: JobStatus[] = ['designing', 'needs_answers', 'proposed', 'testing', 'ready', 'active', 'paused', 'failed'];
@@ -115,7 +115,6 @@ export interface JobView {
   linkBuilding?: LinkBuildingSettings;
   submissionContact?: SubmissionContact;
   level: CostLevel | null;
-  monthlyBudgetMicros: number;
   spentThisMonthMicros: number;
   deliveryLabel: string | null;
   /** The chosen delivery method can run today (others need their one-time setup first). */
@@ -271,7 +270,6 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
     submissionContact: job.submissionContact,
     ...(design?.skill === 'link_building' ? { linkBuilding: { submission: job.linkBuilding?.submission ?? 'manual', listings: job.linkBuilding?.listings ?? 'free_only', review: job.linkBuilding?.review ?? 'needed' } } : {}),
     level: job.level ?? null,
-    monthlyBudgetMicros: job.monthlyBudgetMicros ?? 0,
     spentThisMonthMicros: (runSpendMicros ?? (await monthSpendMicros(job._id))) + (job.createdAt >= new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)) ? job.designCostMicros ?? 0 : 0),
     deliveryLabel: design ? DELIVERY_LABEL[design.delivery.method] : null,
     deliveryRunnable: design ? deliveryRunnable(design) : false,
@@ -459,7 +457,7 @@ export function teamLogWriter(jobId: Types.ObjectId): (event: TeamEvent) => void
 }
 
 /** Designs (or redesigns with the person's answers) a job that is in 'designing'. */
-/** One plan: every paid call it makes counts toward the cap on a single piece of work. */
+/** One plan. Jobs have no per-job cap; only the organization's monthly budget stops them. */
 export async function runDesign(...args: Parameters<typeof runDesignUncapped>): ReturnType<typeof runDesignUncapped> {
   try { return await withWorkBudget(args[1], 'plan', () => workTrace.run({workId:args[1]}, () => runDesignUncapped(...args))); }
   catch (error) {
@@ -607,8 +605,8 @@ export async function answerQuestions(viewer: CompanyViewer, id: string, answers
   return transition(viewer, found.job, ['needs_answers'], { status: 'designing', answers: { ...(found.job.answers ?? {}), ...clean } }, 'answered');
 }
 
-/** Approves the design: fixes review vs automatic and the budget, then starts a dry run. */
-export async function approveJob(viewer: CompanyViewer, id: string, input: { completion: 'review' | 'automatic'; monthlyBudgetMicros?: number }): Promise<ActionResult & { dryRunId?: string }> {
+/** Approves the design: fixes review vs automatic, then starts a dry run. */
+export async function approveJob(viewer: CompanyViewer, id: string, input: { completion: 'review' | 'automatic' }): Promise<ActionResult & { dryRunId?: string }> {
   const found = await managed(viewer, id);
   if (!found.ok) return found;
   const profile = await getCompanyProfile(viewer, String(found.job.companyId));
@@ -617,10 +615,6 @@ export async function approveJob(viewer: CompanyViewer, id: string, input: { com
   if (closed) return closed;
   if (input.completion !== 'review' && input.completion !== 'automatic') return { ok: false, status: 400, error: 'Choose review or automatic completion.' };
   const parsedDesign = jobDesignSchema.safeParse(found.job.design);
-  // Voice and Marketing plan are generated once (or a few times) and reviewed, so they have no spending cap (0 means uncapped).
-  const uncapped = parsedDesign.success && manualArtifact(parsedDesign.data.skill);
-  const budget = uncapped ? 0 : input.monthlyBudgetMicros === undefined ? found.job.monthlyBudgetMicros ?? 2_000_000 : Math.round(input.monthlyBudgetMicros);
-  if (!uncapped && !(budget > 0 && budget <= 1_000_000_000)) return { ok: false, status: 400, error: 'Set a monthly budget above $0.' };
   const manual = parsedDesign.success && manualArtifact(parsedDesign.data.skill);
   const completion = manual ? 'review' : input.completion;
   // Keep the approval and its dry run together. Driver-managed transaction retries are safe: an
@@ -630,7 +624,7 @@ export async function approveJob(viewer: CompanyViewer, id: string, input: { com
   const approved = await aiTransaction(async (session) => {
     const changed = await Job.updateOne(
       { _id: found.job._id, organizationId: viewer.organizationId, status: 'proposed' },
-      { $set: { status: 'testing', completion, monthlyBudgetMicros: budget, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
+      { $set: { status: 'testing', completion, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
       { session }
     );
     if (!changed.modifiedCount) return false;
@@ -899,19 +893,6 @@ export type PublishingAction = 'publishing_settings' | 'mark_posted' | 'skip_pos
  * Settings are for managers. Anyone who can see the job may handle its ready-to-post cards: they are the
  * people the job notifies to post them.
  */
-export async function updateJobBudget(viewer: CompanyViewer, id: string, dollars: unknown): Promise<ActionResult> {
-  const found = await managed(viewer, id);
-  if (!found.ok) return found;
-  const design = jobDesignSchema.safeParse(found.job.design);
-  if (!design.success || manualArtifact(design.data.skill)) return { ok: false, status: 400, error: 'This job has no monthly spending cap.' };
-  if (typeof dollars !== 'number' || !Number.isFinite(dollars) || dollars <= 0 || dollars > 1000) return { ok: false, status: 400, error: 'Enter a monthly budget above $0 and up to $1,000.' };
-  const micros = Math.round(dollars * 1_000_000);
-  if (micros < 1) return { ok: false, status: 400, error: 'Enter a budget above $0.' };
-  await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId },
-    { $set: { monthlyBudgetMicros: micros }, $push: { events: event(viewer, 'budget_updated', 'Monthly budget $' + dollars.toFixed(2)) } });
-  return done(viewer, id);
-}
-
 async function completePostedSpotlight(viewer: CompanyViewer, job: JobLean, deliveryId: string) {
   if (!Types.ObjectId.isValid(deliveryId)) return false;
   const delivery = await PublishDelivery.findOne({ _id: deliveryId, jobId: job._id, organizationId: job.organizationId, status: 'posted' }).select('itemId').lean();

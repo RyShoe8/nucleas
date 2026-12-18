@@ -214,7 +214,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                         {employees.map(m => <option key={m.id} value={m.id}>{m.name} · {TEAM[m.role].name}</option>)}
                     </select>
                 </SettingRow>
-                <SettingRow label="AI spending" hint={`${usd(job.spentThisMonthMicros)} recorded this month. Organization budgets and the per-work spending limit control new runs.`}>
+                <SettingRow label="AI spending" hint={`${usd(job.spentThisMonthMicros)} recorded this month. Only the organization's monthly AI budget limits new runs.`}>
                     {can && <button className="ui-button" onClick={() => wm.open('ai-budgets')}>Manage AI budgets</button>}
                 </SettingRow>
                 {view ? (
