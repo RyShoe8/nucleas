@@ -191,6 +191,8 @@ function commons(){
  const sg=sign('Commons','Coffee · pool · games','#5a3a24','#ffffff',2.8,.8);sg.position.set(cx,2.4,cz+.52);sg.rotation.y=Math.PI;scene.add(sg);
  cyl(.25,.25,1,'#e9e4da',12.6,.5,13.6);cyl(.2,.2,.55,new T.MeshStandardMaterial({color:0x9fd3f5,transparent:true,opacity:.7}),12.6,1.28,13.6);block(12.3,13.3,12.9,13.9,.1);
  spots.water=[{x:12.6,z:14.6,ry:Math.PI,clip:'drink'}];
+ // Click the coffee bar or the water cooler and your character goes over for a drink.
+ for(const [kind,x,y,z,w,h,d] of [['coffee',cx,.8,cz,4.1,1.6,1.1],['water',12.6,.8,13.6,.7,1.6,.7]]){const hit=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({visible:false}));hit.position.set(x,y,z);scene.add(hit);hit.userData.pick={kind};picks.push(hit)}
  [[24,21.5,'#e2603e'],[18,21.7,'#3d7fe0']].forEach(([bx,bz,c])=>{const b=sph(.6,mat(c,{roughness:1}),bx,.42,bz);b.scale.set(1,.7,1);block(bx-.55,bz-.55,bx+.55,bz+.55,.05)});
  spots.watch=[{x:20,z:13,ry:Math.PI,clip:'cheer'},{x:22,z:12.6,ry:Math.PI,clip:'idle'}];
  lamp(19.5,9.6,3.6);lamp(14.2,19.5,3.8)}
@@ -237,49 +239,66 @@ function homeClip(a){const s=hooks.state?hooks.state(a.id):'work';return s==='ne
 // One departure per 20 seconds. Each station recurs after 100 seconds,
 // longer than a round trip. Seek directly to the same point after sleep or late join.
 const stations=['coffee','pool','watch','water','couch'];
-function sharedPose(a,state){
- const slot=Math.floor((clock-a.index*20)/160)*8+a.index;
- const start=a.human?(state.pool?.id===a.id?state.pool.start/1000:-Infinity):slot*20;
- const elapsed=clock-start;
- const group=a.human?'pool':stations[slot%stations.length];
- const target=spots[group][a.human?0:group==='pool'?1:Math.floor(slot/5)%spots[group].length];
- const obj=a.ch.obj;
- let clip=homeClip(a);
- if(elapsed>=0&&elapsed<(a.human?60:100)&&(a.human||hooks.breaks(a.id))){
-  if(a.trip?.start!==start){
-   const points=path(a.home,target);
-   const lengths=[0];
-   for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
-   a.trip={start,points,lengths,seconds:Math.min(a.human?22:40,lengths.at(-1)/1.5)};
-  }
-  const {points,lengths,seconds}=a.trip;
-  const hold=14,back=elapsed-seconds-hold;
-  if(elapsed>=seconds&&back<0){
-   a.mode='activity';if(a.at?.group!==group)a.at={group};
-   obj.position.set(target.x,0,target.z);obj.rotation.y=target.ry;a.ch.play(target.clip);
-   if(group==='pool'&&elapsed>=seconds+1)return start+seconds+1;
-   return 0;
-  }
-  if(back<seconds){
-   const reverse=back>=0;
-   const distance=lengths.at(-1)*(reverse?1-back/seconds:elapsed/seconds);
-   let i=1;
-   while(i<points.length-1&&lengths[i]<=distance)i++;
-   const [x,z]=points[i-1],dx=points[i][0]-x,dz=points[i][1]-z;
-   const fraction=(distance-lengths[i-1])/(lengths[i]-lengths[i-1]||1);
-   obj.position.set(x+dx*fraction,0,z+dz*fraction);obj.rotation.y=Math.atan2(dx,dz)+(reverse?Math.PI:0);
-   a.mode='walk';a.at=null;a.ch.play('walk');return 0;
-  }
+/* Where a person's view puts their character: their desk, beside a teammate, at a team pod,
+   in front of a company poster, in a meeting room, or at a leisure spot they clicked. */
+function focusSpot(a,to){
+ const hi=Math.max(0,D.HUMAN_IDS.indexOf(a.id)),side=hi%2?1:-1,[kind,id]=String(to||'desk').split(':');
+ if(kind==='mate'&&desks[id]){const d=desks[id],tx=d.x+side*(1.1+.5*(hi>>1)),tz=d.z+.3;return {x:tx,z:tz,ry:Math.atan2(d.x-tx,d.z+.9-tz),clip:'talk',group:'visit'}}
+ if(kind==='team'){const t=D.TEAMS.find(t=>t.id===id);if(t){const [x,z]=t.pod,tx=x+side*(.9+.9*(hi>>1)),tz=z+2.9;return {x:tx,z:tz,ry:Math.atan2(x-tx,z-tz),clip:'idle',group:'team'}}}
+ if(kind==='company'||kind==='showcase'){const b=O.brand[id],x=(b?b.x:18.3)+(hi-1.5)*.7;return {x,z:-19.8,ry:Math.PI,clip:'idle',group:'showcase'}}
+ if(kind==='room'&&spots['room-'+id]){const list=spots['room-'+id],s=list[list.length-1-hi%list.length];return {...s,group:'room-'+id}}
+ if(kind==='play'&&spots[id]){const list=spots[id],s=list[id==='pool'?0:hi%list.length];return {...s,group:id}}
+ return {x:a.home.x,z:a.home.z,ry:a.home.ry,clip:null,group:null}}
+function walkPath(from,to){const points=path(from,to),lengths=[0];for(let i=1;i<points.length;i++)lengths.push(lengths[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));return {points,lengths}}
+function along(a,trip,distance,reverse){const {points,lengths}=trip;let i=1;while(i<points.length-1&&lengths[i]<=distance)i++;
+ const [x,z]=points[i-1],dx=points[i][0]-x,dz=points[i][1]-z,f=(distance-lengths[i-1])/(lengths[i]-lengths[i-1]||1);
+ a.ch.obj.position.set(x+dx*f,0,z+dz*f);a.ch.obj.rotation.y=Math.atan2(dx,dz)+(reverse?Math.PI:0);a.mode='walk';a.at=null;a.ch.play('walk')}
+function stand(a,s,clip,group){a.ch.obj.position.set(s.x,0,s.z);a.ch.obj.rotation.y=s.ry;a.ch.play(clip);a.mode=group?'activity':'home';if(!group)a.at=null;else if(a.at?.group!==group)a.at={group}}
+/* A person walks from the last place they looked at to the new one, starting when they looked. Returns the pool shot time. */
+function focusPose(a,f,state){
+ const key=f.from+'>'+f.to+'@'+f.since;
+ if(a.focusTrip?.key!==key){const from=focusSpot(a,f.from),to=focusSpot(a,f.to),w=walkPath(from,to);a.focusTrip={key,from,to,...w,seconds:Math.min(25,w.lengths.at(-1)/1.6)}}
+ const t=a.focusTrip,elapsed=clock-f.since/1000;
+ if(elapsed<t.seconds&&t.lengths.at(-1)>.05){along(a,t,t.lengths.at(-1)*Math.max(0,elapsed)/t.seconds,false);return 0}
+ stand(a,t.to,t.to.clip||homeClip(a),t.to.group);
+ if(t.to.group==='pool'&&state.pool?.id===a.id){const shot=Math.max(state.pool.start/1000,f.since/1000+t.seconds)+1;if(clock>=shot&&clock-state.pool.start/1000<60)return shot}
+ return 0}
+function sharedPose(a,state,visited){
+ if(a.human){
+  const f=state.focus?.[a.id];
+  if(f&&f.to==='play:pool')return focusPose(a,f,state);
+  const poolStart=state.pool?.id===a.id?state.pool.start/1000:-Infinity;
+  if(clock-poolStart<60)return trip(a,poolStart,clock-poolStart,'pool',spots.pool[0],22,60);
+  if(f)return focusPose(a,f,state);
+ }else{
+  // A teammate stays at the desk to talk when someone is looking at their desk, and when they need you.
+  const st=hooks.state?hooks.state(a.id):'work';
+  if(visited.has(a.id)||st==='need'){stand(a,a.home,visited.has(a.id)?'talkSit':homeClip(a),null);return 0}
  }
- a.mode='home';a.at=null;obj.position.set(a.home.x,0,a.home.z);obj.rotation.y=a.home.ry;a.ch.play(clip);return 0;
-}
+ // People take breaks in turn: one departure every 20 seconds, each person every 160 seconds.
+ // People who are away from Nucleas take them too; a teammate's breaks can be turned off in Settings.
+ const slot=Math.floor((clock-a.index*20)/160)*8+a.index,start=slot*20,group=stations[slot%stations.length];
+ const target=spots[group][group==='pool'?1:Math.floor(slot/5)%spots[group].length];
+ if(a.human||hooks.breaks(a.id))return trip(a,start,clock-start,group,target,40,100);
+ stand(a,a.home,homeClip(a),null);return 0}
+/* Out to a spot, a short stay, and back to the desk, all from one start time so every viewer sees the same thing. */
+function trip(a,start,elapsed,group,target,cap,window){
+ if(elapsed>=0&&elapsed<window){
+  if(a.trip?.start!==start||a.trip.group!==group){a.trip={start,group,...walkPath(a.home,target)};a.trip.seconds=Math.min(cap,a.trip.lengths.at(-1)/1.5)}
+  const {lengths,seconds}=a.trip,hold=14,back=elapsed-seconds-hold;
+  if(elapsed>=seconds&&back<0){stand(a,target,target.clip,group);return group==='pool'&&elapsed>=seconds+1?start+seconds+1:0}
+  if(back<seconds){const reverse=back>=0;along(a,a.trip,lengths.at(-1)*(reverse?1-back/seconds:elapsed/seconds),reverse);return 0}
+ }
+ stand(a,a.home,homeClip(a),null);return 0}
 function sharedFrame(dt){
  const state=hooks.shared();
  screens.tv.on=state.tv;
  let shot=0;
+ const visited=new Set(Object.values(state.focus||{}).map(f=>String(f.to)).filter(t=>t.startsWith('mate:')).map(t=>t.slice(5)));
  for(const a of Object.values(agents)){
-  if(!a.pinned)shot=Math.max(shot,sharedPose(a,state));
+  if(!a.pinned)shot=Math.max(shot,sharedPose(a,state,visited));
   a.ch.update(dt);
+  a.ring.material.opacity=hooks.state&&hooks.state(a.id)==='need'&&a.mode==='home'?(reduce?.7:.45+.35*Math.sin(clock*4)):0;
  }
  // Replay a bounded shot with fixed physics steps, independent of frame rate.
  if(shot&&shot!==pool.shot){

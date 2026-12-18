@@ -26,6 +26,7 @@ import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { ShellRail, PhoneTabs, type Go } from './ShellNav';
 import NativeBridge from '../native/NativeBridge';
 import { navKeyFor } from '@/lib/os/shellNav';
+import { useOfficeFocus } from '@/hooks/os/useOfficeFocus';
 import ToolBanner from '../modules/teams/ToolBanner';
 import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 
@@ -58,6 +59,7 @@ export default function OsShell({ children }: { children?: ReactNode }) {
     const activity = useActivity(0, pageVisible);
     const working = (activity?.items ?? []).filter(i => i.group === 'working');
     const current = navKeyFor(atHome, active);
+    useOfficeFocus(atHome, active, pageVisible && Boolean(auth.userId));
     const go: Go = {
         home: () => { setError(null); setHomeFor(wm.activeWindowId); },
         open: (moduleId, payload) => { setHomeFor(null); setError(null); wm.open(moduleId, payload ? { payload } : undefined); },

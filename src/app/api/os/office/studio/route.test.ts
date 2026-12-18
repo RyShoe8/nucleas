@@ -33,3 +33,17 @@ it('assigns pool visits to the authenticated person and refuses competing visits
   expect(filter._id).toBe('organization');
   expect(pipeline[0].$set.pool.id).toBe('h:bob');
 });
+it('records where a person is looking and refuses unknown places',async()=>{
+  const post=(target:unknown)=>POST(new NextRequest(url,{method:'POST',body:JSON.stringify({action:'focus',target})}));
+  expect((await post('anywhere')).status).toBe(400);
+  const now=Date.now();
+  mocks.room.findOneAndUpdate.mockResolvedValue({revision:4,focus:{bob:{to:'mate:content',from:'desk',since:now,seen:now},gone:{to:'team:support',from:'desk',since:now-400000,seen:now-200000}}});
+  const response=await post('mate:content');
+  expect(response.status).toBe(200);
+  const pipeline=mocks.room.findOneAndUpdate.mock.calls.at(-1)![1];
+  expect(Object.keys(pipeline[0].$set)).toContain('focus.bob');
+  const scene=await response.json();
+  expect(scene.focus['h:bob']).toEqual({to:'mate:content',from:'desk',since:now});
+  // A person whose page stopped checking in walks back to their desk.
+  expect(scene.focus['h:gone']).toEqual({to:'desk',from:'team:support',since:now-200000+180000});
+});

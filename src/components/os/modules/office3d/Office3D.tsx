@@ -10,6 +10,7 @@ import { buildOfficeData, type OfficeData } from './officeData';
 import styles from './Office3D.module.css';
 import Customizer from './Customizer';
 import PoolPanel from './PoolPanel';
+import { setOfficeLeisure } from '@/lib/os/officeFocus';
 
 type Pick = { kind: string; id?: string };
 type Agent = { ch: { obj: { position: { x: number; z: number } }; seated: () => boolean }; mode: string; at?: { group?: string } | null };
@@ -31,7 +32,7 @@ function script(src: string, fresh = false) {
   if (!fresh) loaded.set(src, p);
   return p;
 }
-const ACTIVITY: Record<string, string> = { coffee: 'coffee', water: 'water', pool: 'pool', couch: 'gaming', watch: 'watching' };
+const ACTIVITY: Record<string, string> = { coffee: 'coffee', water: 'water', pool: 'pool', couch: 'gaming', watch: 'watching', visit: 'at a desk', team: 'with the team', showcase: 'at Our work' };
 
 /** Name tags and zone labels follow the scene every frame without React renders. */
 function positionTags(O: OfficeApi, root: HTMLElement | null, data: OfficeData, live: { needs: Map<string, number> }) {
@@ -102,14 +103,15 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
 
     let cancelled = false;
     (async () => {
-      try { await script('/office/3d/three.min.js'); await script('/office/3d/rig.js'); await script('/office/3d/office.js?v=shared1', true); }
+      try { await script('/office/3d/three.min.js'); await script('/office/3d/rig.js'); await script('/office/3d/office.js?v=focus1', true); }
       catch { if (!cancelled) onUnavailable(); return; }
       const O = window.Office; if (cancelled || !O || !host.current || engine.current) return;
       const you = `h:${auth.userId}`;
       const ok = O.init(host.current, latest.current!, {
         shared: () => shared.current,
         you,
-        state: () => 'work',
+        // A teammate with a request for you raises a hand and stays at the desk.
+        state: (id: string) => (live.current.needs.get(id) ?? 0) > 0 ? 'need' : 'work',
         breaks: (id: string) => live.current.breaks.get(id) !== false,
         click: (p: Pick) => {
           const a = live.current.actions;
@@ -117,7 +119,9 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
           if (p.kind === 'team' && p.id) { const t = latest.current!.TEAMS.find(x => x.id === p.id); if (t) O.flyToXZ(t.pod[0], t.pod[1], 26, () => a.openSpace(t.id as TeamSpaceId)); }
           if (p.kind === 'company' && p.id) { const b = O.brand[p.id]; const name = latest.current!.CO[p.id]?.name ?? ''; if (b) O.flyToXZ(b.x, b.z, 20, () => a.openCompany(p.id!, name)); else a.openCompany(p.id, name); }
           if (p.kind === 'management') a.openPeople();
+          if (p.kind === 'coffee' || p.kind === 'water') { setOfficeLeisure(p.kind); O.focus(p.kind === 'coffee' ? 14.2 : 12.6, p.kind === 'coffee' ? 19.5 : 13.6, 16); }
           if (p.kind === 'pool') {
+            setOfficeLeisure('pool');
             setMeeting(null);
             setPicking(false);
             setPoolOpen(true);
@@ -127,7 +131,13 @@ export default function Office3D({ actions, onUnavailable }: { actions: Office3D
               void interact('pool').catch(e=>setToast(e.message));
             }
           }
-          if (p.kind === 'tv') { void interact('tv').catch(e=>setToast(e.message)); O.focus(29, 16, 16); }
+          if (p.kind === 'tv') {
+            // Your character sits on the sofa. The TV comes on for them; a second click while seated turns it off.
+            const seated = (() => { let at = false; O.project((_P, agents) => { at = agents[you]?.at?.group === 'couch'; }); return at; })();
+            setOfficeLeisure('couch');
+            if (!shared.current.tv || seated) void interact('tv').catch(e=>setToast(e.message));
+            O.focus(29, 16, 16);
+          }
           if (p.kind === 'meeting') { const r = host.current!.getBoundingClientRect(); setMeeting({ x: r.width / 2, y: r.height / 2 }); }
           if (p.kind === 'townhall') a.startRoom('Town hall');
           if (p.kind === 'human' && p.id === you) live.current.editSelf();

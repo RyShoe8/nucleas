@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MateInput, PersonInput } from './officeData';
 
-type State = {revision:number;now:number;tv:boolean;pool:{id:string;start:number}|null};
+export type FocusState = Record<string,{to:string;from:string;since:number}>;
+type State = {revision:number;now:number;tv:boolean;pool:{id:string;start:number}|null;focus?:FocusState};
 type Roster = {mates:MateInput[];people:PersonInput[];slots:(string|null)[];canEdit:boolean};
 const url='/api/os/office/studio';
 
 export function useStudio(user:string) {
   const [roster,setRoster]=useState<Roster>();
   const [offline,setOffline]=useState(false);
-  const shared=useRef({revision:-1,offset:0,tv:true,pool:null as State['pool']});
+  const shared=useRef({revision:-1,offset:0,tv:true,pool:null as State['pool'],focus:{} as FocusState});
   const accept=useCallback((s:State)=>{
     if(s.revision<shared.current.revision)return;
-    shared.current={revision:s.revision,tv:s.tv,pool:s.pool,offset:s.now-performance.now()};
+    shared.current={revision:s.revision,tv:s.tv,pool:s.pool,focus:s.focus??{},offset:s.now-performance.now()};
   },[]);
   useEffect(()=>{
     const controller=new AbortController();
