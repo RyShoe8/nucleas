@@ -36,7 +36,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
   const companies = [...new Set(work.map(j => j.companyId))].map(cid => ({ id: cid, name: work.find(j => j.companyId === cid)!.companyName, jobs: work.filter(j => j.companyId === cid) }));
   const openDesk = (role: string, jobId?: string) => wm.open('desk', { payload: { role, ...(jobId ? { jobId } : {}) } });
   const give = (role: string) => wm.open('desk', { payload: { role, create: '1' } });
-  const meet = () => wm.open('comms', { payload: { view: 'team', roomTopic: `${space.label} team meeting`, teammateRole: roles[0] } });
+  const meet = () => wm.open('comms', { payload: { view: 'team', roomTopic: `${space.label} team meeting`, teammateRoles: roles.join(',') } });
 
   return <div className={styles.page}>
     <header className={styles.head}>

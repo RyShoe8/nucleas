@@ -19,8 +19,10 @@ const channelSchema = new Schema({
   dmKey: { type: String, maxlength: 60 },
   reads: { type: [readSchema], default: [] },
   lastMessageAt: { type: Date },
-  /** Rooms only: the AI teammate in the room, the company it is about, and how it ended. */
+  /** Rooms only: the AI teammate in the room (the first one when several), the company it is about, and how it ended. */
   teammateRole: { type: String, maxlength: 30 },
+  /** Rooms only: every AI teammate in the room, in the order they were added. Older rooms have only teammateRole. */
+  teammateRoles: { type: [String], default: undefined },
   companyId: { type: Schema.Types.ObjectId },
   endedAt: { type: Date },
   outcome: { type: String, maxlength: 6000 },

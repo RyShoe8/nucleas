@@ -26,6 +26,19 @@ export function roomTopic(raw: unknown): string | null {
   return topic.length >= 2 ? topic : null;
 }
 
+/** Every AI teammate in a room, first one first. Older rooms stored only one. */
+export function roomRoles(room: { teammateRole?: string | null; teammateRoles?: string[] | null }): string[] {
+  return [...new Set([...(room.teammateRoles ?? []), ...(room.teammateRole ? [room.teammateRole] : [])])];
+}
+
+/** The teammates someone picked for a new room: a list, a comma list or one role, deduplicated. Null when any pick is not allowed. */
+export function pickRoomRoles(raw: unknown, allowed: (role: string) => boolean): string[] | null {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : raw === undefined || raw === null ? [] : null;
+  if (!list) return null;
+  const roles = [...new Set(list.map(r => typeof r === 'string' ? r.trim() : r).filter(r => r !== ''))];
+  return roles.every(r => typeof r === 'string' && allowed(r)) ? roles as string[] : null;
+}
+
 /** The room so far, as the teammate reads it: newest last, cut from the front to fit. */
 export function roomTranscript(lines: { who: string; text: string; voice?: boolean }[], maxChars = 8000): string {
   const out: string[] = [];

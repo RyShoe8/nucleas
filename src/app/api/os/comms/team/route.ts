@@ -12,10 +12,10 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(await listTeamChat(viewer), { headers });
 }
 
-/** Create a channel ({ name }), open a direct message ({ userId }) or start a live room ({ room: { topic, teammateRole?, companyId? } }). */
+/** Create a channel ({ name }), open a direct message ({ userId }) or start a live room ({ room: { topic, teammateRoles?, companyId? } }). */
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
-  const body = (await request.json().catch(() => ({}))) as { name?: unknown; topic?: unknown; userId?: unknown; room?: { topic?: unknown; teammateRole?: unknown; companyId?: unknown } };
+  const body = (await request.json().catch(() => ({}))) as { name?: unknown; topic?: unknown; userId?: unknown; room?: { topic?: unknown; teammateRole?: unknown; teammateRoles?: unknown; companyId?: unknown } };
   const result = body.room && typeof body.room === 'object' ? await startRoom(viewer, body.room) : body.userId !== undefined ? await openDirectMessage(viewer, body) : await createTeamChannel(viewer, body);
   return result.ok ? NextResponse.json({ id: result.id }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
 }

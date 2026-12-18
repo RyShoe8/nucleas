@@ -315,7 +315,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                 </div>
 
                 {place.kind === 'team' ? (
-                    <TeamChatView data={team} channelId={place.channelId} startRoom={payload?.roomTopic ? { topic: String(payload.roomTopic), ...(payload.teammateRole ? { teammateRole: String(payload.teammateRole) } : {}), ...(payload.companyId ? { companyId: String(payload.companyId) } : {}) } : undefined} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
+                    <TeamChatView data={team} channelId={place.channelId} startRoom={payload?.roomTopic ? { topic: String(payload.roomTopic), ...(payload.teammateRoles || payload.teammateRole ? { teammateRoles: String(payload.teammateRoles ?? payload.teammateRole).split(',').filter(Boolean) } : {}), ...(payload.companyId ? { companyId: String(payload.companyId) } : {}) } : undefined} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
                 ) : place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (

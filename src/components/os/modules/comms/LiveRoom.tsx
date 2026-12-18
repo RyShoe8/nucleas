@@ -22,25 +22,36 @@ export function mentions(text: string, name: string): boolean {
   return new RegExp(`(^|[^\\p{L}])@?${escape(first)}([^\\p{L}]|$)`, 'iu').test(text);
 }
 
-/** Asks the room's teammate to reply. One request at a time; the reply lands as a room message. */
+/** The teammates named in a line of the room, in the room's order. */
+export const mentioned = (text: string, mates: Mate[]) => mates.filter(m => mentions(text, m.name)).map(m => m.role);
+
+/** Asks the room's teammates to reply, one after another; each reply lands as a room message. */
 export function useRoomTeammate(roomId: string, onReply: () => void) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const pending = useRef(false), done = useRef(onReply);
+  const [thinking, setThinking] = useState<string | null>(null), [error, setError] = useState('');
+  const queue = useRef<string[]>([]), running = useRef(false), done = useRef(onReply);
   useEffect(() => { done.current = onReply; }, [onReply]);
-  const ask = useCallback(async () => {
-    if (pending.current) return;
-    pending.current = true; setBusy(true); setError('');
-    try { await send(`/api/os/comms/team/${roomId}/room`, { action: 'ask' }); done.current(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Try again.'); }
-    finally { pending.current = false; setBusy(false); }
+  /** `roles` empty asks the room's first teammate. */
+  const ask = useCallback(async (roles: string[] = [''], focus?: object) => {
+    for (const r of roles) if (!queue.current.includes(r)) queue.current.push(r);
+    if (running.current) return;
+    running.current = true; setError('');
+    try {
+      while (queue.current.length) {
+        const role = queue.current[0];
+        setThinking(role);
+        try { await send(`/api/os/comms/team/${roomId}/room`, { action: 'ask', ...(role ? { role } : {}), ...(focus ? { focus } : {}) }); done.current(); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Try again.'); }
+        queue.current.shift();
+      }
+    } finally { running.current = false; setThinking(null); }
   }, [roomId]);
-  return { busy, error, ask };
+  return { busy: thinking !== null, thinking, error, ask };
 }
 
 /** Live rooms on the team chat start page: open rooms to join, and a short form to start one. */
-export function RoomStart({ rooms, onOpen, initial }: { rooms: TeamChannelView[]; onOpen: (id: string) => void; initial?: { topic?: string; teammateRole?: string; companyId?: string } }) {
+export function RoomStart({ rooms, onOpen, initial }: { rooms: TeamChannelView[]; onOpen: (id: string) => void; initial?: { topic?: string; teammateRoles?: string[]; companyId?: string } }) {
   const [mates, setMates] = useState<Mate[]>([]);
-  const [topic, setTopic] = useState(initial?.topic ?? ''), [role, setRole] = useState(initial?.teammateRole ?? '');
+  const [topic, setTopic] = useState(initial?.topic ?? ''), [picked, setPicked] = useState<string[]>(initial?.teammateRoles ?? []);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -50,28 +61,31 @@ export function RoomStart({ rooms, onOpen, initial }: { rooms: TeamChannelView[]
     queueMicrotask(() => void load());
     return () => { live = false; };
   }, []);
+  const roles = mates.filter(m => picked.includes(m.role)).map(m => m.role);
+  const toggle = (role: string) => setPicked(p => p.includes(role) ? p.filter(r => r !== role) : [...p, role]);
   const start = async () => {
     setBusy(true); setError('');
-    try { const d = await send('/api/os/comms/team', { room: { topic, teammateRole: role || undefined, companyId: initial?.companyId } }); setTopic(''); onOpen(d.id); }
+    try { const d = await send('/api/os/comms/team', { room: { topic, teammateRoles: roles, companyId: initial?.companyId } }); setTopic(''); onOpen(d.id); }
     catch (e) { setError(e instanceof Error ? e.message : 'Try again.'); } finally { setBusy(false); }
   };
   const open = rooms.filter(r => !r.room?.endedAt), ended = rooms.filter(r => r.room?.endedAt);
+  const withNames = (r: TeamChannelView) => (r.room?.teammates ?? []).map(m => m.name).join(', ');
   return <section className="space-y-2" aria-label="Live rooms">
     <h3 className="text-sm font-medium">Live rooms</h3>
     {open.length > 0 && <div className="grid gap-2">{open.map(r => <button key={r.id} type="button" className="ui-card-interactive min-h-11 px-4 py-2 text-left" onClick={() => onOpen(r.id)}>
       <strong className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden />{r.name}</strong>
-      <span className="block text-xs text-text-secondary">{r.room?.teammateName ? `With ${r.room.teammateName} · ` : ''}Join</span>
+      <span className="block text-xs text-text-secondary">{withNames(r) ? `With ${withNames(r)} · ` : ''}Join</span>
     </button>)}</div>}
     <form className="ui-card p-3 space-y-2" onSubmit={e => { e.preventDefault(); void start(); }}>
       <input className="ui-control w-full min-h-11" placeholder="What is the room about? Like launch week" aria-label="Room topic" value={topic} maxLength={60} onChange={e => setTopic(e.target.value)} disabled={busy} />
-      <div className="flex flex-wrap gap-2">
-        <select className="ui-control flex-1 min-w-40 min-h-11" aria-label="AI teammate in the room" value={role} onChange={e => setRole(e.target.value)} disabled={busy}>
-          <option value="">No AI teammate</option>
-          {mates.map(m => <option key={m.role} value={m.role}>{m.name}</option>)}
-        </select>
+      {mates.length > 0 && <fieldset className="space-y-1" disabled={busy}>
+        <legend className="text-xs text-text-secondary">AI teammates in the room{roles.length ? ` · ${roles.length}` : ' · none'}</legend>
+        <div className="flex flex-wrap gap-2">{mates.map(m => <button key={m.role} type="button" aria-pressed={picked.includes(m.role)} className={`${picked.includes(m.role) ? 'ui-button-primary' : 'ui-button'} min-h-11`} onClick={() => toggle(m.role)}>{picked.includes(m.role) ? '✓ ' : '+ '}{m.name}</button>)}</div>
+      </fieldset>}
+      <div className="flex justify-end">
         <button type="submit" className="ui-button-primary min-h-11" disabled={busy || topic.trim().length < 2}>{busy ? 'Starting…' : 'Start room'}</button>
       </div>
-      <p className="text-[11px] text-text-secondary">Everyone in your organization can join. When you end the room, the teammate writes down what was decided and who does what next.</p>
+      <p className="text-[11px] text-text-secondary">Everyone in your organization can join. Say a teammate&apos;s name to bring them in. When you end the room, {roles.length > 1 ? 'the first teammate' : 'the teammate'} writes down what was decided and who does what next.</p>
     </form>
     {error && <ErrorMessage>{error}</ErrorMessage>}
     {ended.length > 0 && <details className="text-sm"><summary className="cursor-pointer text-text-secondary min-h-11 flex items-center">Ended this week ({ended.length})</summary>
@@ -99,7 +113,8 @@ export function RoomBar({ roomId, room, voice, mate, onEnded }: { roomId: string
           <span className="text-xs text-text-secondary" aria-live="polite">{voice.speaking.length ? `${voice.speaking.join(', ')} speaking` : others ? `On a call with ${voice.people.join(', ')}` : voice.muted ? 'Muted' : 'Listening. What you say is written into the room.'}</span>
         </>
         : <button type="button" className="ui-button-primary min-h-11" disabled={voice.state === 'joining'} onClick={() => void voice.join()}>{voice.state === 'joining' ? 'Starting…' : 'Talk'}</button>}
-      {room.teammateName && <button type="button" className="ui-button min-h-11" disabled={mate.busy} onClick={() => void mate.ask()}>{mate.busy ? `${room.teammateName} is thinking…` : `Ask ${room.teammateName}`}</button>}
+      {room.teammates.map(m => <button key={m.role} type="button" className="ui-button min-h-11" disabled={mate.busy} onClick={() => void mate.ask([m.role])}>{mate.thinking === m.role ? `${m.name} is thinking…` : `Ask ${m.name}`}</button>)}
+      {room.teammates.length > 1 && <button type="button" className="ui-button min-h-11" disabled={mate.busy} onClick={() => void mate.ask(room.teammates.map(m => m.role))}>Ask everyone</button>}
       <span className="flex-1" />
       {confirm
         ? <><span className="text-xs text-text-secondary">{room.teammateName ? `End the room? ${room.teammateName} writes the outcome.` : 'End the room for everyone?'}</span>
