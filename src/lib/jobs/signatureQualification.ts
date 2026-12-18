@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { browserFetch, browserNavigate } from '@/lib/ai/tools/browserClient';
 import { fetchPublicText } from '@/lib/publishing/fetchPublic';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
+import { fillBrandColors } from './brandColors';
 
 export const prospectQualification = z.object({
     team_size: z.number().int().min(1).max(25),
@@ -13,6 +14,19 @@ export const prospectQualification = z.object({
     website: z.string().url(),
     social: z.string().regex(/^https:\/\/bsky\.app\/profile\/[\w.-]+\/?$/, 'Use the company Bluesky profile.'),
 });
+
+/** What a spotlight cannot be made without: the company's own site and the Bluesky profile it links to, which the post tags. */
+const essentials = prospectQualification.pick({ website: true, social: true });
+
+const PLACEHOLDER = /^(?:unknown|n\/?a|none|null|undefined|not (?:found|available|provided|listed|verified|stated)|tbd|-+|—)$/i;
+
+/** Models write "unknown" or "N/A" where they mean nothing. Those are removed, so an empty field is never read as a bad one. */
+export function withoutPlaceholders(values: Record<string, unknown>): Record<string, unknown> {
+    for (const [key, value] of Object.entries(values)) {
+        if (typeof value === 'string' && PLACEHOLDER.test(value.trim())) delete values[key];
+    }
+    return values;
+}
 
 const NOT_A_PUBLICATION = new Set(['www', 'cdn', 'open', 'on', 'app', 'help', 'support', 'blog']);
 
@@ -154,15 +168,18 @@ type ConceptPage = { links?: string[]; whole: string };
  */
 export function conceptProblem(values: Record<string, unknown>, pages: { home: ConceptPage; person: ConceptPage; contact: ConceptPage }, evidenceOnly = false): string | null {
     const read = (key: string) => String(values[key] ?? '').trim();
-    for (const key of ['first_name', 'last_name', 'email', 'social', ...(evidenceOnly ? [] : ['post'])]) {
+    for (const key of ['social', ...(evidenceOnly ? [] : ['post'])]) {
         if (!read(key)) return `Missing ${key}.`;
     }
+    // A named person and an email are printed only when their pages show them. Without them the signature is the company's.
     const personPage = read('person_source');
-    for (const key of ['first_name', 'last_name']) {
-        if (!quoteOnPage(pages.person.whole, read(key))) return `The name "${read('first_name')} ${read('last_name')}" is not on ${personPage}. Cite the page that names this person.`;
+    if (personPage) {
+        for (const key of ['first_name', 'last_name']) {
+            if (read(key) && !quoteOnPage(pages.person.whole, read(key))) return `The name "${read('first_name')} ${read('last_name')}" is not on ${personPage}. Cite the page that names this person.`;
+        }
+        if (read('role') && !quoteOnPage(pages.person.whole, read('role'))) return `The role "${read('role')}" is not on ${personPage}. It appears in the signature, so use the words the page itself uses for this person's role.`;
     }
-    if (read('role') && !quoteOnPage(pages.person.whole, read('role'))) return `The role "${read('role')}" is not on ${personPage}. It appears in the signature, so use the words the page itself uses for this person's role.`;
-    if (!pages.contact.whole.toLowerCase().includes(read('email').toLowerCase())) return `${read('email')} is not listed on ${read('contact_source')}. Cite the page that lists it, because work email must be publicly listed.`;
+    if (read('email') && !pages.contact.whole.toLowerCase().includes(read('email').toLowerCase())) return `${read('email')} is not listed on ${read('contact_source') || 'the cited contact page'}. Cite the page that lists it.`;
     const social = read('social').replace(/\/$/, '').toLowerCase();
     if (!(pages.home.links ?? []).some(link => link.replace(/\/$/, '').toLowerCase() === social)) return `The official homepage must link to this social profile: ${read('social')}.`;
     const handle = /^https:\/\/bsky\.app\/profile\/([\w.-]+)$/.exec(social)?.[1];
@@ -208,80 +225,155 @@ function dropFeed(values: Record<string, unknown>, gaps: string[], reason: strin
 /**
  * Open primary evidence before a reviewer decides whether its meaning supports the claims.
  *
- * ESSENTIAL (a failure here retries or fails the run), because a good Bluesky post and signature cannot be made without them:
- * the official website; a Bluesky profile the homepage links to and the post tags; a dated growth announcement from the
- * last year, quoted from the official site; team evidence of 25 or fewer, quoted from the official site; a named person on
- * an official page; a publicly listed work email; a CTA destination; the logo (the signature is rendered from it); and a
- * finished post of 300 characters or fewer with no links.
+ * ESSENTIAL (a failure here retries or fails the run), because without them there is nothing to tag or render:
+ * the company's official website, not an owned property; a Bluesky profile the homepage links to and the post tags; and a
+ * logo (research's, or one Nucleas finds on the homepage). Team evidence that states more than 25 people also fails.
  *
- * NOT ESSENTIAL (recorded in `gaps`, never a failure): the blog feed, even on a blog-showcase run, and the role.
+ * SOFT (checked when given, dropped with a note in `gaps` when missing or unproven, never a failure): team size, the growth
+ * announcement, the named person and role, the work email, the CTA (the homepage stands in) and the blog feed.
  *
- * NOT RESEARCH AT ALL: the layout, CTA block, colors and post. Nucleas makes them (`compose`) once the evidence holds,
- * so a prospect is never failed because research did not draft them.
+ * NOT RESEARCH AT ALL: the layout, CTA block, colors and post. Nucleas makes them (`compose`) once the essentials hold.
  */
 export async function qualifySignatureProspect(values: Record<string, unknown>, sources: string[], excluded: string[], needsBlog: boolean, gaps: string[] = [], compose?: (values: Record<string, unknown>) => Promise<void>) {
-    const parsed = prospectQualification.safeParse(values);
+    withoutPlaceholders(values);
+    const parsed = essentials.safeParse(values);
     if (!parsed.success) {
         const missing = parsed.error.issues.filter(issue => issue.code === 'invalid_type' && issue.received === 'undefined').map(issue => issue.path.join('.'));
         const invalid = parsed.error.issues.filter(issue => !(issue.code === 'invalid_type' && issue.received === 'undefined')).map(issue => issue.path.join('.') + ': ' + issue.message);
-        throw new Error([missing.length ? 'Research omitted required evidence fields: ' + missing.join(', ') + '.' : '', ...invalid].filter(Boolean).join(' '));
+        throw new Error([missing.length ? 'Research omitted required fields: ' + missing.join(', ') + '.' : '', ...invalid].filter(Boolean).join(' '));
     }
     // Checked here, before the pages are opened, so a post with a link gets the retry.
     if (/https?:\/\/|\bwww\.|(?<!@)\btailnote\.io\b/i.test(String(values.post ?? ''))) throw new Error('Leave every link out of the social post. It starts a conversation, and the link can wait until they reply.');
-    const candidate = parsed.data;
-    const teamProblem = teamEvidenceProblem(candidate.team_quote);
-    if (teamProblem) throw new Error(teamProblem);
     if (/\[[^\]]*\]/.test(String(values.post ?? ''))) throw new Error('Write the social post as finished text, with no bracketed placeholders or labels.');
-    if (typeof values.logo === 'string' && values.logo && !looksLikeLogo(values.logo, String(values.company ?? values.name ?? ''))) throw new Error(`${values.logo} does not look like the company's logo. Use its actual logo image.`);
+    const { website } = parsed.data;
+    const read = (key: string) => String(values[key] ?? '').trim();
+    const teamProblem = read('team_quote') ? teamEvidenceProblem(read('team_quote')) : null;
+    if (teamProblem) throw new Error(teamProblem);
     const host = (raw: string) => assertSafePublicHttpsUrl(raw).hostname.toLowerCase().replace(/^www\./, '');
-    const domain = host(candidate.website);
+    const domain = host(website);
     if (excluded.some(raw => {
         const owned = host(raw.startsWith('https://') ? raw : `https://${raw}`);
         return domain === owned || domain.endsWith(`.${owned}`);
     })) throw new Error('Choose an external small company. Owned properties are excluded.');
-    const dated = Date.parse(`${candidate.growth_date}T12:00:00Z`);
-    if (!Number.isFinite(dated) || dated > Date.now() + 86400000 || dated < Date.now() - 366 * 86400000) throw new Error('Supply a growth announcement from the last year.');
-    const evidence = [candidate.team_source, candidate.growth_source, String(values.person_source ?? ''), String(values.contact_source ?? '')].filter(Boolean);
-    const official = evidence.some(url => host(url) !== domain) ? await officialPublishingHosts(candidate.website) : new Set<string>();
-    const isOfficial = (url: string) => host(url) === domain || official.has(host(url));
-    for (const url of [candidate.team_source, candidate.growth_source]) {
-        if (!isOfficial(url)) throw new Error('Team and growth evidence must come from the prospect’s official site.');
+    const safe = (raw: string) => { try { assertSafePublicHttpsUrl(raw); return true; } catch { return false; } };
+    const evidence = ['team_source', 'growth_source', 'person_source', 'contact_source'].map(read).filter(url => url && safe(url));
+    const official = evidence.some(url => host(url) !== domain) ? await officialPublishingHosts(website) : new Set<string>();
+    const isOfficial = (url: string) => safe(url) && (host(url) === domain || official.has(host(url)));
+    const drop = (keys: string[], note: string) => {
+        for (const key of keys) delete values[key];
+        gaps.push(note);
+    };
+    // Soft evidence from anywhere but the company's own site is dropped, not failed.
+    if (read('team_source') && !isOfficial(read('team_source'))) drop(['team_size', 'team_source', 'team_quote'], 'Team size: the cited page is not on the company’s own site, so it was left out.');
+    if (read('growth_source') && !isOfficial(read('growth_source'))) drop(['growth_source', 'growth_quote', 'growth_date'], 'Recent news: the cited page is not on the company’s own site, so the post does not rely on it.');
+    if (read('person_source') && !isOfficial(read('person_source'))) drop(['person_source', 'first_name', 'last_name', 'role'], 'Named person: the cited page is not on the company’s own site, so the signature is made for the company.');
+    if (read('contact_source') && !isOfficial(read('contact_source'))) drop(['contact_source', 'email'], 'Work email: the cited page is not on the company’s own site, so it was left out.');
+    const urls = [...new Set([website, ...['team_source', 'growth_source', 'person_source', 'contact_source'].map(read).filter(Boolean)])];
+    const pages = (await Promise.all(urls.map(async url => {
+        try {
+            const page = await browserNavigate(url);
+            if (!isOfficial(page.url)) return null;
+            return { url, text: page.text, whole: page.plainText || page.text, links: (page.links ?? []) as string[] };
+        } catch (error) {
+            if (url === website) throw error;
+            return null;
+        }
+    }))).filter((page): page is NonNullable<typeof page> => page !== null);
+    const pageAt = (url: string) => pages.find(page => page.url === url) ?? { whole: '', links: [] as string[], text: '' };
+    if (!pages.some(page => page.url === website)) throw new Error('The official homepage redirected outside the prospect website.');
+    for (const url of urls) {
+        if (url !== website && pages.some(page => page.url === url) && !sources.some(source => source.replace(/\/$/, '') === url.replace(/\/$/, ''))) sources.push(url);
     }
-    const required = ['team_source', 'growth_source', 'person_source', 'contact_source', 'cta_url'];
-    for (const key of required) {
-        const url = String(values[key] ?? '').trim();
-        if (!url) throw new Error(`Missing ${key}.`);
-        try { assertSafePublicHttpsUrl(url); } catch { throw new Error(`${key} must be a public https address.`); }
-        // The field already names the page, and Nucleas opens it itself, so a missing citation is added rather than failing a good record.
-        if (!sources.some(source => source.replace(/\/$/, '') === url.replace(/\/$/, ''))) sources.push(url);
+    // Team size: kept only when its quote is on its page.
+    if (read('team_source') && !quoteOnPage(pageAt(read('team_source')).whole, read('team_quote'))) drop(['team_size', 'team_source', 'team_quote'], 'Team size: not confirmed on the company’s own pages.');
+    // Recent news: kept only when it is quoted and dated on the company's own page within the last year.
+    if (read('growth_source')) {
+        const dated = Date.parse(`${read('growth_date')}T12:00:00Z`);
+        const page = pageAt(read('growth_source')).whole;
+        const recent = Number.isFinite(dated) && dated <= Date.now() + 86400000 && dated >= Date.now() - 366 * 86400000;
+        if (!recent || !quoteOnPage(page, read('growth_quote')) || !dateOnPage(page, read('growth_date'))) {
+            drop(['growth_source', 'growth_quote', 'growth_date'], 'Recent news: no dated announcement from the last year was confirmed on the company’s own site, so the post opens with something from their homepage instead.');
+        }
     }
-    const urls = [...new Set([candidate.team_source, candidate.growth_source, String(values.person_source), String(values.contact_source), candidate.website])];
-    const pages = await Promise.all(urls.map(async url => {
-        const page = await browserNavigate(url);
-        if (!isOfficial(page.url)) throw new Error('Primary evidence redirected outside the prospect website.');
-        return { url, text: page.text, whole: page.plainText || page.text, links: (page.links ?? []) as string[] };
-    }));
-    for (const [label, url, quote] of [['team', candidate.team_source, candidate.team_quote], ['growth', candidate.growth_source, candidate.growth_quote]]) {
-        if (!quoteOnPage(pages.find(page => page.url === url)?.whole ?? '', quote)) throw new Error(`The ${label} quote was not found on ${url}. Copy it exactly as the page shows it, or cite the page it is on. Quote given: "${quote.slice(0, 200)}"`);
+    // The named person: kept only when their page names them. Otherwise the signature is made for the company.
+    const personPage = pageAt(read('person_source')).whole;
+    if (read('person_source') && (!read('first_name') || !quoteOnPage(personPage, read('first_name')) || (read('last_name') && !quoteOnPage(personPage, read('last_name'))))) {
+        drop(['person_source', 'first_name', 'last_name', 'role'], 'Named person: not confirmed on the company’s own pages, so the signature is made for the company.');
     }
-    if (!dateOnPage(pages.find(page => page.url === candidate.growth_source)?.whole ?? '', candidate.growth_date)) {
-        throw new Error(`The growth date ${candidate.growth_date} was not found on ${candidate.growth_source}. Use the announcement's published date, never today's date as a substitute.`);
+    if (!read('person_source')) {
+        for (const key of ['person_source', 'first_name', 'last_name', 'role']) delete values[key];
+        values.first_name = read('company') || domain;
+        values.last_name = 'Team';
+        if (!gaps.some(gap => gap.startsWith('Named person'))) gaps.push('Named person: none found, so the signature is made for the company.');
+    } else {
+        // The role is settled here, in the page's own words or blank, so a paraphrased title never fails the run.
+        values.role = settledRole(personPage, read('first_name'), read('last_name'), read('role'));
     }
-    const pageAt = (url: string) => pages.find(page => page.url === url) ?? { whole: '', links: [] as string[] };
-    // The role is settled here, in the page's own words or blank, so a paraphrased title never fails the run.
-    values.role = settledRole(pageAt(String(values.person_source)).whole, String(values.first_name ?? ''), String(values.last_name ?? ''), String(values.role ?? ''));
-    // Checked before anything is made, so a prospect that fails on evidence costs no drafting.
-    const evidenceProblem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) }, true);
+    if (read('email') && !pageAt(read('contact_source') || website).whole.toLowerCase().includes(read('email').toLowerCase())) {
+        drop(['email', 'contact_source'], 'Work email: not listed on the company’s own pages, so the signature leaves it out.');
+    }
+    if (read('email') && !read('contact_source')) values.contact_source = website;
+    if (!read('email')) {
+        delete values.email;
+        if (!gaps.some(gap => gap.startsWith('Work email'))) gaps.push('Work email: none publicly listed, so the signature leaves it out.');
+    }
+    // Without a CTA of their own, the signature points to their homepage.
+    if (!read('cta_url') || !safe(read('cta_url'))) {
+        values.cta_url = website;
+        values.cta_label = `Visit ${read('company') || domain}`.slice(0, 40);
+    }
+    if (!sources.some(source => source.replace(/\/$/, '') === read('cta_url').replace(/\/$/, ''))) sources.push(read('cta_url'));
+    await settleLogo(values, website, gaps);
+    const home = pageAt(website);
+    const evidenceProblem = conceptProblem(values, { home, person: pageAt(read('person_source')), contact: pageAt(read('contact_source') || website) }, true);
     if (evidenceProblem) throw new Error(evidenceProblem);
+    // The post writer gets the homepage too, so a prospect with no dated news still gets a specific opening.
+    values.homepage_text = home.whole.replace(/\s+/g, ' ').slice(0, 1200);
     const opened = pages.map(page => `Opened primary source: ${page.url}\n${page.text.slice(0, 6500)}`).join('\n\n');
     const feedNote = await settleFeed(values, sources, gaps, needsBlog, {
-        isOfficial, homeLinks: pageAt(candidate.website).links, official, website: candidate.website, host,
+        isOfficial, homeLinks: home.links, official, website, host,
     });
-    // The evidence holds, so Nucleas now makes the layout, CTA block and post itself, before the finished concept is checked.
+    // The essentials hold, so Nucleas now makes the layout, CTA block and post itself, before the finished concept is checked.
     if (compose) await compose(values);
-    const problem = conceptProblem(values, { home: pageAt(candidate.website), person: pageAt(String(values.person_source)), contact: pageAt(String(values.contact_source)) });
+    delete values.homepage_text;
+    const problem = conceptProblem(values, { home, person: pageAt(read('person_source')), contact: pageAt(read('contact_source') || website) });
     if (problem) throw new Error(problem);
     return feedNote ? `${opened}\n\n${feedNote}` : opened;
+}
+
+/** Image addresses on a homepage that read as its logo, best first: logo images, then the site's own large icons. */
+export function logoCandidates(html: string, pageUrl: string, company: string): string[] {
+    const found: string[] = [];
+    const absolute = (raw: string) => { try { return new URL(raw.replace(/&amp;/g, '&'), pageUrl).href; } catch { return null; } };
+    for (const match of html.matchAll(/<img\b[^>]*>/gi)) {
+        const tag = match[0];
+        const src = /\ssrc=["']([^"']+)["']/i.exec(tag)?.[1];
+        const url = src && absolute(src);
+        if (!url || !/^https:/.test(url)) continue;
+        if (looksLikeLogo(url, company) || /\b(?:alt|class|id)=["'][^"']*logo/i.test(tag)) found.push(url);
+    }
+    for (const match of html.matchAll(/<link\b[^>]*rel=["'][^"']*(?:apple-touch-icon|icon)[^"']*["'][^>]*>/gi)) {
+        const href = /\shref=["']([^"']+)["']/i.exec(match[0])?.[1];
+        const url = href && absolute(href);
+        if (url && /^https:/.test(url) && !/\.ico(?:$|\?)/i.test(url)) found.push(url);
+    }
+    return [...new Set(found)];
+}
+
+/** Research's logo when it reads as one; otherwise one found on the homepage. Without any, there is nothing to render. */
+async function settleLogo(values: Record<string, unknown>, website: string, gaps: string[]) {
+    const company = String(values.company ?? '');
+    const given = String(values.logo ?? '').trim();
+    if (given && looksLikeLogo(given, company)) return;
+    let html = '';
+    try { html = (await browserFetch(website)).body; } catch { /* handled below */ }
+    const found = logoCandidates(html, website, company)[0];
+    if (!found) throw new Error(given ? `${given} does not look like the company's logo, and none was found on its homepage. Use its actual logo image.` : 'No logo was found on the company’s homepage. Cite its logo image.');
+    values.logo = found;
+    // Colors read from the wrong image are read again from the right one.
+    if (values.colors_source) for (const key of ['primary_color', 'secondary_color', 'colors_source']) delete values[key];
+    await fillBrandColors(values);
+    gaps.push(`Logo: taken from the homepage (${found}); check it in the picture.`);
 }
 
 /** Keeps a feed that is the company's own and holds articles, or drops it with a gap. Returns what Nucleas confirmed. */

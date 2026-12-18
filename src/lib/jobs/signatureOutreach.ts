@@ -23,22 +23,24 @@ async function storeScreenshot(path: string, bytes: Buffer): Promise<string> {
 export async function captureOutreach(values: Record<string, unknown>, sources: string[], path: string) {
   const read = (key: string) => String(values[key] ?? '').trim();
   const website = assertSafePublicHttpsUrl(read('website'));
-  const person = assertSafePublicHttpsUrl(read('person_source'));
   const host = (url: URL) => url.hostname.toLowerCase().replace(/^www\./, '');
-  if (host(website) !== host(person) || !sources.some(s => s.replace(/\/$/, '') === person.href.replace(/\/$/, ''))) throw new Error('The person needs a cited official team page.');
-  const contact = assertSafePublicHttpsUrl(read('contact_source'));
-  if (host(contact) !== host(website) || !sources.some(s => s.replace(/\/$/, '') === contact.href.replace(/\/$/, ''))) throw new Error('Cite the official contact page.');
+  const cited = (url: URL) => sources.some(s => s.replace(/\/$/, '') === url.href.replace(/\/$/, ''));
+  // A named person and an email are optional: they are rechecked here only when the concept prints them.
+  const person = read('person_source') ? assertSafePublicHttpsUrl(read('person_source')) : null;
+  if (person && (host(website) !== host(person) || !cited(person))) throw new Error('The person needs a cited official team page.');
+  const contact = read('contact_source') ? assertSafePublicHttpsUrl(read('contact_source')) : null;
+  if (contact && host(contact) !== host(website)) throw new Error('Cite the official contact page.');
   const pages = new Map<string, ReturnType<typeof browserNavigate>>();
   const open = (url: string) => {
     if (!pages.has(url)) pages.set(url, browserNavigate(url));
     return pages.get(url)!;
   };
-  const [contactPage, homepage, teamPage] = await Promise.all([open(contact.href), open(website.href), open(person.href)]);
-  if (host(new URL(teamPage.url)) !== host(website)) throw new Error('The person needs a cited official team page.');
+  const [contactPage, homepage, teamPage] = await Promise.all([open((contact ?? website).href), open(website.href), person ? open(person.href) : null]);
+  if (teamPage && host(new URL(teamPage.url)) !== host(website)) throw new Error('The person needs a cited official team page.');
   if (host(new URL(contactPage.url)) !== host(website)) throw new Error('Cite the official contact page.');
   const problem = conceptProblem(values, {
     home: { links: homepage.links, whole: homepage.plainText || homepage.text },
-    person: { whole: teamPage.plainText || teamPage.text },
+    person: { whole: teamPage ? teamPage.plainText || teamPage.text : '' },
     contact: { whole: contactPage.plainText || contactPage.text },
   });
   if (problem) throw new Error(problem);

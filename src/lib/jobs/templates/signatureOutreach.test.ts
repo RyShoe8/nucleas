@@ -22,7 +22,8 @@ describe('signature evidence fields', () => {
       for (const key of ['primary_color', 'secondary_color', 'preset', 'cta_type', 'post']) {
         expect(design.fields.find(f => f.key === key)?.required).toBe(false);
       }
-      expect(design.fields.find(f => f.key === 'cta_url')?.required).toBe(true);
+      // Only what a spotlight cannot be made without is required; the rest is found when it can be.
+      expect(design.fields.filter(f => f.required).map(f => f.key).sort()).toEqual(['company', 'social', 'website']);
     }
   });
 });

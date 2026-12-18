@@ -4,7 +4,7 @@ vi.mock('@/lib/ai/tools/browserClient', () => ({ browserNavigate: worker.navigat
 import { feedEntries, withoutColorGaps, withoutFalseFutureGaps, withoutFilledGaps, conceptProblem, dateOnPage, looksLikeLogo, officialPublishingHosts, prospectQualification, publishingHostsIn, qualifySignatureProspect, quoteOnPage, settledRole, teamEvidenceProblem, tidyPost } from './signatureQualification';
 describe('signature prospect qualification', () => {
   const candidate = {
-    website: 'https://smallcompany.com', social: 'https://bsky.app/profile/smallcompany.com', team_size: 10,
+    website: 'https://smallcompany.com', social: 'https://bsky.app/profile/smallcompany.com', team_size: 10, logo: 'https://smallcompany.com/logo.png',
     team_source: 'https://smallcompany.com/team', team_quote: 'We are a company of ten people.',
     growth_source: 'https://smallcompany.com/news', growth_quote: 'We launched our new product this month.', growth_date: '2026-11-01',
   };
@@ -23,7 +23,8 @@ describe('signature prospect qualification', () => {
     for (const post of ['@smallcompany Love this. Try tailnote.io', '@smallcompany See https://example.com', '@smallcompany See www.example.com']) {
       await expect(qualifySignatureProspect({ ...candidate, post }, [], [], true)).rejects.toThrow('Leave every link out');
     }
-    await expect(qualifySignatureProspect({ ...candidate, post: '@smallcompany.com How did the launch go? cc @tailnote.io' }, [], [], true)).rejects.toThrow('Missing person_source');
+    const handled = await qualifySignatureProspect({ ...candidate, post: '@smallcompany.com How did the launch go? cc @tailnote.io' }, [], [], true).catch((error: Error) => error);
+    expect(String(handled)).not.toContain('Leave every link out');
   });
   it.each([
     ['I run this solo.'], ['A small team of 12 building newsletters.'], ['Our team page lists Ana, Ben and Cy.'],
@@ -56,9 +57,14 @@ describe('signature prospect qualification', () => {
       await expect(qualifySignatureProspect(values, sources, [], false)).resolves.toContain('Opened primary source');
     });
 
-    it('does not count when the homepage points elsewhere', async () => {
+    it('does not count when the homepage points elsewhere, and leaves the news out instead of failing', async () => {
+      opened();
       worker.fetch.mockResolvedValueOnce({ body: '<a href="https://other.substack.com/">a friend</a>' });
-      await expect(qualifySignatureProspect(values, sources, [], false)).rejects.toThrow('official site');
+      const gaps: string[] = [];
+      const record: Record<string, unknown> = { ...values };
+      await expect(qualifySignatureProspect(record, [...sources], [], false, gaps)).resolves.toContain('Opened primary source');
+      expect(record.growth_source).toBeUndefined();
+      expect(gaps.join(' ')).toContain('Recent news');
     });
 
     it('passes a blog showcase without a feed, and notes the gap instead of failing', async () => {
@@ -83,8 +89,11 @@ describe('signature prospect qualification', () => {
     });
 
     it('never counts news coverage', async () => {
+      opened();
       worker.fetch.mockResolvedValueOnce({ body: '<a href="https://techcrunch.com/story">press</a>' });
-      await expect(qualifySignatureProspect({ ...values, growth_source: 'https://techcrunch.com/story' }, sources, [], false)).rejects.toThrow('official site');
+      const record: Record<string, unknown> = { ...values, growth_source: 'https://techcrunch.com/story' };
+      await expect(qualifySignatureProspect(record, [...sources], [], false)).resolves.toContain('Opened primary source');
+      expect(record.growth_source).toBeUndefined();
     });
   });
 
@@ -145,10 +154,26 @@ describe('signature prospect qualification', () => {
     });
   });
 
-  it('says which quote failed and where', async () => {
-    worker.navigate.mockImplementation(async (url: string) => ({ url, text: 'markdown', plainText: candidate.growth_quote }));
-    const values = { ...candidate, growth_date: new Date().toISOString().slice(0, 10), person_source: candidate.team_source, contact_source: candidate.team_source, cta_url: 'https://smallcompany.com/buy' };
-    await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false)).rejects.toThrow('The team quote was not found on https://smallcompany.com/team');
+  it('leaves out team evidence its page does not show, and says so, instead of failing', async () => {
+    worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: 'markdown', plainText: `${candidate.growth_quote} ${new Date().toISOString().slice(0, 10)}` }));
+    const values: Record<string, unknown> = { ...candidate, post: '@smallcompany.com How did the launch go?', growth_date: new Date().toISOString().slice(0, 10), cta_url: 'https://smallcompany.com/buy' };
+    const gaps: string[] = [];
+    await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, gaps)).resolves.toContain('Opened primary source');
+    expect(values.team_quote).toBeUndefined();
+    expect(values.growth_quote).toBe(candidate.growth_quote);
+    expect(gaps.join(' ')).toContain('Team size');
+  });
+
+  it('makes the signature for the company when no person or email is found, with the homepage as its CTA', async () => {
+    worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: 'We make cozy games.' }));
+    const values: Record<string, unknown> = { website: candidate.website, social: candidate.social, logo: candidate.logo, company: 'Kaleidoscube', first_name: 'unknown', email: 'N/A', cta_url: 'unknown' };
+    const gaps: string[] = [];
+    const compose = vi.fn(async (record: Record<string, unknown>) => { expect(record.homepage_text).toContain('cozy games'); record.post = '@smallcompany.com Love the cozy games!'; });
+    await expect(qualifySignatureProspect(values, [], [], false, gaps, compose)).resolves.toContain('Opened primary source');
+    expect(values).toMatchObject({ first_name: 'Kaleidoscube', last_name: 'Team', cta_url: candidate.website, cta_label: 'Visit Kaleidoscube' });
+    expect(values.email).toBeUndefined();
+    expect(values.homepage_text).toBeUndefined();
+    expect(gaps.join(' ')).toContain('Named person');
   });
 
   it('checks quotes against the whole page, not the shortened copy', async () => {
@@ -166,14 +191,17 @@ describe('signature prospect qualification', () => {
     expect(values.post).toContain('@smallcompany.com');
     // A prospect whose evidence fails is never drafted for.
     compose.mockClear();
-    await expect(qualifySignatureProspect({ ...values, post: '', email: 'nobody@elsewhere.com' }, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, [], compose)).rejects.toThrow('is not listed');
+    await expect(qualifySignatureProspect({ ...values, post: '', social: 'https://bsky.app/profile/other.com' }, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, [], compose)).rejects.toThrow('homepage must link');
     expect(compose).not.toHaveBeenCalled();
   });
 
-  it('rejects a current date invented for an undated announcement even when its quote exists', async () => {
+  it('leaves out a current date invented for an undated announcement even when its quote exists', async () => {
     worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: `${candidate.team_quote} ${candidate.growth_quote} Ana Lee, Founder ana@smallcompany.com` }));
-    const values = { ...candidate, growth_date: new Date().toISOString().slice(0, 10), person_source: candidate.team_source, contact_source: candidate.team_source, cta_url: 'https://smallcompany.com/buy' };
-    await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, values.cta_url], [], false)).rejects.toThrow('never today');
+    const values: Record<string, unknown> = { ...candidate, post: '@smallcompany.com Hi', growth_date: new Date().toISOString().slice(0, 10), person_source: candidate.team_source, contact_source: candidate.team_source, cta_url: 'https://smallcompany.com/buy' };
+    const gaps: string[] = [];
+    await expect(qualifySignatureProspect(values, [candidate.team_source, candidate.growth_source, 'https://smallcompany.com/buy'], [], false, gaps)).resolves.toContain('Opened primary source');
+    expect(values.growth_date).toBeUndefined();
+    expect(gaps.join(' ')).toContain('Recent news');
   });
 
   describe('the final checks on a record', () => {
@@ -203,8 +231,8 @@ describe('signature prospect qualification', () => {
     });
   });
 
-  it('names the missing field instead of saying a URL is invalid', async () => {
-    await expect(qualifySignatureProspect({ ...candidate, growth_date: new Date().toISOString().slice(0, 10) }, [candidate.team_source, candidate.growth_source], [], true)).rejects.toThrow('Missing person_source.');
+  it('treats unknown and N/A as empty, never as a bad address', async () => {
+    await expect(qualifySignatureProspect({ ...candidate, website: 'unknown' }, [], [], true)).rejects.toThrow('Research omitted required fields: website.');
   });
 
   it('refuses a post with a bracketed placeholder', async () => {
@@ -213,15 +241,15 @@ describe('signature prospect qualification', () => {
 
   it('rejects owned companies and missing evidence before opening any pages', async () => {
     await expect(qualifySignatureProspect(candidate, [], ['smallcompany.com'], true)).rejects.toThrow('Owned properties');
-    await expect(qualifySignatureProspect(candidate, [], [], true)).rejects.toThrow('Missing person_source');
+    await expect(qualifySignatureProspect({ ...candidate, social: undefined }, [], [], true)).rejects.toThrow('omitted required fields: social');
   });
 
   it('adds an evidence page the record names but forgot to cite, instead of failing', async () => {
     const full = { ...candidate, person_source: 'https://smallcompany.com/team', contact_source: 'https://smallcompany.com/contact', cta_url: 'https://smallcompany.com/register', feed: 'https://smallcompany.com/feed.xml' };
     const sources = ['https://smallcompany.com/team/', 'https://smallcompany.com/news', 'https://smallcompany.com/contact', 'https://smallcompany.com/feed.xml'];
-    worker.navigate.mockRejectedValueOnce(new Error('pages opened'));
-    await expect(qualifySignatureProspect(full, sources, [], true)).rejects.toThrow('pages opened');
-    expect(sources).toEqual(['https://smallcompany.com/team/', 'https://smallcompany.com/news', 'https://smallcompany.com/contact', 'https://smallcompany.com/feed.xml', 'https://smallcompany.com/register']);
+    worker.navigate.mockImplementation(async (url: string) => ({ url, links: [candidate.social], text: 'page' }));
+    await qualifySignatureProspect({ ...full, post: '@smallcompany.com hi' }, sources, [], true).catch(() => null);
+    expect(sources).toEqual(expect.arrayContaining(['https://smallcompany.com/team/', 'https://smallcompany.com/news', 'https://smallcompany.com/contact', 'https://smallcompany.com/register']));
   });
 });
 
@@ -259,5 +287,13 @@ describe('what Nucleas settles itself', () => {
     const pages = { home: { links: ['https://bsky.app/profile/co.com'], whole: '' }, person: { whole: brand }, contact: { whole: 'hi@co.com' } };
     const record = { first_name: 'Justin', last_name: 'Duke', role: '', email: 'hi@co.com', social: 'https://bsky.app/profile/co.com', post: 'Hello @co.com', person_source: 'https://co.com/brand' };
     expect(conceptProblem(record, pages)).toBeNull();
+  });
+});
+
+describe('finding a logo on the homepage', () => {
+  it('prefers a logo image over large icons, and skips favicons', async () => {
+    const { logoCandidates } = await import('./signatureQualification');
+    const html = '<link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/touch.png"><img src="/img/hero-banner.jpg"><img class="site-logo" src="/img/kc.svg">';
+    expect(logoCandidates(html, 'https://kaleidoscube.com/', 'kaleidoscube GmbH')).toEqual(['https://kaleidoscube.com/img/kc.svg', 'https://kaleidoscube.com/touch.png']);
   });
 });
