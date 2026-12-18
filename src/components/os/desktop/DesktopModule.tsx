@@ -12,6 +12,7 @@ import ToolBanner from '@/components/os/modules/teams/ToolBanner';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
+import { useOfficeFocus } from '@/hooks/os/useOfficeFocus';
 import { registerOsModules } from '@/components/os/modules/registerModules';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import WindowManagerProvider from '@/components/os/state/WindowManagerProvider';
@@ -93,6 +94,8 @@ export default function DesktopModule() {
     } catch { /* Invalid context must not execute code or break the shell. */ }
     const title = definition?.windowTitle?.(payload) || definition?.title || 'Nucleas';
     useEffect(() => { document.title = title; }, [title]);
+    // Only the window you are using moves your office character; the bar's hidden voice page never does.
+    useOfficeFocus(moduleId === 'office', { moduleId, payload }, Boolean(auth.userId) && !(moduleId === 'assistant' && payload?.voice === 'background'), true);
     useEffect(() => shareWindowEvents(), []);
     useEffect(() => openPagesInOwnWindow(), []);
     const admin = auth.isAdmin || auth.role === 'Administrator';
