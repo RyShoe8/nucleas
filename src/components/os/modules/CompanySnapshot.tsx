@@ -407,7 +407,8 @@ export default function CompanySnapshot({
     };
 
     return (
-        <section ref={chart} data-days={period} data-category={category.toLowerCase()} className="space-y-2">
+        <section ref={chart} data-voice-scope={chartKey+'|'+category+'|'+sourceReport}
+            data-voice-context={['Analytics',site||'All sites',range?range.start+' to '+range.end:'Last '+period+' completed days',sourceReport||category,selected?.label].filter(Boolean).join(' · ')} data-days={period} data-category={category.toLowerCase()} className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2">{!analyticsWorkspace && <button className="ui-button-primary" onClick={() => onOpenAnalytics ? onOpenAnalytics() : setExploring(true)}>Open Analytics →</button>}{(exploring || analyticsWorkspace) && <div className="relative">
                 <ObservedExportMenu disabled={!data} exporting={exporting} onExport={format => void exportData(format)} />
             </div>}</div>

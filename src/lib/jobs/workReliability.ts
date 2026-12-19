@@ -8,16 +8,8 @@ import { PublishDelivery } from '@/lib/models/Publishing';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { linkGoalCredit, linkGoalKey } from './goalProgress';
 
-export function blockerGroup(error = '') {
-  if (/budget cannot reserve|budget exhausted|spend cap/i.test(error)) return 'Budget admission';
-  if (/HTTP (?:402|429|5\d\d)|rate.limit|endpoint|provider.*credit/i.test(error)) return 'Provider availability';
-  if (/unsupported control|missing capability|no (?:available )?(?:connector|adapter) for/i.test(error)) return 'Capability gap';
-  if (/formatting|JSON|expected object|output token|incomplete strategy/i.test(error)) return 'Model output';
-  if (/review.*could not complete|reviewer.*unavailable/i.test(error)) return 'Review unavailable';
-  if (/eligibility|verified link|qualified|qualification|evidence/i.test(error)) return 'Research and verification';
-  if (/timed out|expired|lease/i.test(error)) return 'Interrupted execution';
-  return 'Other or unknown';
-}
+import {blockerGroup,compareRuns,runBenchmark,repeatedFailures} from './runBenchmark';
+export {blockerGroup} from './runBenchmark';
 
 export async function workReliability(organizationId: Types.ObjectId, now = new Date(), rollout?: Date) {
   const since = new Date(now.getTime() - 30 * 86400000);
@@ -38,7 +30,7 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
   const [jobs, runs, opportunities, deliveries, queueSamples, operatorRoutes] = await Promise.all([
     Job.find({ organizationId }).select('companyId design.title design.skill createdAt events.action events.at events.note').lean(),
     JobRun.find({ organizationId, startedAt: { $gte: since, $lte: now } })
-      .select('jobId status startedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
+      .select('jobId status startedAt finishedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
     LinkOpportunity.find({ organizationId })
       .select(['jobId opportunityUrl values.opportunity_type values.type history.at history.status history.userId history.verification submittedAt',
         ...['submission','history.submission'].flatMap(prefix=>['attemptId','startedAt','finishedAt','state','receipt.confirmation','receipt.status','receipt.message','receipt.progress','receipt.handoff.revision','receipt.costMicros','receipt.modelPath.free','receipt.modelPath.costMicros','receipt.operator'].map(key=>prefix+'.'+key))].join(' ')).lean(),
@@ -156,5 +148,17 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
   const rows = [...stats.values()].filter(r => r.runs || r.planningFailures || r.creditedDestinations || r.posted || r.uncertain || browser.has(r.jobId))
     .sort((a,b) => b.failed + b.planningFailures - a.failed - a.planningFailures)
     .map(row => ({ ...row, browser:browser.get(row.jobId), queue: queueByJob.get(row.jobId), comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
-  return { operatorRoutes, comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
+  const skills=new Map(jobs.map(job=>[String(job._id),job.design?.skill??'unclassified']));
+  const groups=new Map<string,typeof runs>();
+  for(const run of runs){
+    if(run.dryRun)continue;
+    const skill=skills.get(String(run.jobId))??'unclassified';
+    const group=groups.get(skill)??[];
+    group.push(run);
+    groups.set(skill,group);
+  }
+  const benchmarks=[...groups].map(([skill,group])=>({
+    skill,live:runBenchmark(group),repeated:repeatedFailures(group,rollout,before??undefined,after??undefined),comparison:before&&rollout&&after?compareRuns(group,before,rollout,after):null
+  })).sort((a,b)=>b.live.failed-a.live.failed||b.live.attempts-a.live.attempts);
+  return { benchmarks,operatorRoutes, comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
 }

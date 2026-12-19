@@ -46,7 +46,7 @@ async function run() {
     '../FixErrorButton': 'export default () => null',
   };
   const bundle = await build({
-    stdin: { contents:fixture, resolveDir:root, loader:'tsx' }, bundle:true, write:false, jsx:'automatic',
+    stdin: { contents:fixture, resolveDir:root, loader:'tsx' }, bundle:true, write:false, jsx:'automatic',outfile:'offline.js',loader:{'.css':'local-css'},
     plugins:[{name:'offline', setup(b) {
       b.onResolve({filter:/.*/}, a => Object.hasOwn(mocks,a.path) ? { path:a.path, namespace:'mock' } : undefined);
       b.onLoad({filter:/.*/,namespace:'mock'}, a => ({ contents:mocks[a.path],resolveDir:root,loader:'tsx' }));

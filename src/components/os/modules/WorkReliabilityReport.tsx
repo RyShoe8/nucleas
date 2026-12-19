@@ -3,6 +3,16 @@ import { useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import type { workReliability } from '@/lib/jobs/workReliability';
 
+type Bench=Awaited<ReturnType<typeof workReliability>>['benchmarks'][number];
+function Outcome({sample,label}:{sample:Bench['live'];label:string}){
+  const pct=sample.rate===null?'—':(sample.rate*100).toFixed(1)+'%';
+  return <div className="space-y-1 rounded-lg bg-background-elevated p-3 text-xs">
+    <p><strong>{label} · {pct}</strong> · {sample.completed} of {sample.resolved} resolved runs completed</p>
+    <p>{sample.failed} failed · {sample.rejected} rejected · {sample.progress} research only · {sample.waiting} for review · {sample.running} running</p>
+    <p>{sample.reviewed} completed with a review pass or human decision · {sample.human} runs with human decisions</p>
+    <p>Median time {sample.medianMs===null?'unavailable':(sample.medianMs/1000).toFixed(1)+'s across '+sample.timed+' runs'} · Cost per completion {sample.perCompletion===null?'unavailable':'$'+(sample.perCompletion/1e6).toFixed(4)}{sample.unknown?' ('+sample.unknown+' incomplete costs)':''}</p>
+  </div>;
+}
 export default function WorkReliabilityReport() {
   const [report, setReport] = useState<Awaited<ReturnType<typeof workReliability>>>();
   const [error, setError] = useState('');
@@ -36,6 +46,30 @@ export default function WorkReliabilityReport() {
       <button className="ui-button" disabled={busy} onClick={() => void load()}>Apply comparison</button>
       {report.comparisonWindow && <p>Equal observation periods from {new Date(report.comparisonWindow.start).toLocaleString()} through {new Date(report.comparisonWindow.end).toLocaleString()}. Release at {new Date(report.comparisonWindow.boundary).toLocaleString()}.</p>}
       {report.unattributedRuns > 0 && <p>{report.unattributedRuns} runs have no matching work record.</p>}
+      <section className="my-4 space-y-2">
+        <h3 className="font-semibold">Live work by type</h3>
+        <p className="text-xs">Trials excluded. Completion is a run status. Check delivery receipts for external results. Costs include failed and rejected runs.</p>
+        {report.benchmarks?.map(b=><details key={b.skill} className="rounded-lg border border-border p-3">
+          <summary className="cursor-pointer capitalize">{b.skill.replaceAll('_',' ')} · {b.live.completed}/{b.live.resolved} completed · {b.live.failed} failed</summary>
+          <div className="mt-2 grid gap-2">
+            {b.comparison?<><Outcome sample={b.comparison.before} label="Before"/><Outcome sample={b.comparison.after} label="After"/></>:<Outcome sample={b.live} label="Last 30 days"/>}
+            {b.repeated.map(issue=>{
+              const example=issue.examples[0];
+              const work=report.rows.find(r=>r.jobId===example.jobId);
+              const ids=issue.examples.filter(r=>r.jobId===example.jobId).map(r=>r.runId);
+              return <div key={issue.reason} className="space-y-2 p-2">
+                <b>{issue.reason} · {issue.before===null?issue.count+' failures':issue.before+' before, '+issue.after+' after'}</b>
+                <p>{issue.next}</p>
+                {work&&<div className="flex flex-wrap gap-2">
+                  <button className="ui-button" onClick={()=>wm.open('work',{payload:{companyId:work.companyId,jobId:work.jobId,runId:example.runId}})}>Inspect latest failure</button>
+                  <button className="ui-button" onClick={()=>wm.open('assistant',{payload:{companyId:work.companyId,askId:crypto.randomUUID(),
+                    ask:'Investigate saved job '+work.jobId+' in company '+work.companyId+'. Inspect failed runs '+ids.join(', ')+'. The suspected category is '+issue.reason+'. Verify the underlying cause from saved evidence. '+issue.next+' Draft an approval-held reusable fix with a failing fixture, negative control and post-release check. No external actions, reruns or changes.'}})}>Propose a fix</button>
+                </div>}
+              </div>;
+            })}
+          </div>
+        </details>)}
+      </section>
       {report.rows.map(row => <details key={row.jobId} className="border-t border-border py-2">
         <summary>{row.title} · {row.completed}/{row.runs} runs completed · {row.failed + row.planningFailures} failed attempts</summary>
         <p>{row.planningFailures} planning failures · {row.failed} failed runs · {row.trialRuns} trial runs · ${(row.failedCostMicros / 1e6).toFixed(2)} recorded on failed runs{row.unknownCosts ? ` · incomplete cost for ${row.unknownCosts}` : ''}</p>

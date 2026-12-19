@@ -3,7 +3,7 @@ import { enabled } from '@/lib/voice/desktopActions';
 import type { ParsedIntent } from '@/lib/voice/IntentParser';
 import { parseOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
 import { MAX_VOICE_STEPS, describeStep, isRiskyControl, type VoiceApp, type VoiceCommandReply, type VoiceScreen, type VoiceStepRecord, type VoiceMode } from '@/lib/voice/voiceCommand';
-import { chooseOption, pressControl, readScreen, screenRoot, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
+import { chooseOption, pressControl, readScreen, screenRoot, surfaceIdentity, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
 
 export interface VoiceCommandUi {
     /** Ask the person before a step that changes something real. Resolves false when they decline. */
@@ -92,6 +92,7 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         }
         const screen: VoiceScreen = {
             ...(mode === 'background' ? { app: 'Nothing on screen' } : { app: deps.appTitle(current.moduleId), appId: current.moduleId, company: current.companyName || undefined, section: current.section || undefined }),
+            ...('context' in read?{context:read.context,focused:read.focused}:{}),
             headings: read.headings, controls: read.controls, openApps: deps.openApps(), dialog: read.dialog || undefined,
         };
         ui.progress(round === 0 ? 'Working out what to do…' : 'Next step…');
@@ -106,6 +107,12 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
             if (response.ok) reply = body as VoiceCommandReply; else failure = body.error || failure;
         } catch { failure = 'Could not reach Nucleas. Check your connection and try again.'; }
         if (ui.cancelled()) return { success: false, message: 'Cancelled.' };
+        const stillHere=()=>{
+            const live=deps.scope();
+            return live.companyId===current.companyId&&live.moduleId===current.moduleId&&live.section===current.section&&
+                (!('identity' in read)||read.identity===undefined||surfaceIdentity(screenRoot().root)===read.identity);
+        };
+        if(!stillHere())return {success:false,message:'The current item or view changed. Ask again in the intended view.'};
         if (!reply) {
             // Without the AI step the request still reaches Ask Nucleas, as voice did before.
             if (!history.length) {
@@ -130,8 +137,7 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         }
         ui.progress(reply.say || description);
 
-        const live=deps.scope();
-        if(live.companyId!==current.companyId || live.moduleId!==current.moduleId || live.section!==current.section)
+        if(!stillHere())
             return {success:false,message:'The active view changed. Ask again in the intended window.'};
         if(risky)attempted.add(key);
         let result: string;

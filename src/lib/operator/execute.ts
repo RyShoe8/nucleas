@@ -1,5 +1,5 @@
 import type {DesktopFrame,DesktopRequest} from './desktop';
-import {action,allowed,learnedNavigation,observe,resolve,verified,type Run,type Tool} from './workflow';
+import {viewKey,action,allowed,learnedNavigation,observe,resolve,verified,type Run,type Tool} from './workflow';
 
 export async function execute(start:Run,app:string,io:{
     bridge:(req:DesktopRequest)=>Promise<DesktopFrame>;
@@ -35,6 +35,7 @@ export async function execute(start:Run,app:string,io:{
         if(run.trace.length>=24)return pause('Step limit reached');
         let move=io.tool?.steps[run.trace.length];
         if(run.toolId){
+            if(io.tool?.views&&io.tool.views[run.trace.length]!==await viewKey(before))return pause('Tool no longer matches');
             if(!move||!io.tool?.active||io.tool.id!==run.toolId||resolve(before,move)<0)return pause('Tool no longer matches');
         }else{
             const op=({visible:null,checked:'check',unchecked:'uncheck',expanded:'expand',collapsed:'collapse',selected:'select'} as const)[run.objective.state];
@@ -66,7 +67,7 @@ export async function execute(start:Run,app:string,io:{
         await update({type:'reserve',move,before});
         guard();
         const result=await io.bridge({mode:'act',navigate,id:current.controls[index].id,layout:current.layout,action:move.op});
-        if(result?.cancelled)return pause('interrupted' in result && result.interrupted ? 'You took control. Inspect the window again before resuming.' : 'Approval declined');
+        if(result?.cancelled)return pause('interrupted' in result && result.interrupted ? 'User took control' : 'Approval declined');
         previous.push(index+' '+move.op);
         let after;
         for(let retry=0;retry<3;retry++){

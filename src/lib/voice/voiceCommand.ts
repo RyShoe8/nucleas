@@ -16,6 +16,8 @@ export interface ScreenControl {
 }
 
 export interface VoiceScreen {
+    focused?:string;
+    context?:string;
     /** The focused app, e.g. "Work" or "Company". */
     app: string;
     appId?: string;

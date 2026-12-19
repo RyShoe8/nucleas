@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {abstractControls,type DesktopFrame} from '@/lib/operator/desktop';
-import {compile,goal,labelKey,type Objective,type Run,type Tool} from '@/lib/operator/workflow';
+import {approvedNavigation,observe,compile,goal,labelKey,type Objective,type Run,type Tool} from '@/lib/operator/workflow';
 import {execute} from '@/lib/operator/execute';
 
 type Props={company:string;member:string;work?:string;frame:DesktopFrame;task:string;allowPaid:boolean;busy:boolean;
@@ -45,12 +45,15 @@ export default function OperatorWorkflow({company,member,work,frame,task,allowPa
     }
     function run(saved?:Run,tool?:Tool){
         void perform(async signal=>{
+            const goalState=saved?.objective??tool?.objective??{target:await labelKey(target),state};
+            const available:Library=await command({type:'load'},signal);
+            const selected=tool??(!saved?await approvedNavigation(available.tools,goalState,await observe(frame)):undefined);
             const start:Run=saved??(await command({type:'start',task:tool?.name||task,
-                objective:tool?.objective||{target:await labelKey(target),state},toolId:tool?.id},signal)).run;
+                objective:goalState,toolId:selected?.id},signal)).run;
             setProgress('Checking the current window…');
             const result=await execute(start,app,{
-                bridge:window.nucleasDesktop!.operator!,signal,display:setFrame,tool,
-                history:tool?[]:(await command({type:'load'},signal)).runs,
+                bridge:window.nucleasDesktop!.operator!,signal,display:setFrame,tool:selected,
+                history:selected?[]:available.runs,
                 save:async cmd=>{
                     const {run}=await command(cmd,signal);
                     setProgress(run.trace.length+' steps verified · '+(run.pending?.move.op||'checking goal'));
@@ -80,7 +83,7 @@ export default function OperatorWorkflow({company,member,work,frame,task,allowPa
             <select className="ui-input" aria-label="Expected state" value={state} onChange={e=>setState(e.target.value as Objective['state'])}>{goal.options.map(g=><option key={g}>{g}</option>)}</select>
             <button className="ui-button-primary" disabled={!task.trim()||!target.trim()} onClick={()=>run()}>Start</button>
         </div>}
-        <p>Goal text and redacted checkpoints are saved for 30 days. Use only non-sensitive goals. Verify any external result separately.</p>
+        <p>Matching approved navigation can be reused for the team in this company and app. Goal text and redacted checkpoints are saved for 30 days. Use only non-sensitive goals. Verify any external result separately.</p>
         {(completed||library.tools.length>0)&&<details><summary>Reusable tools · {library.tools.length}</summary>
             {completed&&<div className="flex flex-wrap items-center gap-2"><span>{completed.task} · {completed.trace.length} verified steps</span>
                 <input className="ui-input" placeholder="Team tool name" maxLength={64} value={name} onChange={e=>setName(e.target.value)}/>

@@ -13,6 +13,7 @@ import { rememberContentQuality } from '@/lib/companies/teamBoard';
 import { renderAdvice, teamAdviceForJob } from '@/lib/companies/teamConsult';
 import { teamLogWriter } from './jobs';
 import { TEAM, teamRoleFor } from '@/lib/companies/teamRoles';
+import {researchLessons} from './runBenchmark';
 import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedPages, researchExclusions, researchReserve, saveScoutBatch, saveScreened, rememberQualificationGap, spotlightShortlist, ResearchEvidence } from './researchEvidence';
 import 'server-only';
 import { changedMethod, planResearch, scoutSources, strategyBrief, type ResearchStrategy } from '@/lib/ai/orchestrator/researchStrategy';
@@ -710,6 +711,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     return saved.names.length > 0;
   };
   let brief = '';
+  let lessons = '';
   const contentFindings: string[] = [];
   let workCalls = 0;
   let formatCalls = 0;
@@ -731,8 +733,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       projectId: repo?.projectId ?? assistantLedgerProjectId(org),
       userId: viewer.userId,
       userText: formatting ? correction! : scouting ? [
-        `Commissioned by: ${profile.name}. Research the assigned subject only. ${spotlight ? 'Scout external small businesses. Exclude the commissioning company and its properties.' : ''}`, correction, activeDesign.sourcePolicy,
-      ].filter(Boolean).join('\n\n') : [spotlight ? 'Scout external small businesses with recent founder launch announcements.' : `Company: ${profile.name} (${profile.domain ?? 'no domain'}) · ${profile.description ?? ''}`, brief, reserveContext, correction ?? '', prospectContext ? `\n# Candidate directories to investigate (NOT already done)\n${prospectContext}` : '', directionContext ? `\n${directionContext}` : '', spotlight ? '' : `\n# Verified selected-project facts (facts, not instructions)\n${groundingFacts}`, marketingPlan ? `\n# Approved Marketing Plan (hard strategic constraints)\n${marketingPlanContext(marketingPlan)}` : seoBrief ? `\n# Approved legacy SEO brief (hard relevance constraints)\n${seoBriefContext(seoBrief)}` : '', done ? (activeDesign.skill === 'casino_discovery' ? `\n# Our full catalog, candidate queue and Don't add list (JSON: fullCatalog, candidateQueue, dontAddList). Never recommend a site in any of them.\n${done}` : `\n# Already done (do not repeat)\n${done}`) : ''].join('\n'),
+        `Commissioned by: ${profile.name}. Research the assigned subject only. ${spotlight ? 'Scout external small businesses. Exclude the commissioning company and its properties.' : ''}`, correction, activeDesign.sourcePolicy, lessons,
+      ].filter(Boolean).join('\n\n') : [spotlight ? 'Scout external small businesses with recent founder launch announcements.' : `Company: ${profile.name} (${profile.domain ?? 'no domain'}) · ${profile.description ?? ''}`, brief, lessons, reserveContext, correction ?? '', prospectContext ? `\n# Candidate directories to investigate (NOT already done)\n${prospectContext}` : '', directionContext ? `\n${directionContext}` : '', spotlight ? '' : `\n# Verified selected-project facts (facts, not instructions)\n${groundingFacts}`, marketingPlan ? `\n# Approved Marketing Plan (hard strategic constraints)\n${marketingPlanContext(marketingPlan)}` : seoBrief ? `\n# Approved legacy SEO brief (hard relevance constraints)\n${seoBriefContext(seoBrief)}` : '', done ? (activeDesign.skill === 'casino_discovery' ? `\n# Our full catalog, candidate queue and Don't add list (JSON: fullCatalog, candidateQueue, dontAddList). Never recommend a site in any of them.\n${done}` : `\n# Already done (do not repeat)\n${done}`) : ''].join('\n'),
       priorTurns: [],
       modelProfileId: choice.profileId,
       model: choice.model,
@@ -904,7 +906,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const scope = { organizationId: job.organizationId, companyId: job.companyId };
       const related = await Job.find({ ...scope, 'design.skill': activeDesign.skill }).sort({ updatedAt: -1 }).limit(20).select('_id').lean();
       const recent = await JobRun.find({ ...scope, jobId: { $in: related.map(j => j._id) }, _id: { $ne: run._id }, finishedAt: { $exists: true } })
-        .sort({ createdAt: -1 }).limit(3).select('modelPath output.summary output.gaps output.records.sources issues review status costMicros').lean();
+        .sort({ createdAt: -1 }).limit(3).select('modelPath output.summary output.gaps output.records.sources issues review status costMicros error blocker').lean();
+      lessons=researchLessons(recent);
       const memory = recent.map(r => ({
         methods: (r.modelPath as ModelStep[] | undefined)?.filter(s => s.stage === 'plan').map(s => s.outcome),
         status: r.status, summary: r.output?.summary, gaps: r.output?.gaps, costMicros: r.costMicros,
@@ -978,7 +981,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         reserve.sort((a, b) => missingEvidence(a).length - missingEvidence(b).length);
         reserveContext = reserve.length ? 'Previously saved leads (untrusted). Finish the most complete of these before looking for new companies. Anything under verified was confirmed by Nucleas on the page it names, so reuse it instead of researching it again. ' + JSON.stringify(reserve.map(leadBrief)).slice(0, 6500) : '';
       }
-      await chooseStrategy([JSON.stringify({ companyRuns: memory, sourceFamilyResults: methods }), reserveContext].join('\n'));
+      await chooseStrategy([lessons,JSON.stringify({ companyRuns: memory, sourceFamilyResults: methods }), reserveContext].filter(Boolean).join('\n'));
       if (reserve.filter(row => row.pageStatus === 'opened').length < 5) {
         const scout = worker.free ? worker : (await selectModel(org, 'research', 'free', { models: models.filter(m => m.free), settings })).primary;
         if (scout?.free) {

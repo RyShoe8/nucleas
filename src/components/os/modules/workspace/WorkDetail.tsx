@@ -44,7 +44,7 @@ export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: 
         // Focus a historical delivery once; refreshes must not move the reader.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [deliveryId, opportunityId, Boolean(job)]);
-    return <div ref={root} className="space-y-4 p-4">
+    return <div ref={root} data-voice-scope={[jobId,historyRunId,deliveryId,opportunityId].join('/')} data-voice-context={job?'Work · '+(job.teamRole||'team')+' · '+job.status:undefined} className="space-y-4 p-4">
         {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {job ? <WorkPanel key={job.id} job={job} onFocusRun={setHistoryRunId} focus={deliveryId ? { kind: 'delivery', id: deliveryId } : opportunityId ? { kind: 'opportunity', id: opportunityId } : runId ? { kind: 'run', id: runId } : undefined} onChange={next => { mutation.current += 1; setJob(old => old ? { ...next, runs: [...next.runs, ...old.runs.filter(r => !next.runs.some(n => n.id === r.id))] } : next); setRevision(n => n + 1); window.dispatchEvent(new Event('nucleas:jobs-changed')); }} /> : !error && <p className="text-text-secondary">Loading work…</p>}
         {job?.id===jobId&&job.teamRole&&executionRoute({kind:'application',desktop:typeof window!=='undefined'&&!!window.nucleasDesktop?.operator})==='desktop'&&

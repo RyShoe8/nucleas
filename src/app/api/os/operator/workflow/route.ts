@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {requireCompanyViewer} from '@/lib/companies/osRouteContext';
 import {getCompanyProfile,isCompanyManager} from '@/lib/companies/companyProfile';
 import {members} from '@/lib/operator/members';
-import {hash,goal,action,observation,allowed,verified,reached,compile,type Run,type Tool} from '@/lib/operator/workflow';
+import {viewKey,hash,goal,action,observation,allowed,verified,reached,compile,type Run,type Tool} from '@/lib/operator/workflow';
 
 interface Entry { _id:string;scope:string;owner:string;open?:boolean;run:Run;tool?:Tool;approvedBy?:string;expires?:Date }
 const schema=new Schema<Entry>({_id:String,scope:String,owner:String,open:Boolean,run:Schema.Types.Mixed,tool:Schema.Types.Mixed,approvedBy:String,expires:Date},{timestamps:true});
@@ -23,7 +23,7 @@ const input=z.object({company:oid,member:oid,work:oid.optional(),app:hash,cmd:z.
     z.object({type:z.literal('build'),id,name:z.string().trim().min(3).max(64)}),
     z.object({type:z.literal('reserve'),id,revision:z.number().int(),before:observation,move:z.object({key:hash,kind:z.string().max(24),op:action})}),
     z.object({type:z.literal('observe'),id,revision:z.number().int(),after:observation}),
-    z.object({type:z.literal('pause'),id,revision:z.number().int(),reason:z.enum(['No supported step','Approval declined','Tool no longer matches','Step limit reached','Control ambiguous or repeated','Inspection interrupted'])}),
+    z.object({type:z.literal('pause'),id,revision:z.number().int(),reason:z.enum(['No supported step','Approval declined','Tool no longer matches','Step limit reached','Control ambiguous or repeated','Inspection interrupted','User took control'])}),
     z.object({type:z.literal('abandon'),id,revision:z.number().int()})
 ])});
 const reply=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -65,7 +65,7 @@ export async function POST(req:NextRequest){
     if(cmd.type==='build'){
         const steps=compile(run);
         if(!steps)return reply({error:'A continuous, verified sequence is required.'},409);
-        const tool:Tool={id:run.id,objective:run.objective,name:cmd.name,active:false,steps};
+        const tool:Tool={id:run.id,objective:run.objective,name:cmd.name,active:false,steps,views:await Promise.all(run.trace.map(t=>viewKey(t.before)))};
         const built=await Journal.updateOne({_id:'tool:'+run.id},{$setOnInsert:{scope,owner:'tools',tool}},{upsert:true});
         return built.upsertedCount?reply({tool}):conflict();
     }
@@ -75,6 +75,7 @@ export async function POST(req:NextRequest){
         if(run.toolId){
             const source=await Journal.findOne({scope,_id:'tool:'+run.toolId,'tool.active':true}).select('tool').lean();
             const step=source?.tool?.steps[run.trace.length];
+            if(source?.tool?.views&&source.tool.views[run.trace.length]!==await viewKey(cmd.before))return conflict();
             if(!step||step.key!==cmd.move.key||step.kind!==cmd.move.kind||step.op!==cmd.move.op)return conflict();
         }
         run.pending={move:cmd.move,before:cmd.before};
@@ -93,7 +94,7 @@ export async function POST(req:NextRequest){
     }else if(cmd.type==='pause'){
         run.status='paused';
         run.reason=cmd.reason;
-        if(cmd.reason==='Approval declined')delete run.pending;
+        if(cmd.reason==='Approval declined'||cmd.reason==='User took control')delete run.pending;
     }else run.status='abandoned';
     run.revision++;
     const saved=await Journal.updateOne({...filter,'run.revision':cmd.revision},{$set:{run,expires,open:['active','paused'].includes(run.status)}});

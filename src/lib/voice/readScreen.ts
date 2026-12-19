@@ -70,7 +70,16 @@ export function screenRoot(): { root: HTMLElement; dialog: boolean } {
     return { root: surfaces.find(s=>s.contains(document.activeElement)) ?? surfaces[0] ?? document.querySelector('main') ?? document.body, dialog: false };
 }
 
+// These keys stay in this renderer. A different draft, work item or date range
+// invalidates a pending command even if React reuses the same button node.
+export function surfaceIdentity(root:HTMLElement){
+    return JSON.stringify([...root.querySelectorAll<HTMLElement>('[data-voice-scope],[data-delivery-id],[data-opportunity-id],textarea[data-voice-draft]')]
+        .filter(visible).map(el=>[el.dataset.voiceScope,el.dataset.deliveryId,el.dataset.opportunityId,el.dataset.voiceDraft]));
+}
 export interface ScreenRead {
+    identity?:string;
+    context?:string;
+    focused?:string;
     headings: string[];
     controls: ScreenControl[];
     elements: Map<string, HTMLElement>;
@@ -109,7 +118,10 @@ export function readScreen(): ScreenRead {
         controls.push(control);
         elements.set(id, el);
     }
-    return { headings, controls, elements, dialog };
+    const focused=[...elements].find(([,el])=>el===document.activeElement)?.[0];
+    const context=[...root.querySelectorAll<HTMLElement>('[data-voice-context]')].filter(visible)
+        .map(el=>clean(el.dataset.voiceContext,200)).filter(Boolean).slice(0,3).join(' · ').slice(0,400);
+    return {headings,controls,elements,dialog,identity:surfaceIdentity(root),focused,context};
 }
 
 /** Sets a React-controlled field's value the way typing does, so the app's state sees the change. */

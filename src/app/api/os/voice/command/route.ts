@@ -17,6 +17,7 @@ const bodySchema = z.object({
     today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     screen: z.object({
         app: text(120),
+        focused:text(12).optional(),context:text(400).optional(),
         appId: text(60).optional(),
         company: text(200).optional(),
         section: text(60).optional(),

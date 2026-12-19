@@ -46,7 +46,8 @@ it('bounds concurrent planning, reserves budget once, and stops when the review 
     expect((await Job.findOne({ responsibilityId: id }))?.level).toBe('medium');
     const row = await WorkResponsibility.findById(id);
     expect(row?.allocatedMicros).toBe(2e6); expect(row?.targets.filter(t => t.status === 'review')).toHaveLength(1);
-    expect(mocks.approve).toHaveBeenCalledWith(viewer, expect.any(String), { completion: 'review', monthlyBudgetMicros: 2e6 });
+    expect(mocks.approve).toHaveBeenCalledWith(viewer, expect.any(String), { completion: 'review' });
+    expect(await WorkBudget.countDocuments({responsibilityId:id})).toBe(1);
 });
 it('surfaces a finished sample for review without first requiring acceptance of its parent job', async () => {
     const id = await active(); await advanceResponsibility(id);

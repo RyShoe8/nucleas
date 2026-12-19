@@ -13,13 +13,17 @@ type Act=z.infer<typeof action>;
 export type Objective={target:string;state:z.infer<typeof goal>};
 export type Move={key:string;kind:string;op:Act};
 export type Evidence={move:Move;before:View;after:View};
-export type Tool={id:string;name:string;steps:Move[];objective:Objective;active:boolean};
+export type Tool={id:string;name:string;steps:Move[];views?:string[];objective:Objective;active:boolean};
 export type Run={id:string;task:string;objective:Objective;revision:number;status:'active'|'paused'|'complete'|'abandoned';
     pending?:{move:Move;before:View};trace:Evidence[];reason?:string;toolId?:string};
 export async function labelKey(label:string){
     const bytes=new TextEncoder().encode(label.trim().toLowerCase().replace(/\s+/g,' '));
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 }
+function canonical(view:View){
+    return JSON.stringify(view.map(c=>[c.key,c.kind,[...c.ops].sort(),c.scroll,c.on,c.selected]));
+}
+export function viewKey(view:View){return labelKey(canonical(view));}
 export async function observe(frame:DesktopFrame):Promise<View>{
     const safe=abstractControls(frame.controls);
     return Promise.all(frame.controls.map(async(c,i)=>({
@@ -60,7 +64,7 @@ export function verified({move:m,before,after}:Evidence){
     }
 }
 export function sameView(a:View,b:View){
-    return JSON.stringify(a)===JSON.stringify(b);
+    return canonical(a)===canonical(b);
 }
 export function allowed(run:Run,before:View,move:Move){
     return run.status!=='complete'&&run.status!=='abandoned'&&!run.pending&&run.trace.length<24&&
@@ -94,4 +98,14 @@ export function learnedNavigation(run:Run,before:View,history:Run[]):Move|undefi
         choices.set([move.key,move.kind,move.op].join('/'),move);
     }
     return choices.size===1?[...choices.values()][0]:undefined;
+}
+
+// Automatic reuse is restricted to approved navigation. A saved tool containing
+// selections or toggles always requires an explicit request to run that tool.
+export async function approvedNavigation(tools:Tool[],objective:Objective,view:View){
+    const stamp=await viewKey(view);
+    const candidates=tools.filter(t=>t.active&&t.steps.length>0&&t.views?.length===t.steps.length&&
+        t.views[0]===stamp&&t.objective.target===objective.target&&t.objective.state===objective.state&&
+        t.steps.every(m=>['expand','up','down'].includes(m.op))&&resolve(view,t.steps[0])>=0);
+    return candidates.length===1?candidates[0]:undefined;
 }
