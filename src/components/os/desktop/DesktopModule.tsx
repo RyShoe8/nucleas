@@ -5,10 +5,11 @@ import {ErrorScopeProvider} from '../errors/ErrorMessage';
 import { Activity, useEffect, useSyncExternalStore } from 'react';
 import { useActiveCapture } from '@/lib/os/activeCapture';
 import { usePageVisible } from '@/hooks/os/usePageVisible';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import JumpTo from '../shell/JumpTo';
 import { ShellRail, type Go } from '@/components/os/shell/ShellNav';
-import { navKeyFor, spaceForTool } from '@/lib/os/shellNav';
-import ToolBanner from '@/components/os/modules/teams/ToolBanner';
+import { navKeyFor } from '@/lib/os/shellNav';
+
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { useActivity } from '@/components/os/modules/jobs/ActivityList';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
@@ -20,10 +21,11 @@ import { openPagesInOwnWindow, shareWindowEvents } from '@/lib/os/desktopWindows
 import { OsIntentLayer } from '@/components/os/OsRoot';
 import { useVoice } from '@/components/voice/VoiceProvider';
 import styles from './DesktopModule.module.css';
-import JumpTo from '@/components/os/shell/JumpTo';
-import SurfaceIcon from '@/components/os/shell/SurfaceIcon';
+
+
 import { TITLE_SLOT_ID } from '@/lib/os/titleSlot';
 
+import { useWindowManager } from '@/hooks/os/useWindowManager';
 /** The launcher starts listening in Ask; company windows also support deliberate, scoped push-to-talk. */
 function VoiceFromMainWindow() {
     const voice = useVoice();
@@ -39,42 +41,17 @@ function VoiceFromMainWindow() {
 }
 registerOsModules();
 
-/** Windows that are part of the main app get the same left rail as the web: Office, Needs you, the team spaces,
- *  Companies, Comms, Settings. Ask, capture tools and studios stay plain windows. */
-const RAIL_MODULES = new Set(['office', 'work', 'companies', 'company', 'comms', 'settings', 'team', 'attention', 'team-space', 'desk']);
-/** A team's tools (Content, Video, Building…) keep their own window but share the same rail, top bar and team strip. */
-const inMainApp = (moduleId: string, payload?: Record<string, string>) => RAIL_MODULES.has(moduleId) || Boolean(spaceForTool(moduleId, payload));
-
-/** In the desktop app the rail moves this window between places, the way the web shell does, instead of opening more windows. */
 function useDesktopGo(): Go {
-    const router = useRouter();
-    const place = (module: string, data?: Record<string, string>) => router.replace(`/os/desktop?module=${encodeURIComponent(module)}&payload=${encodeURIComponent(JSON.stringify(data ?? {}))}`);
-    // Main-app places move this window; tools (Ask, studios, capture) keep opening their own window.
-    const open = (module: string, data?: Record<string, string>) => RAIL_MODULES.has(module) || !window.nucleasDesktop?.openModule ? place(module, data) : void window.nucleasDesktop.openModule(module, data);
-    return { home: () => place('office'), open, ask: () => open('assistant') };
+    const wm = useWindowManager();
+    return { home: () => void window.nucleasDesktop?.showLauncher?.(), open: (module, payload) => { wm.open(module, { payload }); }, ask: () => { wm.open('assistant'); } };
 }
-
 function DesktopRail({ moduleId, payload, admin, visible }: { moduleId: string; payload?: Record<string, string>; admin: boolean; visible: boolean }) {
     const go = useDesktopGo();
+    const {isManagerOrAdmin}=useOsAuth();
     const count = usePersonalAttention().length;
     const activity = useActivity(0, visible);
     const working = (activity?.items ?? []).filter(i => i.group === 'working');
-    return <ShellRail current={navKeyFor(moduleId === 'office', { moduleId, payload })} go={go} admin={admin} count={count} working={working} />;
-}
-
-function DesktopToolBanner({ moduleId, payload }: { moduleId: string; payload?: Record<string, string> }) {
-    return <ToolBanner moduleId={moduleId} payload={payload} go={useDesktopGo()} />;
-}
-
-/** The web's top bar in main desktop windows: Jump to (Ctrl K), Ask and the Needs you bell. */
-function DesktopTopActions({ admin, manager }: { admin: boolean; manager: boolean }) {
-    const go = useDesktopGo();
-    const count = usePersonalAttention().length;
-    return <div className={styles.actions}>
-        <JumpTo open={go.open} home={go.home} admin={admin} manager={manager} />
-        <button type="button" className={styles.ask} onClick={go.ask}><SurfaceIcon name="ask" width={16} height={16} /><span>Ask</span></button>
-        <button type="button" className={styles.bell} onClick={() => go.open('work', { view: 'review' })} aria-label={count ? `Needs you: ${count} waiting` : 'Needs you'} title="Needs you"><SurfaceIcon name="needs" width={18} height={18} />{count > 0 && <b>{count > 99 ? '99+' : count}</b>}</button>
-    </div>;
+    return <ShellRail desktopSearch={<JumpTo compact open={go.open} home={go.home} admin={admin} manager={isManagerOrAdmin} />} current={navKeyFor(moduleId === 'office', { moduleId, payload })} go={go} admin={admin} count={count} working={working} />;
 }
 
 export default function DesktopModule() {
@@ -110,21 +87,19 @@ export default function DesktopModule() {
     const talksHere = !hasLauncher && moduleId !== 'assistant';
     // The bar's hidden voice page is never on screen, but it must keep listening and running commands.
     const backgroundVoice = moduleId === 'assistant' && payload?.voice === 'background';
-    return <Activity mode={visible || capturing || backgroundVoice ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} backgroundVoice={backgroundVoice} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
+    return <Activity mode={visible || capturing || backgroundVoice || moduleId === 'meeting' || payload?.view === 'meetings' ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} backgroundVoice={backgroundVoice} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
         {hasLauncher && auth.userId && !auth.loading ? <VoiceFromMainWindow /> : null}
         <div className={styles.window}>
             <header className={styles.header}>
-                {hasLauncher ? <button type="button" className={styles.launcher} title="Open the main Nucleas window" onClick={() => void window.nucleasDesktop?.showLauncher?.()} aria-label="Open the main Nucleas window">
-                    <span className={styles.mark} aria-hidden>n</span> Nucleas apps
-                </button> : <span className={styles.mark} aria-hidden>n</span>}
+                <span className={styles.mark} aria-hidden>n</span>
                 {/* An app can put its own control here (the Company window puts its company picker); the plain title then hides. */}
                 <span className={styles.titleBar}><span className={styles.title}>{title}</span><span id={TITLE_SLOT_ID} data-window-id={`desktop-${moduleId}`} className={styles.titleSlot} /></span>
-                {auth.userId && !auth.loading && inMainApp(moduleId, payload) ? <DesktopTopActions admin={admin} manager={auth.isManagerOrAdmin} /> : null}
+
             </header>
             <div className={styles.frame}>
-            {auth.userId && !auth.loading && inMainApp(moduleId, payload) ? <DesktopRail moduleId={moduleId} payload={payload} admin={admin} visible={visible} /> : null}
+            {auth.userId && !auth.loading && moduleId === 'office' ? <DesktopRail moduleId={moduleId} payload={payload} admin={admin} visible={visible} /> : null}
             <div className={styles.column}>
-            {auth.userId && !auth.loading ? <DesktopToolBanner moduleId={moduleId} payload={payload} /> : null}
+
             <main className={`${styles.body} ${moduleId === 'settings' ? styles.settingsBody : ''} nucleas-app-content nucleas-module-viewport ${moduleId === 'office' ? '' : 'nucleas-workflow'}`} aria-label={title}>
                 {content ? <div className={styles.message}>{content}</div> : <ErrorScopeProvider value={{moduleId,title}}><AppErrorBoundary key={JSON.stringify([moduleId, payload])}>{definition!.render({ windowId: `desktop-${moduleId}`, moduleId, payload })}</AppErrorBoundary></ErrorScopeProvider>}
             </main>

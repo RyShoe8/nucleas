@@ -36,7 +36,7 @@ export function spaceForTool(moduleId: string, payload?: Record<string, string>)
   return own ?? TEAM_SPACES.find(s => (s.tools as readonly string[]).includes(moduleId));
 }
 
-export type NavKey = 'office' | 'needs' | 'companies' | 'comms' | 'settings' | `team:${TeamSpaceId}` | null;
+export type NavKey = 'office' | 'needs' | 'companies' | 'comms' | 'meeting' | 'settings' | `team:${TeamSpaceId}` | null;
 /** Which rail entry the window on screen belongs to, so the rail can show where you are. */
 export function navKeyFor(atHome: boolean, active?: { moduleId: string; payload?: Record<string, string> }): NavKey {
   if (atHome || !active) return 'office';
@@ -45,6 +45,7 @@ export function navKeyFor(atHome: boolean, active?: { moduleId: string; payload?
   if ((active.moduleId === 'work' || active.moduleId === 'team-space') && p.space && TEAM_SPACES.some(s => s.id === p.space)) return `team:${p.space as TeamSpaceId}`;
   if (active.moduleId === 'desk') { const s = spaceForRole(p.role); if (s) return `team:${s.id}`; }
   if (active.moduleId === 'companies' || active.moduleId === 'company') return 'companies';
+  if (active.moduleId === 'meeting') return 'meeting';
   if (active.moduleId === 'comms') return 'comms';
   if (active.moduleId === 'settings') return 'settings';
   const tool = spaceForTool(active.moduleId, p);

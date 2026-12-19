@@ -12,6 +12,7 @@ import ConversationView from './comms/ConversationView';
 import FeedList from './comms/FeedList';
 import InboxSetup from './comms/InboxSetup';
 import PostsView from './comms/PostsView';
+import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TeamChatView, { teamLabel, useTeamChat } from './comms/TeamChat';
 import Sidebar, { samePlace, sourceLabel } from './comms/Sidebar';
 import { api, post, type FeedEntry, type InboxesResponse, type MailAccount, type Place, type QueueItem, type ThreadSummary } from './comms/types';
@@ -50,6 +51,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [error, setError] = useState<string | null>(null);
     const [place, setPlaceState] = useState<Place>(payload?.view === 'team' ? { kind: 'team', ...(payload.channelId ? { channelId: String(payload.channelId) } : {}) } : { kind: payload?.view === 'setup' ? 'setup' : payload?.view === 'email' ? 'email' : 'needs' });
     const team = useTeamChat();
+    const wm = useWindowManager();
     const [search, setSearch] = useState('');
     const [q, setQ] = useState('');
     const [hidden, setHidden] = useState<Set<string>>(() => new Set());
@@ -90,6 +92,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     }, [place.kind, refresh]);
 
     const setPlace = (p: Place) => {
+        if(p.kind==='team'&&p.channelId&&team?.channels.some(c=>c.id===p.channelId&&c.kind==='room')){wm.open('meeting',{payload:{channelId:p.channelId}});return;}
         restoreSelection.current=null;listScroll.current=0;
         setPlaceState(p);
         setSelected(null);
@@ -315,7 +318,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                 </div>
 
                 {place.kind === 'team' ? (
-                    <TeamChatView data={team} channelId={place.channelId} startRoom={payload?.roomTopic ? { topic: String(payload.roomTopic), ...(payload.teammateRoles || payload.teammateRole ? { teammateRoles: String(payload.teammateRoles ?? payload.teammateRole).split(',').filter(Boolean) } : {}), ...(payload.companyId ? { companyId: String(payload.companyId) } : {}) } : undefined} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
+                    <TeamChatView data={team} channelId={place.channelId} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
                 ) : place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
                 ) : place.kind === 'posts' && !selected ? (

@@ -8,6 +8,7 @@ const OfficeModule = dynamic(() => import('./OfficeModule'));
 const AttentionModule = dynamic(() => import('./AttentionModule'));
 const TeamModule = dynamic(() => import('./TeamModule'));
 const WorkModule = dynamic(() => import('./WorkModule'));
+const MeetingsModule = dynamic(() => import('./MeetingsModule'));
 const TeamSpaceModule = dynamic(() => import('./teams/TeamSpaceModule'));
 const DeskModule = dynamic(() => import('./teams/DeskModule'));
 const GrowthModule = dynamic(() => import('./GrowthModule'));
@@ -228,7 +229,17 @@ export function registerOsModules(): void {
             canPopout: true,
             permissions: 'manager',
             launcherHidden: true,
-            render: (ctx) => createElement(CommsModule, { payload: { ...ctx.payload, view: ctx.payload?.view === 'setup' ? 'setup' : 'email' } }),
+            render: (ctx) => ctx.payload?.view === 'meetings' ? createElement(MeetingsModule) : createElement(CommsModule, { payload: { ...ctx.payload, view: ctx.payload?.view === 'setup' ? 'setup' : 'email' } }),
+        },
+        {
+            id: 'meeting',
+            title: 'Meetings',
+            icon: '🎙',
+            defaultSize: { width: 1080, height: 740 },
+            minSize: { width: 390, height: 420 },
+            canPopout: false,
+            permissions: 'member',
+            render: () => createElement(MeetingsModule),
         },
         {
             // Social replies, mentions and DMs. Anyone can open it: what they see is decided per inbox.

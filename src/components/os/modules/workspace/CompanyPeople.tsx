@@ -2,23 +2,20 @@
 import { reviewerIds } from '@/lib/companies/reviewers';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
-import dynamic from 'next/dynamic';
+
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import SpecialistEditor, { type Specialist } from './SpecialistEditor';
-import CompanyMeeting from './CompanyMeeting';
 import RetainedSection from './RetainedSection';
 import { SharedBoard } from '../TeamEvidence';
-const GiveWork = dynamic(() => import('./GiveWork'));
 
 type Assignment = { id: string; teamRole?: TeamRole; assignedMemberId?: string; responsibilityId?: string; status: string };
 type PeopleData = { board?: import('@/lib/companies/teamBoard').TeamBoardView; members: Specialist[]; specialists?: Specialist[]; reviewers: { id: string; name: string }[]; canManage: boolean; jobs: Assignment[]; builds?: Assignment[]; responsibilities?: Assignment[] };
-type View = 'team' | 'manage' | 'profile' | 'meeting' | 'prepare';
-export default function CompanyPeople({ companyId, companyName, initialView }: { companyId: string; companyName: string; initialView?: 'meeting' }) {
+type View = 'team' | 'manage' | 'profile';
+export default function CompanyPeople({ companyId, companyName }: { companyId: string; companyName: string }) {
     const wm = useWindowManager();
     const [data, setData] = useState<PeopleData | null>(null), [error, setError] = useState(''), [revision, setRevision] = useState(0);
-    const [view, setView] = useState<View>(initialView ?? 'team'), [editing, setEditing] = useState<Specialist>(), [returnTo, setReturnTo] = useState<View>('team');
-    const [proposal, setProposal] = useState('');
+    const [view, setView] = useState<View>('team'), [editing, setEditing] = useState<Specialist>(), [returnTo, setReturnTo] = useState<View>('team');
     useEffect(() => {
         const c = new AbortController();
         void fetch(`/api/os/companies/${companyId}/team`, { signal: c.signal }).then(async r => { if (!r.ok) throw Error('Could not load this team.'); return r.json(); })
@@ -42,7 +39,7 @@ export default function CompanyPeople({ companyId, companyName, initialView }: {
         {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
         {!data && !error && <p>Loading team…</p>}
         <RetainedSection active={view === 'team'}>
-            <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Team <span className="text-sm font-normal text-text-secondary">· {active.length}</span></h2><div className="flex flex-wrap gap-2"><button className="ui-button-primary" disabled={!active.some(m => m.id)} onClick={() => setView('meeting')}>Start meeting</button>{data?.canManage && <button className="ui-button" onClick={() => setView('manage')}>Manage team</button>}</div></header>
+            <header className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Team <span className="text-sm font-normal text-text-secondary">· {active.length}</span></h2><div className="flex flex-wrap gap-2"><button className="ui-button-primary" onClick={() => wm.open('meeting',{payload:{companyId,companyName}})}>Start meeting</button>{data?.canManage && <button className="ui-button" onClick={() => setView('manage')}>Manage team</button>}</div></header>
             <div className="employee-grid">{active.map(m => <article key={m.id ?? m.role} className="employee-card">
                 <button className="group flex w-full items-center gap-3 text-left rounded-lg focus-visible:outline focus-visible:outline-primary" onClick={() => edit(m)} aria-label={`${m.name}, profile and guidance`}><span className="employee-avatar">{m.name.slice(0, 1)}</span><span className="min-w-0"><strong className="block break-words group-hover:underline">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}</span></span><span className="ml-auto text-text-secondary" aria-hidden>›</span></button>
                 <p className="text-sm text-text-secondary line-clamp-2">{m.remit}</p>
@@ -53,7 +50,5 @@ export default function CompanyPeople({ companyId, companyName, initialView }: {
         </RetainedSection>
         {view === 'manage' && data?.canManage && <div className="space-y-4"><button className="ui-button" onClick={() => setView('team')}>← Team</button><header className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Manage team</h2><button className="ui-button-primary" onClick={() => edit()}>Add specialist</button></header><p className="text-sm text-text-secondary">Assign an available employee, or add another specialist in the same field. Edit their profile to rename them, set guidance or remove their assignment.</p><ul className="divide-y divide-border rounded-xl border border-border">{members.map(m => <li key={m.id ?? m.role}><button className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-background-card" onClick={() => edit(m)}><span className="min-w-0"><strong className="block break-words">{m.name}</strong><span className="text-xs text-text-secondary">{m.specialty || TEAM[m.role].name}{m.active ? ' · Assigned' : ' · Not assigned'}</span></span><span className="text-sm text-primary">{m.active ? 'Edit' : 'Assign'} →</span></button></li>)}</ul><p className="text-xs text-text-secondary">Tester is reserved and inactive.</p></div>}
         {view === 'profile' && data && <SpecialistEditor key={editing?.id ?? editing?.role ?? 'new'} member={editing} reviewers={data.reviewers} save={save} cancel={() => setView(returnTo)} readOnly={!data.canManage} />}
-        {data && <RetainedSection active={view === 'meeting'}><CompanyMeeting companyId={companyId} companyName={companyName} members={active} canManage={data.canManage} onBack={() => setView('team')} onPrepare={request => { setProposal(request); setView('prepare'); }} /></RetainedSection>}
-        {view === 'prepare' && data?.canManage && <GiveWork companyId={companyId} initialRequest={proposal} onCancel={() => setView('meeting')} onCreated={jobId => { setView('meeting'); wm.open('work', { payload: { companyId, companyName, jobId } }); }} onResponsibility={responsibilityId => { setView('meeting'); wm.open('work', { payload: { companyId, companyName, responsibilityId } }); }} />}
     </section>;
 }

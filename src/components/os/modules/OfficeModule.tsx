@@ -38,10 +38,10 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
         openSpace:(space:TeamSpaceId)=>{onNavigate?.();wm.open('team-space',{payload:{space}});},
         openDesk:(role:string)=>{onNavigate?.();wm.open('desk',{payload:{role}});},
         openCompany:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('company',{payload:{companyId,companyName}});},
-        meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('team',{payload:{companyId,companyName,view:'meeting'}});},
+        meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('meeting',{payload:{companyId,companyName}});},
         openPeople:()=>{if(!(auth.isAdmin||auth.role==='Administrator'))return;onNavigate?.();wm.open('settings');},
         openNeeds:()=>{onNavigate?.();wm.open('work',{payload:{view:'review'}});},
-        startRoom:(topic:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'team',roomTopic:topic}});},
+        startRoom:(topic:string)=>{onNavigate?.();wm.open('meeting',{payload:{view:'team',roomTopic:topic}});},
     }),[wm,onNavigate,auth.isAdmin,auth.role]);
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open('desk',{payload:{employeeName:desk.name,companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});
@@ -49,7 +49,7 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
                 <AppsSelector onOpen={onNavigate}/>
             </div>;
     return <div className="touch-comfort relative h-full min-h-0 overflow-hidden text-text-primary">
-        {titleSlot&&createPortal(controls,titleSlot)}
+        {titleSlot&&!window.nucleasDesktop&&createPortal(controls,titleSlot)}
         <div className="h-full">
             {classic ? <OfficeBuilding onOpenRoom={openRoom} onOpenDesk={openDesk}/> : <Office3D actions={actions} onUnavailable={unavailable}/>}
 

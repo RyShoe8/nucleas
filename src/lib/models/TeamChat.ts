@@ -25,6 +25,14 @@ const channelSchema = new Schema({
   teammateRoles: { type: [String], default: undefined },
   companyId: { type: Schema.Types.ObjectId },
   endedAt: { type: Date },
+  agenda: {type:String,maxlength:2000},
+  virtualIds: {type:[String],default:undefined},
+  invitedIds: {type:[Schema.Types.ObjectId],default:undefined},
+  planText: {type:String,maxlength:40000},
+  planStatus: {type:String,enum:['draft','approved','rejected']},
+  planRevision: {type:Number,default:0},
+  planSuggestion: {type:String,maxlength:40000},
+  lastInsight: Date,
   outcome: { type: String, maxlength: 6000 },
   createdByUserId: { type: Schema.Types.ObjectId, required: true },
 }, { timestamps: true });
@@ -38,6 +46,8 @@ const messageSchema = new Schema({
   text: { type: String, required: true, maxlength: 4000 },
   /** Set when the room's AI teammate wrote this (authorUserId is then the person who asked). */
   teammateRole: { type: String, maxlength: 30 },
+  speakerName: {type:String,maxlength:100},
+  responseState: {type:String,enum:['queued','routing','answered','quiet','failed']},
   /** Spoken in a voice room and transcribed. */
   voice: { type: Boolean },
 }, { timestamps: true });

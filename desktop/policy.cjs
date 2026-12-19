@@ -13,7 +13,7 @@ function moduleRequest(value, catalog) {
   if (!payload || Array.isArray(payload) || typeof payload !== 'object' || Object.keys(payload).length > 30) return null;
   if (Object.entries(payload).some(([key, v]) => key.length > 80 || typeof v !== 'string' || v.length > 2000)) return null;
   const sorted = Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)));
-  return { moduleId: value.moduleId, payload: sorted, key: `${value.moduleId}:${JSON.stringify(sorted)}` };
+  return { moduleId: value.moduleId, payload: sorted, key: value.moduleId === "meeting" ? "meeting:{}" : `${value.moduleId}:${JSON.stringify(sorted)}` };
 }
 /** Resolve links from messages and work receipts through the same catalog as the floating bar. */
 function desktopLink(raw, catalog) {

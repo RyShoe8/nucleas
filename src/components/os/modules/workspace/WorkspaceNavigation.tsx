@@ -26,8 +26,9 @@ function WorkspaceHost({ children, companyId, companyName }: { children: ReactNo
         ? previous.payload?.companyName || ModuleRegistry.get(previous.moduleId)?.title
         : companyName;
     const context = useMemo(() => ({ ...parent, open: (moduleId: string, options?: Parameters<typeof parent.open>[1]) => {
-        if (['office', 'assistant', 'voice', 'tools'].includes(moduleId)) return parent.open(moduleId, options);
+        if (moduleId === 'meeting' || options?.payload?.roomTopic || options?.payload?.view === 'meeting' || ['office', 'assistant', 'voice', 'tools'].includes(moduleId)) return parent.open(moduleId, options);
         const target = workspaceTarget(moduleId, { ...options, payload: { ...(companyId ? { companyId, companyName: companyName ?? '' } : {}), ...options?.payload } });
+        if (window.nucleasDesktop) return parent.open(target.moduleId, { ...options, payload: target.payload });
         const mod = ModuleRegistry.get(target.moduleId);
         const admin = auth.isAdmin || auth.role === 'Administrator';
         if (!mod || auth.loading || (mod.permissions === 'admin' && !admin) || (mod.permissions === 'manager' && !admin && !auth.isManagerOrAdmin)) return parent.open(moduleId, options);

@@ -15,7 +15,7 @@ type Open = (moduleId: string, payload?: Record<string, string>) => void;
  * "Jump to anyone or anything": every teammate's desk, every team, every app and every open window, one search away.
  * Ctrl+K (⌘K) opens it anywhere in the workspace.
  */
-export default function JumpTo({ open, home, admin, manager }: { open: Open; home: () => void; admin: boolean; manager: boolean }) {
+export default function JumpTo({ open, home, admin, manager, compact=false }: { compact?:boolean; open: Open; home: () => void; admin: boolean; manager: boolean }) {
   const [shown, setShown] = useState(false), [q, setQ] = useState(''), [at, setAt] = useState(0);
   const [mates, setMates] = useState<{ role: TeamRole; name: string }[]>([]);
   const [companies, setCompanies] = useState<{ id: string; name: string; domain?: string }[]>([]);
@@ -50,8 +50,8 @@ export default function JumpTo({ open, home, admin, manager }: { open: Open; hom
   const found = targets.filter(t => words.every(w => `${t.label} ${t.hint}`.toLowerCase().includes(w))).slice(0, 12);
   const pick = (t?: Target) => t?.run();
   return <>
-    <button type="button" className={styles.trigger} onClick={() => { setQ(''); setAt(0); setShown(true); }} aria-haspopup="dialog">
-      <SurfaceIcon name="search" width={17} height={17} /><span className={styles.label}>Jump to anyone or anything</span><kbd>Ctrl K</kbd>
+    <button type="button" aria-label="Jump to an employee, company or app" title="Jump to… (Ctrl+K)" className={styles.trigger} onClick={() => { setQ(''); setAt(0); setShown(true); }} aria-haspopup="dialog">
+      <SurfaceIcon name="search" width={17} height={17} /><span className={styles.label}>{compact?'Jump to…':'Jump to anyone or anything'}</span><kbd>Ctrl K</kbd>
     </button>
     {shown && createPortal(<div className={styles.scrim} onMouseDown={e => { if (e.target === e.currentTarget) setShown(false); }}>
       <div className={styles.box} role="dialog" aria-label="Jump to">

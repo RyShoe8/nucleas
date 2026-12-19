@@ -1,6 +1,6 @@
 import { SignJWT } from 'jose';
 
-/** Voice in live rooms runs on LiveKit. It is on when these three are set; without them rooms stay text only. */
+/** Voice in live rooms runs on LiveKit. It is on when these three are set; otherwise clients negotiate a direct peer call. */
 export function voiceConfig(env: Record<string, string | undefined> = process.env): { url: string; key: string; secret: string } | null {
   const url = env.LIVEKIT_URL?.trim(), key = env.LIVEKIT_API_KEY?.trim(), secret = env.LIVEKIT_API_SECRET?.trim();
   return url && key && secret ? { url, key, secret } : null;

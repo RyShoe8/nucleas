@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentions } from './LiveRoom';
+import { mentions } from '@/lib/comms/meetingRoute';
 
 describe('bringing the teammate in', () => {
   it('matches the first name as a word, any case, with or without @', () => {

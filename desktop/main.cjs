@@ -278,7 +278,7 @@ function openModule(raw, { background = false } = {}) {
   target.searchParams.set('module', value.moduleId);
   target.searchParams.set('payload', JSON.stringify(value.payload));
   if (existing) {
-    // The rail moves a window between places; asking for this window's own place brings it back there.
+    // Restore the registered surface if a legacy desktop window navigated away.
     try { const shown = new URL(existing.webContents.getURL()); if (shown.pathname === '/os/desktop' && desktopLink(shown.href, catalog)?.key !== value.key) void existing.loadURL(target.href); } catch { /* still loading */ }
     if (existing.isMinimized()) existing.restore(); existing.show(); existing.focus(); return;
   }

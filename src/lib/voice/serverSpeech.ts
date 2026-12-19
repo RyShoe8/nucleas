@@ -35,14 +35,14 @@ export interface SpeechCapture {
     done: Promise<string>;
 }
 
-export function startSpeechCapture(options: { endpoint: string; silenceMs: number; maxMs: number; noSpeechMs?: number; onTranscribing?: () => void }): SpeechCapture {
+export function startSpeechCapture(options: { track?:MediaStreamTrack; endpoint: string; silenceMs: number; maxMs: number; noSpeechMs?: number; onTranscribing?: () => void }): SpeechCapture {
     const noSpeechMs = options.noSpeechMs ?? 8000;
     let stop: (keep: boolean) => void = () => {};
     let stopRequested: boolean | null = null;
 
     const done = (async () => {
         if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) throw new Error('This app cannot record audio.');
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false }).catch((error: unknown) => {
+        const stream = options.track ? new MediaStream([options.track.clone()]) : await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false }).catch((error: unknown) => {
             throw new Error(microphoneProblem(error));
         });
         const context = new AudioContext();

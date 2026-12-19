@@ -40,7 +40,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
   const waiting = attentionFor(attention, mine, [name]).filter(i => (!payload.companyId || i.companyId === payload.companyId) && (!payload.assignedMemberId || i.payload.assignedMemberId === payload.assignedMemberId));
   const currentAsks = current ? waiting.filter(i => i.payload.jobId === current.id) : [];
   const openWork = (job: JobView, extra: Record<string, string> = {}) => setFocus({ jobId: job.id, ...extra });
-  const talk = () => wm.open('comms', { payload: { view: 'team', roomTopic: current ? workHeading(current) : `Talk with ${first}`, teammateRole: role, ...(current ? { companyId: current.companyId } : {}) } });
+  const talk = () => wm.open('meeting', { payload: { view: 'team', roomTopic: current ? workHeading(current) : `Talk with ${first}`, teammateRole: role, ...(current ? { companyId: current.companyId } : {}) } });
   const give = () => setFocus({ create: '1' });
   const run = current?.runs[0];
   const steps = run?.status === 'running' ? run.progress.slice(-4) : [];

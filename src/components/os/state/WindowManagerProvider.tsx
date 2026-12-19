@@ -102,6 +102,15 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
     }, [layout, userId]);
 
     const open = useCallback((moduleId: string, options?: OpenWindowOptions): string | null => {
+        if ((moduleId === 'team' && options?.payload?.view === 'meeting') || (moduleId === 'comms' && options?.payload?.roomTopic)) moduleId = 'meeting';
+        if (moduleId === 'meeting') {
+            if (userId && options?.payload) {
+                const key = 'nucleas:meet:' + userId;
+                localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload: desktopPayload(options.payload) }));
+                window.dispatchEvent(new Event(key));
+            }
+            options = undefined;
+        }
         const mod = ModuleRegistry.get(moduleId);
         if (!mod) {
             console.warn(`[OS] Tried to open unknown module: ${moduleId}`);
@@ -110,6 +119,7 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
 
         if (window.nucleasDesktop) {
             void window.nucleasDesktop.openModule(moduleId, desktopPayload(options?.payload)).catch(error => {
+                if (moduleId === 'meeting' && /unknown|unavailable|invalid module/i.test(String(error))) return window.nucleasDesktop?.openModule('comms', { view: 'meetings' });
                 console.error('[Desktop] Could not open app', error);
                 window.alert(`Nucleas could not open ${mod.title}. ${error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : ''}`.trim());
             });
@@ -149,7 +159,7 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
             payload: options?.payload,
         });
         return null;
-    }, []);
+    }, [userId]);
 
     const close = useCallback((windowId: string) => {
         // On desktop each app is its own native window, not an entry in this layout.

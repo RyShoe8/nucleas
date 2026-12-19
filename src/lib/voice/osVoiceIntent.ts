@@ -3,7 +3,7 @@ import type { ParsedIntent } from './IntentParser';
 import type { WorkspaceIntentContextPayload } from './workspaceIntentContext';
 
 export type OsVoiceScope = { moduleId?: string; companyId?: string; companyName?: string; section?: string };
-const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'comms', 'video', 'audio', 'animation']);
+const companyDestinations = new Set(['company', 'work', 'assistant', 'attention', 'marketing', 'growth', 'content', 'brand-voice', 'building', 'meeting', 'comms', 'video', 'audio', 'animation']);
 const destinations: Record<string, { moduleId: string; section?: string; tool?: string; create?: string; editor?: string; view?: string }> = {
     office: { moduleId: 'office' }, home: { moduleId: 'office' }, companies: { moduleId: 'companies' },
     work: { moduleId: 'work' }, jobs: { moduleId: 'work' }, responsibilities: { moduleId: 'work' },
@@ -18,7 +18,7 @@ const destinations: Record<string, { moduleId: string; section?: string; tool?: 
     integrations: { moduleId: 'company', section: 'connections' },
     marketing: { moduleId: 'marketing' }, growth: { moduleId: 'growth' }, content: { moduleId: 'content' },
     'brand voice': { moduleId: 'brand-voice' }, building: { moduleId: 'building' }, code: { moduleId: 'building' },
-    mail: { moduleId: 'comms', view: 'email' }, email: { moduleId: 'comms', view: 'email' }, comms: { moduleId: 'comms' }, 'needs you': { moduleId: 'work', view: 'review' }, 'needs me': { moduleId: 'work', view: 'review' }, 'animation studio': { moduleId: 'animation' },
+    meetings: { moduleId: 'meeting' }, meeting: { moduleId: 'meeting' }, mail: { moduleId: 'comms', view: 'email' }, email: { moduleId: 'comms', view: 'email' }, comms: { moduleId: 'comms' }, 'needs you': { moduleId: 'work', view: 'review' }, 'needs me': { moduleId: 'work', view: 'review' }, 'animation studio': { moduleId: 'animation' },
     'video studio': { moduleId: 'video' }, 'video editor': { moduleId: 'video' }, 'video creator': { moduleId: 'video' },
     filmcraft: { moduleId: 'video', editor: 'filmcraft' },
     'motion graphics': { moduleId: 'video', editor: 'effectcraft' }, effectcraft: { moduleId: 'video', editor: 'effectcraft' },

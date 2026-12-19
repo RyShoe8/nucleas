@@ -1,4 +1,5 @@
 import 'server-only';
+import {getCompanyProfile,listCompanyProfiles} from '@/lib/companies/companyProfile';
 import { Types } from 'mongoose';
 import { TeamChannel, TeamMessage } from '@/lib/models/TeamChat';
 import User from '@/lib/models/User';
@@ -8,7 +9,7 @@ import { teammateNames } from '@/lib/companies/teammates';
 import { canSee, channelName, roomRoles, dmKeyFor, messageText, unreadSince } from './teamChatRules';
 
 type Fail = { ok: false; status: 400 | 403 | 404 | 409; error: string };
-export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; teammateRoles?: string[]; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; createdAt?: Date };
+export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; teammateRoles?: string[]; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; agenda?: string; virtualIds?:string[]; invitedIds?: Types.ObjectId[]; planText?:string; planStatus?:'draft'|'approved'|'rejected';planRevision?:number;planSuggestion?:string;lastInsight?:Date; createdAt?: Date };
 export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; teammates: { role: string; name: string }[]; companyId: string | null; endedAt: string | null; outcome: string | null }
 export interface TeamChannelView { id: string; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; unread: boolean; lastMessageAt: string | null; withUserId?: string; room?: TeamRoomView }
 export interface TeamPerson { id: string; name: string }
@@ -18,7 +19,7 @@ export interface TeamMessageView { id: string; authorUserId: string; authorName:
 const ROOM_LIST_DAYS = 7;
 
 const org = (v: CompanyViewer) => v.organizationId;
-async function people(viewer: CompanyViewer): Promise<TeamPerson[]> {
+export async function people(viewer: CompanyViewer): Promise<TeamPerson[]> {
   const rows = await User.find({ organizationId: String(org(viewer)) }).select('name email').limit(500).lean<{ _id: Types.ObjectId; name?: string; email?: string }[]>();
   return rows.map(u => ({ id: String(u._id), name: u.name || u.email?.split('@')[0] || 'Teammate' }));
 }
@@ -32,13 +33,14 @@ export async function listTeamChat(viewer: CompanyViewer): Promise<{ channels: T
   const [rows, names] = await Promise.all([
     TeamChannel.find({ organizationId: org(viewer), $and: [
       { $or: [{ kind: { $in: ['channel', 'room'] }, memberUserIds: { $size: 0 } }, { memberUserIds: me }] },
-      { $or: [{ kind: { $ne: 'room' } }, { endedAt: { $exists: false } }, { endedAt: null }, { endedAt: { $gte: recent } }] },
+      { $or: [{ kind: { $ne: 'room' } }, { endedAt: { $exists: false } }, { endedAt: null }, { endedAt: { $gte: recent } }, {planStatus:{$exists:true}}] },
       // Desk chats live on each teammate's desk, not in the room list.
       { dmKey: { $not: /^desk:/ } },
     ] }).sort({ kind: 1, name: 1 }).limit(300).lean<ChannelRow[]>(),
     teammateNames(org(viewer)).catch(() => ({} as Record<string, string>)),
   ]);
-  const channels = rows.map(c => ({
+  const allowed=rows.some(c=>c.companyId&&c.kind==='room')?new Set((await listCompanyProfiles(viewer)).map(p=>String(p.id))):null;
+  const channels = rows.filter(c=>!c.companyId||c.kind!=='room'||allowed?.has(String(c.companyId))).map(c => ({
     id: String(c._id), kind: c.kind, name: c.name, topic: c.topic, unread: unreadSince(c, viewer.userId), lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
     ...(c.kind === 'dm' ? { withUserId: c.memberUserIds.map(String).find(id => id !== viewer.userId) ?? viewer.userId } : {}),
     ...(c.kind === 'room' ? { room: roomView(c, names) } : {}),
@@ -76,7 +78,9 @@ export function roomView(c: ChannelRow, names: Record<string, string>): TeamRoom
 export async function visible(viewer: CompanyViewer, channelId: string) {
   if (!Types.ObjectId.isValid(channelId)) return null;
   const c = await TeamChannel.findOne({ _id: channelId, organizationId: org(viewer) }).lean<ChannelRow>();
-  return c && canSee(c, viewer.userId) ? c : null;
+  if(!c||!canSee(c,viewer.userId))return null;
+  if(c.kind==='room'&&c.companyId&&!await getCompanyProfile(viewer,String(c.companyId)))return null;
+  return c;
 }
 
 /** The latest messages (oldest first), and marks the channel read for this person. */
@@ -84,7 +88,7 @@ export async function listTeamMessages(viewer: CompanyViewer, channelId: string,
   const c = await visible(viewer, channelId);
   if (!c) return { ok: false, status: 404, error: 'This conversation is not available.' };
   const cutoff = before && !Number.isNaN(Date.parse(before)) ? { createdAt: { $lt: new Date(before) } } : {};
-  const rows = await TeamMessage.find({ channelId: c._id, ...cutoff }).sort({ createdAt: -1 }).limit(51).lean<{ _id: Types.ObjectId; authorUserId: Types.ObjectId; text: string; createdAt: Date; teammateRole?: string; voice?: boolean }[]>();
+  const rows = await TeamMessage.find({ channelId: c._id, ...cutoff }).sort({ createdAt: -1 }).limit(51).lean<{ _id: Types.ObjectId; authorUserId: Types.ObjectId; text: string; createdAt: Date; teammateRole?: string; speakerName?:string;responseState?:string; voice?: boolean }[]>();
   const mates = c.kind === 'room' ? await teammateNames(org(viewer)).catch(() => ({} as Record<string, string>)) : {};
   const page = rows.slice(0, 50).reverse();
   const names = new Map((await User.find({ _id: { $in: [...new Set(page.map(m => String(m.authorUserId)))] } }).select('name email').lean<{ _id: Types.ObjectId; name?: string; email?: string }[]>())
@@ -95,18 +99,19 @@ export async function listTeamMessages(viewer: CompanyViewer, channelId: string,
     if (!updated.matchedCount) await TeamChannel.updateOne({ _id: c._id }, { $push: { reads: { userId: new Types.ObjectId(viewer.userId), at: now } } });
   }
   return { ok: true, more: rows.length > 50, messages: page.map(m => m.teammateRole
-    ? { id: String(m._id), authorUserId: String(m.authorUserId), authorName: (mates as Record<string, string>)[m.teammateRole] ?? 'Teammate', text: m.text, at: m.createdAt.toISOString(), mine: false, teammateRole: m.teammateRole }
-    : { id: String(m._id), authorUserId: String(m.authorUserId), authorName: names.get(String(m.authorUserId)) ?? 'Teammate', text: m.text, at: m.createdAt.toISOString(), mine: String(m.authorUserId) === viewer.userId, ...(m.voice ? { voice: true } : {}) }) };
+    ? { id: String(m._id), authorUserId: String(m.authorUserId), authorName: m.speakerName ?? (mates as Record<string, string>)[m.teammateRole] ?? 'Teammate', text: m.text, at: m.createdAt.toISOString(), mine: false, teammateRole: m.teammateRole }
+    : { id: String(m._id), authorUserId: String(m.authorUserId), authorName: names.get(String(m.authorUserId)) ?? 'Teammate', text: m.text, at: m.createdAt.toISOString(), mine: String(m.authorUserId) === viewer.userId, responseState:m.responseState, ...(m.voice ? { voice: true } : {}) }) };
 }
 
-export async function postTeamMessage(viewer: CompanyViewer, channelId: string, body: { text?: unknown; voice?: unknown }): Promise<{ ok: true; id: string } | Fail> {
+export async function postTeamMessage(viewer: CompanyViewer, channelId: string, body: { text?: unknown; voice?: unknown }): Promise<{ ok: true; id: string; route?:boolean } | Fail> {
   const text = messageText(body.text);
   if (!text) return { ok: false, status: 400, error: 'Write a message of up to 4,000 characters.' };
   const c = await visible(viewer, channelId);
   if (!c) return { ok: false, status: 404, error: 'This conversation is not available.' };
   if (c.kind === 'room' && c.endedAt) return { ok: false, status: 409, error: 'This room has ended. Start a new room to keep talking.' };
-  const row = await TeamMessage.create({ organizationId: org(viewer), channelId: c._id, authorUserId: viewer.userId, text, ...(c.kind === 'room' && body.voice === true ? { voice: true } : {}) });
+  const route=c.kind==='room'&&!c.dmKey&&Boolean(roomRoles(c).length||c.virtualIds?.length);
+  const row = await TeamMessage.create({ organizationId: org(viewer), channelId: c._id, authorUserId: viewer.userId, text,...(route?{responseState:'queued'}:{}), ...(c.kind === 'room' && body.voice === true ? { voice: true } : {}) });
   await TeamChannel.updateOne({ _id: c._id }, { $set: { lastMessageAt: row.createdAt } });
   await signalChange(String(org(viewer)));
-  return { ok: true, id: String(row._id) };
+  return { ok: true, id: String(row._id),route };
 }
