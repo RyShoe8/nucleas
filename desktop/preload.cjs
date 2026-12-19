@@ -4,6 +4,7 @@ const local = location.protocol === 'file:';
 if (local || location.origin === 'https://nucleas.app') {
   contextBridge.exposeInMainWorld('nucleasDesktop', Object.freeze({
     attentionChanged: change => ipcRenderer.invoke('attention:changed', change),
+    localSpeech: pcm => ipcRenderer.invoke('speech:local',pcm),
     speechActivity: active => ipcRenderer.invoke('voice:speech', Boolean(active)),
     voiceActivity: (active, phase) => ipcRenderer.invoke('voice:activity', Boolean(active), typeof phase === 'string' ? phase.slice(0, 20) : undefined),
     // A hidden voice page reports its spoken-command result so the desktop bar can show it.

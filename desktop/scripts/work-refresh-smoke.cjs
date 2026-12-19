@@ -11,6 +11,10 @@ app.setPath('userData', profile);
 
 const fixture = `
   import {createRoot} from 'react-dom/client';
+  import {observeAction} from '@/lib/voice/actionReceipt';
+  window.activate=el=>observeAction(()=>el.click());
+  import {runSurfaceAction} from '@/lib/voice/desktopActions';
+  window.command=t=>runSurfaceAction(t,{moduleId:'work'});
   import WorkDetail from '@/components/os/modules/workspace/WorkDetail';
   window.nucleasDesktop = { operator: {} };
   const post = { id:'post', platform:'reddit', status:'ready', itemTitle:'Game', title:'Title', body:'Original', assets:[] };
@@ -65,6 +69,10 @@ async function run() {
     button('Edit').click();
     await waitFor(()=>document.querySelector('textarea'), 'Edit did not open');
     const field = document.querySelector('textarea');
+    const edited=await window.command('replace Original with Revised');
+    if(!edited?.success || field.value!=='Revised' || window.writes.length)throw Error('Voice edit failed or wrote before approval');
+    const undone=await window.command('undo');
+    if(!undone?.success || field.value!=='Original' || window.writes.length)throw Error('Voice undo did not restore the original');
     const type = (field, value) => {
       field.focus();
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,value);
@@ -85,8 +93,18 @@ async function run() {
     await waitFor(()=>document.querySelector('textarea')?.value==='Original','Cancel did not discard draft');
     const next = document.querySelector('textarea');
     type(next, 'Saved draft');
-    button('Save').click();
+    const receipt=await window.activate(button('Save'));
+    if(!receipt?.success||receipt.message!=='Changes saved.')throw Error('Missing save receipt');
     await waitFor(()=>document.body.innerText.includes('Changes saved') && document.body.innerText.includes('Saved draft'),'Save failed');
+    const draft=document.createElement('textarea');
+    draft.dataset.voiceDraft='one';
+    document.body.appendChild(draft);
+    draft.value='Write better copy';
+    draft.focus();
+    if(!(await window.command('replace better with clearer'))?.success||draft.value!=='Write clearer copy')throw Error('Shared draft editing failed');
+    draft.dataset.voiceDraft='two';
+    if((await window.command('undo'))?.success||draft.value!=='Write clearer copy')throw Error('Undo crossed conversations');
+    draft.remove();
     if(window.writes.join()!=='edit_post') throw Error('Unexpected writes');
   })()`);
   win.destroy();

@@ -120,7 +120,7 @@ export default function MeetingRoom({ companyId, companyName, session, onEnd }: 
                     {plan.trim() || editing ? <button type="button" className="text-xs text-primary hover:underline" onClick={() => setEditing(e => !e)}>{editing ? 'Done editing' : 'Edit plan'}</button> : null}
                 </div>
                 <div className="flex-1 px-4 py-3 min-h-48">
-                    {editing ? <textarea className="ui-control block h-full min-h-72 w-full font-mono text-xs" value={plan} maxLength={40_000} onChange={e => { setPlan(e.target.value); setEdited(true); }} aria-label="Edit the plan" />
+                    {editing ? <textarea data-voice-draft={companyId} className="ui-control block h-full min-h-72 w-full font-mono text-xs" value={plan} maxLength={40_000} onChange={e => { setPlan(e.target.value); setEdited(true); }} aria-label="Edit the plan" />
                         : plan.trim() ? <AnswerPresentation text={plan} />
                         : <p className="text-sm text-text-secondary">{busy ? 'The team is drafting a plan…' : <>No plan yet. Ask the team for one below, or <button type="button" className="text-primary underline" onClick={() => setEditing(true)}>write it yourself</button>.</>}</p>}
                 </div>

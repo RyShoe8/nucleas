@@ -1,11 +1,11 @@
 'use client';
-import {useEffect,useState,type RefObject} from 'react';
+import {useEffect,useState} from 'react';
 import {abstractControls,type DesktopFrame} from '@/lib/operator/desktop';
 import {compile,goal,labelKey,type Objective,type Run,type Tool} from '@/lib/operator/workflow';
 import {execute} from '@/lib/operator/execute';
 
 type Props={company:string;member:string;work?:string;frame:DesktopFrame;task:string;allowPaid:boolean;busy:boolean;
-    active:RefObject<AbortController|null>;setFrame:(frame:DesktopFrame)=>void;setBusy:(v:boolean)=>void;setMessage:(v:string)=>void};
+    active:(c:AbortController)=>void;setFrame:(frame:DesktopFrame)=>void;setBusy:(v:boolean)=>void;setMessage:(v:string)=>void};
 type Library={runs:Run[];tools:Tool[];manager:boolean};
 async function post(path:string,body:object,signal:AbortSignal){
     const response=await fetch('/api/os/'+path,{signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -37,7 +37,7 @@ export default function OperatorWorkflow({company,member,work,frame,task,allowPa
     async function perform(fn:(signal:AbortSignal)=>Promise<void>){
         if(busy)return;
         const c=new AbortController();
-        active.current=c;
+        active(c);
         setBusy(true);setMessage('');
         try{await fn(c.signal);}
         catch(e){if(!c.signal.aborted)setMessage(e instanceof Error?e.message:'Check the saved task before continuing.');}
@@ -50,6 +50,7 @@ export default function OperatorWorkflow({company,member,work,frame,task,allowPa
             setProgress('Checking the current window…');
             const result=await execute(start,app,{
                 bridge:window.nucleasDesktop!.operator!,signal,display:setFrame,tool,
+                history:tool?[]:(await command({type:'load'},signal)).runs,
                 save:async cmd=>{
                     const {run}=await command(cmd,signal);
                     setProgress(run.trace.length+' steps verified · '+(run.pending?.move.op||'checking goal'));

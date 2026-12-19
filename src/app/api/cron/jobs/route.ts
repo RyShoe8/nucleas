@@ -37,6 +37,10 @@ export async function GET(request: NextRequest) {
       return null;
     });
     after(() => resumeBudgetWaitingPlan());
+    after(async()=>{
+      const {advanceTeams}=await import('@/lib/work/teamBatch');
+      await advanceTeams();
+    });
     const swept = await sweepJobs();
     const postsRecovered = await recoverStuckDeliveries();
     const responsibility = await WorkResponsibility.findOne({ status: { $in: ['active', 'monitoring'] }, $and: [{ $or: [{ leaseExpiresAt: { $exists: false } }, { leaseExpiresAt: { $lte: new Date() } }] }, { $or: [{ nextCheckAt: { $exists: false } }, { nextCheckAt: { $lte: new Date() } }] }] }).sort({ updatedAt: 1 }).select('_id').lean();

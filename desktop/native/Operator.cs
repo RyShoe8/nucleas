@@ -29,7 +29,12 @@ partial class Operator {
     }
     static string Key(Process p,IntPtr h){return Hash(p.Id+"|"+p.StartTime.ToUniversalTime().Ticks+"|"+h+"|"+Title(h));}
     static string Clean(string s){return new string((s??"").Where(c=>!Char.IsControl(c)&&Char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(72).ToArray()).Trim();}
-    public class Request {public int x{get;set;} public int y{get;set;} public int toX{get;set;} public int toY{get;set;} public string mode{get;set;} public string window{get;set;} public string id{get;set;} public string action{get;set;} public string value{get;set;} public string layout{get;set;} public int pid{get;set;} public bool navigate{get;set;}}
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct InputStamp {public uint size,time;}
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref InputStamp info);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    static uint Tick(){var info=new InputStamp{size=8};if(!GetLastInputInfo(ref info))throw new Exception();return info.time;}
+    public class Request {public uint inputTick{get;set;} public int x{get;set;} public int y{get;set;} public int toX{get;set;} public int toY{get;set;} public string mode{get;set;} public string window{get;set;} public string id{get;set;} public string action{get;set;} public string value{get;set;} public string layout{get;set;} public int pid{get;set;} public bool navigate{get;set;}}
     static object Run(Request req,bool authorized=false){
         if(req.mode=="list"){
             var windows=new List<object>();
@@ -132,7 +137,7 @@ partial class Operator {
                 for(var child=walker.GetFirstChild(el);child!=null&&queue.Count+visited<420;child=walker.GetNextSibling(child))queue.Enqueue(child);
             }
             var layout=Hash(json.Serialize(controls));
-            if(req.mode=="inspect")return new {layout,controls,app=Hash(p.MainModule.FileName.ToLowerInvariant())};
+            if(req.mode=="inspect")return new {layout,controls,inputTick=Tick(),app=Hash(p.MainModule.FileName.ToLowerInvariant())};
             string k=req.id+req.action;
             if(req.mode!="act"||layout!=req.layout||!targets.ContainsKey(k))throw new Exception();
             if((req.action=="fill"||req.action=="replace")&&(String.IsNullOrWhiteSpace(req.value)||req.value.Length>500))throw new Exception();
@@ -144,6 +149,7 @@ partial class Operator {
             }
             p.Refresh();
             if(!Eligible(p,handle)||Key(p,handle)!=req.window)throw new Exception();
+            if(req.navigate && GetForegroundWindow()==handle && Tick()!=req.inputTick)return new {interrupted=true};
             targets[k]();
             return new {applied=true};
         }

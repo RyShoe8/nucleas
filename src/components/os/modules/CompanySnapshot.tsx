@@ -3,6 +3,7 @@ import ObservedExportMenu from './workspace/ObservedExportMenu';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import TimeSeriesChart from '@/components/ui/TimeSeriesChart';
 import AnalyticsBreakdown from './workspace/AnalyticsBreakdown';
+import ShareMetric,{metricMessage} from './comms/ShareMetric';
 import AnalyticsDateSelector from './workspace/AnalyticsDateSelector';
 import AnalyticsOverview from './workspace/AnalyticsOverview';
 import AnalyticsLearning from './workspace/AnalyticsLearning';
@@ -13,6 +14,7 @@ import { SOCIAL_PLATFORMS } from '@/lib/metrics/social';
 import { revenueMetricVisible, adRevenueCardVisible } from '@/lib/metrics/revenueVisibility';
 import PrebidExchanges from './PrebidExchanges';
 import type { OsConnection } from './companyTypes';
+import { useSurfaceAction,periodCommand } from '@/lib/voice/desktopActions';
 import { periodDates, type PeriodCoverage } from '@/lib/metrics/period';
 import ServiceDataPanel from './ServiceDataPanel';
 import { buildObservedExport, exportFileName, type ExportFormat } from '@/lib/metrics/observedExport';
@@ -289,6 +291,22 @@ export default function CompanySnapshot({
     const [message, setMessage] = useState<string | null>(null);
     const [seo, setSeo] = useState<string | null>(null);
     const [cash, setCash] = useState<string | null>(null);
+    const chart = useSurfaceAction({
+        id:'analytics', companyId,
+        match:t=>Boolean(periodCommand(t)) || /^(?:show(?: me)?|switch to) (?:the )?(revenue|traffic|social|audience)(?: data| charts?)?$/i.test(t),
+        execute(t){
+            const days=periodCommand(t);
+            if(days){
+                const dates=periodDates(days,new Date());
+                onDates(days,[7,14,28,90].includes(days)?null:{start:dates[0],end:dates.at(-1)!});
+                return {message:'Selected the last '+days+' completed days.',verified:():boolean=>chart.current?.dataset.days===String(days)};
+            }
+            const name=t.match(/revenue|traffic|social|audience/i)![0].toLowerCase();
+            setCategory(name[0].toUpperCase()+name.slice(1));
+            setExploring(true);setSelectedMetric(null);setMetricSearch('');setSourceReport('');
+            return {message:'Showing '+name+'.',verified:():boolean=>chart.current?.dataset.category===name};
+        }
+    },analyticsWorkspace);
     const requestUrl = `/api/os/companies/${companyId}/metrics?period=${period}${site ? `&site=${encodeURIComponent(site)}` : ''}${range ? `&start=${range.start}&end=${range.end}` : ''}`;
     const requestKey = `${requestUrl}#${reloadKey}`;
     // Never label a previous company's or period's response with the newly selected range.
@@ -362,6 +380,18 @@ export default function CompanySnapshot({
     const selected = selectedMetric ? metrics.get(selectedMetric) : undefined;
     const summaryMetrics = ['revenue_total', 'sessions', 'leads_new', 'customers_new', 'bookings_new', 'search_clicks'].map(k => metrics.get(k)).filter((m): m is OsMetric => Boolean(m) && (m!.unit !== 'money' || revenueMetricVisible(m!.key, connections))).slice(0, 4);
     const [exporting, setExporting] = useState<ExportFormat | null>(null);
+    const [share,setShare]=useState<{key:string;name:string}>();
+    const chartKey=requestKey+'|'+selectedMetric;
+    const chartMessage=selected&&metricMessage(companyName+(site?' · '+site:''),selected);
+    const shareAction=useSurfaceAction({
+        id:'share',companyId,
+        match:t=>/^(?:send|share) (?:this|that|the)(?: chart| graph| metric)? (?:to|with) .+$/i.test(t),
+        execute(t){
+            if(!chartMessage)return {message:'Open a metric with observed daily data first.'};
+            setShare({key:chartKey,name:t.split(/ (?:to|with) /i)[1]});
+            return {message:'Review the chart and recipient in the Comms draft.'};
+        }
+    },analyticsWorkspace);
     const exportData = async (format: ExportFormat) => {
         setExporting(format);
         try {
@@ -377,7 +407,7 @@ export default function CompanySnapshot({
     };
 
     return (
-        <section className="space-y-2">
+        <section ref={chart} data-days={period} data-category={category.toLowerCase()} className="space-y-2">
             <div className="flex flex-wrap justify-between gap-2">{!analyticsWorkspace && <button className="ui-button-primary" onClick={() => onOpenAnalytics ? onOpenAnalytics() : setExploring(true)}>Open Analytics →</button>}{(exploring || analyticsWorkspace) && <div className="relative">
                 <ObservedExportMenu disabled={!data} exporting={exporting} onExport={format => void exportData(format)} />
             </div>}</div>
@@ -431,6 +461,7 @@ export default function CompanySnapshot({
             {analyticsWorkspace && !exploring && data && <AnalyticsOverview metrics={[...metrics.values()]} onExplore={explore} onCategory={c => { setCategory(c); setExploring(true); setSelectedMetric(null); }} onConnections={onConnections} />}
             {!analyticsWorkspace && !exploring && <div className="grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-3">{(summaryMetrics.length ? summaryMetrics : [...metrics.values()].filter(m => adRevenueCardVisible(m.key, m)).slice(0, 4)).map(m => <MetricCard key={m.key} m={m} slot={m} onExplore={explore} />)}</div>}
             {exploring && selectedMetric && !selected && data && <div role="status" className="ui-card space-y-3 p-4"><h4 className="font-medium">{METRIC_GROUPS.flatMap(g => g.metrics).find(m => m.key === selectedMetric)?.label ?? selectedMetric.replace(/_/g, ' ')} isn’t observed in this period</h4><p className="text-sm text-text-secondary">This is unavailable data, not a count of zero. Explore a related observed metric or check its data connection.</p>{METRIC_GROUPS.filter(g => g.metrics.some(m => m.key === selectedMetric)).flatMap(g => g.metrics).filter(m => metrics.has(m.key)).map(m => <button key={m.key} className="ui-button mr-2" onClick={() => explore(m.key)}>View {m.label}</button>)}{selectedMetric === 'subscribers_active' && metrics.has('contacts_total') && <p className="text-xs text-amber-300">Email contacts are available in Audience. They are not a verified count of opted-in email subscribers or paying subscribers.</p>}<button className="ui-button" onClick={() => { setSelectedMetric(null); setCategory('All'); }}>Explore all data</button>{onConnections && <button className="ui-button ml-2" onClick={onConnections}>Check connections</button>}</div>}
+            <div ref={shareAction} className="min-h-px">{exploring&&chartMessage&&(share?.key===chartKey?<ShareMetric key={chartKey} name={share.name} message={chartMessage} onClose={()=>setShare(undefined)}/>:<button type="button" className="ui-button" onClick={()=>setShare({key:chartKey,name:''})}>Share in Comms</button>)}</div>
             {exploring && selected && <div><button className="ui-button mb-2" onClick={() => setSelectedMetric(null)}>← All metrics</button><MetricCard key={`${selected.key}:${period}:${range?.end}`} m={selected} slot={selected} expanded /></div>}
             {exploring && !selectedMetric && (!activeReport || ['AdSense','AdX','Prebid'].includes(activeReport.label)) && ['All','Revenue'].includes(category) && connections.filter(c=>c.provider==='admanager' && c.status==='connected').map(c=><details key={c.id} className="rounded-xl border border-border p-4 space-y-3" aria-label="Google ad revenue reporting"><summary className="cursor-pointer text-sm text-text-secondary">Google ad reporting · connection & diagnostics</summary><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Google ad revenue</h3><button className="ui-button" disabled={syncing} onClick={syncNow}>{syncing ? 'Checking…' : 'Refresh reports'}</button></div><div className="grid gap-3 sm:grid-cols-2">{(['adsense','adx'] as const).map(channel=>{const report=c.gamDemand?.[channel];return <div key={channel} className="rounded-xl border border-border p-3 text-sm"><strong>{channel==='adsense'?'AdSense through GAM':'AdX through GAM'}</strong><p className="mt-1 text-text-secondary">{!report ? 'Not checked yet. Refresh reports to discover this source.' : report.status==='no_activity' ? 'Google returned no activity in the checked dates. This does not mean AdSense or AdX is disabled.' : report.status==='unavailable' ? 'Report unavailable. Missing data is not zero.' : 'Activity detected. Available daily observations appear below.'}</p>{report?.startDate && <p className="mt-2 text-xs text-text-secondary">Checked {report.startDate}–{report.endDate} · {report.sites.join(', ')}</p>}{report?.error && <ErrorMessage className="mt-2 text-xs text-amber-300">{report.error}</ErrorMessage>}</div>})}</div>{onConnections && <button className="editor-text-action" onClick={onConnections}>Check network and selected websites →</button>}</details>)}
             {activeReport && !selectedMetric && <MetricGroup title={activeReport.label} slots={[...metrics.values()].filter(m => activeReport.matches(m) && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}

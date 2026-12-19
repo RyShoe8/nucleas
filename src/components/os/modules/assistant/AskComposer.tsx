@@ -177,7 +177,7 @@ export default function AskComposer({
         setText('');
         setFiles([]);
         setNotice(null);
-        const sent = await onSend(sentText, ready);
+        const sent = (!ready.length && !window.dispatchEvent(new CustomEvent('nucleas:direct-command',{cancelable:true,detail:sentText}))) || await onSend(sentText, ready);
         if (!sent) {
             setText((current) => current || sentText);
             setFiles((current) => (current.length ? current : sentFiles));
@@ -261,7 +261,7 @@ export default function AskComposer({
                             e.target.value = '';
                         }}
                     />
-                    <textarea
+                    <textarea data-voice-draft="ask"
                         value={text}
                         onChange={(e) => setText(e.target.value)}
                         onKeyDown={(e) => {

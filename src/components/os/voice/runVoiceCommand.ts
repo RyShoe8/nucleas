@@ -1,7 +1,9 @@
+import { observeAction } from '@/lib/voice/actionReceipt';
+import { enabled } from '@/lib/voice/desktopActions';
 import type { ParsedIntent } from '@/lib/voice/IntentParser';
 import { parseOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
 import { MAX_VOICE_STEPS, describeStep, isRiskyControl, type VoiceApp, type VoiceCommandReply, type VoiceScreen, type VoiceStepRecord, type VoiceMode } from '@/lib/voice/voiceCommand';
-import { chooseOption, pressControl, readScreen, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
+import { chooseOption, pressControl, readScreen, screenRoot, typeInto, type ScreenRead } from '@/lib/voice/readScreen';
 
 export interface VoiceCommandUi {
     /** Ask the person before a step that changes something real. Resolves false when they decline. */
@@ -76,12 +78,18 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
     }
 
     const history: VoiceStepRecord[] = [];
+    const attempted = new Set<string>();
     const post = deps.fetch ?? fetch;
     for (let round = 0; round < MAX_VOICE_STEPS; round++) {
         const current = deps.scope();
         const mode: VoiceMode = deps.mode?.() ?? (current.moduleId === 'assistant' ? 'ask' : 'window');
         // The background voice page is never seen: its own controls are not the person's screen.
         const read = mode === 'background' ? { headings: [], controls: [], elements: new Map<string, HTMLElement>(), dialog: false } : (deps.read ?? readScreen)();
+        // Keep full field contents local. Never overwrite a human edit while a model is thinking.
+        const localValues=new Map<HTMLElement,string>();
+        if(!deps.read)for(const el of read.elements.values()){
+            if(el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement)localValues.set(el,el.value);
+        }
         const screen: VoiceScreen = {
             ...(mode === 'background' ? { app: 'Nothing on screen' } : { app: deps.appTitle(current.moduleId), appId: current.moduleId, company: current.companyName || undefined, section: current.section || undefined }),
             headings: read.headings, controls: read.controls, openApps: deps.openApps(), dialog: read.dialog || undefined,
@@ -91,7 +99,7 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         let failure = 'No AI model could read that command right now.';
         try {
             const response = await post('/api/os/voice/command', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                signal: AbortSignal.timeout(30000), method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ transcript: text, mode, today: localToday(), screen, apps: deps.apps(), history }),
             });
             const body = await response.json().catch(() => ({}));
@@ -113,12 +121,19 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
         const description = describeStep(step, screen);
         // This action is saved by the authenticated command endpoint, never by arbitrary renderer IPC.
         if (step.action === 'remember_navigation') return { success: false, message: 'This preference could not be confirmed. Save it in Analytics → Teach Nucleas.' };
-        if (stepIsRisky(reply, screen)) {
+        const risky=stepIsRisky(reply,screen);
+        const key=[current.moduleId,current.companyId,current.section,description].join('|');
+        if(risky && attempted.has(key))return {success:false,message:'Check the last action before retrying. I did not repeat it.'};
+        if (risky) {
             const yes = await ui.confirm(reply.say ? `${description}. ${reply.say}` : description);
             if (!yes || ui.cancelled()) return { success: false, message: 'Cancelled. Nothing was changed.' };
         }
         ui.progress(reply.say || description);
 
+        const live=deps.scope();
+        if(live.companyId!==current.companyId || live.moduleId!==current.moduleId || live.section!==current.section)
+            return {success:false,message:'The active view changed. Ask again in the intended window.'};
+        if(risky)attempted.add(key);
         let result: string;
         try {
             if (step.action === 'open_app' || step.action === 'ask_nucleas') {
@@ -133,9 +148,41 @@ export async function runVoiceCommand(text: string, ui: VoiceCommandUi, deps: Vo
             } else {
                 const el = read.elements.get(step.target);
                 if (!el?.isConnected) throw Error('That control is no longer on screen.');
-                if (step.action === 'click') { pressControl(el); result = `pressed ${description}`; }
-                else if (step.action === 'type') { typeInto(el, step.text, Boolean(step.submit)); result = 'typed'; }
-                else result = `chose ${chooseOption(el, step.option)}`;
+                if(!deps.read){
+                    const fresh=readScreen();
+                    const old=read.controls.find(c=>c.id===step.target);
+                    const index=fresh.controls.find(c=>fresh.elements.get(c.id)===el);
+                    if([...localValues].some(([field,value])=>field.isConnected&&'value' in field&&field.value!==value)||!index||!old||!screenRoot().root.contains(el)||old.label!==index.label||old.kind!==index.kind||old.value!==index.value)
+                        return {success:false,message:'That control changed while I was working. Check the current view.'};
+                }
+                const expanded=!deps.read?el.getAttribute('aria-expanded'):null;
+                result='Control activated';
+                const receipt=observeAction(()=>{
+                    if (step.action === 'click') {pressControl(el);result='pressed '+description;}
+                    else if(step.action==='type'){typeInto(el,step.text,Boolean(step.submit));result='typed';}
+                    else result='chose '+chooseOption(el,step.option);
+                });
+                if(receipt)return await receipt;
+                if(!deps.read&&(step.action==='click'||(step.action==='type'&&step.submit))){
+                    // A click or an Enter key is not proof that the destination accepted a write.
+                    if(risky)return {success:true,message:'Requested the action. Check the result in the window before repeating it.'};
+                    if(enabled('verification')){
+                        const before=JSON.stringify([read.dialog,read.headings,read.controls]);
+                        let changed=false;
+                        for(let poll=0;poll<10&&!changed;poll++){
+                            await wait(150);
+                            if(ui.cancelled())return {success:false,message:'Cancelled.'};
+                            const now=readScreen();
+                            changed=!el.isConnected||document.hidden||el.getAttribute('aria-expanded')!==expanded||before!==JSON.stringify([now.dialog,now.headings,now.controls]);
+                        }
+                        if(!changed)return {success:false,message:'No visible change. I stopped before repeating the action.'};
+                    }
+                }
+                if(enabled('verification') && (step.action==='choose'||(step.action==='type'&&!step.submit))){
+                    await (deps.settle?.()??wait(120));
+                    const actual=el instanceof HTMLSelectElement ? 'chose '+el.selectedOptions[0]?.text.trim() : 'value' in el ? el.value : el.textContent;
+                    if(!el.isConnected||actual!==(step.action==='type'?step.text:result))return {success:false,message:'The field did not retain the requested change. Check it before continuing.'};
+                }
             }
         } catch (error) {
             result = `failed: ${error instanceof Error ? error.message : 'unknown error'}`;

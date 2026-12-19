@@ -104,8 +104,8 @@ export default function VoiceProvider({ children, getWorkspaceContext, isPlatfor
     const [state, setState] = useState<VoiceState>('idle');
     useEffect(() => {
         void window.nucleasDesktop?.voiceActivity?.(state !== 'idle', state).catch(() => {});
-        return () => { void window.nucleasDesktop?.voiceActivity?.(false).catch(() => {}); };
     }, [state]);
+    useEffect(()=>()=>{void window.nucleasDesktop?.voiceActivity?.(false).catch(()=>{});},[]);
     const [transcript, setTranscript] = useState('');
     const [lastIntent, setLastIntent] = useState<ParsedIntent | null>(null);
     const [error, setError] = useState<string | null>(null);

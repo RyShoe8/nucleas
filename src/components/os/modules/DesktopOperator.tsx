@@ -142,7 +142,7 @@ export default function DesktopOperator({initialCompany,initialRole,initialMembe
                 {canEscalate&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={allowPaid} onChange={e=>setAllowPaid(e.target.checked)}/>Allow one paid Medium attempt per decision if free models fail · redacted controls only</label>}
                 <small>Leave private details out of the goal. Each visual action asks before sharing the image and again before acting.</small></>}
             </fieldset>
-            {member&&company&&(frame.app?<OperatorWorkflow key={[company,member,work,frame.app].join('/')} {...{company,member,work,frame,task,allowPaid,busy,active,setFrame,setBusy,setMessage}}/>:<small>Update the desktop app for resumable tasks.</small>)}
+            {member&&company&&(frame.app?<OperatorWorkflow key={[company,member,work,frame.app].join('/')} {...{company,member,work,frame,task,allowPaid,busy,active:(c:AbortController)=>{active.current=c},setFrame,setBusy,setMessage}}/>:<small>Update the desktop app for resumable tasks.</small>)}
             <input className="ui-input w-full" aria-label="Find control" placeholder="Find a control…" value={filter} onChange={e=>setFilter(e.target.value)}/>
             {!frame.controls.length&&<p>No accessible controls found. Try a visual action or refresh after opening another panel.</p>}
             {frame.controls.map((c,index)=>({c,index})).filter(({c})=>(c.label+' '+c.kind).toLowerCase().includes(filter.toLowerCase()))

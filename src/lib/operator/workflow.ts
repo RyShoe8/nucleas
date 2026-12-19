@@ -79,3 +79,19 @@ export function compile(run:Run){
     }
     return reached(run.trace[run.trace.length-1].after,run.objective)?run.trace.map(t=>t.move):null;
 }
+
+// A prior task is a navigation hint, never permission to press a button or change data.
+export function learnedNavigation(run:Run,before:View,history:Run[]):Move|undefined {
+    const choices=new Map<string,Move>();
+    for(const past of history){
+        if(past.toolId || past.id===run.id || past.task.trim()!==run.task.trim() ||
+            past.objective.state!==run.objective.state || past.objective.target!==run.objective.target)continue;
+        const evidence=past.trace[run.trace.length];
+        if(!evidence||!sameView(before,evidence.before)||!compile(past))continue;
+        const move=evidence.move;
+        if(!['up','down','expand'].includes(move.op)||!allowed(run,before,move))return;
+        if(!run.trace.every((entry,i)=>sameView(entry.before,past.trace[i].before)&&sameView(entry.after,past.trace[i].after)))continue;
+        choices.set([move.key,move.kind,move.op].join('/'),move);
+    }
+    return choices.size===1?[...choices.values()][0]:undefined;
+}

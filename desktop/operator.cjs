@@ -17,7 +17,7 @@ function nativeRequest(exe,request,signal){
 }
 
 function createOperator({choose,run,confirmNavigation=async()=>false,clock=Date.now}){
-  const sessions=new WeakMap();
+  const sessions=new WeakMap(), owners=new Map();
   const stop=sender=>{sessions.get(sender)?.controller.abort();sessions.delete(sender)};
   return async(sender,msg)=>{
     if(msg?.mode==='stop'){stop(sender);return {stopped:true}}
@@ -44,6 +44,11 @@ function createOperator({choose,run,confirmNavigation=async()=>false,clock=Date.
         if(signal.aborted)return;
         const picked=await choose(sender,windows);
         if(signal.aborted||!picked||!windows.includes(picked)){stop(sender);return {stopped:true}}
+        const key=picked.pid+':'+picked.key;
+        const owner=owners.get(key);
+        if(owner&&owner.expires>clock()){stop(sender);throw Error('Another employee is using this window. Finish or stop that session first.')}
+        owners.set(key,session);
+        signal.addEventListener('abort',()=>{if(owners.get(key)===session)owners.delete(key)},{once:true});
         session.picked=picked;
       }
       if(!session.picked)throw Error('No selected window.');
@@ -77,6 +82,9 @@ function createOperator({choose,run,confirmNavigation=async()=>false,clock=Date.
       if(msg.mode==='navigate'){
         session.remaining=0;
         if(!session.frame||!await confirmNavigation(sender,name)||signal.aborted)return {cancelled:true};
+        const fresh=await run({mode:'inspect',pid,window},signal);
+        if(signal.aborted||fresh.layout!==session.frame.layout)return {cancelled:true};
+        session.frame=fresh;
         session.remaining=3;
         session.until=clock()+60000;
         return session.frame;
@@ -93,7 +101,8 @@ function createOperator({choose,run,confirmNavigation=async()=>false,clock=Date.
         }else session.remaining=0;
         session.frame=null;
         const value=['fill','replace'].includes(msg.action)&&typeof msg.value==='string'?msg.value:undefined;
-        const result=await run({mode:'act',pid,window,id:control.id,layout:frame.layout,action:msg.action,navigate,value},signal);
+        const result=await run({mode:'act',pid,window,id:control.id,layout:frame.layout,action:msg.action,navigate,value,inputTick:frame.inputTick},signal);
+        if(result.interrupted){session.remaining=0;return {cancelled:true,interrupted:true}}
         if(result.cancelled){session.frame=frame;return {cancelled:true}}
         session.last=frame.layout+'|'+msg.id+'|'+msg.action;
         await new Promise(r=>setTimeout(r,350));

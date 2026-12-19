@@ -83,10 +83,10 @@ export default function WorkReliabilityReport() {
             <p>{route.attempts} attempts · {route.passedReview} completed with a passing review · {route.progress} research passes · {route.failed} failed · ${(route.costMicros / 1e6).toFixed(2)} recorded{route.unknownCosts ? ` · cost incomplete for ${route.unknownCosts}` : ''}</p>
           </div>)}
         </details>}
-        {row.blockers['Capability gap'] > 0 && <button className="ui-button" onClick={() => wm.open('assistant', { payload: {
+        {(row.blockers['Capability gap'] > 0 || row.failed+row.planningFailures>=2) && <button className="ui-button" onClick={() => wm.open('assistant', { payload: {
           companyId: row.companyId, askId: crypto.randomUUID(),
           ask: `Inspect saved Nucleas work ${row.jobId} for company ${row.companyId}. Determine whether a reusable capability is missing. If confirmed, prepare an approval-held Building plan for Nucleas with a reproducible case, permissions, success checks and a way to resume this work. Do not execute the job or repeat an external submission.`,
-        } })}>Investigate missing capability</button>}
+        } })}>Investigate & propose a fix</button>}
         <button className="ui-button" onClick={() => wm.open('work', {payload:{companyId:row.companyId,jobId:row.jobId}})}>Inspect work</button>
       </details>)}</>}
     {(report || error) && <button className="ui-button" disabled={busy} onClick={() => void load()}>Refresh report</button>}

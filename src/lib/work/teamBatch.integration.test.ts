@@ -1,0 +1,67 @@
+import { beforeAll, afterAll, expect, it, vi } from 'vitest';
+import mongoose,{Types} from 'mongoose';
+import {MongoMemoryServer} from 'mongodb-memory-server-core';
+import {randomUUID} from 'node:crypto';
+vi.mock('./resources',()=>({linkWorkAssets:vi.fn()}));
+vi.mock('server-only',()=>({}));
+vi.mock('@/lib/companies/teamSpecialists',()=>({validateWorkOwner:vi.fn()}));
+const mocks=vi.hoisted(()=>({dispatch:vi.fn(),viewer:vi.fn()}));
+vi.mock('./dispatchAssignment',()=>({dispatchAssignment:mocks.dispatch}));
+vi.mock('@/lib/companies/companyProfile',()=>({loadCompanyViewer:mocks.viewer,isCompanyManager:()=>true,getCompanyProfile:async()=>({})}));
+import {advanceTeams,startTeam,teamStatus,claimStep,closeTeam} from './teamBatch';
+import {Job,JobRun} from '@/lib/models/Job';
+const viewer={userId:String(new Types.ObjectId()),organizationId:new Types.ObjectId(),employeeId:null,role:'Administrator' as const};
+const companyId=String(new Types.ObjectId());
+let mongo:MongoMemoryServer;
+beforeAll(async()=>{mongo=await MongoMemoryServer.create({instance:{ip:'127.0.0.1'}});await mongoose.connect(mongo.getUri('team_test'));},120000);
+afterAll(async()=>{await mongoose.disconnect();await mongo?.stop()});
+it('protects concurrent assignments, isolates managers and requires actual completion',async()=>{
+    const key=randomUUID();
+    const steps=[0,1].map(stage=>({stage,agreement:{mode:'once',assignedMemberId:String(new Types.ObjectId()),role:'marketing',outcome:'Check the facts',standard:'Only published facts'}}));
+    const {id}=await startTeam(viewer,companyId,key,steps);
+    expect((await startTeam(viewer,companyId,key,steps)).id).toBe(id);
+    expect(await teamStatus({...viewer,userId:String(new Types.ObjectId())},companyId)).toBeNull();
+    expect(await teamStatus(viewer,String(new Types.ObjectId()))).toBeNull();
+    const results=await Promise.allSettled([0,0].map(i=>claimStep(viewer,companyId,id,i)));
+    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+    const step=results.find(r=>r.status==='fulfilled');
+    if(step?.status!=='fulfilled')throw Error('No branch');
+    const jobId=new Types.ObjectId(),scope={organizationId:viewer.organizationId,companyId:new Types.ObjectId(companyId)};
+    await Job.collection.insertOne({...scope,_id:jobId,status:'done',sourceTurnId:new Types.ObjectId(step.value.id)} as never);
+    await JobRun.collection.insertOne({...scope,jobId,dryRun:true,status:'completed'} as never);
+    await expect(claimStep(viewer,companyId,id,1)).rejects.toThrow();
+    await JobRun.collection.insertOne({...scope,jobId,dryRun:true,decidedByUserId:new Types.ObjectId(viewer.userId),status:'completed',output:{summary:'Verified findings'}} as never);
+    expect((await claimStep(viewer,companyId,id,1)).context).toContain('Verified findings');
+    await closeTeam(viewer,companyId,id);
+    expect(await teamStatus(viewer,companyId)).toBeNull();
+});
+
+
+it('starts dependent work once across concurrent sweeps and passes the verified prior result',async()=>{
+    mocks.viewer.mockResolvedValue(viewer);
+    mocks.dispatch.mockResolvedValue({kind:'job',id:'saved'});
+    const steps=[0,1].map(stage=>({stage,agreement:{mode:'once',assignedMemberId:String(new Types.ObjectId()),role:'content',outcome:'Prepare the draft',standard:'Only verified facts'}}));
+    const {id}=await startTeam(viewer,companyId,randomUUID(),steps,true);
+    const first=await claimStep(viewer,companyId,id,0);
+    await advanceTeams();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    const jobId=new Types.ObjectId(),scope={organizationId:viewer.organizationId,companyId:new Types.ObjectId(companyId)};
+    await Job.collection.insertOne({...scope,_id:jobId,status:'done',sourceTurnId:new Types.ObjectId(first.id)} as never);
+    await JobRun.collection.insertOne({...scope,jobId,dryRun:false,status:'completed',output:{summary:'Accepted research'}} as never);
+    await Promise.all([advanceTeams(),advanceTeams()]);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch.mock.calls[0][4]).toContain('Accepted research');
+    await closeTeam(viewer,companyId,id);
+});
+it('does not run legacy, closed or revoked team plans',async()=>{
+    mocks.dispatch.mockClear();
+    const steps=[0,1].map(stage=>({stage,agreement:{mode:'once',assignedMemberId:String(new Types.ObjectId()),role:'content',outcome:'Prepare the draft',standard:'Only verified facts'}}));
+    await startTeam(viewer,companyId,randomUUID(),steps);
+    const closed=await startTeam(viewer,companyId,randomUUID(),steps,true);
+    await closeTeam(viewer,companyId,closed.id);
+    await advanceTeams();
+    mocks.viewer.mockResolvedValue(null);
+    await startTeam(viewer,companyId,randomUUID(),steps,true);
+    await advanceTeams();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+});

@@ -67,7 +67,7 @@ export function screenRoot(): { root: HTMLElement; dialog: boolean } {
     const top = dialogs.at(-1);
     if (top) return { root: top, dialog: true };
     const surfaces = [...document.querySelectorAll<HTMLElement>('.nucleas-module-viewport')].filter(visible);
-    return { root: surfaces[0] ?? document.querySelector('main') ?? document.body, dialog: false };
+    return { root: surfaces.find(s=>s.contains(document.activeElement)) ?? surfaces[0] ?? document.querySelector('main') ?? document.body, dialog: false };
 }
 
 export interface ScreenRead {
@@ -88,7 +88,9 @@ export function readScreen(): ScreenRead {
         // A button inside a link (or the reverse) is one control.
         if (el.parentElement?.closest(CONTROL_SELECTOR) && seen.has(el.parentElement.closest(CONTROL_SELECTOR)!)) continue;
         if (!visible(el) || el.closest('[aria-hidden=true],[inert]') || (el as HTMLButtonElement).disabled || el.matches('[data-tour=voice-button]')) continue;
+        if(el.matches('input[type=password],[autocomplete=current-password],[autocomplete=new-password],[autocomplete=one-time-code],[autocomplete^=cc-]')||el.closest('[data-voice-private]'))continue;
         const label = labelFor(el);
+        if((el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement)&&/password|passphrase|secret|api key|access token|verification code|private key|credit card/i.test(label))continue;
         const kind = kindFor(el);
         if (!label && kind !== 'field') continue;
         seen.add(el);
@@ -98,7 +100,7 @@ export function readScreen(): ScreenRead {
             control.options = [...el.options].map(o => clean(o.text, 60)).filter(Boolean).slice(0, 25);
             control.value = clean(el.selectedOptions[0]?.text, 80) || undefined;
         } else if ((el instanceof HTMLInputElement && !['checkbox', 'radio', 'password'].includes(el.type)) || el instanceof HTMLTextAreaElement) {
-            control.value = clean(el.value, 120) || undefined;
+            if(!el.matches('[data-voice-draft],[data-voice-post]'))control.value = clean(el.value, 120) || undefined;
         } else if (el instanceof HTMLInputElement) {
             control.value = el.checked ? 'on' : 'off';
         } else if (el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true') {

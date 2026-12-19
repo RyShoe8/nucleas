@@ -77,28 +77,32 @@ function startVoice() {
   const ask = windows.get('assistant:{}');
   if (!ask) return;
   // Main-process pending delivery survives sign-in and React mounting.
-  pendingVoice = 'assistant:{}';
+  pendingVoice = 'assistant:{}';voiceOwner=ask;
   ask.webContents.send('voice:start');
 }
-// Right-clicking Ask on the bar just listens. An Ask window that is already on screen listens in place;
+// Right-click listens in the focused module or a visible Ask window;
 // otherwise a hidden Ask page does the listening and only appears if a command needs a confirmation.
 const VOICE_KEY = 'assistant:{"voice":"background"}';
-let pendingVoice = false, voicePhase = 'idle', voiceStartTimer;
+let voiceOwner, pendingVoice = false, voicePhase = 'idle', voiceStartTimer;
 function setVoicePhase(phase) { if (voicePhase !== phase) { voicePhase = phase; taskbar?.broadcast(); } }
 function listenInBackground() {
   if (starting) return startVoice();
+  if (voiceOwner && !voiceOwner.isDestroyed() && voicePhase!=='idle') return;
   wakeWord?.pauseForRequest();
   const shown = windows.get('assistant:{}');
-  const key = shown && !shown.isDestroyed() && shown.isVisible() && !shown.isMinimized() ? 'assistant:{}' : VOICE_KEY;
+  const focus = BrowserWindow.getFocusedWindow?.();
+  const focused = [...windows].find(([,w])=>w===focus && w.isVisible() && !w.isMinimized())?.[0];
+  const key = focused ?? (shown && !shown.isDestroyed() && shown.isVisible() && !shown.isMinimized() ? 'assistant:{}' : VOICE_KEY);
   if (!windows.get(key)) openModule({ moduleId: 'assistant', payload: { voice: 'background' } }, { background: true });
   const win = windows.get(key);
   if (!win) return;
-  pendingVoice = key;
+  pendingVoice = key; voiceOwner = win;
   win.webContents.send('voice:start');
   setVoicePhase('starting');
   clearTimeout(voiceStartTimer);
   voiceStartTimer = setTimeout(() => {
     if (voicePhase !== 'starting') return;
+    pendingVoice=false; voiceOwner=undefined;
     setVoicePhase('idle');
     taskbar?.message('Voice did not start. Open Ask Nucleas to check that you are signed in.');
   }, 20000);
@@ -305,7 +309,7 @@ function openModule(raw, { background = false } = {}) {
     if (isOffice && saved.quitOnClose === true && !quitting) { quitting = true; setImmediate(() => app.quit()); }
   });
   const voiceWindowId = win.webContents.id;
-  win.on('closed', () => { if (value.moduleId === 'assistant') setVoicePhase('idle'); wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
+  win.on('closed', () => { if (voiceOwner===win){voiceOwner=undefined;pendingVoice=false;clearTimeout(voiceStartTimer);setVoicePhase('idle');} wakeWord?.state(voiceWindowId, false); wakeWord?.state(`speech:${voiceWindowId}`, false); captureWindows.delete(win); windows.delete(value.key); targets.delete(win); broadcast(); });
   // A crashed/reloaded renderer has lost its MediaRecorder. Never leave a phantom recording indicator.
   const clearCapture = () => { if (captureWindows.delete(win)) taskbar?.broadcast(); };
   win.webContents.on('render-process-gone', clearCapture);
@@ -409,8 +413,9 @@ else {
     require('./gam.cjs').installGam({app,ipcMain,dialog,allowed:event=>moduleSender(event)&&trustedRemote(event.senderFrame.url)&&process.env.NUCLEAS_OPERATOR_DISABLED!=='1'});
     require('./operator.cjs').installOperator({ipcMain,BrowserWindow,Menu,app,
       allowed:event=>moduleSender(event)&&trustedRemote(event.senderFrame.url)&&process.env.NUCLEAS_OPERATOR_DISABLED!=='1'});
+    require('./speech.cjs').installSpeech({app,ipcMain,allowed:event=>moduleSender(event)&&trustedRemote(event.senderFrame.url)});
     ipcMain.handle('voice:pending', event => {
-      const key = ['assistant:{}', VOICE_KEY].find(candidate => askSender(event, candidate));
+      const key = moduleSender(event) && [...windows].find(([,w])=>w.webContents===event.sender)?.[0];
       if (!key) throw Error('Not allowed');
       const value = pendingVoice === key; if (value) pendingVoice = false; return value;
     });
@@ -419,11 +424,13 @@ else {
       if (!moduleSender(event) || typeof active !== 'boolean') throw Error('Not allowed');
       wakeWord?.state(event.sender.id, active);
       const win = BrowserWindow.fromWebContents(event.sender);
-      if (!win || ![windows.get('assistant:{}'), windows.get(VOICE_KEY)].includes(win)) return;
+      if (!win || (voiceOwner && voiceOwner!==win && !voiceOwner.isDestroyed())) return;
       const next = !active ? 'idle' : ['listening', 'processing', 'confirming'].includes(phase) ? phase : 'listening';
       if (next === 'idle' && voicePhase === 'starting') return;
       clearTimeout(voiceStartTimer);
+      voiceOwner = active ? win : undefined;
       setVoicePhase(next);
+      if(active)voiceStartTimer=setTimeout(()=>{voiceOwner=undefined;setVoicePhase('idle');},120000);
       // A spoken command waiting on a yes/no needs its dialog on screen.
       if (next === 'confirming' && !win.isVisible()) win.show();
     });

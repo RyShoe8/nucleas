@@ -25,6 +25,8 @@ import { registerOsServiceWorker } from '@/lib/os/pwaServiceWorker';
 import { VoiceWorkspaceContext } from './voice/VoiceWorkspace';
 import { executeOsVoiceIntent, type OsVoiceScope } from '@/lib/voice/osVoiceIntent';
 import { askNucleas, setAssistantFocus } from '@/lib/os/assistantFocus';
+import { saveRequest,teamRequest } from '@/lib/work/delegation';
+import { enabled,measure,runSurfaceAction } from '@/lib/voice/desktopActions';
 import { runVoiceCommand, type VoiceCommandUi } from './voice/runVoiceCommand';
 
 // Register modules once at module load so the registry is ready before any
@@ -147,13 +149,38 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
         };
     }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, backgroundVoice]);
 
+    const quickOpen=useCallback((raw:string)=>{
+        const text=raw.trim().replace(/[.!?]+$/,'');
+        if(enabled('commands') && /^(?:open |show |check |diagnose )?(?:(?:my|system|nucleas) )?(?:health|diagnostics|system health|setup health)$/i.test(text) && (auth.isAdmin||auth.role==='Administrator')){
+            wmRef.current.open('settings',{payload:{section:'health'}});
+            return 'Opened system health.';
+        }
+        if(auth.isManagerOrAdmin && enabled('team') && teamRequest(text)){
+            const scope=getOsVoiceContext().os;
+            const requestToken=auth.userId&&saveRequest(auth.userId,text);
+            if(!requestToken)return;
+            wmRef.current.open('work',{payload:{create:'1',requestToken,navigationKey:crypto.randomUUID(),...(scope?.companyId?{companyId:scope.companyId,companyName:scope.companyName||''}:{})}});
+            return 'Review the assignment before starting.';
+        }
+    },[auth.userId,auth.isAdmin,auth.role,auth.isManagerOrAdmin,getOsVoiceContext]);
+    useEffect(()=>{
+        function direct(e:Event){if(quickOpen((e as CustomEvent<string>).detail))e.preventDefault();}
+        window.addEventListener('nucleas:direct-command',direct);
+        return ()=>window.removeEventListener('nucleas:direct-command',direct);
+    },[quickOpen]);
     // Spoken commands: read the focused window, let the AI engine pick each step, run it (confirming risky ones).
-    const runCommand = useCallback((text: string, ui: VoiceCommandUi) => {
+    const runCommand = useCallback(async (text: string, ui: VoiceCommandUi) => {
+        const started=performance.now();
+        const opened=quickOpen(text);
+        const local=opened?{success:true,message:opened}:await runSurfaceAction(text,getOsVoiceContext().os??{},()=>ui.cancelled());
+        if(local){measure('command',started,local.success);return local;}
+        let model=false;
         const allowed = (id: string) => {
             const mod = ModuleRegistry.get(id);
             return Boolean(mod) && !(mod!.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') && !(mod!.permissions === 'manager' && !auth.isManagerOrAdmin);
         };
-        return runVoiceCommand(text, ui, {
+        const response=await runVoiceCommand(text, ui, {
+            fetch:(...args)=>{model=true;return fetch(...args);},
             controlWindows: text => controlWindows(text, wmRef.current),
             scope: () => getOsVoiceContext().os ?? {},
             apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
@@ -163,7 +190,9 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
             opensElsewhere: typeof window !== 'undefined' && Boolean(window.nucleasDesktop),
             mode: () => backgroundVoice ? 'background' : getOsVoiceContext().os?.moduleId === 'assistant' ? 'ask' : 'window',
         });
-    }, [auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, handleOsIntent, backgroundVoice]);
+        measure(model?'assistant':'command',started,response.success);
+        return response;
+    }, [quickOpen, auth.isAdmin, auth.role, auth.isManagerOrAdmin, getOsVoiceContext, handleOsIntent, backgroundVoice]);
 
     const onPaletteExecuted = useCallback(
         (r: { success: boolean; message: string }) => {

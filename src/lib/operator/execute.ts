@@ -1,5 +1,5 @@
 import type {DesktopFrame,DesktopRequest} from './desktop';
-import {action,allowed,observe,resolve,verified,type Run,type Tool} from './workflow';
+import {action,allowed,learnedNavigation,observe,resolve,verified,type Run,type Tool} from './workflow';
 
 export async function execute(start:Run,app:string,io:{
     bridge:(req:DesktopRequest)=>Promise<DesktopFrame>;
@@ -8,6 +8,7 @@ export async function execute(start:Run,app:string,io:{
     display:(frame:DesktopFrame)=>void;
     signal:AbortSignal;
     tool?:Tool;
+    history?:Run[];
 }){
     let run=start,credits=0;
     const previous:string[]=start.trace.map(t=>resolve(t.before,t.move)+' '+t.move.op);
@@ -39,7 +40,10 @@ export async function execute(start:Run,app:string,io:{
             const op=({visible:null,checked:'check',unchecked:'uncheck',expanded:'expand',collapsed:'collapse',selected:'select'} as const)[run.objective.state];
             const targets=before.filter(c=>c.key===run.objective.target);
             if(targets.length>1)return pause('Control ambiguous or repeated');
-            if(op&&targets.length===1&&targets[0].ops.includes(op)){
+            const learned=learnedNavigation(run,before,io.history??[]);
+            if(learned){
+                move=learned;
+            }else if(op&&targets.length===1&&targets[0].ops.includes(op)){
                 move={key:targets[0].key,kind:targets[0].kind,op};
             }else{
                 guard();
@@ -62,7 +66,7 @@ export async function execute(start:Run,app:string,io:{
         await update({type:'reserve',move,before});
         guard();
         const result=await io.bridge({mode:'act',navigate,id:current.controls[index].id,layout:current.layout,action:move.op});
-        if(result?.cancelled)return pause('Approval declined');
+        if(result?.cancelled)return pause('interrupted' in result && result.interrupted ? 'You took control. Inspect the window again before resuming.' : 'Approval declined');
         previous.push(index+' '+move.op);
         let after;
         for(let retry=0;retry<3;retry++){

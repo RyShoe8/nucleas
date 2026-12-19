@@ -1,4 +1,5 @@
 'use client';
+import {useSurfaceAction} from '@/lib/voice/desktopActions';
 import { useState } from 'react';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import type { JobView } from '../JobPrimitives';
@@ -21,9 +22,20 @@ export default function DeliveryStepper({ job, focusId, onChange }: { job: JobVi
         {handled?.postedUrl && <> <a className="text-primary underline" href={handled.postedUrl} target="_blank" rel="noreferrer">View live post ↗</a></>}
         {ready.length > 0 ? ' Remaining posts are below.' : ' Check History for earlier results.'}
     </p> : null;
+    const stepper=useSurfaceAction({
+        id:'posts:'+job.id,
+        match:t=>/^(?:show (?:me )?(?:the )?)?(?:next|previous)(?: post| draft| one)?$/i.test(t),
+        execute(t){
+            const index=at+(/next/i.test(t)?1:-1);
+            if(stepper.current?.querySelector('textarea'))return {failed:true,message:'Save or cancel your edits first.'};
+            if(!ready[index])return {failed:true,message:'No more posts in that direction.'};
+            select({id:ready[index].id,index});
+            return {message:'Post '+(index+1)+' of '+ready.length,verified:():boolean=>stepper.current?.dataset.post===ready[index].id};
+        }
+    },ready.length>0);
     if (!ready.length) return notice;
     return (
-        <section className="space-y-2">
+        <section ref={stepper} data-post={delivery.id} className="space-y-2">
             {notice}
             <div className="flex items-center gap-2 text-xs text-text-secondary">
                 <span className="min-w-0 flex-1 truncate">{ready.length > 1 ? `${at + 1} of ${ready.length} · ` : ''}{delivery.itemTitle}</span>

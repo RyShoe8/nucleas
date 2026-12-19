@@ -1,8 +1,10 @@
 /**
  * Speech to text where the browser has no speech service, such as the desktop app (Electron has the Web Speech API
- * but nothing behind it): records the microphone until the person stops talking, then transcribes it on the server.
+ * but nothing behind it). Prefer the local runtime on supported desktops, with hosted fallback by request.
  */
 
+import { measure } from './desktopActions';
+import { localSpeech, speechMode } from './localSpeech';
 /** Average level (0 to 1) above which a moment counts as speech. */
 const SPEECH_LEVEL = 0.015;
 const CHECK_EVERY_MS = 100;
@@ -85,12 +87,27 @@ export function startSpeechCapture(options: { endpoint: string; silenceMs: numbe
         if (!keep || !chunks.length) return '';
         options.onTranscribing?.();
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        let started = performance.now();
+        if (window.nucleasDesktop?.localSpeech && speechMode() !== 'cloud') {
+            try {
+                const transcript = await localSpeech(blob);
+                measure('local',started,Boolean(transcript));
+                return stopRequested === false ? '' : transcript;
+            } catch {
+                measure('local',started,false);
+                if (speechMode() !== 'fallback') throw Error('Offline speech failed. Check System health in Settings or try again.');
+            }
+        }
+        if (stopRequested === false) return '';
+        started=performance.now();
         const form = new FormData();
         form.set('file', new File([blob], blob.type.includes('mp4') ? 'speech.mp4' : 'speech.webm', { type: blob.type }));
-        const response = await fetch(options.endpoint, { method: 'POST', body: form }).catch(() => {
+        const response = await fetch(options.endpoint, { signal: AbortSignal.timeout(30000), method: 'POST', body: form }).catch(() => {
+            measure('cloud',started,false);
             throw new Error('Could not reach Nucleas to transcribe that. Check your connection and try again.');
         });
         const body = (await response.json().catch(() => ({}))) as { text?: unknown; error?: unknown };
+        measure('cloud',started,response.ok && Boolean(body.text));
         if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : `Transcription failed (${response.status}).`);
         return typeof body.text === 'string' ? body.text.trim() : '';
     })();

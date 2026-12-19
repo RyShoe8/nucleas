@@ -22,6 +22,13 @@ const probe=require('node:child_process').spawnSync(process.execPath,['--input-t
   "import {run} from './dist/bridge.mjs'; const tools=await run({name:'catalog'}); if(tools.length!==51||tools.some(t=>t.name.startsWith('gam_write_')))process.exit(1);"
 ],{cwd:gamRuntime,timeout:30000,env:{SystemRoot:process.env.SystemRoot,GAM_WRITE_ENABLED:'false'}});
 if(probe.status!==0)throw Error('Packaged GAM catalog unavailable: '+probe.stderr);
+const speechFolder=path.join(directory,'win-unpacked/resources/speech');
+for(const name of ['base.bin','tiny.bin','whisper-cli.exe']){
+  const bytes=fs.readFileSync(path.join(speechFolder,name));
+  if(!bytes.equals(fs.readFileSync(path.join(__dirname,'../native/bin/speech',name))))throw Error('Wrong packaged speech file: '+name);
+}
+const speechCheck=require('child_process').spawnSync(path.join(speechFolder,'whisper-cli.exe'),['-h'],{windowsHide:true,timeout:10000});
+if(speechCheck.status!==0)throw Error('Local speech failed its packaged startup check.');
 const metadata = fs.readFileSync(path.join(directory, 'latest.yml'), 'utf8');
 const filename = /^path: (.+)$/m.exec(metadata)?.[1].trim();
 const expected = /^sha512: (.+)$/m.exec(metadata)?.[1].trim();

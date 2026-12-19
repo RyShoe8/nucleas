@@ -1,4 +1,5 @@
 'use client';
+import {actionReceipt} from '@/lib/voice/actionReceipt';
 import { useEffect, useRef, useState } from 'react';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { visibleInterval } from '@/lib/os/visibleInterval';
@@ -94,13 +95,14 @@ function Conversation({ channel, data, onBack }: { channel: TeamChannelView; dat
   };
   const send = async () => {
     const body = text.trim(); if (!body) return;
+    const report=actionReceipt();
     setSending(true); setError('');
     try {
-      await post(`/api/os/comms/team/${channel.id}`, { text: body }); setText(''); setTick(n => n + 1);
+      await post(`/api/os/comms/team/${channel.id}`, { text: body }); report({success:true,message:'Team message saved.'}); setText(''); setTick(n => n + 1);
       const called = room && !ended ? mentioned(body, room.teammates) : [];
       if (called.length) void mate.ask(called);
     }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not send.'); } finally { setSending(false); }
+    catch (e) { report({success:false,message:'Check the conversation before trying again.'});setError(e instanceof Error ? e.message : 'Could not send.'); } finally { setSending(false); }
   };
   const title = teamLabel(channel, data);
   const mateList = (room?.teammates ?? []).map(m => m.name).join(', ');
@@ -125,7 +127,7 @@ function Conversation({ channel, data, onBack }: { channel: TeamChannelView; dat
     </div>
     {error && <ErrorMessage className="px-4">{error}</ErrorMessage>}
     {ended ? <p className="p-3 border-t border-border text-sm text-text-secondary" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>This room has ended. Its outcome is the last message above.</p> : <form className="flex gap-2 p-2 sm:p-3 border-t border-border" style={{ paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }} onSubmit={e => { e.preventDefault(); void send(); }}>
-      <textarea className="ui-control flex-1 min-h-11 max-h-40 resize-none" rows={1} placeholder={room?.teammates.length ? `Message the room. Say ${firstNames} to ask them.` : `Message ${title}`} aria-label={`Message ${title}`} maxLength={4000} value={text} disabled={sending}
+      <textarea data-voice-draft={channel.id} className="ui-control flex-1 min-h-11 max-h-40 resize-none" rows={1} placeholder={room?.teammates.length ? `Message the room. Say ${firstNames} to ask them.` : `Message ${title}`} aria-label={`Message ${title}`} maxLength={4000} value={text} disabled={sending}
         onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
       <button type="submit" className="ui-button-primary min-h-11" disabled={sending || !text.trim()}>{sending ? 'Sending…' : 'Send'}</button>
     </form>}

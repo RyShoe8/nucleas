@@ -158,7 +158,7 @@ export function parseVoiceReply(text: string, request: Pick<VoiceCommandRequest,
 }
 
 /** Words on a control that mean pressing it changes something real: these always ask the person first. */
-const RISKY_WORDS = /\b(send|publish|post|approve|accept|reject|decline|delete|remove|archive|discard|dismiss|pay|purchase|buy|checkout|subscribe|unsubscribe|merge|deploy|ship|release|submit|confirm|disconnect|revoke|cancel (?:subscription|plan|work)|pause|resume|run now|retry|reset|transfer|refund|invite|grant|sign out|log out)\b/i;
+const RISKY_WORDS = /\b(done|add it for me|prepare team assignments|prepare ready assignments|close plan|save|send|publish|post|approve|accept|reject|decline|delete|remove|archive|discard|dismiss|pay|purchase|buy|checkout|subscribe|unsubscribe|merge|deploy|ship|release|submit|confirm|disconnect|revoke|cancel (?:subscription|plan|work)|pause|resume|run now|retry|reset|transfer|refund|invite|grant|sign out|log out)\b/i;
 
 /** Short labels only: a long label is a list row ("Publish weekly newsletter · Needs review") that opens the item. */
 export function isRiskyControl(label: string): boolean {

@@ -2,6 +2,7 @@ export {};
 declare global {
     interface Window {
         nucleasDesktop?: {
+            localSpeech?: { ():Promise<{ready:boolean;model:string}>; (pcm:Uint8Array):Promise<string> };
             gam?: (request:Record<string,unknown>)=>Promise<unknown>;
             operator?: (request:import('../operator/desktop').DesktopRequest)=>Promise<import('../operator/desktop').DesktopFrame>;
             attentionChanged?: (change: { jobId: string; dismissed: boolean } | { itemId: string }) => Promise<void>;

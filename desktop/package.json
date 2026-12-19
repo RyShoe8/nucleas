@@ -13,8 +13,9 @@
     "start": "node scripts/catalog.cjs && node scripts/native.cjs && electron .",
     "test": "node --test operator.test.cjs auth.test.cjs policy.test.cjs permissions.test.cjs startup-update.test.cjs taskbar-state.test.cjs taskbar.test.cjs attention.test.cjs live-changes.test.cjs taskbar-layout.test.cjs taskbar-compat.test.cjs shortcut-icons.test.cjs window-behavior.test.cjs floating-bar.test.cjs floating-hints.test.cjs window-controls.test.cjs",
     "test:native": "node scripts/native-test.cjs",
-    "pack": "npm run gam:build && node scripts/catalog.cjs && node scripts/native.cjs && electron-builder --win --dir",
-    "dist": "npm run gam:build && npm run gam:test && node scripts/catalog.cjs && node scripts/native.cjs && electron-builder --win nsis --publish never && node scripts/verify-release.cjs"
+    "speech:build": "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/speech.ps1",
+    "pack": "npm run speech:build && npm run gam:build && node scripts/catalog.cjs && node scripts/native.cjs && electron-builder --win --dir",
+    "dist": "npm run speech:build && npm run gam:build && npm run gam:test && node scripts/catalog.cjs && node scripts/native.cjs && electron-builder --win nsis --publish never && node scripts/verify-release.cjs"
   },
   "dependencies": {
     "deskband11lib": "1.5.1",
@@ -59,6 +60,7 @@
       "floating-layout.cjs",
       "floating-preload.cjs",
       "wake-word.cjs",
+      "speech.cjs",
       "native/WakeWord.ps1",
       "screen-state.cjs"
     ],
@@ -88,6 +90,7 @@
       }
     ],
     "extraResources": [
+      {"from":"native/bin/speech","to":"speech","filter":["*.bin","*.dll","whisper-cli.exe"]},
       {
         "from": "../vendor/gam/runtime",
         "to": "gam"

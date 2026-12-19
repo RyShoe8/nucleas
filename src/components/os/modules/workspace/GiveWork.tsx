@@ -1,4 +1,6 @@
 'use client';
+import {enabled} from '@/lib/voice/desktopActions';
+import TeamPlan from './TeamPlan';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -27,6 +29,7 @@ export default function GiveWork({ companyId: initial, initialRole, initialAssig
     const [level, setLevel] = useState<WorkAgreement['level']>(draft?.level);
     const [assetIds, setAssetIds] = useState<string[]>(draft?.assetIds ?? []), [uploading, setUploading] = useState(false);
     const [proposal, setProposal] = useState<WorkProposal | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+    const [teamReview,setTeamReview]=useState(false);
     const [people, setPeople] = useState<{ id: string; role: TeamRole; active: boolean; name: string; specialty?: string }[]>([]);
     const [inventory, setInventory] = useState<{ source: string; targets: { key: string; name: string; url: string; status: string }[] } | null>(null);
     const pending = useRef<AbortController | null>(null);
@@ -73,13 +76,14 @@ export default function GiveWork({ companyId: initial, initialRole, initialAssig
     };
     if (draft?.created) return <div className="space-y-3"><h2 className="text-xl font-semibold">Work already prepared</h2><button className="ui-button-primary" onClick={() => openCreated(draft.created!)}>Open work</button></div>;
     if (draft?.submission) return <div className="space-y-3"><p>This agreement is being prepared. Reopen it shortly to see the result.</p><button className="ui-button" onClick={onCancel}>Back to work</button></div>;
-    return <form noValidate className="give-work mx-auto max-w-3xl space-y-6" onSubmit={e => { e.preventDefault(); if (step === 0) void suggest(); else if (step === 1) { const p = agreement(); if (!p.success) setError(p.error.issues[0].message); else { setError(''); setStep(2); } } else void submit(); }}>
+    return <form noValidate className="give-work mx-auto max-w-3xl space-y-6" onSubmit={e => { e.preventDefault(); if(teamReview)return; if (step === 0) void suggest(); else if (step === 1) { const p = agreement(); if (!p.success) setError(p.error.issues[0].message); else { setError(''); setStep(2); } } else void submit(); }}>
         <header className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Give work</h2><button type="button" className="ui-button" disabled={busy || uploading} onClick={onCancel}>Cancel</button></header>
         <ol aria-label="Create work steps" className="work-steps">{['Describe outcome', 'Confirm approach', 'Prepare work'].map((label, i) => <li key={label} aria-current={i === step ? 'step' : undefined} className={i === step ? 'font-semibold text-primary' : 'text-text-secondary'}><span>{i + 1}</span>{label}</li>)}</ol>
         {step === 0 && <div className="space-y-5">
             {!initial && <label className="block text-sm">Company<select disabled={busy || uploading} value={companyId} onChange={e => { setCompanyId(e.target.value); setOwner(''); setPeople([]); setInventory(null); setTargets(''); setAssetIds([]); setProposal(null); setSources(''); }} className="ui-control mt-1 w-full"><option value="">Choose a company</option>{companies?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-            <label className="block text-sm">What should {name}’s team achieve?<textarea autoFocus maxLength={3000} disabled={busy} value={outcome} onChange={e => setOutcome(e.target.value)} className="ui-control mt-2 min-h-36 w-full" placeholder="For example: improve every casino review until it meets our quality standard, then revisit it after 30 days." /></label>
+            <label className="block text-sm">What should {name}’s team achieve?<textarea data-voice-draft={companyId} autoFocus maxLength={3000} disabled={busy||teamReview} value={outcome} onChange={e => setOutcome(e.target.value)} className="ui-control mt-2 min-h-36 w-full" placeholder="For example: improve every casino review until it meets our quality standard, then revisit it after 30 days." /></label>
             <p className="text-sm text-text-secondary">Nucleas uses company guidance, connected systems and the active team to suggest an approach. You confirm it before work is created.</p>
+            {companyId && !draft && enabled('team') && <TeamPlan onReview={setTeamReview} key={companyId} companyId={companyId} people={people} request={outcome} level={level} assetIds={assetIds} open={openCreated} disabled={busy||uploading}/>}
             <details><summary className="cursor-pointer text-sm">Files and model preference</summary><div className="mt-3 space-y-3"><WorkResources key={companyId} companyId={companyId} ids={assetIds} onChange={setAssetIds} onBusy={setUploading} /><label className="block text-sm">Model level<select className="ui-control ml-2" disabled={busy} value={level ?? ''} onChange={e => setLevel((e.target.value || undefined) as WorkAgreement['level'])}><option value="">Organization default</option>{['free', 'low', 'medium', 'high'].map(l => <option key={l} value={l}>{l}</option>)}</select></label></div></details>
         </div>}
         {step === 1 && <div className="space-y-5">
@@ -103,9 +107,9 @@ export default function GiveWork({ companyId: initial, initialRole, initialAssig
         </div>}
         {draft?.attachmentWarnings?.map((warning, i) => <ErrorMessage key={i} className="text-sm text-amber-300">{warning}</ErrorMessage>)}
         {error && <ErrorMessage className="text-red-400">{error}</ErrorMessage>}
-        <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background py-3">
+        {!teamReview&&<footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background py-3">
             {step > 0 ? <button type="button" className="ui-button" disabled={busy || uploading} onClick={() => { setError(''); setStep(n => n - 1); }}>Back</button> : <button type="button" className="ui-button" disabled={busy || uploading || !companyId || outcome.trim().length < 10} onClick={manual}>Set up myself</button>}
             <button disabled={busy || uploading || !companyId} className="ui-button-primary">{busy ? 'Preparing…' : step === 0 ? 'Suggest approach' : step === 1 ? 'Review agreement' : 'Prepare work'}</button>
-        </footer>
+        </footer>}
     </form>;
 }

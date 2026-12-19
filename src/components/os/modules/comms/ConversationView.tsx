@@ -1,4 +1,5 @@
 'use client';
+import {actionReceipt} from '@/lib/voice/actionReceipt';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import styles from './Comms.module.css';
@@ -69,6 +70,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
 
     const send = async (force = false) => {
         if (!detail) return;
+        const report=actionReceipt();
         setSending(true);
         let res: Response | null = null;
         try {
@@ -83,6 +85,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
         }
         setSending(false);
         const body = res ? ((await res.json().catch(() => ({}))) as { error?: string; conflict?: 'changed' | 'claimed' | 'sending' }) : {};
+        report(res?.ok?{success:true,message:'Reply accepted.'}:{success:false,message:body.error||'Reply unconfirmed. Check the conversation.'});
         if (!res?.ok) {
             // A conflict reloads the conversation so the writer sees what changed before deciding.
             setConflict({ kind: body.conflict ?? 'other', message: body.error ?? 'Could not reach Nucleas. Your reply was not sent.' });
@@ -188,7 +191,7 @@ export default function ConversationView({ id, me, onChanged, onClose, onOpen }:
                 ) : null}
                 {detail.canReply ? (
                     <>
-                        <textarea
+                        <textarea data-voice-draft={id} disabled={sending}
                             value={text}
                             onChange={(e) => { setText(e.target.value); if (e.target.value.trim()) void claim(); }}
                             onFocus={() => { if (text.trim()) void claim(); }}

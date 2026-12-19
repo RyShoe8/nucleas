@@ -1,4 +1,6 @@
 'use client';
+import {actionReceipt} from '@/lib/voice/actionReceipt';
+import { enabled,editDraft,useSurfaceAction } from '@/lib/voice/desktopActions';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TalkItThrough from '../TalkItThrough';
 import PlainFailure from '../PlainFailure';
@@ -60,6 +62,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const [fieldValues, setFieldValues] = useState<Record<string, string | boolean>>({});
 
     const run = async (label: string, payload: Record<string, unknown>) => {
+        const report=actionReceipt();
         setBusy(label);
         setError(null);
         const res = await (label === 'posted'
@@ -69,6 +72,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
             : act(jobId, { deliveryId: delivery.id, ...payload })
         ).catch(() => ({ error: 'Could not confirm the change. Check the saved post before retrying.', job: undefined }));
         setBusy(null);
+        report(res.error||(!res.job&&label!=='posted')?{success:false,message:res.error||'Check the saved post.'}:
+            {success:true,message:label==='posted'?'Marked as posted.':label==='edit'?'Changes saved.':'Request processed. Check the delivery status.'});
         if (res.error || (!res.job && label !== 'posted')) return setError(res.error ?? 'Failed');
         setEditing(false);
         setMarking(false);
@@ -104,7 +109,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const startEdit = () => {
         if (busy || marking) return;
         setTitle(delivery.title ?? '');
-        setBody(delivery.body);
+        revisions.current=[];setBody(delivery.body);
         setError(null);
         setEditSaved(false);
         setEditing(true);
@@ -112,6 +117,26 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const cancelEdit = () => { if (!busy) { setEditing(false); setError(null); } };
     const saveEdit = () => run('edit', {});
 
+    const rephrase=/^(?:(?:make|rewrite|shorten|expand|rephrase) (?:it|this|that|the (?:post|draft|copy))|make (?:it )?more )/i;
+    const revisions=useRef<string[]>([]);
+    const draftAction=useSurfaceAction({
+        id:'post:'+delivery.id,
+        match:t=>enabled('editing') && (rephrase.test(t)||/^(?:(?:show(?: me)?|restore|use) (?:the )?original|undo|replace |(?:remove|delete|cut) .+paragraph)/i.test(t)),
+        async execute(t,valid){
+            let next=editDraft(t,body,delivery.body,revisions.current.at(-1));
+            if(rephrase.test(t)){
+                const field=editor.current;
+                const reply=await fetch('/api/os/voice/command',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(45000),body:JSON.stringify({action:'edit_post',jobId,instruction:t,draft:body})}).then(r=>r.ok?r.json():null).catch(()=>null);
+                if(!reply?.draft||!valid()||!field||field!==editor.current||field.disabled||field.value!==body)return {message:'Could not apply the revision safely. Your draft is unchanged.',failed:true};
+                next=reply.draft as string;
+            }
+            if(next===undefined)return {failed:true,message:'No unique edit found. Select the exact text or specify a paragraph.'};
+            if(/^undo/i.test(t))revisions.current.pop();
+            else revisions.current=[...revisions.current.slice(-19),body];
+            setBody(next);
+            return {message:'Draft changed. Review before saving.',verified:()=>editor.current?.value===next};
+        }
+    },editing&&!busy);
     if (saved || delivery.status === 'posted') return null;
     if (busy === 'checking') return <p role="status" className="ui-card p-3 text-sm">Checking whether the post was saved…</p>;
     if (delivery.status === 'publishing') {
@@ -207,7 +232,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     // Keep the editor inside the active work surface. A native modal makes the
     // entire document inert, including other retained work panels.
     if (editing) return (
-        <article data-delivery-id={delivery.id} className="ui-card space-y-3 p-3 text-sm"
+        <article ref={draftAction} data-delivery-id={delivery.id} className="ui-card space-y-3 p-3 text-sm"
             aria-label={`Edit ${PLATFORM_LABEL[delivery.platform]} post`}
             onKeyDown={e => {
                 e.stopPropagation();
@@ -222,7 +247,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
             }}>
             <h3 className="truncate font-semibold">Edit {PLATFORM_LABEL[delivery.platform]} post · {delivery.itemTitle}</h3>
             {isReddit ? <input className="ui-control w-full font-semibold" disabled={busy !== null} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} aria-label="Title" /> : null}
-            <textarea ref={editor} rows={12} className="ui-control w-full min-h-32 max-h-[48dvh] resize-y leading-relaxed" disabled={busy !== null} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Post" />
+            <textarea data-voice-post ref={editor} rows={12} className="ui-control w-full min-h-32 max-h-[48dvh] resize-y leading-relaxed" disabled={busy !== null} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Post" />
             {error && <p role="alert" className="max-h-20 overflow-auto text-xs text-red-400">{error}</p>}
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="ui-button-primary" disabled={busy !== null || !body.trim()} onClick={() => void saveEdit()}>{busy === 'edit' ? 'Saving…' : 'Save'}</button>

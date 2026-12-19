@@ -1,4 +1,5 @@
 'use client';
+import {DeviceTimings} from './SystemHealth';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { tokenDetail, tokenLabel } from '@/lib/ai/tokenLabel';
@@ -174,6 +175,7 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
             </div>
 
             {error ? <ErrorMessage className="text-sm text-red-400">{error}</ErrorMessage> : null}
+            <DeviceTimings/>
             {!data && !error ? <p className="text-sm text-text-secondary">Loading…</p> : null}
 
             {data ? (

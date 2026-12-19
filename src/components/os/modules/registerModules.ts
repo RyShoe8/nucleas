@@ -130,7 +130,7 @@ export function registerOsModules(): void {
             minSize: { width: 480, height: 360 },
             canPopout: true,
             permissions: 'admin',
-            render: () => createElement(SettingsModule),
+            render: ctx => createElement(SettingsModule,{key:ctx.payload?.section,initialSection:ctx.payload?.section}),
         },
         {
             id: 'today',

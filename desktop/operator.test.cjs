@@ -10,7 +10,7 @@ function fixture(allow=true){
     calls.push(req);
     if(req.mode==='list')return [{pid:19,key:'key',name:'Test'}];
     if(req.mode==='preview')return {image:'approved',key:'snapshot'};
-    if(req.mode==='inspect')return {layout:String(calls.length),controls:[{id:'a',ops:['expand','invoke']}]};
+    if(req.mode==='inspect')return {layout:String(calls.filter(c=>c.mode==='act').length),controls:[{id:'a',ops:['expand','invoke']}]};
     return {applied:true};
   };
   const request=createOperator({choose:(_,list)=>list[0],confirmNavigation:async()=>allow,run,clock:()=>clock});
@@ -65,4 +65,13 @@ test('cancelled and expired approvals do not authorize navigation',async()=>{
     if(allow)tick(60001);
     await assert.rejects(request(sender,{mode:'act',id:'a',layout:frame.layout,navigate:true,action:'expand'}));
   }
+});
+
+test('reserves a target across windows until release',async()=>{
+  const {sender,request}=fixture();
+  const other=new EventEmitter();
+  await request(sender,{mode:'pick'});
+  await assert.rejects(request(other,{mode:'pick'}),/Another employee/);
+  await request(sender,{mode:'stop'});
+  assert.ok((await request(other,{mode:'pick'})).controls.length);
 });

@@ -1,4 +1,5 @@
 'use client';
+import {actionReceipt} from '@/lib/voice/actionReceipt';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
@@ -40,10 +41,12 @@ export default function Composer({
     const from = accounts.find((a) => a.id === state.accountId);
 
     const send = async () => {
+        const report=actionReceipt();
         setBusy(true);
         setError(null);
         const res = await post<{ threadId: string }>('/api/os/mail/send', state);
         setBusy(false);
+        report(res.ok?{success:true,message:'Mail service accepted the message.'}:{success:false,message:res.error});
         if (!res.ok) return setError(res.error);
         onSent();
     };
@@ -89,7 +92,7 @@ export default function Composer({
                     <input value={state.subject} onChange={(e) => patch({ subject: e.target.value })} aria-label="Subject" className={`${field} flex-1`} />
                 </div>
             ) : null}
-            <textarea value={state.text} onChange={(e) => patch({ text: e.target.value })} aria-label="Message" rows={reply ? 6 : 10} placeholder="Write your message…" className="w-full px-2 py-1.5 rounded border border-border bg-background-elevated text-[13px]" />
+            <textarea data-voice-draft={[state.accountId,init.replyToMessageId,init.forwardOfMessageId].join('/')} value={state.text} onChange={(e) => patch({ text: e.target.value })} aria-label="Message" rows={reply ? 6 : 10} placeholder="Write your message…" className="w-full px-2 py-1.5 rounded border border-border bg-background-elevated text-[13px]" />
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex items-center gap-2">
                 <button type="button" disabled={busy || !state.to.trim() || !state.text.trim()} onClick={() => void send()} className="h-7 px-3 rounded bg-primary text-[var(--nucleas-ink)] text-[13px] disabled:opacity-50">

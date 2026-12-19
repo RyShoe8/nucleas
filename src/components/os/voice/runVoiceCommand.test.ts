@@ -123,3 +123,16 @@ describe('stepIsRisky', () => {
         expect(stepIsRisky(reply({ action: 'open_app', app: 'work' }, true), screen)).toBe(true);
     });
 });
+
+it('never clicks after confirmation if the active company changed',async()=>{
+    const t=setup([{step:{action:'click',target:'c1'},done:true}]);
+    t.ui.confirm=async()=>{t.deps.scope=()=>({moduleId:'comms',companyId:'other'});return true};
+    expect((await runVoiceCommand('send this',t.ui,t.deps)).success).toBe(false);
+    expect(t.send.click).not.toHaveBeenCalled();
+});
+it('blocks a repeated submission in the same command',async()=>{
+    const t=setup([{step:{action:'click',target:'c1'},done:false},{step:{action:'click',target:'c1'},done:true}],{confirm:true});
+    const result=await runVoiceCommand('send this',t.ui,t.deps);
+    expect(result.success).toBe(false);
+    expect(t.send.click).toHaveBeenCalledTimes(1);
+});
