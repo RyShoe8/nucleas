@@ -18,6 +18,8 @@ export interface PageReading {
   description: string;
   text: string;
   controls?: ReturnType<typeof publicFormControls>;
+  /** Same-site links that read as the way to add a listing, so a homepage can lead to its real submission page. */
+  submissionLinks?: string[];
 }
 
 export type ReadResult = { ok: true; page: PageReading } | { ok: false; status: number | null; reason: string };
@@ -57,6 +59,10 @@ export type Judge = (input: JudgeInput) => Promise<{ verdict: 'pass' | 'fail' | 
 export interface OpportunityProblems {
   repairedEvidence?: string;
   evidenceUnresolved?: boolean;
+  /** The reviewer never answered, so nothing was learned about the site. */
+  unanswered?: boolean;
+  /** The reviewer's own words, when it answered without passing. */
+  reason?: string;
   /** Only a confirmed HTTP/soft 404 or 410 is a permanent missing-page exclusion. */
   missing?: boolean;
   /** Problems that make the recommendation wrong; the model is asked to replace it. */
@@ -78,6 +84,23 @@ const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: false })
 
 const SOFT_404 = /\b(?:page|article|content)\s+(?:not\s+found|(?:could\s+not|couldn'?t|can'?t)\s+be\s+found|does\s+not\s+exist|doesn'?t\s+exist|no\s+longer\s+(?:available|exists?))\b|\berror\s*404\b|\b404\s*(?:error|not\s+found|-\s*page)/i;
 
+const SUBMISSION_LINK = /\b(?:submit|add|list|suggest|register)\b.{0,30}\b(?:site|website|business|company|listing|link|url|startup|product|tool|resource|app)\b|\bget (?:listed|featured)\b|^\s*submit\s*$|\b(?:pricing|submission guidelines)\b/i;
+
+export function submissionLinks(html: string, pageUrl: string): string[] {
+  const own = new URL(pageUrl);
+  const found = new Set<string>();
+  for (const match of html.matchAll(/<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]{0,400}?)<\/a>/gi)) {
+    let url: URL;
+    try { url = new URL((match[1] ?? match[2] ?? '').replace(/&amp;/g, '&'), own); } catch { continue; }
+    url.hash = '';
+    if (url.protocol !== 'https:' || url.hostname !== own.hostname || url.toString() === own.toString()) continue;
+    const text = match[3].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (SUBMISSION_LINK.test(text) || SUBMISSION_LINK.test(url.pathname.replace(/[/_-]+/g, ' ').trim())) found.add(url.toString());
+    if (found.size === 3) break;
+  }
+  return [...found];
+}
+
 /** Reads one page: redirects followed, not found and soft not-found pages reported as such. */
 export const readPage: ReadPage = async (url) => {
   try {
@@ -85,7 +108,7 @@ export const readPage: ReadPage = async (url) => {
     if (!/html|xml|text/i.test(res.contentType)) return { ok: false, status: null, reason: `The address is a ${res.contentType || 'non-page'} file, not a web page.` };
     const html = decode(res.bytes);
     const facts = extractPageFacts(html, res.url);
-    const page: PageReading = { url, finalUrl: res.url, title: facts.title, description: facts.description, text: facts.text, controls: publicFormControls(html) };
+    const page: PageReading = { url, finalUrl: res.url, title: facts.title, description: facts.description, text: facts.text, controls: publicFormControls(html), submissionLinks: submissionLinks(html, res.url) };
     if (page.text.length < 1500 && SOFT_404.test(`${page.title} ${page.text}`)) return { ok: false, status: 404, reason: 'The page loads but says it was not found.' };
     return { ok: true, page };
   } catch (error) {
@@ -159,14 +182,15 @@ export async function verifyOpportunity(
         if (explanation.length >= 30 && repairedEvidence.length >= 80 && !evidenceProblems(repairedEvidence, result.page).length)
           return { hard: [], soft, repairedEvidence };
       }
-      return { hard, soft, evidenceUnresolved: true };
+      return { hard, soft, evidenceUnresolved: true, reason: verdict.reason };
     }
     if (verdict?.verdict === 'fail') hard.push(`Independent page check failed for ${url}: ${verdict.reason}`);
     if (!verdict) soft.push(`Eligibility review did not complete for ${url}; do not recommend it until the submission path is verified.`);
     if (verdict?.verdict === 'unverified') {
       soft.push(`Eligibility is unverified for ${url}: ${verdict.reason}`);
-      if (hard.length) return { hard, soft, evidenceUnresolved: true };
+      if (hard.length) return { hard, soft, evidenceUnresolved: true, reason: verdict.reason };
     }
+    return { hard, soft, ...(!verdict ? { unanswered: true } : verdict.verdict === 'pass' ? {} : { reason: verdict.reason }) };
   }
   return { hard, soft };
 }

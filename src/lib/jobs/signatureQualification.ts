@@ -23,7 +23,7 @@ const PLACEHOLDER = /^(?:unknown|n\/?a|none|null|undefined|not (?:found|availabl
 /** Models write "unknown" or "N/A" where they mean nothing. Those are removed, so an empty field is never read as a bad one. */
 export function withoutPlaceholders(values: Record<string, unknown>): Record<string, unknown> {
     for (const [key, value] of Object.entries(values)) {
-        if (typeof value === 'string' && PLACEHOLDER.test(value.trim())) delete values[key];
+        if (value === null || typeof value === 'string' && PLACEHOLDER.test(value.trim())) delete values[key];
     }
     return values;
 }
@@ -360,14 +360,17 @@ export function logoCandidates(html: string, pageUrl: string, company: string): 
     return [...new Set(found)];
 }
 
+/** The logo Nucleas can find by itself on a company's homepage, or null. */
+export async function homepageLogo(website: string, company: string): Promise<string | null> {
+    try { return logoCandidates((await browserFetch(website)).body, website, company)[0] ?? null; } catch { return null; }
+}
+
 /** Research's logo when it reads as one; otherwise one found on the homepage. Without any, there is nothing to render. */
 async function settleLogo(values: Record<string, unknown>, website: string, gaps: string[]) {
     const company = String(values.company ?? '');
     const given = String(values.logo ?? '').trim();
     if (given && looksLikeLogo(given, company)) return;
-    let html = '';
-    try { html = (await browserFetch(website)).body; } catch { /* handled below */ }
-    const found = logoCandidates(html, website, company)[0];
+    const found = await homepageLogo(website, company);
     if (!found) throw new Error(given ? `${given} does not look like the company's logo, and none was found on its homepage. Use its actual logo image.` : 'No logo was found on the company’s homepage. Cite its logo image.');
     values.logo = found;
     // Colors read from the wrong image are read again from the right one.

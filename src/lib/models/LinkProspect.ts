@@ -10,6 +10,8 @@ const schema = new Schema({
   setAsideUntil: Date, setAsideCount: { type: Number, default: 0 },
   /** Submission outcomes for this directory, used to score and retire it (see lib/jobs/directoryScore). */
   stats: { attempts: { type: Number, default: 0 }, humanNeeded: { type: Number, default: 0 }, submitted: { type: Number, default: 0 }, approved: { type: Number, default: 0 }, declined: { type: Number, default: 0 }, failed: { type: Number, default: 0 } },
+  /** Set when the page was read and a reviewer confirmed this company can list there. Cleared when a later check says otherwise. */
+  ready: { type: new Schema({ at: Date, evidence: String, url: String, submissionUrls: [String], allowPaid: Boolean }, { _id: false }), default: undefined },
   relevance: Number, score: Number,
   lastAttemptAt: Date, challengedAt: Date, skipUntil: Date, retiredAt: Date,
 }, { timestamps: true });

@@ -7,6 +7,9 @@ import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { JobRun } from '@/lib/models/Job';
 
+/** Marks a fact code has seen on the page itself. */
+export const CHECKED_METHOD = 'Opened and confirmed by Nucleas';
+
 const schema = new Schema({
   organizationId: { type: Schema.Types.ObjectId, required: true },
   companyId: { type: Schema.Types.ObjectId, required: true },
@@ -99,7 +102,8 @@ export function leadsNeedingCheck(scope: Scope) {
 
 const MAX_STALE_RUNS = 3;
 
-function countRun(filter: Record<string, unknown>, runId: string) {
+/** Counts a run that worked on a lead. verifyLeadClaims resets the count whenever it confirms something new. */
+export function countRun(filter: Record<string, unknown>, runId: string) {
   return ResearchEvidence.updateOne({ ...filter, lastRun: { $ne: runId } }, { $inc: { staleRuns: 1 }, $set: { lastRun: runId } });
 }
 
@@ -107,6 +111,19 @@ function countRun(filter: Record<string, unknown>, runId: string) {
 export function leadsToFinish<Lead extends { facts?: { field?: string | null }[] | null }>(scope: Pick<Scope, 'skill'>, reserve: Lead[]): Lead[] {
   const required = REQUIRED_HOMEPAGE_LINK[scope.skill];
   return reserve.filter(row => !required || row.facts?.some(fact => fact.field === required.field));
+}
+
+const WORTH_WRITING_ABOUT = ['team', 'growth', 'person'];
+
+/**
+ * A lead with enough confirmed for a spotlight: the Bluesky profile its own site links to, a logo to render, and at least
+ * one checked fact about the people or their news. A lead that failed a run is not ready again until something new is confirmed.
+ */
+export function spotlightReady(lead: { facts?: { field?: string | null; method?: string | null; checkedAt?: Date | null }[] | null; qualificationGap?: string | null; lastTried?: Date | null }): boolean {
+  const facts = lead.facts ?? [];
+  const confirmed = facts.filter(fact => fact.method === CHECKED_METHOD && WORTH_WRITING_ABOUT.includes(fact.field ?? ''));
+  if (!confirmed.length || !facts.some(fact => fact.field === 'bluesky') || !facts.some(fact => fact.field === 'logo' && fact.method === CHECKED_METHOD)) return false;
+  return !lead.qualificationGap || !lead.lastTried || confirmed.some(fact => fact.checkedAt && fact.checkedAt > lead.lastTried!);
 }
 
 /** What a worker needs to pick up a saved lead, short enough that every lead fits. */
@@ -129,7 +146,7 @@ export async function researchReserve(scope: Scope, excluded: Set<string>) {
     ] }, { $or: [{ ineligibleAt: null }, { ineligibleAt: { $lt: new Date(Date.now() - 30 * 86400000) } }] }],
     // A later run, even the same day, picks up saved work. Only a lead that stops making progress rests, for a month.
     $or: [{ staleRuns: null }, { staleRuns: { $lt: MAX_STALE_RUNS } }, { lastTried: { $lt: new Date(Date.now() - 30 * 86400000) } }],
-  }).sort({ pageStatus: -1, lastTried: 1, checkedAt: -1 }).limit(30).select('pageStatus name domain website source checkedAt observedLinks qualificationGap facts -_id').lean()
+  }).sort({ pageStatus: -1, lastTried: 1, checkedAt: -1 }).limit(30).select('pageStatus name domain website source checkedAt observedLinks qualificationGap lastTried facts -_id').lean()
     .then(rows => rows.filter(row => allowed(row.domain, excluded)).sort((a, b) => leadRank(b) - leadRank(a)).slice(0, 5));
 }
 
@@ -211,7 +228,7 @@ async function checkLead(scope: Scope, candidate: z.infer<typeof lead>, excluded
   const proven = Boolean(required && page?.rendered && pageStatus === 'opened' && !hasRequired && page.links.length >= MIN_LINKS_FOR_PROOF);
   // Refresh homepage observations without erasing facts confirmed by a deeper page check.
   const verified = { $filter: { input: { $ifNull: ['$facts', []] }, as: 'fact',
-    cond: { $eq: ['$$fact.method', 'Opened and confirmed by Nucleas'] } } };
+    cond: { $eq: ['$$fact.method', CHECKED_METHOD] } } };
   await ResearchEvidence.updateOne(filter, [
     { $set: { pageStatus, checkedAt: new Date(), website: { $literal: website }, source: { $literal: candidate.source },
       ...(page ? { observedLinks: { $literal: links }, facts: { $let: { vars: { kept: verified }, in: { $concatArrays: [

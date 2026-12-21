@@ -11,6 +11,8 @@ import {
   type GatewayConfiguration,
 } from '@nucleas/ai-core/gateway';
 import { digestValue } from '@nucleas/ai-core/planning';
+import type { ModelRequest } from '@nucleas/ai-contracts';
+import { AiModelCheck } from '@/lib/ai/engine/checkResults';
 import { getPipelineInferencePolicy } from '@/lib/ai/control/config';
 import { releaseRunBudgetWithoutCost, reserveRunBudget, settleRunBudget } from '@/lib/ai/control/budgets';
 import { decrementFreePoolRemaining } from '@/lib/ai/control/freePool';
@@ -335,6 +337,14 @@ export function providerRefusedAccount(turn: TeamChatTurn | undefined): boolean 
   return /\b(credits?|prepayment|quota|billing|insufficient (balance|funds)|payment required)\b/i.test(turn.text) && /\b40[123]\b|depleted|exceeded|insufficient|required/i.test(turn.text);
 }
 
+/** The strictest JSON mode this model's checks proved, or none when it was never checked. */
+export async function jsonFormatFor(profileId: string, model: string, schema?: Record<string, unknown>): Promise<ModelRequest['responseFormat']> {
+  if (mongoose.connection.readyState !== 1 || !Types.ObjectId.isValid(profileId)) return undefined;
+  const check = await AiModelCheck.findOne({ profileId: new Types.ObjectId(profileId), model }).select('supports').lean<{ supports?: { jsonSchema?: boolean | null; jsonObject?: boolean | null } }>().catch(() => null);
+  if (schema && check?.supports?.jsonSchema) return { type: 'json_schema', name: 'result', schema };
+  return check?.supports?.jsonObject || check?.supports?.jsonSchema ? { type: 'json_object' } : undefined;
+}
+
 async function chatUncapped(input: {
   requireSharedAllowance?: boolean;
   systemPrompt: string;
@@ -369,6 +379,11 @@ async function chatUncapped(input: {
    * cannot clip long-form plan output to empty finishReason=length replies.
    */
   maxOutputTokensOverride?: number;
+  /**
+   * The reply must be one JSON object. Hosts whose checks passed are held to it (to `schema` when given); others only get
+   * the prompt. Plain calls only.
+   */
+  jsonOutput?: { schema?: Record<string, unknown> };
   /** Bounded research jobs can finish with fewer tool rounds than interactive repository work. */
   maxToolRoundsOverride?: number;
   /** See deadlineAt on the tool loop. */
@@ -666,6 +681,8 @@ async function chatUncapped(input: {
       return true;
     }
 
+    let responseFormat = input.jsonOutput && usePlain ? await jsonFormatFor(input.modelProfileId, gateway.model, input.jsonOutput.schema) : undefined;
+
     async function plainInvoke(args: {
       systemExtra: string;
       userContent: string;
@@ -686,9 +703,15 @@ async function chatUncapped(input: {
           images:input.images,
           messages: budgeted as [{ role: 'system' | 'user' | 'assistant'; content: string }, ...{ role: 'system' | 'user' | 'assistant'; content: string }[]],
           maxOutputTokens,
+          ...(responseFormat ? { responseFormat } : {}),
         },
         { signal: input.signal }
       ); priorInference = true; return result; } catch (error) {
+        // The host refused the format itself, before doing any work. The prompt still asks for JSON.
+        if (responseFormat && error instanceof GatewayError && [400, 422].includes(error.details?.httpStatus ?? 0) && !isContextWindowFailure(error)) {
+          responseFormat = undefined;
+          return plainInvoke(args, contextRetry);
+        }
         if (!rejectedBeforeInference(error)) uncertainInference = true;
         if (!contextRetry && await learnContextLimit(error)) return plainInvoke(args, true);
         throw error;

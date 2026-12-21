@@ -30,6 +30,7 @@ import type { ProgressFn } from '@/lib/ai/progress';
 import { designJob } from './designer';
 import { executeJobRun, monthSpendMicros } from './runner';
 import { DELIVERY_LABEL, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
+import { waitForLead } from './leadStock';
 import { nextScheduledAt } from './schedule';
 import { jobScheduleSchema } from './schema';
 import { readGoalProgress } from './goalProgress';
@@ -134,6 +135,7 @@ export interface JobView {
 }
 
 type JobLean = {
+  leadStock?: { checkedAt?: Date; ready?: number; unchecked?: number; waitingSince?: Date; exhaustedAt?: Date };
   responsibilityId?: Types.ObjectId;
   assignedMemberId?: Types.ObjectId;
   ownerName?: string;
@@ -970,13 +972,20 @@ export async function claimDueJobRuns(now = new Date(), limit = 2, jobId?: Types
         continue;
       }
     }
+    // A named job was asked for directly. Otherwise a run waits for a checked lead while the background check still has some to look at.
+    const waitUntil = jobId ? null : await waitForLead(job, design.data, now);
+    if (waitUntil) {
+      await Job.updateOne({ _id: job._id, nextRunAt: job.nextRunAt }, { $set: { nextRunAt: waitUntil, 'leadStock.waitingSince': job.leadStock?.waitingSince ?? now },
+        ...(job.leadStock?.waitingSince ? {} : { $push: { events: event(null, 'waiting_for_lead', 'No checked lead is ready yet. Nucleas is checking more in the background and starts this run when one passes, or within a day.') } }) }, { timestamps: false });
+      continue;
+    }
     const runId = new Types.ObjectId();
     const startedAt = new Date();
     const claimed = await aiTransaction(async session => {
       if (await JobRun.exists({ jobId: job._id, status: 'running' }).session(session)) return false;
       const changed = await Job.updateOne(
         { _id: job._id, status: { $in: ['ready', 'active'] }, nextRunAt: job.nextRunAt },
-        { $set: { status: 'active', lastRunAt: now, ...(nextRunAt ? { nextRunAt } : {}) }, $push: { events: event(null, 'scheduled_run_started') } },
+        { $set: { status: 'active', lastRunAt: now, ...(nextRunAt ? { nextRunAt } : {}) }, $unset: { 'leadStock.waitingSince': '' }, $push: { events: event(null, 'scheduled_run_started') } },
         { session }
       );
       if (!changed.modifiedCount) return false;
@@ -998,7 +1007,7 @@ export async function sweepJobs(now = new Date()): Promise<{ runsFailed: number;
   const cutoff = new Date(now.getTime() - STUCK_MS);
   // Only the read-only research phase opts in. Requeue the same run, fenced
   // against a concurrent heartbeat, and stop recovery after two interruptions.
-  await JobRun.updateMany({ status: 'running', 'researchCheckpoint.key': { $exists: true },
+  await JobRun.updateMany({ status: 'running', $or: [{ 'researchCheckpoint.key': { $exists: true } }, { 'researchDraft.key': { $exists: true } }],
     leaseExpiresAt: { $lte: now }, attempt: { $lt: 3 }, executionStartedAt: { $exists: true } }, {
     $inc: { attempt: 1 }, $set: { queuedAt: now, leaseExpiresAt: new Date(now.getTime() + 86400000) },
     $unset: { executionStartedAt: '', leaseOwner: '', queueSlot: '' },

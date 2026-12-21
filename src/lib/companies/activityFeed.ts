@@ -32,6 +32,7 @@ export interface FeedItem {
 }
 
 const EVENT_LABEL: Record<string, string> = {
+  waiting_for_lead: 'Waiting for a checked lead',
   requested: 'Handed to the team',
   proposed: 'Plan ready for approval',
   approved: 'Plan approved',
