@@ -1081,7 +1081,15 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       },
     });
     const draft = resumedOutput ?? retained;
-    const parsed = draft ? { success: true as const, data: draft } : await formatResearch(turn!.text);
+    let parsed = draft ? { success: true as const, data: draft } : await formatResearch(turn!.text);
+    // Link research that could not be formatted still found nothing usable. Treat it as an empty
+    // result so the run spends its remaining calls on another search instead of stopping here.
+    let unreadableLinkDraft = false;
+    if (!parsed.success && activeDesign.skill === 'link_building') {
+      unreadableLinkDraft = true;
+      recordStep('work', 'Unreadable draft treated as no candidates', activeWorker, 'auto', false, 0);
+      parsed = { success: true as const, data: { records: [], summary: '', gaps: ['The previous research draft could not be turned into a valid result, so none of its candidates were used.'] } };
+    }
     if (!parsed.success) return void (await fail(`The response could not be read after a formatting retry. ${modelPath.at(-1)?.model ?? activeWorker.model}: ${modelPath.at(-1)?.error ?? 'Invalid job output.'} ${parsed.error.issues.filter(issue => issue.path.length).map(issue => issue.path.join('.') + ': ' + issue.message).join('; ')} The unverified draft and validation diagnostics are retained in the model history. No result was approved.`, { costMicros: cost, blocker: 'Model output', models: usedModels }));
     async function readResearchRetry(retry: Awaited<ReturnType<typeof doWork>>) {
       if (retry.role !== 'assistant') throw new Error(retry.text);
@@ -1285,7 +1293,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       let failedCheck = await runLinkChecks();
       // Free models try first. If they end with nothing, a paid model gets a real attempt before the run gives up.
       const paidRescueWithheld = level !== 'free' && await repeatedPaidLinkFailures(job._id, run._id, run.trigger);
-      const rescuer = level !== 'free' && !paidRescueWithheld && review.primary && !review.primary.free ? review.primary : null;
+      // Malformed free output never escalates to a paid model; the free worker searches again instead.
+      const rescuer = level !== 'free' && !paidRescueWithheld && !unreadableLinkDraft && review.primary && !review.primary.free ? review.primary : null;
       let rescued = false;
       let executionBlock: string | null = null;
       // A ruled-out candidate earns a bounded fresh search on the free worker, so one bad lead does not end the run.

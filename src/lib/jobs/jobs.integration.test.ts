@@ -682,8 +682,13 @@ describe('approving and the dry run', () => {
     mocks.chat.mockResolvedValue({ requestId: 'bad', role: 'assistant', text: 'No valid result JSON.', costMicros: 0 });
     const approved = await approveJob(admin, job.id, { completion: 'review' });
     await executeJobRun(approved.dryRunId!);
-    expect(mocks.chat.mock.calls.map(([input]) => input.model)).toEqual(['free-researcher', 'free-researcher', 'free-researcher']);
-    expect(await JobRun.findById(approved.dryRunId).lean()).toMatchObject({ status: 'failed', costMicros: 0 });
+    // An unreadable draft counts as "nothing found": the free worker searches again, and no paid model is used.
+    const called = mocks.chat.mock.calls.map(([input]) => input.model);
+    expect(called.length).toBeGreaterThan(3);
+    expect(called.every(model => model === 'free-researcher')).toBe(true);
+    const failed = await JobRun.findById(approved.dryRunId).lean();
+    expect(failed).toMatchObject({ status: 'failed', costMicros: 0 });
+    expect(failed?.error).not.toContain('could not be read after a formatting retry');
   });
 
   it.each(['signature_outreach', 'casino_discovery'] as const)('replans %s from observed gaps without delivering an empty result', async skill => {
