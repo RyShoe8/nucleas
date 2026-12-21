@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useState } from 'react';
@@ -68,7 +69,7 @@ export default function InboxSetup({ data, mail, googleConfigured, googleRedirec
                                             type="button"
                                             className={styles.action}
                                             disabled={busy !== null}
-                                            onClick={() => { if (window.confirm(`Remove ${a.emailAddress} and its synced mail from Nucleas? Nothing is deleted in Gmail.`)) void run(`mail:${a.id}`, () => api(`/api/os/mail/accounts/${a.id}`, { method: 'DELETE' })); }}
+                                            onClick={async () => { if (await askConfirm(`Remove ${a.emailAddress} and its synced mail from Nucleas? Nothing is deleted in Gmail.`, { confirm: 'Remove mailbox', danger: true })) void run(`mail:${a.id}`, () => api(`/api/os/mail/accounts/${a.id}`, { method: 'DELETE' })); }}
                                         >
                                             {busy === `mail:${a.id}` ? 'Removing…' : 'Remove'}
                                         </button>

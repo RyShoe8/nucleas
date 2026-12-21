@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import {useEffect,useState} from 'react';
 import {useOsAuth} from '@/hooks/os/useOsAuth';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
@@ -70,7 +71,7 @@ export default function MeetingsModule(){
         {error&&<p role="alert">{error}</p>}
         {pending&&<div className={styles.row}>Another meeting requested
             <button className="ui-button" onClick={()=>setPending(undefined)}>Stay here</button>
-            <button className="ui-button" disabled={busy} onClick={()=>{if(!room||confirm('Leave this meeting and discard any unsaved edits?'))apply(pending)}}>Switch</button>
+            <button className="ui-button" disabled={busy} onClick={async()=>{if(!room||await askConfirm('Leave this meeting and discard any unsaved edits?',{confirm:'Leave and switch',danger:true}))apply(pending)}}>Switch</button>
         </div>}
         {room?<MeetingRoom key={room} id={room} title={current?.name||topic||'Meeting'} prepare={prepare} back={()=>{setRoom('');setError('');window.dispatchEvent(new Event('nucleas:team-chat'))}}/>:
         <div className={styles.lobby}>

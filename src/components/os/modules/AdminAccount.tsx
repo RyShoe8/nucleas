@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -100,7 +101,7 @@ export default function AdminAccount({ companyId, defaultDomain }: { companyId: 
     };
 
     const remove = async () => {
-        if (!window.confirm('Remove the admin account session? Plans will no longer look at the live page.')) return;
+        if (!await askConfirm('Remove the admin account session? Plans will no longer look at the live page.', { confirm: 'Remove', danger: true })) return;
         const res = await fetch(`/api/os/companies/${companyId}/admin-account`, { method: 'DELETE' });
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) return setError(body.error ?? `Failed (${res.status})`);

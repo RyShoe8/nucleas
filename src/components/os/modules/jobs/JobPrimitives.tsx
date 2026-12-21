@@ -7,6 +7,7 @@ import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import ContentQualityDetails from '../ContentQualityDetails';
 
 import { TEAM } from '@/lib/companies/teamRoles';
+import { useUndo } from '@/hooks/os/useUndo';
 import { askText } from '@/lib/os/askText';
 import { useEffect, useState } from 'react';
 import Modal from '@/components/ui/Modal';
@@ -431,6 +432,7 @@ export function Approve({ job, onChange, recovery = false }: { job: JobView; onC
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const retrying = job.runs.some((run) => run.dryRun && run.status === 'failed');
+    const undo = useUndo();
     const act = async (body: Record<string, unknown>, label: string) => {
         setBusy(label);
         setError(null);
@@ -442,6 +444,7 @@ export function Approve({ job, onChange, recovery = false }: { job: JobView; onC
         // its older proposed state can replace the freshly returned testing/running state.
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
     };
+    if (undo.pending) return undo.bar;
     return (
         <div className="space-y-2 rounded border border-border p-2">
             {!recovery && <p className="text-xs font-medium">{manual ? 'One-time generation' : 'When a run finishes'}</p>}
@@ -467,7 +470,7 @@ export function Approve({ job, onChange, recovery = false }: { job: JobView; onC
                     type="button"
                     className={BUTTON}
                     disabled={busy !== null}
-                    onClick={() => window.confirm('Reject this plan?') && void act({ action: 'reject' }, 'reject')}
+                    onClick={() => undo.start('Plan rejected. Nothing will run.', () => void act({ action: 'reject' }, 'reject'))}
                 >
                     Reject
                 </button>
@@ -586,7 +589,7 @@ export function Results({ job, run, view = 'all', onChange, hideFix = false }: {
             {run.output?.summary ? <section className="rounded-lg border border-border bg-background-elevated/40 p-4"><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Summary</h3><p className="whitespace-pre-wrap leading-6">{run.output.summary}</p></section> : null}
             {view !== 'evidence' && records.map((r, i) => (
                 <article key={i} className="overflow-hidden rounded-lg border border-border">
-                    <header className="border-b border-border bg-background-elevated px-4 py-3"><h3 className="text-base font-semibold">{job.design?.skill === 'brand_voice' ? 'Brand voice' : job.design?.skill === 'marketing_plan' ? 'Marketing plan' : job.design?.skill === 'link_building' ? `Link opportunity${records.length > 1 ? ` ${i + 1}` : ''}` : records.length === 1 ? 'Draft result' : `Result ${i + 1}`}</h3></header>
+                    <header className="border-b border-border bg-background-elevated px-4 py-3"><h3 className="text-base font-semibold">{job.design?.skill === 'brand_voice' ? 'Brand voice' : job.design?.skill === 'marketing_plan' ? 'Marketing plan' : job.design?.skill === 'link_building' ? `Link opportunity${records.length > 1 ? ` ${i + 1}` : ''}` : records.length === 1 ? run.status === 'completed' ? 'Result' : 'Draft result' : `Result ${i + 1}`}</h3></header>
                     {job.design?.skill === 'social_media' ? <RedditPostPanel values={r.values} subreddit={job.companySubreddit} /> : null}
                     {job.design?.skill === 'signature_outreach' && typeof r.values.screenshot === 'string' && /^https:\/\/[\w.-]+\.public\.blob\.vercel-storage\.com\//.test(r.values.screenshot) ? <a href={r.values.screenshot} target="_blank" rel="noreferrer"><img src={r.values.screenshot} alt={`Tailnote signature concept for ${r.values.company}`} className="mx-auto max-h-96 max-w-full" /></a> : null}
                     <dl className="divide-y divide-border">
@@ -662,20 +665,22 @@ export function RunBlock({ job, run, onChange, onView, inlineResult = false }: {
         : run.status === 'rejected' ? { label: 'Declined', tone: 'border-border text-text-secondary' }
         : problem ? { label: 'Needs a check', tone: 'border-amber-400/40 text-amber-300' }
         : { label: 'Done', tone: 'border-emerald-400/40 text-emerald-300' };
+    // The header above already says where the job stands; a finished latest run with nothing to do adds no box.
+    const latest = run.id === job.runs[0]?.id;
+    if (latest && inlineResult && run.status === 'completed' && !problem && !run.adminDraftLinks?.length && job.design?.skill !== 'casino_discovery') return null;
     const when = new Date(run.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     return (
         <section aria-label="Next step" className="space-y-3 rounded-lg border border-border bg-background-elevated/40 p-3 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
-                <span className={`rounded-full border px-2 py-0.5 text-xs ${pill.tone}`}>{pill.label}</span>
+                {(!latest || !['Working', 'Needs you'].includes(pill.label)) && <span className={`rounded-full border px-2 py-0.5 text-xs ${pill.tone}`}>{pill.label}</span>}
                 <span className="text-xs text-text-secondary">{run.dryRun ? 'Trial run' : job.design?.schedule.kind === 'once' ? 'Started' : 'Run'} {when}</span>
             </div>
             {run.status === 'running' ? (
                 <div role="status" aria-live="polite">
-                    <p className="text-sm">{first} is working on it. Now: {run.progressState.label}</p>
+                    <p className="text-sm">Now: {run.progressState.label}</p>
                     <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" aria-label={`Progress: ${run.progressState.percent}%`}>
                         <div className="h-full rounded-full bg-primary transition-[width] duration-700 ease-out" style={{ width: `${run.progressState.percent}%` }} />
                     </div>
-                    <p className="mt-1 text-xs text-text-secondary">You can leave this screen. The result will wait here for you.</p>
                     {run.progress.length > 1 ? <details className="mt-2 text-xs text-text-secondary"><summary className="cursor-pointer">What {first === 'The team' ? 'the team' : first} has done so far</summary><ul className="mt-1 space-y-0.5 text-[11px]">{run.progress.slice(-8).map((p, i, list) => <li key={`${p}-${i}`} className={i === list.length - 1 ? 'text-text-primary' : ''}>{i === list.length - 1 ? '● ' : '✓ '}{p}</li>)}</ul>{run.attempt > 1 ? <p className="mt-1">Recovery attempt {run.attempt}</p> : null}</details> : null}
                 </div>
             ) : null}

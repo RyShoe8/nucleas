@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/lib/os/askConfirm';
 import {
     createContext,
     useCallback,
@@ -106,9 +107,10 @@ export function OsInstallProvider({ children }: { children: ReactNode }) {
         markInstallDismissed();
     }, []);
 
-    const handleConfirmMenuInstall = useCallback(() => {
-        const confirmed = window.confirm(
-            'Only continue if you installed Nucleas OS from your browser menu (⋮ → Install Nucleas OS) and can open it from Start or the taskbar.\n\nThis does not install the app by itself.'
+    const handleConfirmMenuInstall = useCallback(async () => {
+        const confirmed = await askConfirm(
+            'Only continue if you installed Nucleas OS from your browser menu (⋮ → Install Nucleas OS) and can open it from Start or the taskbar.\n\nThis does not install the app by itself.',
+            { confirm: 'I installed it' }
         );
         if (!confirmed) return;
         markPwaInstalled();

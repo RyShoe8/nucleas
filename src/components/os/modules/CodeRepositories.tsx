@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
@@ -90,7 +91,7 @@ export default function CodeRepositories({ companyId, compact = false }: { compa
     };
 
     const disconnect = async (project: CodeProject) => {
-        if (!window.confirm(`Disconnect ${project.repository?.fullName} from ${project.projectName}? Ask can no longer plan changes against it.`)) return;
+        if (!await askConfirm(`Disconnect ${project.repository?.fullName} from ${project.projectName}? Ask can no longer plan changes against it.`, { confirm: 'Disconnect', danger: true })) return;
         const res = await fetch(`/api/os/companies/${companyId}/code?projectId=${encodeURIComponent(project.projectId)}`, { method: 'DELETE' });
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         if (!res.ok) return setError(body.error ?? `Failed (${res.status})`);

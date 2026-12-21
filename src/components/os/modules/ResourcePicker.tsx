@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useState } from 'react';
@@ -58,7 +59,7 @@ export default function ResourcePicker({
     }, [companyId, provider]);
 
     const pin = async (account: Account, candidate: Candidate) => {
-        if (candidate.pinnedTo && !window.confirm(`${candidate.label} is pinned to ${candidate.pinnedTo.name}. Move it to this company?`)) return;
+        if (candidate.pinnedTo && !await askConfirm(`${candidate.label} is pinned to ${candidate.pinnedTo.name}. Move it to this company?`, { confirm: 'Move it here' })) return;
         setSaving(true);
         setError(null);
         try {

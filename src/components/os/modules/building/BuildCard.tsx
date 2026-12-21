@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useRef, useState } from 'react';
@@ -123,8 +124,8 @@ export default function BuildCard({
     const [showPlan, setShowPlan] = useState(!compact);
 
     const act = async (action: BuildAction, extra: Record<string, unknown> = {}) => {
-        if (action === 'reject' && !window.confirm('Reject this plan? It will not be built.')) return;
-        if (action === 'discard' && !window.confirm('Discard this build?')) return;
+        if (action === 'reject' && !await askConfirm('Reject this plan? It will not be built.', { confirm: 'Reject plan', danger: true })) return;
+        if (action === 'discard' && !await askConfirm('Discard this build?', { confirm: 'Discard build', danger: true })) return;
         setBusy(action);
         setError(null);
         const res = await postBuildAction(build.id, action, extra);

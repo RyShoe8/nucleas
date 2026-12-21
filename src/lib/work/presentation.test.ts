@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { goalLabel, workState, resultDecision } from './presentation';
+import { goalLabel, workState, resultDecision, jobState, stateLine } from './presentation';
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 const job = (overrides: Record<string, unknown> = {}) => ({ status: 'active', runs: [], error: null, publishing: null, ...overrides }) as unknown as JobView;
 it('keeps deleted work quiet even with unfinished or failed historical results', () => {
@@ -66,4 +66,20 @@ it('names the actual effect of decisions rather than a generic accept button', (
     expect(resultDecision(job({ design: { skill: 'marketing_plan' } }), true).label).toBe('Save marketing plan draft');
     expect(resultDecision(job({ design: { schedule: { kind: 'weekly' } } }), true).label).toContain('enable schedule');
     expect(resultDecision(job({ design: { schedule: { kind: 'once' } } }), true).label).toBe('Approve result');
+});
+
+it('puts every job in one of five states with one plain sentence', () => {
+    const weekly = { skill: 'link_building', schedule: { kind: 'weekly' } };
+    const name = (over: Record<string, unknown>, asks: string[] = []) => jobState(job({ design: weekly, ...over }), { asks, owner: 'Maya' });
+    expect(name({ runs: [{ status: 'running' }] })).toMatchObject({ name: 'Working', sentence: 'Maya is working on it. You can leave this screen.' });
+    expect(name({}, ['Approve the plan', 'Review a result', 'Post it'])).toMatchObject({ name: 'Needs you', sentence: 'Approve the plan. 2 more things wait after that.' });
+    expect(name({ runs: [{ status: 'completed', output: { records: [] } }] })).toMatchObject({ name: 'On schedule', sentence: 'Nothing for you to do.' });
+    expect(name({ status: 'paused' }, ['Old ask']).name).toBe('Paused');
+    expect(name({ status: 'done' }).name).toBe('Done');
+    expect(name({ design: { schedule: { kind: 'once' } }, runs: [{ status: 'completed' }] }).name).toBe('Done');
+});
+it('names a stopped post check and a budget wait instead of hiding them', () => {
+    expect(jobState(job({ publishing: { ready: [{ status: 'uncertain' }], source: {} } }))).toMatchObject({ name: 'Needs you', sentence: 'Nucleas could not confirm that the last post went out. Check it below.' });
+    expect(jobState(job({ waitingForPlanBudget: true })).sentence).toContain('monthly AI budget');
+    expect(stateLine(job({ waitingForPlanBudget: true }))).toBe('Paused · Waiting for budget');
 });

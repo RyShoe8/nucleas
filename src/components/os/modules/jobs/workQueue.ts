@@ -1,6 +1,6 @@
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import { failureRequest } from '@/lib/work/failure';
 import { linkNeedsAction } from './linkAttention';
 
@@ -35,7 +35,7 @@ export function queueFor(job: JobView): QueueItem[] {
     }
     const latest = job.runs[0];
     if (latest?.status === 'failed' && !latest.dryRun && ['ready', 'active'].includes(job.status) && failureRequest(job.runs, job.nextRunAt)) {
-        add(`failed:${latest.id}`, 'The last run failed: see why', latest.finishedAt ?? latest.startedAt, { kind: 'run', id: latest.id });
+        add(`failed:${latest.id}`, 'Find out why the last run stopped', latest.finishedAt ?? latest.startedAt, { kind: 'run', id: latest.id });
     }
     for (const delivery of job.publishing?.ready ?? []) {
         if (delivery.status !== 'ready') continue;

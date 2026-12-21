@@ -12,7 +12,7 @@ export const FOCUS_PATTERN = /^(?:desk|showcase|room:(?:board|huddle)|mate:[a-z]
 export function officeFocusFor(atHome: boolean, active?: { moduleId: string; payload?: Record<string, string> }, leisure?: Leisure | null): OfficeFocus {
   if (atHome || !active || active.moduleId === 'office') return leisure ? `play:${leisure}` : 'desk';
   const p = active.payload ?? {};
-  if (active.moduleId === 'desk' && spaceForRole(p.role)) return `mate:${p.role}`;
+  if ((active.moduleId === 'desk' || active.moduleId === 'job') && spaceForRole(p.role)) return `mate:${p.role}`;
   if ((active.moduleId === 'work' || active.moduleId === 'team-space') && TEAM_SPACES.some(s => s.id === p.space)) return `team:${p.space}`;
   if (active.moduleId === 'meeting' || (active.moduleId === 'team' && p.view === 'meeting')) return 'room:board';
   if (active.moduleId === 'comms' && (p.roomTopic !== undefined || p.room)) return 'room:huddle';

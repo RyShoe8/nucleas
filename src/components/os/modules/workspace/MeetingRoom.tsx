@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {meetingState} from '@/lib/comms/meeting';
 import {officeMeeting} from '../office/useOfficeVisit';
@@ -106,7 +107,7 @@ export default function MeetingRoom({id,title,back,prepare}:{id:string;title:str
         }catch(e){setError(problem(e));void load()}finally{setBusy(false)}
     }
     const decide=(decision:Decision)=>void change({action:'plan',decision,text,revision:room?.revision});
-    const leave=()=>{if((edit||message.trim())&&!confirm('Leave and discard unsaved changes?'))return;voice.leave();back()};
+    const leave=async()=>{if((edit||message.trim())&&!await askConfirm('Leave and discard unsaved changes?',{confirm:'Leave',danger:true}))return;voice.leave();back()};
     const editable=room&&!room.ended&&room.status!=='approved';
     const locked=busy||conflict||!text.trim();
     return <>
@@ -123,7 +124,7 @@ export default function MeetingRoom({id,title,back,prepare}:{id:string;title:str
                     <button className="ui-button" aria-pressed={voice.video} onClick={()=>void voice.camera()}>{voice.video?'Stop video':'Start video'}</button></>}
                     <button className={s.danger} onClick={voice.leave}>{voice.state==='joining'?'Cancel':'Leave call'}</button>
                 </>}
-                {room.host&&<button className="ui-button" disabled={busy||!!edit} onClick={()=>{if(confirm('End this meeting for everyone? This closes the plan for edits.'))void change({action:'end'})}}>End meeting</button>}
+                {room.host&&<button className="ui-button" disabled={busy||!!edit} onClick={async()=>{if(await askConfirm('End this meeting for everyone? This closes the plan for edits.',{confirm:'End meeting',danger:true}))void change({action:'end'})}}>End meeting</button>}
             </>}
         </header>
         {room&&!room.ended&&<small aria-live="polite">{voice.state==='off'?'Voice and video share your speech as meeting messages.':voice.state==='joining'?'Connecting…':voice.muted?'Microphone muted':voice.speaking?'Teammate speaking…':'● Listening · speech shared in this meeting'} {room.seats.length?' · AI participants: '+room.seats.map(p=>p.name).join(', '):' · No AI participants'}</small>}
@@ -172,7 +173,7 @@ export default function MeetingRoom({id,title,back,prepare}:{id:string;title:str
                     {edit&&<><button className="ui-button-primary" disabled={locked} onClick={()=>decide('save')}>Save draft</button><button className="ui-button" disabled={busy} onClick={()=>setEdit(undefined)}>Cancel</button></>}
                     {room.host&&!!text.trim()&&<>
                         <button className={edit?'ui-button':'ui-button-primary'} disabled={locked} onClick={()=>decide('approve')}>{review?.text===text?'Approve anyway':'Approve plan'}</button>
-                        <button className={s.danger} disabled={locked} onClick={()=>{if(confirm('Reject this plan and clear the draft?'))decide('reject')}}>Reject</button>
+                        <button className={s.danger} disabled={locked} onClick={async()=>{if(await askConfirm('Reject this plan and clear the draft?',{confirm:'Reject plan',danger:true}))decide('reject')}}>Reject</button>
                     </>}
                     {busy&&<small>Working…</small>}
                 </div>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromDraft, toDraft } from './CompanyAbout';
-import { briefLead } from './jobs/JobCard';
+import { briefLead } from './jobs/JobPrimitives';
 import type { FactValues } from '@/lib/companies/companyFacts';
 
 const values: FactValues = {

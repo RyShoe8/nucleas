@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
-import { goalLabel, workState } from '@/lib/work/presentation';
+import { goalLabel, jobState, stateLine, workState } from '@/lib/work/presentation';
+import { queueFor } from '../jobs/workQueue';
 import type { JobView } from '../workspace/workTypes';
 import type { AttentionItem } from '@/lib/attention/types';
 
@@ -37,7 +38,7 @@ export const firstName = (name: string) => name.split(' ')[0];
 
 /** One job's place in a teammate's day: what is happening now and what it waits on. */
 export function jobLine(job: JobView, { separateGoal = false } = {}) {
-  const state = workState(job, { includeGoal: !separateGoal });
+  const { tone } = jobState(job), state = { tone, label: stateLine(job, { includeGoal: !separateGoal, asks: queueFor(job).map(item => item.label) }) };
   const run = job.runs[0];
   const running = run?.status === 'running';
   const goal = goalLabel(job);

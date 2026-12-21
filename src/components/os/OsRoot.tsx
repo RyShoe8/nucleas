@@ -183,7 +183,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
             fetch:(...args)=>{model=true;return fetch(...args);},
             controlWindows: text => controlWindows(text, wmRef.current),
             scope: () => getOsVoiceContext().os ?? {},
-            apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
+            apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && m.id !== 'job' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
             appTitle: (id) => (id && ModuleRegistry.get(id)?.title) || 'Office',
             openApps: () => wmRef.current.windows.filter(w => w.id !== wmRef.current.activeWindowId).map(w => ModuleRegistry.get(w.moduleId)?.title ?? w.moduleId),
             execute: handleOsIntent,

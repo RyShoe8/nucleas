@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/lib/os/askConfirm';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -239,9 +240,7 @@ export default function AiCredentialsPanel() {
 
   async function remove(id: string) {
     if (
-      !window.confirm(
-        'Delete this provider credential? Work using this credential will need another available route.'
-      )
+      !await askConfirm('Delete this provider credential? Work using this credential will need another available route.', { confirm: 'Delete credential', danger: true })
     ) {
       return;
     }

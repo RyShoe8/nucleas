@@ -1,6 +1,7 @@
 import { TEAM_SPACES } from '@/lib/os/shellNav';
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import { createElement } from 'react';
+import { jobTarget } from '@/lib/os/workspaceRoutes';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
 import type { ModuleDefinition } from '@/lib/os/types';
 import dynamic from 'next/dynamic';
@@ -8,6 +9,7 @@ const OfficeModule = dynamic(() => import('./OfficeModule'));
 const AttentionModule = dynamic(() => import('./AttentionModule'));
 const TeamModule = dynamic(() => import('./TeamModule'));
 const WorkModule = dynamic(() => import('./WorkModule'));
+const JobModule = dynamic(() => import('./JobModule'));
 const MeetingsModule = dynamic(() => import('./MeetingsModule'));
 const TeamSpaceModule = dynamic(() => import('./teams/TeamSpaceModule'));
 const DeskModule = dynamic(() => import('./teams/DeskModule'));
@@ -32,6 +34,14 @@ const AnimationModule = dynamic(() => import('./AnimationModule'));
 const ThreeDModule = dynamic(() => import('./ThreeDModule'));
 const AudioModule = dynamic(() => import('./AudioModule'));
 const VideoModule = dynamic(() => import('./VideoModule'));
+
+/** Saved windows and older links can still name a job on another module. They show the one job window. */
+function orJob(render: ModuleDefinition['render']): ModuleDefinition['render'] {
+    return function JobOr(ctx) {
+        const job = jobTarget(ctx.moduleId, ctx.payload);
+        return job ? createElement(JobModule, { ...ctx, payload: job.payload }) : render(ctx);
+    };
+}
 
 let registered = false;
 
@@ -99,7 +109,7 @@ export function registerOsModules(): void {
             permissions: 'member',
             launcherHidden: true,
             windowTitle: (payload) => payload?.role && payload.role in TEAM ? `${payload.employeeName || TEAM[payload.role as TeamRole].name} desk` : undefined,
-            render: (ctx) => createElement(DeskModule, ctx),
+            render: orJob((ctx) => createElement(DeskModule, ctx)),
         },
         {
             id: 'work',
@@ -110,7 +120,19 @@ export function registerOsModules(): void {
             canPopout: true,
             permissions: 'member',
             windowTitle: (payload) => payload?.view === 'review' ? 'Needs you' : TEAM_SPACES.find(s => s.id === payload?.space)?.label ?? undefined,
-            render: (ctx) => createElement(WorkModule, ctx),
+            render: orJob((ctx) => createElement(WorkModule, ctx)),
+        },
+        {
+            id: 'job',
+            title: 'Job',
+            icon: '▤',
+            defaultSize: { width: 1000, height: 820 },
+            minSize: { width: 360, height: 360 },
+            canPopout: true,
+            permissions: 'member',
+            launcherHidden: true,
+            windowTitle: (payload) => payload?.jobTitle || undefined,
+            render: (ctx) => createElement(JobModule, ctx),
         },
         {
             id: 'growth',
@@ -164,7 +186,7 @@ export function registerOsModules(): void {
             permissions: 'member',
             launcherHidden: true,
             windowTitle: (payload) => payload?.companyName,
-            render: (ctx) => createElement(CompanyModule, ctx),
+            render: orJob((ctx) => createElement(CompanyModule, ctx)),
         },
         {
             id: 'assistant',

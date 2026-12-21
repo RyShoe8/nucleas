@@ -6,7 +6,7 @@ import SurfaceIcon from '../../shell/SurfaceIcon';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { visibleInterval } from '@/lib/os/visibleInterval';
-import WorkDetail from '../workspace/WorkDetail';
+import AttentionCard from '../workspace/NeedsYouCard';
 import GiveWork from '../workspace/GiveWork';
 import ResponsibilityDetail from '../workspace/Responsibilities';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
@@ -16,7 +16,7 @@ import { workHeading, workCadence } from '../jobs/JobPrimitives';
 import DeskChat from './DeskChat';
 import type { JobView } from '../workspace/workTypes';
 import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
-import { Avatar, RequestCard } from './TeamParts';
+import { Avatar } from './TeamParts';
 import styles from './Teams.module.css';
 
 /** One teammate's desk: what they are doing now, their screen, a conversation with them, their queue and their receipts. */
@@ -31,7 +31,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
   const wm = useWindowManager(), auth = useOsAuth();
   const admin = auth.isAdmin || auth.role === 'Administrator', canManage = admin || auth.isManagerOrAdmin;
   const [foot, setFoot] = useState<Foot>('queue');
-  const [focus, setFocus] = useState<Record<string,string> | null>(payload.jobId || payload.deskTool || payload.responsibilityId || payload.create ? payload : null);
+  const [focus, setFocus] = useState<Record<string,string> | null>(payload.deskTool || payload.responsibilityId || payload.create ? payload : null);
   const { jobs, mates, attention, error } = useTeamWork(!focus);
   const name = payload.employeeName || nameOf(mates, role), first = firstName(name);
   const mine = jobsFor(jobs, [role]).filter(j => (!payload.companyId || j.companyId === payload.companyId) && (!payload.assignedMemberId || j.assignedMemberId === payload.assignedMemberId));
@@ -39,7 +39,8 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
   const line = current ? jobLine(current) : null;
   const waiting = attentionFor(attention, mine, [name]).filter(i => (!payload.companyId || i.companyId === payload.companyId) && (!payload.assignedMemberId || i.payload.assignedMemberId === payload.assignedMemberId));
   const currentAsks = current ? waiting.filter(i => i.payload.jobId === current.id) : [];
-  const openWork = (job: JobView, extra: Record<string, string> = {}) => setFocus({ jobId: job.id, ...extra });
+  const openWork = (job: JobView, extra: Record<string, string> = {}) => wm.open('job', { payload: { jobId: job.id, jobTitle: workHeading(job), companyId: job.companyId, companyName: job.companyName, role, ...extra } });
+  const openCreated = (jobId: string) => { setFocus(null); wm.open('job', { payload: { jobId, role } }); };
   const talk = () => wm.open('meeting', { payload: { view: 'team', roomTopic: current ? workHeading(current) : `Talk with ${first}`, teammateRole: role, ...(current ? { companyId: current.companyId } : {}) } });
   const give = () => setFocus({ create: '1' });
   const run = current?.runs[0];
@@ -57,9 +58,8 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
       </header>}
       <div className="min-h-0 flex-1 overflow-auto">
         {specialist ? allowed ? tool.render({ windowId, moduleId: tool.id, payload: focus }) : <p role="status">This tool is unavailable.</p>
-          : focus.create && canManage ? <GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} onCancel={() => setFocus(null)} onCreated={jobId => setFocus({ jobId })} onResponsibility={responsibilityId => setFocus({ responsibilityId })} />
-          : focus.jobId ? <WorkDetail jobId={focus.jobId} runId={focus.runId} opportunityId={focus.opportunityId} deliveryId={focus.deliveryId} />
-          : focus.responsibilityId ? <ResponsibilityDetail id={focus.responsibilityId} onJob={jobId => setFocus({ jobId })} />
+          : focus.create && canManage ? <GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} onCancel={() => setFocus(null)} onCreated={openCreated} onResponsibility={responsibilityId => setFocus({ responsibilityId })} />
+          : focus.responsibilityId ? <ResponsibilityDetail id={focus.responsibilityId} onJob={jobId => wm.open('job', { payload: { jobId, role } })} />
           : <p role="status">This assignment is unavailable.</p>}
       </div>
     </section>;
@@ -95,7 +95,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
         {current ? <Screen job={current} name={first} onOpen={extra => openWork(current, extra)} /> : <div className={styles.stage}><div className={styles.screen}><p className={styles.empty}>{first} has nothing in progress.</p></div></div>}
       </section>
       <aside className={styles.convo} aria-label={`Talk with ${first}`}>
-        <div className={styles.asks} hidden={!waiting.length}>{waiting.map(i => <RequestCard key={i.id} item={i} role={role} />)}</div>
+        <div className={styles.asks} hidden={!waiting.length}>{waiting.map(i => <AttentionCard key={i.id} item={i} role={role} />)}</div>
         <DeskChat role={role} name={name} />
       </aside>
     </div>

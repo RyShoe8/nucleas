@@ -1,4 +1,5 @@
 'use client';
+import { useUndo } from '@/hooks/os/useUndo';
 import {actionReceipt} from '@/lib/voice/actionReceipt';
 import { enabled,editDraft,useSurfaceAction } from '@/lib/voice/desktopActions';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
@@ -97,6 +98,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         }
     };
 
+    const undo = useUndo();
     const isReddit = delivery.platform === 'reddit';
     const open = openUrl(delivery, subreddit);
     const canPostNow = !MANUAL_ONLY.includes(delivery.platform) && delivery.status === 'ready';
@@ -144,6 +146,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     }
 
     // An admin record: the values to enter, each copyable, and the form as Nucleas filled it.
+    if (undo.pending) return <article data-delivery-id={delivery.id}>{undo.bar}</article>;
     if (delivery.platform === 'admin') {
         return (
             <article data-delivery-id={delivery.id} className="ui-card space-y-2 p-3 text-sm">
@@ -219,7 +222,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                         <button type="button" className="ui-button-primary" onClick={() => setMarking(true)}>Mark as added</button>
                         {delivery.editableFields?.length ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => { setFieldValues(Object.fromEntries(delivery.editableFields!.map(field => [field.key, field.value]))); setEditing(true); }}>Edit deal</button> : null}
                         <span className="flex-1" />
-                        <button type="button" className="min-h-[36px] px-2 text-[11px] text-text-secondary hover:text-text-primary sm:min-h-0 sm:px-0" disabled={busy !== null} onClick={() => window.confirm('Skip this one? Nobody will be asked to add it.') && void run('skip', { action: 'skip_post' })}>Skip</button>
+                        <button type="button" className="min-h-[36px] px-2 text-[11px] text-text-secondary hover:text-text-primary sm:min-h-0 sm:px-0" disabled={busy !== null} onClick={() => undo.start('Skipped. Nobody will be asked to add it.', () => void run('skip', { action: 'skip_post' }))}>Skip</button>
                     </div>
                 ))}
                 {copied === 'failed' ? <p className="text-[11px] text-red-400">Could not copy. Select the text and copy it by hand.</p> : null}
@@ -321,7 +324,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     {open ? <a href={open} target="_blank" rel="noreferrer" className="ui-button">{isReddit ? `Open r/${subreddit}` : `Open ${PLATFORM_LABEL[delivery.platform]}`} ↗</a> : null}
                     {canPostNow ? <button type="button" className="ui-button" disabled={busy !== null || delivery.status !== 'ready'} onClick={() => void run('now', { action: 'post_now' })}>{busy === 'now' ? 'Posting…' : 'Post it for me'}</button> : null}
                     <span className="flex-1" />
-                    <button type="button" className="min-h-[36px] px-2 text-[11px] text-text-secondary hover:text-text-primary sm:min-h-0 sm:px-0" disabled={busy !== null} onClick={() => window.confirm('Skip this post? Nobody will be asked to post it.') && void run('skip', { action: 'skip_post' })}>Skip</button>
+                    <button type="button" className="min-h-[36px] px-2 text-[11px] text-text-secondary hover:text-text-primary sm:min-h-0 sm:px-0" disabled={busy !== null} onClick={() => undo.start('Skipped. Nobody will be asked to post it.', () => void run('skip', { action: 'skip_post' }))}>Skip</button>
                 </div>
             ) : null}
             {isReddit && !subreddit ? <p className="text-[11px] text-text-secondary">No subreddit is set for this company. Add it in the Company window.</p> : null}

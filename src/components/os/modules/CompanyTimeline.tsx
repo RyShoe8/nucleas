@@ -1,4 +1,5 @@
 'use client';
+import { useWindowManager } from '@/hooks/os/useWindowManager';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -45,7 +46,8 @@ export function groupTimeline(items: FeedItem[]): { key: string; label: string; 
     return days;
 }
 
-export default function CompanyTimeline({ companyId, refreshKey, onOpenJob }: { companyId: string; refreshKey: number; onOpenJob?: (jobId: string) => void }) {
+export default function CompanyTimeline({ companyId, refreshKey }: { companyId: string; refreshKey: number }) {
+    const wm = useWindowManager();
     const auth = useOsAuth();
     const [items, setItems] = useState<FeedItem[] | null>(null);
     const [approvals, setApprovals] = useState<OsInvocation[]>([]);
@@ -139,7 +141,7 @@ export default function CompanyTimeline({ companyId, refreshKey, onOpenJob }: { 
                         </div>
                         <div className="flex shrink-0 items-start gap-2 text-xs">
                             {row.url ? <a href={row.url} target="_blank" rel="noreferrer" className="underline text-text-secondary hover:text-text-primary">View</a> : null}
-                            {row.jobId && onOpenJob ? <button type="button" className="underline text-primary" onClick={() => onOpenJob(row.jobId!)}>Open</button> : null}
+                            {row.jobId ? <button type="button" className="underline text-primary" onClick={() => wm.open('job', { payload: { jobId: row.jobId!, companyId } })}>Open</button> : null}
                         </div>
                     </li>)}
                 </ul>

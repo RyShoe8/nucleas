@@ -18,7 +18,7 @@ test('only minimized Nucleas app windows appear, retaining each company context'
   const windows = new Map([
     ['office:{}', window('Office', true)], ['assistant:{}', window('Ask', true)],
     ['assistant:{"askId":"repair"}', window('Ask repair', true)],
-    ['attention:main', window('Needs You', true)], ['tools:{}', window('Tools', true)],
+    ['work:{"view":"review"}', window('Needs You', true)], ['tools:{}', window('Tools', true)],
     ['company:{"id":"one"}', window('Frugal Gambler', true)], ['company:{"id":"two"}', window('PlayBound', true)],
     ['closed:{}', window('Old', true, true)],
     ['comms:{}', window('Comms', true)],

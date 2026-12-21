@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from 'react';
@@ -332,7 +333,7 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
             c.scope === 'org'
                 ? `Remove ${c.providerName}? It is a shared account, so this removes it for every company.`
                 : `Remove ${c.providerName} from this company? Its saved credential is deleted if nothing else uses it.`;
-        if (!window.confirm(warning)) return;
+        if (!await askConfirm(warning, { confirm: 'Remove', danger: true })) return;
         const res = await fetch(`/api/os/connections/${c.id}`, { method: 'DELETE' });
         if (!res.ok) {
             const data = (await res.json().catch(() => ({}))) as { error?: string };

@@ -98,6 +98,49 @@ function executionState(job: WorkSummary): { label: string; tone: 'quiet' | 'wor
     return { label: 'Ready for next run', tone: 'quiet' };
 }
 
+export type JobStateName = 'Working' | 'Needs you' | 'On schedule' | 'Paused' | 'Done';
+
+const at = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/**
+ * Every job is in exactly one of five states, everywhere it is shown. `detail` is what lists add after it (the last
+ * outcome, the goal, or what is being asked); `sentence` is the job window's one line on where the job stands.
+ * `asks` are the things waiting on a person, oldest first, in plain words.
+ */
+export function jobState(job: WorkSummary, { asks = [], owner = 'The team', includeGoal = true }: { asks?: string[]; owner?: string; includeGoal?: boolean } = {}): { name: JobStateName; tone: 'quiet' | 'working' | 'attention' | 'done'; detail: string; sentence: string } {
+    const state = executionState(job);
+    const goal = includeGoal ? goalLabel(job) : '';
+    const outcome = lastOutcome(job);
+    const details = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+    const next = job.nextRunAt ? at(job.nextRunAt) : '';
+    const closed = ['done', 'archived', 'rejected'].includes(job.status);
+    if (state.tone === 'working') return { name: 'Working', tone: 'working', detail: goal,
+        sentence: job.status === 'designing' ? `${owner} is preparing a plan for you to approve.` : `${owner} is working on it. You can leave this screen.` };
+    if (state.tone === 'attention' || (asks.length > 0 && !closed && job.status !== 'paused')) {
+        const more = asks.length - 1;
+        return { name: 'Needs you', tone: 'attention', detail: asks[0] ? details(asks[0], goal) : details(state.label === 'Needs your review' || state.label === 'Needs your decision' ? '' : state.label, outcome, goal),
+            sentence: asks[0] ? `${asks[0]}.${more > 0 ? ` ${more} more ${more === 1 ? 'thing waits' : 'things wait'} after that.` : ''}`
+                : state.label === 'Check delivery confirmation' ? 'Nucleas could not confirm that the last post went out. Check it below.'
+                : `${owner} is stuck and needs your help. The reason is below.` };
+    }
+    if (closed) return { name: 'Done', tone: 'done', detail: job.status === 'archived' ? 'Archived' : job.status === 'rejected' ? 'Declined' : details(outcome, goal),
+        sentence: job.status === 'archived' ? 'This job was removed from active work. Its results are kept.' : job.status === 'rejected' ? 'You declined this plan, so nothing runs.' : 'This job is finished. The result is below.' };
+    if (job.waitingForPlanBudget) return { name: 'Paused', tone: 'quiet', detail: state.label, sentence: 'Waiting for room in the monthly AI budget. It carries on by itself after that.' };
+    if (job.status === 'paused') return { name: 'Paused', tone: 'quiet', detail: goal, sentence: 'Paused. Nothing runs until you switch it back on in Details.' };
+    if (job.design?.schedule?.kind === 'once' && job.runs[0]?.status === 'completed') return { name: 'Done', tone: 'done', detail: details(outcome, goal), sentence: 'This job is finished. The result is below.' };
+    const failed = job.runs[0]?.status === 'failed';
+    const upcoming = next ? `next run is ${next}` : '';
+    return { name: 'On schedule', tone: 'quiet', detail: details(failed ? 'last run did not finish, trying again' : outcome, goal),
+        sentence: failed ? `The last run did not finish. ${owner} tries again${next ? ` ${next}` : ' on the next run'}.`
+            : `Nothing for you to do.${upcoming ? ` The ${upcoming}.` : ''}` };
+}
+
+/** A job's state as one line, for lists. */
+export function stateLine(job: WorkSummary, options?: Parameters<typeof jobState>[1]) {
+    const state = jobState(job, options);
+    return [state.name, state.detail].filter(Boolean).join(' · ');
+}
+
 export function resultDecision(job: Pick<JobView, 'design'>, dryRun: boolean) {
     switch (job.design?.skill) {
         case 'casino_discovery': return { label: 'Approve & add admin drafts', detail: 'Adds these casinos to Frugal Gambler as drafts. Does not publish them.' };

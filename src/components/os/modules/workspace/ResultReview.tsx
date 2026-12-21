@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useRef, useState } from 'react';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
@@ -39,11 +40,11 @@ export default function ResultReview({ job, run, onChange, onEvidence }: { job: 
             {field ? preview ? <div className="rounded-lg border border-border p-4"><IdeChatMarkdown text={field.value} /></div> : <><div className="result-formatting" aria-label="Draft formatting"><button className="ui-button" type="button" onClick={() => insert('## ')}>Heading</button><button className="ui-button" type="button" onClick={() => insert('**', '**')}>Bold</button><button className="ui-button" type="button" onClick={() => insert('- ')}>List</button><button className="ui-button" type="button" onClick={() => insert('[', '](https://)')}>Link</button></div><textarea ref={input} aria-label={field.label} className="ui-control min-h-64 w-full text-base leading-relaxed" maxLength={30000} value={field.value} onChange={e => setFields(old => old.map((f,i) => i === selected ? { ...f, value: e.target.value } : f))} /></> : <p>No editable text fields in this result. Use the dedicated deliverable editor.</p>}
             <p className="text-xs text-text-secondary">Sources and the original result are retained. Saving a revision requires a fresh human review; it does not publish anything.</p>
             {revision.current !== (run.editorRevision ?? 0) && <ErrorMessage className="text-amber-300">Another editor saved a newer version. Your text is preserved here, but saving this version will be blocked until you refresh and compare.</ErrorMessage>}
-            <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t border-border bg-background py-3"><button type="button" disabled={busy || !field} className="ui-button-primary" onClick={() => void save()}>{busy ? 'Saving…' : 'Save draft revision'}</button><button type="button" disabled={busy} className="ui-button" onClick={() => { if (!fields.some(f => f.value !== f.original) || window.confirm('Discard your unsaved draft changes?')) setEditing(false); }}>Cancel editing</button></div>
+            <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t border-border bg-background py-3"><button type="button" disabled={busy || !field} className="ui-button-primary" onClick={() => void save()}>{busy ? 'Saving…' : 'Save draft revision'}</button><button type="button" disabled={busy} className="ui-button" onClick={async () => { if (!fields.some(f => f.value !== f.original) || await askConfirm('Discard your unsaved draft changes?', { confirm: 'Discard changes', cancel: 'Keep editing', danger: true })) setEditing(false); }}>Cancel editing</button></div>
         </section> : <>
+            <RunBlock job={job} run={run} onChange={onChange} onView={onEvidence} inlineResult />
             {run.output && !(run.status === 'failed' && job.design?.skill === 'link_building') && <Results job={job} run={run} view="content" />}
             {editable && <button className="ui-button" type="button" onClick={start}>Edit draft</button>}
-            <RunBlock job={job} run={run} onChange={onChange} onView={onEvidence} inlineResult />
         </>}
     </div>;
 }

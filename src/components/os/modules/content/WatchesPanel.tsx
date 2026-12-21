@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -94,7 +95,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
                                 {m.status === 'needs_reauth' ? <a className="touch-link text-xs text-primary" onClick={beginDesktopConnection} target="_blank" rel="noopener noreferrer" title="Sign in with Google in your browser, then come back here" href={`/api/os/content/gmail/start?email=${encodeURIComponent(m.emailAddress)}`}>Reconnect</a> : null}
                                 <span className="text-[11px] text-text-secondary">{m.watchCount} watch{m.watchCount === 1 ? '' : 'es'}</span>
                                 {m.status === 'needs_reauth' && m.lastError ? <p className="w-full text-[11px] text-amber-400">{m.lastError}</p> : null}
-                                <button type="button" className="touch-link text-[11px] text-text-secondary disabled:no-underline disabled:opacity-40" disabled={m.watchCount > 0} title={m.watchCount > 0 ? 'Remove its watches first' : 'Remove this mailbox'} onClick={() => window.confirm(`Remove ${m.emailAddress} and the emails stored from it?`) && void act(`/api/os/content/mailboxes/${m.id}`, { method: 'DELETE' })}>Remove</button>
+                                <button type="button" className="touch-link text-[11px] text-text-secondary disabled:no-underline disabled:opacity-40" disabled={m.watchCount > 0} title={m.watchCount > 0 ? 'Remove its watches first' : 'Remove this mailbox'} onClick={async () => await askConfirm(`Remove ${m.emailAddress} and the emails stored from it?`, { confirm: 'Remove mailbox', danger: true }) && void act(`/api/os/content/mailboxes/${m.id}`, { method: 'DELETE' })}>Remove</button>
                             </li>
                         ))}
                     </ul>
@@ -138,7 +139,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
                                 <div className="flex shrink-0 gap-1 text-[11px]">
                                     <button type="button" className="touch-link" onClick={() => { setEditing(w); setSelected(w.id); }}>Change</button>
                                     <button type="button" className="touch-link" onClick={() => void act(`/api/os/content/watches/${w.id}`, { method: 'PATCH', body: JSON.stringify({ active: !w.active }) })}>{w.active ? 'Pause' : 'Resume'}</button>
-                                    <button type="button" className="touch-link text-red-300" onClick={() => window.confirm(`Delete “${w.name}” and everything it collected?`) && void act(`/api/os/content/watches/${w.id}`, { method: 'DELETE' }).then(() => setSelected((s) => (s === w.id ? null : s)))}>Delete</button>
+                                    <button type="button" className="touch-link text-red-300" onClick={async () => await askConfirm(`Delete “${w.name}” and everything it collected?`, { confirm: 'Delete', danger: true }) && void act(`/api/os/content/watches/${w.id}`, { method: 'DELETE' }).then(() => setSelected((s) => (s === w.id ? null : s)))}>Delete</button>
                                 </div>
                             </div>
                         </li>

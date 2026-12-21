@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import SurfaceMenu from '../../shell/SurfaceMenu';
@@ -80,7 +81,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
     };
 
     const remove = async () => {
-        if (!window.confirm('Delete this article?')) return;
+        if (!await askConfirm('Delete this article?', { confirm: 'Delete article', danger: true })) return;
         await fetch(`/api/os/content/articles/${id}`, { method: 'DELETE' });
         onBack();
     };
@@ -136,7 +137,7 @@ export default function ArticleEditor({ id, onBack }: { id: string; onBack: () =
                         <button type="button" className="ui-button" onClick={() => void copy('article', body)}>{copied === 'article' ? 'Copied' : 'Copy article'}</button>
                         <SurfaceMenu label="More article actions" items={[
                             { id: 'copy-meta', label: copied === 'meta' ? 'Copied' : 'Copy meta description', onSelect: () => { void copy('meta', meta); } },
-                            { id: 'rewrite', label: 'Write again', detail: 'Replace this draft after confirmation', onSelect: () => { if (window.confirm('Write this again from scratch? Your edits will be replaced.')) void post('restart'); } },
+                            { id: 'rewrite', label: 'Write again', detail: 'Replace this draft after confirmation', onSelect: () => { void askConfirm('Write this again from scratch? Your edits will be replaced.', { confirm: 'Write again', danger: true }).then(yes => { if (yes) void post('restart'); }); } },
                             { id: 'delete', label: 'Delete article', onSelect: () => { void remove(); } },
                         ]}>More actions</SurfaceMenu>
                     </div>

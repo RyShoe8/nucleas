@@ -11,6 +11,7 @@ import BrandAssetsPanel from './jobs/BrandAssetsPanel';
 import WatchesPanel from './content/WatchesPanel';
 import MarketingComposer from './jobs/MarketingComposer';
 import JobComposer from './jobs/JobComposer';
+import { useOpenJob } from './jobs/JobRow';
 import RunningNow, { isRunningJob } from './jobs/RunningNow';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { activityFor, useActivity } from './jobs/ActivityList';
@@ -185,6 +186,7 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
     // A request understood as an inbox rule or digest opens a new rule already filled in.
     const [watchBrief, setWatchBrief] = useState<string | null>(initialWatchBrief ?? null);
     const wm = useWindowManager();
+    const openJob = useOpenJob();
     const [open, setOpen] = useState<string | null>(null);
     const marketing = title === 'Marketing';
     const [creating, setCreating] = useState(Boolean(initialCompanyId && initialKind && initialKind !== 'marketing_plan'));
@@ -250,12 +252,12 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
         for (const item of osCompanies ?? []) all.set(item.id, item.name);
         return [...all.entries()].sort((a, b) => a[1].localeCompare(b[1]));
     }, [jobs, osCompanies]);
-    const replace = (next: JobView) => setJobs((list) => (list ?? []).map((j) => (j.id === next.id ? next : j)));
-    const created = useCallback((j: JobView) => {
+    const created = (j: JobView) => {
         setJobs((list) => [j, ...(list ?? []).filter((x) => x.id !== j.id)]);
         setOpen(j.id);
         setCreating(false);
-    }, []);
+        openJob(j);
+    };
     const companyName = companies.find(([id]) => id === company)?.[1] ?? 'this company';
     const { busy: planBusy, error: planError, generate: generatePlan } = useMarketingGeneration(company, companyName, (job) => {
         created(job); setShowOverview(false);
@@ -349,9 +351,8 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
                     names={new Map(companies)}
                     selected={company}
                     createdId={open}
-                    onChange={replace}
                 />
-                {workView ? <RunningNow jobs={runningJobs} items={activityFor(activity, 'working', 'all')} onChange={replace} /> : null}
+                {workView ? <RunningNow jobs={runningJobs} items={activityFor(activity, 'working', 'all')} /> : null}
             </div>
         </div>
     );
