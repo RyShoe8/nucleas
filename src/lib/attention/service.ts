@@ -36,7 +36,7 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
   const [members, people, jobs, builds, other, voices, plans, approvals] = await Promise.all([
     CompanyTeam.find(scope).select('companyId role displayName identityName reviewerEmployeeId reviewerEmployeeIds specialists').lean(),
     Employee.find({ organizationId: String(viewer.organizationId), userId: { $type: 'objectId' } }).select('userId').lean(),
-    Job.find({ ...scope, status: { $nin: ['archived', 'rejected'] } }).select('companyId teamRole assignedMemberId design.title design.skill design.category design.questions request status updatedAt error lastRunAt nextRunAt publishing.notifyUserIds').lean(),
+    Job.find({ ...scope, status: { $nin: ['archived', 'rejected'] } }).select('companyId teamRole assignedMemberId design.title design.skill design.category design.questions request status updatedAt error lastRunAt nextRunAt publishing.notifyUserIds linkBuilding.listings leadStock.exhaustedAt').lean(),
     BuildRequest.find({ ...scope, status: { $in: ['proposed', 'ready', 'failed'] } }).select('companyId teamRole assignedMemberId title status updatedAt error').lean(),
     listActivity(viewer, { complete: true, excludeBuilds: true }),
     BrandVoice.find({...scope,status:'draft',revision:{$gt:0}}).select('companyId persona updatedAt').lean(),
@@ -66,9 +66,9 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     JobRun.find({ ...scope, jobId: { $in: ids }, status: 'needs_review' }).select('jobId updatedAt dryRun').lean(),
     PublishDelivery.find({ ...scope, jobId: { $in: ids }, $or:[{status:'ready',heldFor:{$ne:'reddit'}},{status:{$in:['failed','uncertain']}}] }).select('jobId platform status createdAt error').lean(),
     LinkOpportunity.find({ ...scope, jobId: { $in: ids }, status: { $in: ['recommended', 'approved'] }, 'submission.state': { $nin: ['queued', 'submitting'] }, 'submission.movedOn': { $ne: true } }).select('jobId status submission.state submission.receipt.stop.reasons submission.receipt.stop.nextAction submission.receipt.handoff.expiresAt updatedAt').lean(),
-    JobRun.aggregate<{ _id: Types.ObjectId; run: { _id: Types.ObjectId; status: string; updatedAt: Date; dryRun: boolean } }>([
+    JobRun.aggregate<{ _id: Types.ObjectId; run: { _id: Types.ObjectId; status: string; updatedAt: Date; dryRun: boolean; outcomeKind?: string } }>([
       { $match: { ...scope, jobId: { $in: ids } } }, { $sort: { createdAt: -1, _id: -1 } },
-      { $group: { _id: '$jobId', run: { $first: { _id: '$_id', status: '$status', updatedAt: '$updatedAt', dryRun: '$dryRun' } } } },
+      { $group: { _id: '$jobId', run: { $first: { _id: '$_id', status: '$status', updatedAt: '$updatedAt', dryRun: '$dryRun', outcomeKind: '$outcomeKind' } } } },
     ]),
   ]);
   const jobItem = (jobId: string, id: string, detail: string, at: Date, extra: Record<string, string> = {}) => {
@@ -107,6 +107,12 @@ export async function attentionFor(viewer: CompanyViewer): Promise<AttentionItem
     const detail = failureRequest(recent, byJob.get(String(r._id))?.nextRunAt);
     if (detail) jobItem(String(r._id), `run:${r.run._id}`, detail, r.run.updatedAt);
   }));
+  // The saved directories are used up and the last run found nothing new on its own. Only a person can widen the search.
+  for (const job of jobs) {
+    const last = latestById.get(String(job._id));
+    if (job.design?.skill !== 'link_building' || !job.leadStock?.exhaustedAt || !['active', 'ready'].includes(job.status) || job.linkBuilding?.listings === 'include_paid') continue;
+    if (last && !last.dryRun && (last.status === 'failed' || last.outcomeKind === 'research_progress')) jobItem(String(job._id), `leads:${job._id}`, 'No free directories are left to check for this company. Include paid listings in the search, or pause this job?', job.leadStock.exhaustedAt);
+  }
   for (const b of builds) add(`build:${b._id}:${b.status}`, String(b.companyId), b.teamRole ?? 'engineering', b.title, b.status === 'failed' ? b.error || 'The build needs help' : b.status === 'proposed' ? 'Review the implementation plan' : 'Review the completed code change', b.updatedAt, 'team', { jobId: String(b._id), ...(b.assignedMemberId ? { assignedMemberId: String(b.assignedMemberId) } : {}) });
   for(const v of voices.filter(v => hasReviewableVoice(v.persona)))add(`voice:${v._id}`,String(v.companyId),'marketing','Approve brand voice','Review the saved voice before it is used in content',v.updatedAt,'brand-voice');
   for(const p of plans)add(`plan:${p._id}`,String(p.companyId),'marketing','Approve marketing overview','Review the saved strategy and proposed work',p.updatedAt,'marketing',{kind:'marketing_plan'});

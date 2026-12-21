@@ -75,7 +75,8 @@ vi.mock('@/lib/models/AiControl', () => ({
   AiRunEvent: { create: (...args: unknown[]) => mocks.createEvent(...args) },
 }));
 
-import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
+import { AiModelCheck } from '@/lib/ai/engine/checkResults';
+import { jsonFormatFor, attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 
 describe('paid account stand-ins', () => {
   const input = {
@@ -128,6 +129,18 @@ describe('paid account stand-ins', () => {
     expect(turn).toMatchObject({ role: 'assistant', model: 'affordable-planner', standInFor: input.model, costMicros: null });
     expect(mocks.invokeModel.mock.calls.map(call => call[0].model)).toEqual([input.model, 'affordable-planner']);
     expect(onProgress).toHaveBeenCalledWith(expect.stringContaining('Trying affordable-planner'));
+  });
+
+  it('holds a checked model to the requested format, and drops it when the host refuses', async () => {
+    const supports = vi.spyOn(AiModelCheck, 'findOne').mockReturnValue({ select: () => ({ lean: async () => ({ supports: { jsonSchema: true, jsonObject: true } }) }) } as never);
+    const schema = { type: 'object' };
+    mocks.invokeModel.mockReset().mockRejectedValueOnce(new GatewayError('unavailable', { kind: 'http', httpStatus: 400, providerMessage: 'response_format is not supported' }))
+      .mockResolvedValue({ content: '{}', inputTokens: 3, outputTokens: 4, latencyMs: 1 });
+    const turn = await attemptCompanyCredentialChat({ ...input, forcePlain: true, toolProfile: 'none', jsonOutput: { schema } });
+    expect(turn).toMatchObject({ role: 'assistant', text: '{}' });
+    expect(mocks.invokeModel.mock.calls.map(call => call[1].responseFormat)).toEqual([{ type: 'json_schema', name: 'result', schema }, undefined]);
+    supports.mockReturnValue({ select: () => ({ lean: async () => null }) } as never);
+    expect(await jsonFormatFor('a'.repeat(24), 'never-checked', schema)).toBeUndefined();
   });
 
   it('bounds timeout recovery to one replacement', async () => {

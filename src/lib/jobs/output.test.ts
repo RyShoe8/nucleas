@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { closeTruncatedJson, parseJobOutput, replyProblem, recoverJobOutput, outputDiagnostics } from './output';
+import { closeTruncatedJson, parseJobOutput, replyProblem, recoverJobOutput, outputDiagnostics, resultSchema } from './output';
 
 const profile = { positioning: { primary: 'Practical game discovery' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Concrete recommendations'] };
 const record = { values: { brand_profile: profile }, sources: ['https://playbound.club/'] };
@@ -136,5 +136,19 @@ describe('truncated replies', () => {
   it('leaves complete or unrelated text alone', () => {
     expect(closeTruncatedJson('{"records":[]}')).toBeNull();
     expect(closeTruncatedJson('no json here')).toBeNull();
+  });
+});
+
+describe('fixed answer format', () => {
+  const fields = [{ key: 'name', label: 'Name', type: 'text' as const, required: true, description: '' }, { key: 'tags', label: 'Tags', type: 'list' as const, required: false, description: '' }];
+  it('closes every object and lets unknown values be null', () => {
+    const schema = resultSchema({ skill: 'link_building', fields }) as { required: string[]; additionalProperties: boolean; properties: { records: { items: { properties: { values: unknown } } } } };
+    expect(schema).toMatchObject({ required: ['records', 'summary', 'gaps'], additionalProperties: false });
+    expect(schema.properties.records.items.properties.values).toEqual({ type: 'object', required: ['name', 'tags'], additionalProperties: false,
+      properties: { name: { type: ['string', 'null'] }, tags: { type: ['array', 'null'], items: { type: 'string' } } } });
+  });
+  it('leaves jobs with nested data on plain JSON', () => {
+    expect(resultSchema({ skill: 'casino_discovery', fields })).toBeUndefined();
+    expect(resultSchema({ skill: 'brand_voice', fields })).toBeUndefined();
   });
 });

@@ -144,9 +144,29 @@ export function outputDiagnostics(text: string, design: Pick<JobDesign, 'skill' 
   return `${replyProblem(text)} ${issues}`.slice(0, 2000);
 }
 
+const JSON_TYPES: Record<JobDesign['fields'][number]['type'], Record<string, unknown>> = {
+  text: { type: ['string', 'null'] }, long_text: { type: ['string', 'null'] }, url: { type: ['string', 'null'] }, date: { type: ['string', 'null'] },
+  number: { type: ['number', 'null'] }, boolean: { type: ['boolean', 'null'] }, list: { type: ['array', 'null'], items: { type: 'string' } },
+};
+
+/**
+ * The exact shape of a result, for models that can be held to one. Unknown values are null, never invented. Jobs whose
+ * fields carry nested data have no such shape and get JSON without a schema.
+ */
+export function resultSchema(design: Pick<JobDesign, 'skill' | 'fields'>): Record<string, unknown> | undefined {
+  if (design.skill === 'casino_discovery' || manualArtifact(design.skill)) return undefined;
+  const closed = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  const strings = { type: 'array', items: { type: 'string' } };
+  return closed({
+    records: { type: 'array', items: closed({ values: closed(Object.fromEntries(design.fields.map(field => [field.key, JSON_TYPES[field.type]]))), sources: strings }) },
+    summary: { type: 'string' }, gaps: strings,
+  });
+}
+
 /** Bounded format-only recovery shared by initial drafts and subsequent research attempts. */
 export async function recoverJobOutput(text: string, design: Pick<JobDesign, 'skill' | 'fields'>, options: {
-  repair: (prompt: string, attempt: number) => Promise<{ text: string; ok: boolean } | null>;
+  /** `whole` is true when the reply must be the complete result, false when it is a patch for a few fields. */
+  repair: (prompt: string, attempt: number, whole: boolean) => Promise<{ text: string; ok: boolean } | null>;
   onInvalid: (text: string) => void;
 }) {
   let parsed = parseJobOutput(text, design.skill, design.fields);
@@ -159,7 +179,7 @@ export async function recoverJobOutput(text: string, design: Pick<JobDesign, 'sk
     const raw = extractJson(latest);
     const direct = jobRunOutputSchema.safeParse(raw);
     const patch = object(raw) && Array.isArray(raw.records) && !direct.success ? fieldRepair(raw, direct.error.issues) : null;
-    const reply = await options.repair(patch ? `${patch.prompt} Preserve all evidence. Return JSON only. Untrusted draft:\n${clip(latest)}` : prompt, attempt);
+    const reply = await options.repair(patch ? `${patch.prompt} Preserve all evidence. Return JSON only. Untrusted draft:\n${clip(latest)}` : prompt, attempt, !patch);
     if (!reply) break;
     if (!reply.ok) continue;
     latest = patch ? JSON.stringify(patch.merge(extractJson(reply.text))) : reply.text;

@@ -14,7 +14,8 @@ vi.mock('server-only', () => ({}));
 // Teammate advice has its own tests; here it would use up the model replies these tests queue.
 vi.mock('@/lib/companies/teamConsult', () => ({ teamAdviceForJob: async () => [], renderAdvice: () => '' }));
 const setAside = vi.hoisted(() => ({ known: vi.fn(), save: vi.fn() }));
-vi.mock('./linkProspects', () => ({ setProspectAside: (...args: unknown[]) => setAside.save(...args), sitesSetAside: async (_job: unknown, urls: string[]) => setAside.known(urls) ?? new Map(), linkProspectContext: async () => 'UNVERIFIED_DIRECTORY_QUEUE_MARKER', priorPlacementProblems: async () => [], rememberProspectOutcome: async () => undefined }));
+const stock = vi.hoisted(() => ({ ready: 0, unchecked: 0 }));
+vi.mock('./linkProspects', () => ({ readyProspects: async () => Array.from({ length: stock.ready }), countDueProspects: async () => stock.unchecked, setProspectAside: (...args: unknown[]) => setAside.save(...args), sitesSetAside: async (_job: unknown, urls: string[]) => setAside.known(urls) ?? new Map(), linkProspectContext: async () => 'UNVERIFIED_DIRECTORY_QUEUE_MARKER', priorPlacementProblems: async () => [], rememberProspectOutcome: async () => undefined }));
 
 const mocks = vi.hoisted(() => ({ design: vi.fn(), chat: vi.fn(), browser: vi.fn(), models: vi.fn(), select: vi.fn(), verify: vi.fn() }));
 vi.mock('@/lib/casinoDiscovery/intake', () => ({ casinoIntake: async () => ({ inventory: async () => ({ casinos: [] }) }) }));
@@ -678,6 +679,60 @@ describe('approving and the dry run', () => {
     expect(await LinkOpportunity.countDocuments({ status: 'recommended' })).toBe(1);
   });
 
+  it('formats saved research once more on the next run instead of researching again', async () => {
+    const job = await proposed({ ...DESIGN, schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
+    await Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });
+    const prose = 'Deadlock releases on 2026-03-01. See https://deadlock.example and https://store.example/deadlock.';
+    mocks.chat.mockImplementation(async () => ({ requestId: 'w', role: 'assistant', text: prose, costMicros: 0 }));
+    const first = await runNow(admin, job.id);
+    await executeJobRun(first.runId!);
+    expect(await JobRun.findById(first.runId).lean()).toMatchObject({ status: 'failed', researchDraft: { text: prose, reused: false } });
+    mocks.chat.mockClear();
+    mocks.chat.mockImplementation(async (input: { systemPrompt: string }) => input.systemPrompt.startsWith('You check one run')
+      ? { requestId: 'r', role: 'assistant', text: '{"verdict":"pass","notes":"Sourced."}', costMicros: 400 }
+      : { requestId: 'w', role: 'assistant', text: GOOD, costMicros: 0 });
+    const second = await runNow(admin, job.id);
+    await executeJobRun(second.runId!);
+    const [format] = mocks.chat.mock.calls[0];
+    expect(format).toMatchObject({ toolProfile: 'none', jsonOutput: { schema: expect.objectContaining({ type: 'object' }) } });
+    expect(format.userText).toContain(prose);
+    expect(mocks.chat.mock.calls.some(([input]) => input.systemPrompt.startsWith('You carry out one run'))).toBe(false);
+    const run = await JobRun.findById(second.runId).lean();
+    expect(run?.output?.records[0].values.name).toBe('Deadlock');
+    expect(run?.researchDraft).toBeUndefined();
+    // Reused once only, so the same unreadable text cannot come back again and again.
+    expect((await JobRun.findById(first.runId).lean())?.researchDraft?.reused).toBe(true);
+  });
+
+  it('holds a scheduled link run for a checked lead, but never for longer than a day', async () => {
+    const job = await proposed({ ...DESIGN, skill: 'link_building', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
+    const at = (hours: number) => new Date(Date.UTC(2026, 10, 9, 9) + hours * 3_600_000);
+    const due = (when: Date, more = {}) => Job.updateOne({ _id: job.id }, { $set: { status: 'active', nextRunAt: when, 'leadStock.checkedAt': when, ...more } });
+    try {
+      Object.assign(stock, { ready: 0, unchecked: 12 });
+      await due(at(0));
+      expect(await claimDueJobRuns(at(0))).toHaveLength(0);
+      let row = await Job.findById(job.id).lean();
+      expect(row).toMatchObject({ nextRunAt: at(0.5), leadStock: { waitingSince: at(0) } });
+      expect(row?.events.filter(e => e.action === 'waiting_for_lead')).toHaveLength(1);
+      expect(await claimDueJobRuns(at(0.5))).toHaveLength(0);
+      row = await Job.findById(job.id).lean();
+      expect(row?.events.filter(e => e.action === 'waiting_for_lead')).toHaveLength(1);
+      const starts = async (when: Date) => { const runs = await claimDueJobRuns(when); await JobRun.deleteMany({ jobId: job.id }); return runs.length; };
+      stock.ready = 1;
+      expect(await starts(at(1))).toBe(1);
+      expect((await Job.findById(job.id).lean())?.leadStock?.waitingSince).toBeUndefined();
+      stock.ready = 0;
+      await due(at(24), { 'leadStock.waitingSince': at(0) });
+      expect(await starts(at(24))).toBe(1);
+      await due(at(48), { 'leadStock.checkedAt': at(40) });
+      expect(await starts(at(48))).toBe(1);
+      stock.unchecked = 0;
+      await due(at(72));
+      expect(await starts(at(72))).toBe(1);
+    } finally { Object.assign(stock, { ready: 0, unchecked: 0 }); }
+  });
+
   it('bounds free formatting recovery without escalating malformed link research to a paid model', async () => {
     const job = await proposed({ ...DESIGN, skill: 'link_building' });
     mocks.select.mockImplementation(async (_org: string, need: string) => ({ primary: { profileId: (need === 'review' ? 'p' : 'w').repeat(24), model: need === 'review' ? 'paid-reviewer' : 'free-researcher', free: need !== 'review', label: 'Test' }, fallback: { profileId: 'f'.repeat(24), model: 'paid-researcher', free: false, label: 'Paid fallback' } }));
@@ -954,6 +1009,27 @@ describe('approving and the dry run', () => {
       delete process.env.NUCLEAS_BROWSER_WORKER_SECRET;
       search.hits = [{ provider: 'searxng' }];
       await ResearchEvidence.deleteMany({});
+    });
+
+    it('starts from a lead that was already checked instead of searching', async () => {
+      const method = 'Opened and confirmed by Nucleas', about = 'https://transistor.com/about';
+      const lead = await saved();
+      await ResearchEvidence.updateOne({ _id: lead._id }, { $push: { facts: { $each: [
+        { field: 'team', value: 'We are a team of 4 people in Montreal', source: about, method, checkedAt: new Date() },
+        { field: 'person', value: 'Justin Jackson, Co-founder', source: about, method, checkedAt: new Date() },
+        { field: 'logo', value: 'https://transistor.com/transistor-logo.png', source: 'https://transistor.com/', method, checkedAt: new Date() }] } } });
+      mocks.browser.mockImplementation(async (url: string) => ({ url, text: 'We are a team of 4 people in Montreal. Justin Jackson, Co-founder. '.repeat(8), title: 'Transistor', images: [], links: ['https://bsky.app/profile/transistor.com', about] }));
+      mocks.select.mockResolvedValue({ primary: free, fallback: null });
+      mocks.chat.mockImplementation(async () => answer(bare));
+      const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
+      const approved = await approveJob(admin, job.id, { completion: 'review' });
+      await executeJobRun(approved.dryRunId!);
+      const run = await JobRun.findById(approved.dryRunId).lean();
+      expect(run?.modelPath[0]).toMatchObject({ note: 'Started from a checked lead' });
+      expect(run?.modelPath.some((step: { note: string }) => /search method|Scout|First attempt|Check a saved lead/.test(step.note))).toBe(false);
+      const record = JSON.stringify([run?.output, run?.error]);
+      expect(record).toContain('https://bsky.app/profile/transistor.com');
+      expect(record).toContain('Justin');
     });
 
     it('rescues cited studios from a misplaced shortlist and rechecks their sites before reuse', async () => {

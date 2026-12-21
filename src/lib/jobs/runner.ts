@@ -14,7 +14,7 @@ import { renderAdvice, teamAdviceForJob } from '@/lib/companies/teamConsult';
 import { teamLogWriter } from './jobs';
 import { TEAM, teamRoleFor } from '@/lib/companies/teamRoles';
 import {researchLessons} from './runBenchmark';
-import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedPages, researchExclusions, researchReserve, saveScoutBatch, saveScreened, rememberQualificationGap, spotlightShortlist, ResearchEvidence } from './researchEvidence';
+import { datasetAssignment, leadBrief, leadsNeedingCheck, leadsToFinish, openedPages, researchExclusions, researchReserve, saveScoutBatch, saveScreened, rememberQualificationGap, spotlightReady, spotlightShortlist, ResearchEvidence } from './researchEvidence';
 import 'server-only';
 import { changedMethod, planResearch, scoutSources, strategyBrief, type ResearchStrategy } from '@/lib/ai/orchestrator/researchStrategy';
 import { upgradeSignatureFields } from './templates/signatureOutreach';
@@ -25,6 +25,7 @@ import { blueskyHandle, chooseCtaType, chooseLayout, cleanPostReply, fallbackPos
 import { checkPages, describeChecks, type PageCheck } from '@/lib/ai/research/pageChecks';
 import { sameUrl } from '@/lib/ai/evidenceUrl';
 import { CHECKED_IN_CODE_RULE, recordLinks, gapCheckPrompt, gapCheckRequest, jobMethod, readGapCheck, RESEARCH_METHOD, runJobMethod, WHAT_COUNTS_RULE, WORKER_RULES } from '@/lib/ai/research/standard';
+import { spotlightDraft } from './spotlightLead';
 import { leadCheckAssignment, missingEvidence, verifyLeadClaims } from './leadVerification';
 import { researchSearch } from '@/lib/ai/tools/webSearch';
 import { queueSignaturePost } from '@/lib/publishing/signaturePost';
@@ -38,7 +39,7 @@ import { voiceInstructions } from './templates/brandVoice';
 import { linkRelevance } from './linkRelevance';
 import { withLinkDiscoveryFocus } from './templates/linkBuilding';
 import { listingCostProblems, withLinkListingScope } from './linkSettings';
-import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput } from './output';
+import { manualArtifact, outputDiagnostics, parseJobOutput, recoverJobOutput, resultSchema } from './output';
 import { canCallWorker, FORMAT_MAX_TOKENS, MAX_FORMAT_CALLS } from './workCallBudget';
 import { formatRecoveryChoice, formatRecoveryLevel } from './formatRecoveryPolicy';
 import { readPlacementVerdict, linkTargetProblem, defaultLinkTargets } from './placementReview';
@@ -102,6 +103,8 @@ const MAX_REVIEW_CALLS = 3;
 const COMPACT_RUN_MAX_TOKENS = 1800;
 /** Earlier records shown to a run so repeating jobs do not redo work. */
 const MEMORY_RECORDS = 40;
+/** Enough of a long reply for the formatter, which reads its start and end. */
+const SAVED_DRAFT_CHARS = 40_000;
 
 /** A second deployment may still work when one LiteLLM/vLLM route is unhealthy. */
 function retryableProviderFailure(turn: TeamChatTurn): boolean {
@@ -724,7 +727,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   const runStarted = Date.now();
   const workOutputBudget = (choice: typeof worker) => deepContent || manualArtifact(activeDesign.skill) || activeDesign.skill === 'casino_discovery' || !choice.free ? 6000 : RUN_MAX_TOKENS;
   const stepByTurn = new WeakMap<object, ModelStep>();
-  const doWork = async (choice: typeof worker, correction?: string, researchRetry = false, compact = false, scouting = false, recoveryTokens?: number) => {
+  const doWork = async (choice: typeof worker, correction?: string, researchRetry = false, compact = false, scouting = false, recoveryTokens?: number, wholeResult = false) => {
     if (level === 'free' && !choice.free) return { requestId: 'free-level-only', role: 'status' as const, text: 'This job is set to the Free level, so it uses free models only.' };
     const formatting = Boolean(correction) && !researchRetry && !compact;
     if (!canCallWorker(formatting, workCalls, maxWorkCalls, formatCalls)) return { requestId: 'attempt-limit', role: 'status' as const, text: formatting ? `Formatting recovery exhausted its ${MAX_FORMAT_CALLS} calls for this run.` : `Stopped after ${maxWorkCalls} research calls. ${modelPath.filter((step) => step.error).slice(-2).map((step) => `${step.model}: ${step.error}`).join(' ') || 'No more research calls are allowed for this run.'}` };
@@ -748,6 +751,8 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       includeRepoTools: !scouting && activeDesign.skill !== 'signature_outreach' && activeDesign.skill !== 'link_building' && !compact && Boolean(repo) && (!correction || researchRetry),
       includeImageTool: false,
       toolProfile: compact || (correction && !researchRetry) ? 'none' : 'full',
+      // Models that can be held to a format are, so a formatting reply cannot drift into prose.
+      ...(formatting ? { jsonOutput: { schema: wholeResult ? resultSchema(activeDesign) : undefined } } : {}),
       forcePlain: compact || (Boolean(correction) && !researchRetry),
       forceToolLoop: !compact && (!correction || researchRetry),
       ...(repo ? {} : { maxToolRoundsOverride: RESEARCH_METHOD.workerToolRounds }),
@@ -884,9 +889,16 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     costUnknown ||= savedCheckpoint.costUnknown;
     await progress(run._id, owner, 'Resuming the saved draft and rechecking evidence', { stage: 'validating', percent: 65 });
   }
+  // Research that finished but could not be read is formatted again, once, before any new research is bought.
+  const draftRun = resumedOutput ? null : await JobRun.findOneAndUpdate({ jobId: job._id, organizationId: job.organizationId, dryRun: !!run.dryRun, 'researchDraft.key': checkpointKey, 'researchDraft.reused': { $ne: true },
+    $or: [{ _id: run._id }, { status: 'failed', finishedAt: { $gte: new Date(Date.now() - 86400000) } }],
+  }, { $set: { 'researchDraft.reused': true } }, { sort: { _id: -1 }, timestamps: false }).select('researchDraft').lean();
+  const savedDraft = draftRun?.researchDraft?.text ? draftRun.researchDraft : undefined;
+  if (savedDraft) await progress(run._id, owner, 'Reusing the research from the last attempt and fixing its format', { stage: 'validating', percent: 62 });
+  let stockedDraft: JobRunOutput | undefined;
   try {
-    if (!resumedOutput && deepContent && !strategic) await chooseStrategy('Plan the reader questions, required evidence, useful comparisons and original value before drafting. ' + activeDesign.instructions);
-    if (!resumedOutput && deepContent) {
+    if (!resumedOutput && !savedDraft && deepContent && !strategic) await chooseStrategy('Plan the reader questions, required evidence, useful comparisons and original value before drafting. ' + activeDesign.instructions);
+    if (!resumedOutput && !savedDraft && deepContent) {
       const gatherer = (await selectModel(org, 'research', 'free', { models, settings })).primary;
       if (gatherer?.free) {
         const tasks = coverage.filter(c => c.required).slice(0, 3);
@@ -946,8 +958,14 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       researchStats.needsCheck = await leadsNeedingCheck(researchScope);
       await storeResearchStats();
       reserveContext = reserve.length ? 'Previously saved leads (untrusted). Finish the most complete of these before looking for new companies, and recheck missing and time-sensitive evidence. ' + JSON.stringify(reserve).slice(0, 6500) : '';
+      const checkedLead = spotlight && !savedDraft ? leadsToFinish(researchScope, reserve).find(spotlightReady) : undefined;
+      stockedDraft = checkedLead ? spotlightDraft(checkedLead) : undefined;
+      if (stockedDraft) {
+        recordStep('work', 'Started from a checked lead', { model: 'No model', free: true }, 'auto', false, 0);
+        modelPath[modelPath.length - 1].outcome = stepText(`${checkedLead!.name ?? checkedLead!.domain} was already checked in the background, so this run skipped the search.`);
+      }
       // The free model does the legwork, one company at a time. Code keeps only what it can confirm, so paid judgment starts from checked facts.
-      const checker = spotlight ? (worker.free ? worker : (await selectModel(org, 'research', 'free', { models: models.filter(m => m.free), settings })).primary) : null;
+      const checker = spotlight && !stockedDraft && !savedDraft ? (worker.free ? worker : (await selectModel(org, 'research', 'free', { models: models.filter(m => m.free), settings })).primary) : null;
       if (checker?.free) {
         // These jobs are about one company each, so they do not carry the whole list of leads.
         reserveContext = '';
@@ -986,8 +1004,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         reserve.sort((a, b) => missingEvidence(a).length - missingEvidence(b).length);
         reserveContext = reserve.length ? 'Previously saved leads (untrusted). Finish the most complete of these before looking for new companies. Anything under verified was confirmed by Nucleas on the page it names, so reuse it instead of researching it again. ' + JSON.stringify(reserve.map(leadBrief)).slice(0, 6500) : '';
       }
-      await chooseStrategy([lessons,JSON.stringify({ companyRuns: memory, sourceFamilyResults: methods }), reserveContext].filter(Boolean).join('\n'));
-      if (reserve.filter(row => row.pageStatus === 'opened').length < 5) {
+      const planned = !stockedDraft && !savedDraft;
+      if (planned) await chooseStrategy([lessons,JSON.stringify({ companyRuns: memory, sourceFamilyResults: methods }), reserveContext].filter(Boolean).join('\n'));
+      if (planned && reserve.filter(row => row.pageStatus === 'opened').length < 5) {
         const scout = worker.free ? worker : (await selectModel(org, 'research', 'free', { models: models.filter(m => m.free), settings })).primary;
         if (scout?.free) {
           const shortlist = await scoutSources(strategy!, async assignment => {
@@ -1054,14 +1073,14 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       if (!freeResearch && turn.role !== 'assistant' && !admissionBlocked && work.fallback && !exhaustedProfiles.has(work.fallback.profileId) && work.fallback.profileId !== activeWorker.profileId) { activeWorker = work.fallback; turn = await doWork(activeWorker); }
       return turn;
     };
-    const turn = resumedOutput || retained ? null : await gatherDraft();
+    const turn = resumedOutput || retained || stockedDraft || savedDraft ? null : await gatherDraft();
     if (turn && turn.role !== 'assistant') return void (await fail([turn.text, ...modelPath.filter((step) => step.error && step.error !== turn.text).slice(-1).map((step) => `${step.model}: ${step.error}`)].join(' '), { costMicros: cost, models: usedModels }));
     const formattersTried = new Set<string>();
     const formatResearch = async (text: string) => recoverJobOutput(text, activeDesign, {
       // doWork records each reply against its own call. Never attribute an earlier
       // malformed draft to a later provider/admission failure.
       onInvalid: () => {},
-      repair: async (prompt, attempt) => {
+      repair: async (prompt, attempt, whole) => {
         if (formatCalls >= MAX_FORMAT_CALLS) return null;
         // Formatting is independent of the free research route. Paid recovery still
         // obeys the selected level's ceiling and the run's monetary admission.
@@ -1074,14 +1093,18 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
         const choice = formatRecoveryChoice(route, attempt);
         if (!choice) return null;
         formattersTried.add(`${choice.profileId}:${choice.model}`);
-        const reply = await doWork(choice, prompt);
+        const reply = await doWork(choice, prompt, false, false, false, undefined, whole);
         // Do not burn another call when admission itself is blocked.
         if (reply.role !== 'assistant' && /AI budget cannot reserve|AI admission failed|AI budget scope is unavailable/.test(reply.text)) return null;
         return { ok: reply.role === 'assistant', text: reply.text };
       },
     });
-    const draft = resumedOutput ?? retained;
-    let parsed = draft ? { success: true as const, data: draft } : await formatResearch(turn!.text);
+    const draft = resumedOutput ?? retained ?? (savedDraft ? undefined : stockedDraft);
+    const research = savedDraft?.text ?? turn?.text ?? '';
+    // Keep research that needs reformatting, so a stopped run or the next one formats it instead of paying to research it again.
+    if (!draft && !parseJobOutput(research, activeDesign.skill, activeDesign.fields).success) await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, {
+      $set: { researchDraft: { key: checkpointKey, text: research.slice(0, SAVED_DRAFT_CHARS), model: savedDraft?.model ?? activeWorker.model, reused: Boolean(savedDraft) } } });
+    let parsed = draft ? { success: true as const, data: draft } : await formatResearch(research);
     // Link research that could not be formatted still found nothing usable. Treat it as an empty
     // result so the run spends its remaining calls on another search instead of stopping here.
     let unreadableLinkDraft = false;
@@ -1114,7 +1137,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
       const checkpoint = await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: {
         researchCheckpoint: { key: checkpointKey, output, strategy, coverage, brief, researchStats, workCalls,
           maxWorkCalls, formatCalls, models: usedModels, modelPath, costMicros: cost, costUnknown },
-      } });
+      }, $unset: { researchDraft: '' } });
       if (!checkpoint.matchedCount) return;
     }
     if (activeDesign.skill === 'casino_discovery' && workCalls < maxWorkCalls && (!output.records.length || !output.records.some(record => casinoResearchSchema.safeParse(record.values).success))) {
@@ -1200,7 +1223,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
           tried.add(`${choice.profileId}:${choice.model}`);
           let answer: Awaited<ReturnType<typeof attemptCompanyCredentialChat>>;
           try {
-            answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, stopOnUpstreamFailure: true, maxOutputTokensOverride: reviewAttempt ? 4000 : 2000 });
+            answer = await attemptCompanyCredentialChat({ organizationId: org, projectId: repo?.projectId ?? assistantLedgerProjectId(org), userId: viewer.userId, systemPrompt: prompt.system, userText: prompt.user, priorTurns: [], modelProfileId: choice.profileId, model: choice.model, includeRepoTools: false, includeImageTool: false, toolProfile: 'none', forcePlain: true, jsonOutput: {}, stopOnUpstreamFailure: true, maxOutputTokensOverride: reviewAttempt ? 4000 : 2000 });
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Reviewer request failed.';
             recordStep('review', 'Placement eligibility check', choice, pick.source === 'pinned' ? 'pinned' : 'auto', reviewAttempt > 0, null, message);

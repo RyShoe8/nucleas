@@ -3,12 +3,11 @@ import { extractJson } from '@/lib/ai/json';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { fetchPublic, fetchPublicText } from '@/lib/publishing/fetchPublic';
-import { ResearchEvidence, type Scope } from './researchEvidence';
+import { CHECKED_METHOD, ResearchEvidence, type Scope } from './researchEvidence';
 import { dateOnPage, looksLikeLogo, officialPublishingHosts, quoteOnPage, teamEvidenceProblem } from './signatureQualification';
 
 /** What a signature concept needs from a company, beyond the Bluesky link already on its homepage. */
 export const EVIDENCE_FIELDS = ['team', 'growth', 'person', 'email', 'feed', 'logo'] as const;
-const CHECKED_METHOD = 'Opened and confirmed by Nucleas';
 
 type Lead = { name?: string | null; domain: string; website?: string | null; facts?: { field?: string | null; value?: string | null; source?: string | null; method?: string | null; checkedAt?: Date | null }[] | null };
 
@@ -99,8 +98,13 @@ export async function verifyLeadClaims(scope: Scope, lead: Lead, reply: string, 
   await attempt('team', Boolean(claims.team_source && claims.team_quote), async () => {
     await fromCompany(claims.team_source!);
     const problem = teamEvidenceProblem(claims.team_quote!);
-    if (problem) throw new Error(problem);
-    if (!quoteOnPage(await pageText(claims.team_source!), claims.team_quote!)) throw new Error('the quote is not on that page');
+    const onPage = quoteOnPage(await pageText(claims.team_source!), claims.team_quote!);
+    if (!problem && !onPage) throw new Error('the quote is not on that page');
+    if (problem) {
+      // Only the company's own page stating it is proof. A worker's quote alone never rules a company out.
+      if (onPage) await ResearchEvidence.updateOne({ ...scope, domain: lead.domain }, { $set: { ineligibleReason: problem, ineligibleAt: now } });
+      throw new Error(problem);
+    }
     confirm('team', claims.team_quote!, claims.team_source!);
   });
   await attempt('growth', Boolean(claims.growth_source && claims.growth_quote && claims.growth_date), async () => {

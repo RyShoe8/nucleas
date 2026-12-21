@@ -64,6 +64,8 @@ const jobSchema = new Schema(
     completedAt: { type: Date },
     /** Exact next scheduled run; claimed atomically by the jobs cron. */
     nextRunAt: { type: Date },
+    /** The stock of checked leads this job draws from (see lib/jobs/leadStock). waitingSince: a scheduled run is holding for one. */
+    leadStock: { type: new Schema({ checkedAt: Date, claimedAt: Date, ready: Number, unchecked: Number, waitingSince: Date, exhaustedAt: Date }, { _id: false }), default: undefined },
     error: { type: String, maxlength: 1000 },
     events: { type: [eventSchema], default: [] },
   },
@@ -136,6 +138,8 @@ const runSchema = new Schema(
     blocker: String,
     linkResultPending: Boolean,
     researchCheckpoint: Schema.Types.Mixed,
+    /** Finished research whose answer could not be read yet. A retry formats this instead of researching again. */
+    researchDraft: { type: new Schema({ key: String, text: String, model: String, reused: Boolean }, { _id: false }), default: undefined },
     outcomeKind: { type: String, enum: ['research_progress'] },
     verificationKey: String,
     researchSkill: String,

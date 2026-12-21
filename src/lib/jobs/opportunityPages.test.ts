@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/publishing/fetchPublic', () => ({ fetchPublic: vi.fn() }));
 
-import { evidenceProblems, judgePrompt, placementSupportingUrls, omittedCandidateSources, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage } from './opportunityPages';
+import { evidenceProblems, judgePrompt, placementSupportingUrls, omittedCandidateSources, quotedPassages, verifyOpportunity, type Judge, type PageReading, type ReadPage, submissionLinks } from './opportunityPages';
 
 const URL1 = 'https://directory.example/submit/';
 const PAGE: PageReading = { url: URL1, finalUrl: URL1, title: 'Submit your site', description: 'Add your resource to our free directory.', text: 'Submit your site for free. Our directory lists helpful tools for budget gamers and accepts suggestions through the form below.' };
@@ -143,5 +143,12 @@ describe('verifying a recommended opportunity', () => {
     expect(opened).toContain(policy);
     expect(opened).not.toContain('https://unrelated.example/claims');
     expect(supporting[0].text).toContain('Games category');
+  });
+});
+
+describe('submissionLinks', () => {
+  it('finds the way to add a listing on the same site only', () => {
+    const html = '<a href="/about">About</a><a class="b" href="/submit-site#form"><span>Submit your site</span></a><a href="https://other.test/submit">Submit a site</a><a href="/add-listing">Go</a><a href="http://dir.test/add">Add your business</a>';
+    expect(submissionLinks(html, 'https://dir.test/')).toEqual(['https://dir.test/submit-site', 'https://dir.test/add-listing']);
   });
 });
