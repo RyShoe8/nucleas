@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applyAdminFieldRules, fillWithoutCallingFree, paidOfferCalledFree, priceNotes, withDealAmounts, withDefaultEndDate } from './adminRules';
+import { withTitleSlug, applyAdminFieldRules, fillWithoutCallingFree, paidOfferCalledFree, priceNotes, withDealAmounts, withDefaultEndDate } from './adminRules';
 
 it('publishes records and opts into site sharing only above the verified threshold', () => {
   const config = { adminFieldRules: [
@@ -107,4 +107,9 @@ describe('keeping a paid offer from being called free', () => {
     const failed = vi.fn<(notes: string[]) => Promise<string | null>>().mockResolvedValueOnce('63 SC free').mockResolvedValueOnce(null);
     expect(await fillWithoutCallingFree(failed, called, { pay: 50 })).toBe('63 SC free');
   });
+});
+
+it('records the page address the site makes from the title, not the one a model wrote', () => {
+  expect(withTitleSlug(dealForm, { title: 'RealPrize, pay $19.99 for 23 SC', slug: 'realprize-pay-19-99-for-23-sc' })).toMatchObject({ slug: 'realprize-pay-1999-for-23-sc' });
+  expect(withTitleSlug(dealForm, { slug: 'kept-without-a-title' })).toEqual({ slug: 'kept-without-a-title' });
 });

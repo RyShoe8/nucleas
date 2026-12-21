@@ -265,12 +265,50 @@ export async function learnAdminForm(input: { session: AdminSession; request: st
 
 /** Whether the list page shows the new record: its most identifying value appears on it. */
 export function listShows(text: string, fields: FormField[], values: Record<string, string | boolean>): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-  const page = norm(text);
+  const name = recordName(fields, values);
+  return Boolean(name) && norm(text).includes(norm(name!).slice(0, 80));
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** The value that identifies a record best: its first required text field, usually the title. */
+function recordName(fields: FormField[], values: Record<string, string | boolean>): string | null {
   const textual = fields.filter((f) => ['text', 'textarea', 'richtext'].includes(f.type) && typeof values[f.key] === 'string' && (values[f.key] as string).trim().length >= 3);
   const key = textual.find((f) => f.required) ?? textual[0];
-  if (!key) return false;
-  return page.includes(norm(String(values[key.key])).slice(0, 80));
+  return key ? String(values[key.key]).trim() : null;
+}
+
+/** Many admins open the new record's own page after saving (/admin/deals/57/edit). That page naming it is proof it exists. */
+export function savedPageShows(result: Pick<FillResult, 'url' | 'text'>, target: AdminTarget, values: Record<string, string | boolean>): boolean {
+  try {
+    const page = new URL(result.url);
+    const list = new URL(target.listUrl!);
+    const under = `${list.pathname.replace(/\/$/, '')}/`;
+    if (page.origin !== list.origin || !page.pathname.startsWith(under)) return false;
+    // Only a page with a record's id counts, so the form itself never confirms its own save.
+    return /^(?:\d+|[0-9a-f]{24}|[0-9a-f-]{36}|[0-9a-z]{26})(?:\/|$)/i.test(page.pathname.slice(under.length)) && listShows(result.text, target.fields, values);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Looks for the record on the list page, then through the list's own search. A list often shows only its first
+ * page, oldest first, so a record that was just added is on the last one. Null when the list could not be read.
+ */
+async function foundInList(browser: AdminBrowser, session: AdminSession, target: AdminTarget, values: Record<string, string | boolean>): Promise<boolean | null> {
+  const list = await browser.read(session, target.listUrl!).catch(() => null);
+  if (!list?.loggedIn) return null;
+  if (listShows(list.text, target.fields, values)) return true;
+  const name = recordName(target.fields, values);
+  if (!name) return false;
+  const url = new URL(target.listUrl!);
+  url.searchParams.set('search', name);
+  const found = await browser.read(session, url.toString()).catch(() => null);
+  if (!found?.loggedIn) return false;
+  // The page repeats what was searched for ('Search: ...', 'No results for "..."'), which is not the record.
+  const term = norm(name).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return listShows(norm(found.text).replace(new RegExp(`\\b(?:search|for|matching):? ?["“'‘]?${term}`, 'g'), ' '), target.fields, values);
 }
 
 export type AddOutcome =
@@ -327,8 +365,7 @@ export async function addRecord(input: {
     }
     let verified: boolean | null = null;
     if (target.listUrl) {
-      const list = await input.browser.read(input.session, target.listUrl).catch(() => null);
-      verified = list?.loggedIn ? listShows(list.text, target.fields, values) : null;
+      verified = savedPageShows(result, target, values) || await foundInList(input.browser, input.session, target, values);
     }
     return { ok: true, url: target.listUrl ?? result.url, verified, screenshot: result.screenshot, relearned, values };
   }

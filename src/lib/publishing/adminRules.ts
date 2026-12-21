@@ -1,3 +1,4 @@
+import { slugifyTitle } from '@/lib/blog/slugify';
 import type { FormField, PublishingConfig } from './config';
 
 export function applyAdminFieldRules(config: Pick<PublishingConfig, 'adminFieldRules' | 'adminValueField' | 'adminLinkField'>, values: Record<string, string | boolean>, valuePct?: number, sourceLink?: string | null, shareable = true): Record<string, string | boolean> {
@@ -52,6 +53,22 @@ export function withDealAmounts(fields: FormField[], values: Record<string, stri
   set(PAY_WORDS, CREDIT_WORDS, deal.pay);
   set(CREDIT_WORDS, PAY_WORDS, deal.credit);
   return result;
+}
+
+/** The page address a site makes from a title. */
+export const titleSlug = (title: unknown) => slugifyTitle(String(title ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+
+const isNamed = (names: RegExp) => (field: FormField) => names.test(field.label.trim()) || names.test(field.key);
+
+/**
+ * A site makes its page address from the title, whatever a model put in the slug field ("19.99" becomes "1999").
+ * Using the same rule keeps the address Nucleas records, and links to later, the one the page really has.
+ */
+export function withTitleSlug(fields: FormField[], values: Record<string, string | boolean>): Record<string, string | boolean> {
+  const title = fields.find(isNamed(/^(title|name)$/i));
+  const slug = title ? titleSlug(values[title.key]) : '';
+  if (!slug) return values;
+  return { ...values, ...Object.fromEntries(fields.filter(isNamed(/^slug$/i)).map((field) => [field.key, slug])) };
 }
 
 /** Labels of the headings that call an offer free when it has a price. A person checks these before they go out. */

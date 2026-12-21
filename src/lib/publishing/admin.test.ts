@@ -133,6 +133,35 @@ describe('adding a record', () => {
     expect(listShows('nothing here', target.fields, values)).toBe(false);
   });
 
+  describe('when the list shows only its first page, oldest first', () => {
+    const title: FormField = { key: 'title', label: 'Title', type: 'text', selector: '#title', required: true };
+    const paged: AdminTarget = { ...target, fields: [title], formUrl: 'https://fg.club/admin/deals/create' };
+    const deal = { title: 'RealPrize, pay $19.99 for 23 SC' };
+    const firstPage = 'Deals\nSpend $4.97 get $10.00\nShowing 1 to 10 of 46 results';
+    const add = (after: Partial<typeof ok>, searched: string) => {
+      const read = vi.fn(async (_s: unknown, url: string) => ({ loggedIn: true, text: url.includes('?search=') ? searched : firstPage }));
+      const browser: AdminBrowser = { inspect: vi.fn(), fill: vi.fn(async () => ({ ...ok, ...after })), read };
+      return { read, outcome: addRecord({ session, target: paged, values: deal, browser, refill: vi.fn() }) };
+    };
+
+    it('takes the new record’s own page as proof, without reading the list', async () => {
+      const { read, outcome } = add({ url: 'https://fg.club/admin/deals/57/edit', text: 'Edit RealPrize, pay $19.99 for 23 SC' }, '');
+      expect(await outcome).toMatchObject({ ok: true, verified: true });
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('searches the list for the record', async () => {
+      const { read, outcome } = add({ url: paged.formUrl }, 'Search: RealPrize, pay $19.99 for 23 SC\n1 result\nTitle\nRealPrize, pay $19.99 for 23 SC\nReal Prize');
+      expect(await outcome).toMatchObject({ ok: true, verified: true });
+      expect(new URL(read.mock.calls[1]![1]).searchParams.get('search')).toBe(deal.title);
+    });
+
+    it('does not mistake the search words, or the form itself, for the record', async () => {
+      const echo = 'Search: RealPrize, pay $19.99 for 23 SC\n0 results\nNo results for “RealPrize, pay $19.99 for 23 SC”';
+      expect(await add({ url: paged.formUrl, text: 'Create deal RealPrize, pay $19.99 for 23 SC' }, echo).outcome).toMatchObject({ ok: true, verified: false });
+    });
+  });
+
   it('learns a changed form again and retries once with values for the new fields', async () => {
     const renamed = [{ ...FIELDS[0]!, key: 'brand', label: 'Brand', selector: '#brand' }, FIELDS[1]!];
     const fill = vi.fn().mockResolvedValueOnce({ ...ok, submitted: false, missing: ['casino'] }).mockResolvedValueOnce(ok);

@@ -2,8 +2,7 @@ import { withoutItemCap } from '@/lib/ai/control/itemCap';
 import { companyTeamContext } from '@/lib/companies/teamContext';
 import { readEventRoundup } from './eventRoundup';
 import { dealForKey, emailOffers, hasSeveralOffers, isBestOffer, sourceItemId, type EmailOffers } from './dealOffers';
-import { applyAdminFieldRules, fillWithoutCallingFree, paidOfferCalledFree, withDealAmounts, withDefaultEndDate, type DealAmounts } from './adminRules';
-import { slugifyTitle } from '@/lib/blog/slugify';
+import { applyAdminFieldRules, fillWithoutCallingFree, paidOfferCalledFree, withDealAmounts, withDefaultEndDate, withTitleSlug, titleSlug, type DealAmounts } from './adminRules';
 import { retryDatabaseRead } from '@/lib/db/retryRead';
 import { recipientOnlyItem } from '@/lib/watches/offerEligibility';
 import { redditDealBlock, redditDealHistory, withRedditDealLock } from './redditDeals';
@@ -308,7 +307,7 @@ type DraftContext = { companyName: string; persona: string | null; subreddit: st
 
 async function prepareAdmin(target: AdminTarget, config: PublishingConfig, facts: ItemFacts, context: DraftContext, write: Writer, failures?: string[]): Promise<Prepared> {
   const before = failures?.length ?? 0;
-  const withRules = (values: Record<string, string | boolean>) => withDealAmounts(target.fields, applyAdminFieldRules(config, values, facts.dealValuePct, facts.link, !facts.lesserOffer), facts.dealAmounts);
+  const withRules = (values: Record<string, string | boolean>) => withTitleSlug(target.fields, withDealAmounts(target.fields, applyAdminFieldRules(config, values, facts.dealValuePct, facts.link, !facts.lesserOffer), facts.dealAmounts));
   const filled = await fillWithoutCallingFree(
     (notes) => fillValues(target, { title: facts.title, description: facts.description, extra: [...facts.extra, ...notes], link: facts.link }, { companyName: context.companyName, noun: config.source.noun, brief: config.brief, persona: voiceOnly(context.persona), strategy: context.strategy }, write),
     (answer) => paidOfferCalledFree(target.fields, withRules(answer.values), facts.dealAmounts),
@@ -474,7 +473,7 @@ async function postToAdmin(job: JobLike, config: PublishingConfig, values: Recor
     await Job.updateOne({ _id: job._id }, { $set: { 'publishing.admin': outcome.relearned, 'publishing.notes.admin': `The form changed; Nucleas learned it again on ${new Date().toISOString().slice(0, 10)}.` } });
   }
   if (outcome.ok) {
-    return { ok: true, url: outcome.url, screenshot: outcome.screenshot, ...(outcome.verified === false ? { warning: 'Saved, but Nucleas could not find it on the list page. Check it before adding it again.' } : {}) };
+    return { ok: true, url: outcome.url, screenshot: outcome.screenshot, ...(outcome.verified === false ? { warning: 'The admin accepted this, but Nucleas could not find it there afterwards. Check the site before adding it again.' } : {}) };
   }
   const code = outcome.code === 'needs_reauth' ? 'needs_reauth' : outcome.code === 'unreachable' ? 'unreachable' : 'rejected';
   return { ok: false, error: new PublishError(code, outcome.error), screenshot: outcome.screenshot };
@@ -1118,7 +1117,7 @@ export async function editDelivery(job: { _id: Types.ObjectId; organizationId: T
     const titleField = config.admin.fields.find(field => /^(title|name)$/i.test(field.label.trim()) || /^(title|name)$/i.test(field.key));
     for (const field of config.admin.fields.filter(field => /^slug$/i.test(field.label.trim()) || /^slug$/i.test(field.key))) {
       if (titleField) {
-        const slug = slugifyTitle(String(values[titleField.key] ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
+        const slug = titleSlug(values[titleField.key]);
         if (!slug) return { ok: false, status: 400, error: 'Enter a title that can be used as the deal URL.' };
         values[field.key] = slug;
       } else if (delivery.values?.[field.key] !== undefined) values[field.key] = delivery.values[field.key];
