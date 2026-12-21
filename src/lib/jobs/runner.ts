@@ -90,7 +90,12 @@ const MAX_WORK_CALLS = 5;
 const SPOTLIGHT_WORK_CALLS = 14;
 const LEADS_CHECKED_PER_RUN = 3;
 /** The reviewer judges the company in front of it. Process and wording are not evidence problems, and a person reviews the post on its card. */
-const SPOTLIGHT_REVIEW_RULES = 'Judge this one candidate: do its evidence and fields hold up? Do not fail it because of how many other companies were screened, or over the wording or punctuation of the post, which a person reviews and edits before anything goes out. Mention any concerns about the post in your notes. Nucleas has already checked these on the live pages in code, so do not fail the candidate over them: the team and growth quotes, the person, role and email, the homepage link to the Bluesky profile, and that the feed is the company\'s own and holds articles. Whether the blog page itself links to its feed does not matter. A missing blog feed is not a reason to fail, even on a blog showcase: the signature then shows its CTA, and the gap is noted for the person. Nucleas also sets the brand colors in code, from the official logo, from the colors the company website names when the logo has none, or as quiet neutrals, and colors_source says which. Filled colors are correct even though the worker was told to leave them empty. Team size, a dated announcement, a named person, an email and a CTA are optional: when Nucleas could not confirm one it left it out and noted it in gaps, so never fail the candidate for missing them. A signature made for the company (first name is the company, last name Team) is intended.';
+/** Proven in code on the live homepage, not a worker's say-so: the company's own site does not link the Bluesky profile we would tag. */
+const NO_BLUESKY = /homepage must link to this social profile/i;
+/** Any sign the candidate has no Bluesky profile to tag, proven or not. Enough to try another company in this run. */
+const NO_SOCIAL = /omitted required fields:[^.]*\bsocial\b|homepage must link to this social profile|Use the company Bluesky profile/i;
+
+const SPOTLIGHT_REVIEW_RULES = 'Judge this one candidate: do its evidence and fields hold up? Do not fail it because of how many other companies were screened, or over the wording or punctuation of the post, which a person reviews and edits before anything goes out. Mention any concerns about the post in your notes. Nucleas has already checked these on the live pages in code, so do not fail the candidate over them: the team and growth quotes, the person, role and email, the homepage link to the Bluesky profile, and that the feed is the company\'s own and holds articles. Whether the blog page itself links to its feed does not matter. A missing blog feed is not a reason to fail, even on a blog showcase: the signature then shows its CTA, and the gap is noted for the person. Nucleas also sets the brand colors in code, from the official logo, from the colors the company website names when the logo has none, or as quiet neutrals, and colors_source says which. Filled colors are correct even though the worker was told to leave them empty. The logo is checked in code too: it reads as the company\'s logo or was taken from its own homepage, so do not fail over where it came from. The post is written by Nucleas and edited by a person before anything goes out, so never fail over it. Team size, a dated announcement, a named person, an email and a CTA are optional: when Nucleas could not confirm one it left it out and noted it in gaps, so never fail the candidate for missing them. A signature made for the company (first name is the company, last name Team) is intended.';
 const MAX_PROSPECT_RETRIES = 3;
 const SUBMIT_STRONGEST = 'Return your strongest candidate with every field you could verify, leaving the rest empty, as long as its own site links to its Bluesky profile. Nucleas checks it before anything is made. Never invent a value to fill a field.';
 const MAX_REVIEW_CALLS = 3;
@@ -1467,8 +1472,20 @@ Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`,
         } catch (error) {
           const problem = error instanceof Error ? error.message : 'Prospect qualification failed';
           if (output.records.length === 1) {
-            await rememberQualificationGap(researchScope, output.records[0].values, output.records[0].sources, problem, excludedDomains, String(run._id));
+            // No Bluesky profile its own site links to means no spotlight, so later runs move on to other prospects.
+            await rememberQualificationGap(researchScope, output.records[0].values, output.records[0].sources, problem, excludedDomains, String(run._id), NO_BLUESKY.test(problem));
             await JobRun.updateOne({ _id: run._id, leaseOwner: owner }, { $set: { 'researchProgress.needsCheck': await leadsNeedingCheck(researchScope) } });
+            // Without a Bluesky profile to tag there is nothing to verify further: move on to another prospect in this run.
+            const domain = (() => { try { return new URL(String(output.records[0].values.website ?? '')).hostname.toLowerCase().replace(/^www\./, ''); } catch { return ''; } })();
+            if (NO_SOCIAL.test(problem) && domain) {
+              excludedDomains.add(domain);
+              screenedThisRun.add(domain);
+              ruledOutProspects.push(`${domain} (no Bluesky profile found)`);
+              previousSearches.push(`Moved on from ${domain}: no Bluesky profile its own site links to.`);
+              output = { ...output, records: [] };
+              paidRecord = false;
+              issues = checkRecords(activeDesign.fields, output);
+            }
           }
           // A paid record that fails a narrow check gets one targeted fix, which costs less than paying for all of it again on the next run.
           const fixer = work.fallback;
@@ -1776,7 +1793,9 @@ Open the primary pages. Return JSON with records, sources on the record, summary
         const revised = repair.role === 'assistant' ? parseJobOutput(repair.text, activeDesign.skill) : null;
         // An attempt that opened nothing has no evidence, so what was reviewed stays as it is.
         if (revised?.success && openedPages(repair.toolsUsed)) {
-          output = revised.data;
+          const reviewed = { output, issues, paidRecord };
+          // The same company keeps what Nucleas already verified, such as its Bluesky link, when the repair leaves it out.
+          output = preserveCandidateEvidence(output, revised.data);
           paidRecord = !repairWorker.free && output.records.length > 0;
           issues = checkRecords(activeDesign.fields, output);
           try {
@@ -1785,7 +1804,10 @@ Open the primary pages. Return JSON with records, sources on the record, summary
             issues = checkRecords(activeDesign.fields, output);
             prospectEvidence = await qualifySignatureProspect(output.records[0].values, output.records[0].sources, excludedProspects, requireBlogShowcase, output.gaps, composeSpotlight);
           } catch (error) {
-            issues.push({ record: 0, field: 'qualification', problem: error instanceof Error ? error.message : 'Qualification failed.' });
+            // A repair that does not qualify changes nothing: the reviewed candidate and its review stand.
+            const problem = error instanceof Error ? error.message : 'Qualification failed.';
+            ({ output, issues, paidRecord } = reviewed);
+            output.gaps.push(`A second research attempt did not qualify: ${problem}`.slice(0, 1000));
             break;
           }
           verdict = null;
@@ -1800,6 +1822,18 @@ Open the primary pages. Return JSON with records, sources on the record, summary
     if (activeDesign.skill === 'signature_outreach') {
       const candidate = output.records[0];
       if (output.records.length !== 1 || !candidate || issues.length || verdict?.verdict !== 'pass') {
+        // A company that cannot be made into a spotlight goes to the back of the queue, and the next run moves on to another prospect.
+        // On a scheduled run that is research progress, not a failure.
+        const reason = issues[0]?.problem ?? verdict?.notes ?? 'It did not pass validation and review.';
+        if (candidate) await rememberQualificationGap(researchScope, candidate.values, candidate.sources, reason, excludedDomains, String(run._id))
+          .catch((saveError: unknown) => console.error(`[research] run ${run._id} could not set the prospect aside`, saveError instanceof Error ? saveError.message : 'unknown'));
+        if (!run.dryRun && activeDesign.schedule.kind !== 'once' && !modelPath.at(-1)?.error) {
+          const now = new Date();
+          const name = String(candidate?.values.company ?? candidate?.values.website ?? '').trim();
+          await finishResearchPass(`${name ? `Set ${name} aside` : 'Set this prospect aside'} and moving on to another prospect at the next run. No signature was made or sent.`,
+            [reason, ...output.gaps], nextScheduledAt(activeDesign.schedule, now), now);
+          return;
+        }
         await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(verdict ? { review: verdict } : {}) } });
         await fail('No qualified signature concept passed validation and review. ' + (issues[0]?.problem ?? verdict?.notes ?? output.gaps.join(' ')), { costMicros: cost, blocker: 'Research and verification', models: usedModels });
         return;
