@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPlacementVerdict, linkTargetProblem } from './placementReview';
+import { readPlacementVerdict, linkTargetProblem, defaultLinkTargets } from './placementReview';
 import { checkRecords, type JobField } from './schema';
 import { evidenceOnlyLinkFailure } from './linkRetry';
 
@@ -26,5 +26,22 @@ describe('placement review boundaries', () => {
     const output = { records: [{ values: { assets: [] }, sources: ['https://example.com'] }], summary: '', gaps: [] };
     expect(checkRecords([field], output)).toEqual([]);
     expect(checkRecords([{ ...field, required: true }], output)).toEqual([{ record: 0, field: 'assets', problem: 'Assets is missing.' }]);
+  });
+});
+
+describe('default link targets', () => {
+  it('uses the configured homepage for a missing or off-site target page and keeps a valid one', () => {
+    const records = [
+      { values: {} as Record<string, unknown> },
+      { values: { target_url: 'https://frugalgambler.com/bankroll' } as Record<string, unknown> },
+      { values: { target_url: 'https://www.frugalgambler.club/tools/bankroll-tracker' } as Record<string, unknown> },
+    ];
+    defaultLinkTargets(records, 'https://frugalgambler.club/about', 'frugalgambler.club');
+    expect(records.map(record => record.values.target_url)).toEqual(['https://frugalgambler.club/', 'https://frugalgambler.club/', 'https://www.frugalgambler.club/tools/bankroll-tracker']);
+  });
+  it('changes nothing without a configured website', () => {
+    const records = [{ values: {} as Record<string, unknown> }];
+    defaultLinkTargets(records, null, null);
+    expect(records[0].values.target_url).toBeUndefined();
   });
 });
