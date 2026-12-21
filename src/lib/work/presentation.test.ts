@@ -18,6 +18,10 @@ it('uses the opportunity decision rather than a second review and honors saved m
 it('does not confuse an enabled schedule with execution or a failed result', () => {
     expect(workState(job()).label).toBe('Ready for next run');
     expect(workState(job({ runs: [{ status: 'failed' }] })).label).toBe('Latest run failed');
+    // A failure Nucleas will retry on its own is not something the person has to act on, until it keeps happening.
+    const nextRunAt = '2026-12-22T15:00:00Z';
+    expect(workState(job({ nextRunAt, runs: [{ status: 'failed' }, { status: 'completed' }] }))).toMatchObject({ tone: 'quiet', label: 'Last run did not finish · trying again' });
+    expect(workState(job({ nextRunAt, runs: [{ status: 'failed' }, { status: 'failed' }, { status: 'failed' }] })).tone).toBe('attention');
     expect(workState(job({ runs: [{ status: 'running' }] })).label).toBe('Working');
     expect(workState(job({ runs: [{ status: 'completed' }] })).label).toBe('Run completed');
     expect(workState(job({ runs: [{ status: 'needs_review' }] })).label).toBe('Needs your review');

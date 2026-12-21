@@ -145,6 +145,24 @@ it.each(['manual','uncertain'])('defers an older %s link notice during a rerun a
  await JobRun.updateOne({_id:retry._id},{$set:{status:'completed'}});
  expect((await attentionFor(owner)).map(item=>item.id)).toEqual([`work:${job._id}`]);
 });
+it('stays quiet while a failed run will be retried, and asks once it keeps failing or only a person can fix it',async()=>{
+ const job=await createJob({nextRunAt:new Date(Date.now()+86400000)});
+ const fail=(ago:number,extra={})=>JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'failed',error:'No verified opportunity was found.',startedAt:new Date(),createdAt:new Date(Date.now()-ago),...extra});
+ await fail(5000);await fail(4000);
+ expect(await attentionFor(owner)).toEqual([]);
+ await fail(3000);
+ expect((await attentionFor(owner))[0]?.detail).toMatch(/last 3 runs failed/i);
+ await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'completed',startedAt:new Date(),createdAt:new Date(Date.now()-2000)});
+ await fail(1000);
+ expect(await attentionFor(owner)).toEqual([]);
+ await fail(0,{error:'The monthly budget cannot reserve this run.'});
+ expect((await attentionFor(owner))[0]?.detail).toMatch(/only you can change/i);
+});
+it('does not ask a person to finish a directory Nucleas moved on from',async()=>{
+ const job=await createJob();
+ await LinkOpportunity.create({organizationId:org,companyId:company,jobId:job._id,runId:new Types.ObjectId(),fingerprint:'moved',opportunityUrl:'https://directory.org/add',status:'approved',values:{},submission:{state:'manual',movedOn:true}});
+ expect(await attentionFor(owner)).toEqual([]);
+});
 it('hides stale assignment and run-review notices while retrying, without hiding unrelated work',async()=>{
  const job=await createJob({status:'failed'});
  await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'needs_review',startedAt:new Date(),createdAt:new Date(Date.now()-60000)});
@@ -289,7 +307,7 @@ it('dismisses only my attention until a new run without changing results, schedu
  expect(await setJobAttention(owner,String(job._id),undefined,true)).toEqual({ok:true});
  expect(await attentionFor(owner)).toHaveLength(1);
  await setJobAttention(owner,String(job._id),String(run._id));
- const newer=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'failed',startedAt:new Date()});
+ const newer=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'failed',blocker:'Budget admission',startedAt:new Date()});
  expect((await attentionFor(owner)).some(i=>i.id===`run:${newer._id}`)).toBe(true);
  expect(await setJobAttention(owner,String(job._id),String(run._id))).toMatchObject({ok:false,status:409});
  mocks.companies.mockResolvedValue([]);

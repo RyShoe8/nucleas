@@ -4,6 +4,8 @@ import type { PublicSubmissionResult } from '@/lib/submissions/publicForm';
 export interface LinkSubmissionView {
     state: 'queued' | 'submitting' | 'manual' | 'needs_human' | 'uncertain' | 'submitted';
     message?: string;
+    /** Nucleas stopped trying this directory; it does not wait on a person. */
+    movedOn?: boolean;
     receipt?: PublicSubmissionResult;
     contact?: import('@/lib/submissions/contact').SubmissionContact;
 }

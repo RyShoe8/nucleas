@@ -31,7 +31,7 @@ export async function readGoalProgress(jobId: Types.ObjectId, design: JobDesign,
             const key = linkGoalKey(row);
             const date = linkGoalCredit(row);
             if (date && (!credited.has(key) || date < credited.get(key)!)) credited.set(key,date);
-            if (row.dismissedAt) continue;
+            if (row.dismissedAt || row.submission?.movedOn) continue;
             const waitingOnPerson = row.status === 'saved' || ['recommended','approved'].includes(row.status) && ['needs_human','uncertain','manual'].includes(row.submission?.state ?? '');
             const staleSubmission = row.status === 'submitted' && !(row.submittedAt && row.submittedAt >= period.start);
             // One lead parked on a person (a check, a CAPTCHA, "save for later") or an old unconfirmed

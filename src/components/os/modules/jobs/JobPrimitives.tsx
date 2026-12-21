@@ -194,7 +194,7 @@ export function jobListProgress(job: JobView): JobListProgress {
     if (waiting) return { label: `${waiting} waiting for you`, percent: 100, tone: 'waiting' };
 
     if (job.design?.skill === 'link_building') {
-        const recommended = job.opportunities.filter((opportunity) => linkNeedsAction(opportunity.status) && !['queued', 'submitting'].includes(opportunity.submission?.state ?? '')).length;
+        const recommended = job.opportunities.filter((opportunity) => linkNeedsAction(opportunity.status) && !opportunity.submission?.movedOn && !['queued', 'submitting'].includes(opportunity.submission?.state ?? '')).length;
         if (recommended) return { label: `${recommended} link recommendation${recommended === 1 ? '' : 's'} ready`, percent: 100, tone: 'waiting' };
     }
 

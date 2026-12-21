@@ -4,14 +4,15 @@ import { LinkProspect } from '@/lib/models/LinkProspect';
 import { CHALLENGE_SKIP_MS, directoryDomain, directoryScore, directoryWaitUntil, retireReason, EMPTY_DIRECTORY_STATS, type DirectoryStats } from './directoryScore';
 
 type Scope = { organizationId: Types.ObjectId; companyId: Types.ObjectId };
-export type DirectoryOutcome = 'attempt' | 'human' | 'submitted' | 'approved' | 'declined';
-const FIELD: Record<DirectoryOutcome, keyof DirectoryStats> = { attempt: 'attempts', human: 'humanNeeded', submitted: 'submitted', approved: 'approved', declined: 'declined' };
+export type DirectoryOutcome = 'attempt' | 'human' | 'submitted' | 'approved' | 'declined' | 'failed';
+const FIELD: Record<DirectoryOutcome, keyof DirectoryStats> = { attempt: 'attempts', human: 'humanNeeded', submitted: 'submitted', approved: 'approved', declined: 'declined', failed: 'failed' };
 
 /** Count an outcome for this company's directory, then rescore it and retire it if it is not worth the effort.
- * A challenge also pauses the bot on that host for 30 days across the organization. Never throws: tracking must not undo a submission. */
-export async function recordDirectoryOutcome(scope: Scope, url: string, outcome: DirectoryOutcome, relevance?: unknown): Promise<void> {
+ * A challenge also pauses the bot on that host for 30 days across the organization. Never throws: tracking must not undo a submission.
+ * Returns the reason when the directory is now retired. */
+export async function recordDirectoryOutcome(scope: Scope, url: string, outcome: DirectoryOutcome, relevance?: unknown): Promise<string | null> {
     const domain = directoryDomain(url);
-    if (!domain) return;
+    if (!domain) return null;
     try {
         const now = new Date();
         const fit = typeof relevance === 'number' ? relevance : typeof relevance === 'string' && relevance.trim() && Number.isFinite(Number(relevance)) ? Number(relevance) : undefined;
@@ -20,13 +21,15 @@ export async function recordDirectoryOutcome(scope: Scope, url: string, outcome:
             $set: { ...(outcome === 'attempt' ? { lastAttemptAt: now } : {}), ...(fit !== undefined ? { relevance: fit } : {}) },
             $setOnInsert: { name: domain, url, sources: [] },
         }, { upsert: true, new: true }).lean();
-        if (!row) return;
+        if (!row) return null;
         const stats = { ...EMPTY_DIRECTORY_STATS, ...(row.stats ?? {}) } as DirectoryStats;
         const reason = row.status === 'retired' ? null : retireReason(stats, row.relevance);
         await LinkProspect.updateOne({ _id: row._id }, { $set: { score: directoryScore(stats, row.relevance), ...(reason ? { status: 'retired', retiredAt: now, reason } : {}) } });
         if (outcome === 'human') await LinkProspect.updateMany({ organizationId: scope.organizationId, domain }, { $set: { challengedAt: now, skipUntil: new Date(now.getTime() + CHALLENGE_SKIP_MS) } });
+        return reason ?? (row.status === 'retired' ? row.reason ?? 'Not worth the effort.' : null);
     } catch (error) {
         console.error('directory tracking failed', { domain, outcome, error: error instanceof Error ? error.message : 'unknown' });
+        return null;
     }
 }
 

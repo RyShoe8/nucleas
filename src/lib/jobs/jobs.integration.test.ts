@@ -13,7 +13,8 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 vi.mock('server-only', () => ({}));
 // Teammate advice has its own tests; here it would use up the model replies these tests queue.
 vi.mock('@/lib/companies/teamConsult', () => ({ teamAdviceForJob: async () => [], renderAdvice: () => '' }));
-vi.mock('./linkProspects', () => ({ linkProspectContext: async () => 'UNVERIFIED_DIRECTORY_QUEUE_MARKER', priorPlacementProblems: async () => [], rememberProspectOutcome: async () => undefined }));
+const setAside = vi.hoisted(() => ({ known: vi.fn(), save: vi.fn() }));
+vi.mock('./linkProspects', () => ({ setProspectAside: (...args: unknown[]) => setAside.save(...args), sitesSetAside: async (_job: unknown, urls: string[]) => setAside.known(urls) ?? new Map(), linkProspectContext: async () => 'UNVERIFIED_DIRECTORY_QUEUE_MARKER', priorPlacementProblems: async () => [], rememberProspectOutcome: async () => undefined }));
 
 const mocks = vi.hoisted(() => ({ design: vi.fn(), chat: vi.fn(), browser: vi.fn(), models: vi.fn(), select: vi.fn(), verify: vi.fn() }));
 vi.mock('@/lib/casinoDiscovery/intake', () => ({ casinoIntake: async () => ({ inventory: async () => ({ casinos: [] }) }) }));
@@ -118,6 +119,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  setAside.known.mockReset(); setAside.save.mockReset();
   vi.clearAllMocks();
   await WatchMailbox.deleteMany({});
   await WatchMailbox.create({ _id: mailboxId, organizationId: org, emailAddress: 'inbox@playbound.club', refreshTokenSealed: 'synthetic-only-token' });
@@ -732,7 +734,7 @@ describe('approving and the dry run', () => {
     expect(mocks.chat.mock.calls.some(([input]) => input.forceToolLoop && input.userText.includes('Partner announcements'))).toBe(true);
   });
 
-  it('moves on from a Spotlight candidate with no Bluesky profile, spending the one Medium paid retry on a fresh search', async () => {
+  it('moves on from a Spotlight candidate with no Bluesky profile, searching again without paying', async () => {
     const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
     await Job.updateOne({ _id: job.id }, { $set: { level: 'medium' } });
     const free = { model: 'local', profileId: 'a'.repeat(24), free: true };
@@ -747,8 +749,8 @@ describe('approving and the dry run', () => {
     });
     const approved = await approveJob(admin, job.id, { completion: 'review' });
     await executeJobRun(approved.dryRunId!);
-    const calls = mocks.chat.mock.calls.filter(([input]) => input.model === paid.model);
-    expect(calls).toHaveLength(1);
+    expect(mocks.chat.mock.calls.some(([input]) => input.model === paid.model)).toBe(false);
+    const calls = mocks.chat.mock.calls.filter(([input]) => input.userText.includes('Prospect search retry'));
     // Without a Bluesky profile to tag there is nothing to verify, so the retry looks for other companies.
     expect(calls[0][0]).toMatchObject({ forceToolLoop: true, userText: expect.stringContaining('Research a fresh shortlist') });
     expect(calls[0][0].userText).toContain('Moved on from deadlock.example');
@@ -770,7 +772,7 @@ describe('approving and the dry run', () => {
         return { requestId: 'retry', role: 'assistant', text: JSON.stringify({ records: [], summary: 'No verified prospect', gaps: [] }), toolsUsed: ['web_fetch'], costMicros: 10000 };
       }
       const text = systemPrompt.startsWith('Choose a concrete') ? JSON.stringify({ source: 'Founders', discovery: 'Find dated launches', rationale: 'Current prospects' })
-        : systemPrompt.startsWith('Scout public') ? '{"candidates":[]}' : GOOD;
+        : systemPrompt.startsWith('Scout public') ? '{"candidates":[]}' : JSON.stringify({ records: [{ values: { company: 'Deadlock', website: 'https://deadlock.example', social: 'https://bsky.app/profile/deadlock.example' }, sources: ['https://deadlock.example'] }], summary: 'Found it.', gaps: [] });
       return { requestId: 'test', role: 'assistant', text, toolsUsed: ['web_fetch'], costMicros: 0 };
     });
     const approved = await approveJob(admin, job.id, { completion: 'review' });
@@ -1023,15 +1025,18 @@ describe('approving and the dry run', () => {
       const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
       await Job.updateOne({ _id: job.id }, { $set: { level: 'medium' } });
       mocks.select.mockResolvedValue({ primary: free, fallback: paid });
-      mocks.chat.mockImplementation(async ({ systemPrompt, model }) => {
+      let replies = 0;
+      mocks.chat.mockImplementation(async ({ systemPrompt }) => {
         if (systemPrompt.startsWith('Choose a concrete')) return answer(planner);
         if (systemPrompt.startsWith('Scout public')) return answer('{"candidates":[]}', ['web_fetch']);
-        if (model === paid.model) return answer(bare, ['web_fetch']);
-        return answer(mocks.chat.mock.calls.length > 4 ? '{"records": [{"values": {}}, "summary": "broken"}' : bare, ['web_fetch']);
+        replies += 1;
+        return answer(replies === 2 ? '{"records": [{"values": {}}, "summary": "broken"}' : bare, ['web_fetch']);
       });
       const approved = await approveJob(admin, job.id, { completion: 'review' });
       await executeJobRun(approved.dryRunId!);
-      expect(mocks.chat.mock.calls.some(([input]) => input.model === paid.model)).toBe(true);
+      expect(replies).toBeGreaterThan(2);
+      // Nothing was found, so there is nothing worth paying to finish.
+      expect(mocks.chat.mock.calls.some(([input]) => input.model === paid.model)).toBe(false);
       const run = await JobRun.findById(approved.dryRunId).lean();
       expect(run?.error).not.toContain('failed output validation');
     });
@@ -1084,7 +1089,7 @@ describe('approving and the dry run', () => {
     }
   });
 
-  it('lets a paid model rescue link building when the free attempts end with nothing, but never at the Free level', async () => {
+  it('pays to finish a real link candidate missing evidence, but never to repeat a search that found nothing', async () => {
     const free = { profileId: 'f'.repeat(24), model: 'free-worker', free: true, label: 'Rogly' };
     const paid = { profileId: 'p'.repeat(24), model: 'paid-reviewer', free: false, label: 'OpenAI', blendedPricePer1M: 0.1 };
     mocks.models.mockResolvedValue([free, paid]);
@@ -1096,8 +1101,8 @@ describe('approving and the dry run', () => {
     mocks.chat.mockImplementation(async (input: { systemPrompt: string; model: string }) => {
       if (input.systemPrompt.startsWith('You check one run')) return { requestId: 'review', role: 'assistant', text: '{"verdict":"pass","notes":"Sourced."}', costMicros: 0 };
       models.push(input.model);
-      // The free model keeps naming a dead page; the paid one finds a real one.
-      const found = { ...values, opportunity_url: input.model === paid.model ? 'https://directory.example/real' : 'https://directory.example/dead' };
+      // The free model names a real page but never proves the fit; the paid one does.
+      const found = { ...values, opportunity_url: 'https://directory.example/real', ...(input.model === paid.model ? {} : { strategy_evidence: '' }) };
       return { requestId: 'work', role: 'assistant', costMicros: 0, toolsUsed: ['web_fetch'], text: JSON.stringify({ records: [{ values: found, sources: [found.opportunity_url] }], summary: `From ${input.model}`, gaps: [] }) };
     });
     mocks.verify.mockImplementation(async (input: { url: string }) => (input.url.endsWith('/real') ? { hard: [], soft: [] } : { hard: ['HTTP 404'], soft: [], missing: true }));
@@ -1115,7 +1120,7 @@ describe('approving and the dry run', () => {
     models.length = 0;
     mocks.verify.mockImplementation(async () => ({ hard: ['HTTP 404'], soft: [], missing: true }));
     const freeJob = await proposed({ ...DESIGN, skill: 'link_building' });
-    await Job.updateOne({ _id: freeJob.id }, { $set: { level: 'free' } });
+    await Job.updateOne({ _id: freeJob.id }, { $set: { level: 'low' } });
     const freeRun = await approveJob(admin, freeJob.id, { completion: 'review' });
     await executeJobRun(freeRun.dryRunId!);
     expect(models).not.toContain(paid.model);
@@ -1134,7 +1139,7 @@ describe('approving and the dry run', () => {
     mocks.chat.mockImplementation(async ({ model }) => model === paid.model
       ? { requestId: 'admission', role: 'status', text: refusal }
       : { requestId: 'research', role: 'assistant', costMicros: 0, text: JSON.stringify({ records: [{ values, sources: [values.opportunity_url] }], summary: 'Unverified candidate.', gaps: [] }) });
-    mocks.verify.mockResolvedValue({ hard: [], soft: ['Eligibility is unverified: no public linked listing was established.'] });
+    mocks.verify.mockResolvedValue({ hard: [], soft: ['The relevance evidence quotes nothing from the opportunity page.'] });
     const job = await proposed({ ...DESIGN, skill: 'link_building' });
     const approved = await approveJob(admin, job.id, { completion: 'review' });
     await executeJobRun(approved.dryRunId!);
@@ -1142,7 +1147,7 @@ describe('approving and the dry run', () => {
     expect(run?.error).toContain(refusal);
     expect(run?.error).not.toContain('No verified link-building opportunity found');
     expect(run?.issues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ problem: expect.stringContaining('Eligibility is unverified') }),
+      expect.objectContaining({ problem: expect.stringContaining('quotes nothing') }),
       expect.objectContaining({ field: 'execution', problem: refusal }),
     ]));
     expect(mocks.chat.mock.calls.filter(([input]) => input.model === paid.model)).toHaveLength(1);
@@ -1173,6 +1178,7 @@ describe('approving and the dry run', () => {
     await executeJobRun(started.runId!);
     const run = await JobRun.findById(started.runId).lean();
     expect(movedOn).toBe(true);
+    expect(setAside.save).toHaveBeenCalledWith(expect.anything(), 'https://browse.fyi/submit/', expect.stringContaining('None of the passages'));
     expect(mocks.verify.mock.calls.filter(([input]) => input.url.includes('browse.fyi'))).toHaveLength(1);
     expect(await LinkOpportunity.countDocuments({ opportunityUrl: /browse\.fyi/ })).toBe(0);
     if (replace) {
@@ -1182,6 +1188,31 @@ describe('approving and the dry run', () => {
       expect(run).toMatchObject({ status: 'completed', outcomeKind: 'research_progress', output: { records: [] } });
       expect(run?.output?.summary).toContain('Set aside browse.fyi');
     }
+  });
+
+  it('does not read a site an earlier run set aside, and searches elsewhere instead', async () => {
+    const job = await proposed({ ...DESIGN, skill: 'link_building', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' } });
+    await Job.updateOne({ _id: job.id }, { $set: { level: 'free', status: 'active', nextRunAt: new Date(Date.now() + 86400000) } });
+    const worker = { profileId: 'f'.repeat(24), model: 'free-worker', free: true, label: 'Rogly' };
+    mocks.models.mockResolvedValue([worker]);
+    mocks.select.mockResolvedValue({ primary: worker, fallback: null });
+    setAside.known.mockImplementation((urls: string[]) => new Map(urls.some(url => url.includes('browse.fyi')) ? [['browse.fyi', 'Set aside until 2027-01-04: unverified.']] : []));
+    mocks.chat.mockImplementation(async ({ systemPrompt, userText }) => {
+      if (systemPrompt.startsWith('You check one run')) return { requestId: 'review', role: 'assistant', text: '{"verdict":"pass","notes":"Sourced."}', costMicros: 0 };
+      const url = userText.includes('Skip these domains') ? 'https://next.example/submit' : 'https://browse.fyi/submit/';
+      const values = { ...JSON.parse(GOOD).records[0].values, opportunity_url: url, relevance_score: 90, target_url: 'https://playbound.club/games',
+        relevance_evidence: 'A directly relevant gaming directory with a visible free submission flow and exact evidence on the page.',
+        strategy_evidence: 'The approved strategy prioritizes games directories that reach this same audience and match the target page.' };
+      return { requestId: 'work', role: 'assistant', costMicros: 0, toolsUsed: ['web_fetch'], text: JSON.stringify({ records: [{ values, sources: [url] }], summary: 'Candidate.', gaps: [] }) };
+    });
+    mocks.verify.mockResolvedValue({ hard: [], soft: [] });
+    const started = await runNow(admin, job.id);
+    await executeJobRun(started.runId!);
+    expect(mocks.verify.mock.calls.some(([input]) => input.url.includes('browse.fyi'))).toBe(false);
+    const run = await JobRun.findById(started.runId).lean();
+    expect(run?.output?.records[0].values.opportunity_url).toBe('https://next.example/submit');
+    // Its return date does not move just because it was suggested again.
+    expect(setAside.save).not.toHaveBeenCalled();
   });
 
   it('bounds failed discovery and waits for the next scheduled check without delivering dead pages', async () => {

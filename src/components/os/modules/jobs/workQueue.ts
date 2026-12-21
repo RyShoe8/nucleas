@@ -1,6 +1,7 @@
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
 import type { JobView } from './JobCard';
+import { failureRequest } from '@/lib/work/failure';
 import { linkNeedsAction } from './linkAttention';
 
 /** One thing a person has to do for a job, in plain words, with when it started waiting. */
@@ -33,7 +34,7 @@ export function queueFor(job: JobView): QueueItem[] {
         add(`run:${run.id}`, run.dryRun ? 'Check the trial run before it is switched on' : 'Review a finished result', run.finishedAt ?? run.startedAt, { kind: 'run', id: run.id });
     }
     const latest = job.runs[0];
-    if (latest?.status === 'failed' && !latest.dryRun && ['ready', 'active'].includes(job.status)) {
+    if (latest?.status === 'failed' && !latest.dryRun && ['ready', 'active'].includes(job.status) && failureRequest(job.runs, job.nextRunAt)) {
         add(`failed:${latest.id}`, 'The last run failed: see why', latest.finishedAt ?? latest.startedAt, { kind: 'run', id: latest.id });
     }
     for (const delivery of job.publishing?.ready ?? []) {
@@ -49,7 +50,7 @@ export function queueFor(job: JobView): QueueItem[] {
     }
     for (const opportunity of job.opportunities) {
         if (['queued', 'submitting'].includes(opportunity.submission?.state ?? '')) continue;
-        if (!linkNeedsAction(opportunity.status)) continue;
+        if (!linkNeedsAction(opportunity.status) || opportunity.submission?.movedOn) continue;
         const what = String(opportunity.values.opportunity_type ?? '').trim();
         const label = opportunity.status === 'recommended' ? `Review a listing${what ? `: ${what}` : ''}`
             : opportunity.submission?.state === 'uncertain' ? 'Check whether the destination received the listing'

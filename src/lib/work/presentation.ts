@@ -1,7 +1,8 @@
 import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
+import { failureRequest } from './failure';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 
-type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & {
+type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & Partial<Pick<JobView, 'nextRunAt'>> & {
     design?: { skill?: string; schedule?: { kind: string; goal?: { period: string } } } | null;
     goalProgress?: { completed: number; target: number } | null;
 };
@@ -86,12 +87,14 @@ function executionState(job: WorkSummary): { label: string; tone: 'quiet' | 'wor
     if (job.status === 'needs_answers') return { label: 'Needs your answers', tone: 'attention' };
     if (job.runs.some(r => r.status === 'needs_review' && !job.opportunities?.some(o => o.runId === r.id)) || job.publishing?.ready?.some(d => d.status === 'ready')) return { label: 'Needs your review', tone: 'attention' };
     if (job.error || job.status === 'failed') return { label: 'Blocked · needs attention', tone: 'attention' };
-    if (job.runs[0]?.status === 'failed') return { label: 'Latest run failed', tone: 'attention' };
+    const failed = job.runs[0]?.status === 'failed';
+    if (failed && (job.runs[0].dryRun || job.status === 'proposed' || failureRequest(job.runs, job.nextRunAt))) return { label: 'Latest run failed', tone: 'attention' };
     if (job.status === 'proposed') return { label: 'Review the approach', tone: 'attention' };
-    if (job.opportunities?.some(o => ['recommended', 'approved'].includes(o.status))) return { label: 'Needs your decision', tone: 'attention' };
+    if (job.opportunities?.some(o => ['recommended', 'approved'].includes(o.status) && !o.submission?.movedOn)) return { label: 'Needs your decision', tone: 'attention' };
     if (job.status === 'testing') return { label: 'Preparing sample', tone: 'working' };
     if (job.status === 'done') return { label: 'Completed', tone: 'done' };
     if (job.status === 'paused') return { label: 'Paused', tone: 'quiet' };
+    if (failed) return { label: 'Last run did not finish · trying again', tone: 'quiet' };
     return { label: 'Ready for next run', tone: 'quiet' };
 }
 

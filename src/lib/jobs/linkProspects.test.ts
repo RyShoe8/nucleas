@@ -3,7 +3,7 @@ import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { LinkProspect } from '@/lib/models/LinkProspect';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
-import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome } from './linkProspects';
+import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
 import seeds from './directoryLeads.json';
 let replica: MongoMemoryReplSet;
 const scope = { organizationId: new Types.ObjectId(), companyId: new Types.ObjectId() };
@@ -29,6 +29,22 @@ it('remembers company-specific ineligibility without excluding another company',
   const records = [{ values: { opportunity_url: 'https://itch.io/games', opportunity_type: 'Directory' } }];
   expect(await priorPlacementProblems(job, records)).toHaveLength(1);
   expect(await priorPlacementProblems({ ...scope, companyId: new Types.ObjectId() }, records)).toEqual([]);
+});
+it('leaves an unverified site alone for longer each time, names it in the brief, and never rules it out', async () => {
+  const now = new Date();
+  for (const days of [14, 30, 90, 90]) {
+    await setProspectAside(scope, 'https://www.browse.test/submit', 'No supporting passage was verified.', now);
+    const row = await LinkProspect.findOne({ ...scope, domain: 'browse.test' }).lean();
+    expect(row).toMatchObject({ status: 'unavailable', setAsideUntil: new Date(now.getTime() + days * 86400000) });
+  }
+  expect([...(await sitesSetAside(scope, ['https://browse.test/other', 'https://new.test/'])).keys()]).toEqual(['browse.test']);
+  expect((await sitesSetAside({ ...scope, companyId: new Types.ObjectId() }, ['https://browse.test/'])).size).toBe(0);
+  expect((await sitesSetAside(scope, ['https://browse.test/'], new Date(now.getTime() + 91 * 86400000))).size).toBe(0);
+  const context = await linkProspectContext({ ...scope }, async () => ({ ok: false as const, status: 403, reason: 'Blocked' }));
+  expect(context).toContain('Never return these sites: browse.test');
+  await rememberProspectOutcome(scope, 'https://browse.test/', 'Paid only.', 'ineligible');
+  await setProspectAside(scope, 'https://browse.test/', 'Unclear.');
+  expect(await LinkProspect.findOne({ ...scope, domain: 'browse.test' }).lean()).toMatchObject({ status: 'ineligible', reason: 'Paid only.' });
 });
 it('deduplicates directory placements across jobs while allowing different forum threads', async () => {
   await LinkOpportunity.create({ ...scope, jobId: new Types.ObjectId(), runId: new Types.ObjectId(), fingerprint: 'existing', opportunityUrl: 'https://directory.test/add', status: 'submitted', values: { opportunity_type: 'Directory' } });
