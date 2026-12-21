@@ -727,7 +727,7 @@ describe('approving and the dry run', () => {
     expect(mocks.chat.mock.calls.some(([input]) => input.forceToolLoop && input.userText.includes('Partner announcements'))).toBe(true);
   });
 
-  it('uses one Medium paid research retry on the existing Spotlight candidate', async () => {
+  it('moves on from a Spotlight candidate with no Bluesky profile, spending the one Medium paid retry on a fresh search', async () => {
     const job = await proposed({ ...DESIGN, skill: 'signature_outreach' });
     await Job.updateOne({ _id: job.id }, { $set: { level: 'medium' } });
     const free = { model: 'local', profileId: 'a'.repeat(24), free: true };
@@ -744,8 +744,9 @@ describe('approving and the dry run', () => {
     await executeJobRun(approved.dryRunId!);
     const calls = mocks.chat.mock.calls.filter(([input]) => input.model === paid.model);
     expect(calls).toHaveLength(1);
-    expect(calls[0][0]).toMatchObject({ forceToolLoop: true, userText: expect.stringContaining('Verify the existing candidate') });
-    expect(calls[0][0].userText).toContain('Deadlock');
+    // Without a Bluesky profile to tag there is nothing to verify, so the retry looks for other companies.
+    expect(calls[0][0]).toMatchObject({ forceToolLoop: true, userText: expect.stringContaining('Research a fresh shortlist') });
+    expect(calls[0][0].userText).toContain('Moved on from deadlock.example');
     const planner = mocks.chat.mock.calls.find(([input]) => input.systemPrompt.startsWith('Choose a concrete'));
     expect(planner?.[0].userText).toContain('Start from the rarest requirement, a company Bluesky profile');
   });
