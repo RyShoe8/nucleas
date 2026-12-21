@@ -32,6 +32,13 @@ const delivery = (overrides: Record<string, unknown> = {}) => ({ id: id('d'), pl
 const publishing = (ready: unknown[]) => ({ channels: [{ platform: 'facebook', mode: 'auto' }, { platform: 'bluesky', mode: 'auto' }, { platform: 'reddit', mode: 'manual' }], notifyUserIds: [], examples: {}, source: { type: 'site' }, notes: {}, admin: null, ready, recent: [], postedThisWeek: 0 });
 
 describe('what a job needs from a person', () => {
+  it('offers a checked rewrite on the saved Facebook launch card', () => {
+    const current = job({ design: { ...job().design, skill: 'social_publish' }, publishing: publishing([
+      delivery({ platform: 'facebook', promoProject: { companyId: id('a'), projectId: id('b') }, error: 'Review incomplete' }),
+    ]) });
+    const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'delivery', id: id('d') }, onChange: () => {} }));
+    expect(html).toContain('Rewrite &amp; check draft');
+  });
   it('lists each waiting post, naming what follows the Reddit post', () => {
     const items = queueFor(job({ publishing: publishing([delivery({ following: [delivery({ id: id('e'), platform: 'facebook' }), delivery({ id: id('f'), platform: 'bluesky' })] })]) }));
     expect(items.map((i) => i.label)).toEqual(['Post “Factorio” to Reddit, then Facebook and Bluesky follow']);

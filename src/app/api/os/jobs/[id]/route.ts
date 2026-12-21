@@ -191,6 +191,7 @@ async function performAction(request: NextRequest, { params }: Context) {
     case 'remove_post':
     case 'edit_post':
     case 'post_now':
+    case 'rebuild_launch':
     case 'refill_post': {
       const publication = await publishingAction(viewer, id, body.action, body as Record<string, unknown>);
       if ('postedId' in publication) {

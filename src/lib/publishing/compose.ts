@@ -157,11 +157,22 @@ export interface Draft {
   body: string;
 }
 
+const launchWords = { facebook: [250, 400], reddit: [350, 550] } as const;
+
+export function launchLengthIssue(platform: SocialPlatform, body: string): string | null {
+  if (platform === 'bluesky') return null;
+  const [min, max] = launchWords[platform];
+  const words = body.replace(/https?:\/\/\S+/g, '').match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+  return words < min ? `${PLATFORM_LABEL[platform]} draft has ${words} words before links. Expand to ${min}–${max} words with specific gameplay decisions, practical advice, verified launcher features and edition differences. Never invent facts or add filler.` : null;
+}
+
 function launchRules(platform: SocialPlatform): string {
   if (platform === 'bluesky') return 'Write a tight gameplay hook with the game name in 90–130 characters. The verified PlayBound addition and edition links are appended separately. Leave those and all URLs out of the hook.';
+  const [min, max] = launchWords[platform];
   return [
-    platform === 'facebook' ? 'Aim for 250–400 words in short paragraphs. Open with a gameplay moment and close with a player question.' :
-      'Write a specific Reddit title under 300 characters. Aim for 350–550 words with a practical tip and discussion question.',
+    `Required body length: ${min}–${max} words before links. Aim for the middle of this range. This overrides shorter examples.`,
+    platform === 'facebook' ? 'Use short paragraphs. Open with a gameplay moment and close with a player question.' :
+      'Write a specific Reddit title under 300 characters. Include a practical tip and discussion question.',
     'Give concrete examples when supported. Never pad thin material. Explain how the listed PlayBound additions help, keeping all platform and edition restrictions. Never attribute native features to PlayBound. If no additions are supplied, omit launcher claims.',
     'Name every listed edition and explain its differences or intended players where known. The game and edition links are appended automatically. Do not write URLs.',
   ].join(' ');

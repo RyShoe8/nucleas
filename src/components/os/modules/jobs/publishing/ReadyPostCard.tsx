@@ -155,7 +155,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{companyName ? `${companyName} · ` : ''}{delivery.itemTitle}</span>
                 </header>
                 {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
-            {delivery.error ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
+                {delivery.error ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
                 {delivery.heldFor === 'reddit' ? (
                     <p className="rounded border border-border p-2 text-xs text-text-secondary">
                         Waiting for the Reddit post. When you post it, this takes on your Reddit edits{delivery.status === 'ready' ? ' and goes out' : ''}. If the Reddit card is not handled{delivery.holdUntil ? ` by ${new Date(delivery.holdUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ' within a day'}, it goes out as written.
@@ -282,6 +282,10 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                     {delivery.link && !isReddit ? <a href={delivery.link} target="_blank" rel="noreferrer" className="block truncate text-xs text-primary underline">{delivery.link}</a> : null}
                 </div>
 
+            {delivery.promoProject && delivery.status === 'ready' && <button type="button" className="ui-button" disabled={busy !== null || marking}
+                onClick={() => void run('rebuild', { action: 'rebuild_launch' })}>
+                {busy === 'rebuild' ? 'Writing and checking…' : 'Rewrite & check draft'}
+            </button>}
             {delivery.promoProject && <button type="button" className="ui-button" onClick={()=>wm.open('video',{payload:{...delivery.promoProject!}})}>Open launch video</button>}
             {delivery.videoDownload&&<div className="space-y-2 text-xs"><a className="ui-button" href={delivery.videoDownload} target="_blank" rel="noreferrer">Download approved video</a><p>Upload this video with the reviewed copy below. Mark it posted after the platform confirms it.</p></div>}{images.length || video ? (
                 <div className="flex flex-wrap items-end gap-2">
