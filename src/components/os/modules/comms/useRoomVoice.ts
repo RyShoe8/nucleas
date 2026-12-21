@@ -4,6 +4,16 @@ import { startSpeechCapture, type SpeechCapture } from '@/lib/voice/serverSpeech
 import { getVoiceConfig } from '@/lib/voice/voiceConfig';
 import { connectCall, type Feed, type Call } from './meetingCall';
 
+function deviceProblem(error:unknown, devices:string){
+    if(error instanceof Error && (error.name==='NotAllowedError'||error.name==='PermissionDeniedError')){
+        const help=window.nucleasDesktop
+            ? 'If no prompt appears, check Windows Settings → Privacy & security and allow desktop apps to access the device.'
+            : 'If no prompt appears, check the site permissions in your browser.';
+        return 'Allow '+devices+' access when prompted, then try again. '+help;
+    }
+    return error instanceof Error?error.message:'Could not start the call.';
+}
+
 export function useRoomVoice(id:string, ended:boolean, onSpoken:(text:string)=>void) {
     const [state,setState]=useState<'off'|'joining'|'on'>('off');
     const [feeds,setFeeds]=useState<Feed[]>([]);
@@ -27,7 +37,7 @@ export function useRoomVoice(id:string, ended:boolean, onSpoken:(text:string)=>v
             const connection=await connectCall(id,video,{feeds:rows=>{if(!ctl.signal.aborted)setFeeds(rows)},lost,warning:setNotice},ctl.signal);
             if(ctl.signal.aborted){connection.stop();return}
             call.current=connection;setState('on');
-        }catch(e){lost(e instanceof Error?e.message:'Unable to join the call.')}
+        }catch(e){lost(deviceProblem(e,video?'camera and microphone':'microphone'))}
     };
     const local=feeds.find(f=>f.local),track=local?.stream.getAudioTracks()[0];
     const mute=async()=>{
@@ -37,8 +47,8 @@ export function useRoomVoice(id:string, ended:boolean, onSpoken:(text:string)=>v
         catch{leave();setNotice('Could not change microphone. Call disconnected.')}
     };
     const camera=async()=>{
-        try{await call.current?.camera(!local?.camera)}
-        catch{if(local?.camera)leave();setNotice('Check your camera permissions.')}
+        try{await call.current?.camera(!local?.camera);setNotice('')}
+        catch(e){if(local?.camera)leave();setNotice(deviceProblem(e,'camera'))}
     };
     useEffect(()=>{
         if(!track||ended||muted||state!=='on'||speaking)return;
