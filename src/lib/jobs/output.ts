@@ -45,6 +45,34 @@ function namedFields(raw: unknown, fields: JobDesign['fields']): unknown {
 }
 
 /** Separate complete top-level objects when the worker mixes prose, examples and the final result. */
+/**
+ * Closes JSON that stopped mid-way (an output-token cut). Drops the unfinished value after the
+ * last complete one and closes open arrays/objects, so complete records are not thrown away.
+ */
+export function closeTruncatedJson(text: string): string | null {
+  const stack: string[] = [];
+  let quoted = false, escaped = false, lastSafe = -1, safeStack: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') quoted = true;
+    else if (char === '{' || char === '[') stack.push(char === '{' ? '}' : ']');
+    else if (char === '}' || char === ']') {
+      if (stack.pop() !== char) return null;
+      if (!stack.length) return null; // Already complete; the normal parse handles it.
+      lastSafe = i; safeStack = [...stack];
+    } else if (char === ',' && stack.length) { lastSafe = i - 1; safeStack = [...stack]; }
+  }
+  if (!stack.length || lastSafe < 0) return null;
+  const head = text.slice(0, lastSafe + 1).replace(/[,:]\s*$/, '');
+  return head + safeStack.reverse().join('');
+}
+
 function objectBlocks(text: string): string[] {
   const blocks: string[] = [];
   let start = 0, depth = 0, quoted = false, escaped = false;
@@ -75,6 +103,9 @@ export function parseJobOutput(text: string, skill?: JobDesign['skill'], fields:
   candidates.push(...objectBlocks(clean));
   const start = clean.indexOf('{');
   if (start >= 0) candidates.push(clean.slice(start, clean.lastIndexOf('}') + 1));
+  // A reply cut off by the output limit: keep every complete record before the cut.
+  const truncated = start >= 0 ? closeTruncatedJson(clean.slice(start)) : null;
+  if (truncated) candidates.push(truncated);
   let result = jobRunOutputSchema.safeParse(null);
   for (const candidate of candidates) {
     let raw: unknown;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseJobOutput, replyProblem, recoverJobOutput, outputDiagnostics } from './output';
+import { closeTruncatedJson, parseJobOutput, replyProblem, recoverJobOutput, outputDiagnostics } from './output';
 
 const profile = { positioning: { primary: 'Practical game discovery' }, audienceRelationship: { style: 'Fellow players' }, rhetoricalPatterns: ['Concrete recommendations'] };
 const record = { values: { brand_profile: profile }, sources: ['https://playbound.club/'] };
@@ -123,5 +123,18 @@ describe('cross-job structural recovery', () => {
   });
   it('does not accept tool traces or truncated records as a successful empty result', () => {
     expect(parseJobOutput('{"tool":"search"} {"records":[').success).toBe(false);
+  });
+});
+
+describe('truncated replies', () => {
+  it('keeps complete records from a reply cut off by the output limit', () => {
+    const cut = '{"records":[{"values":{"name":"Casino Forum"},"sources":["https://forum.example/"]},{"values":{"name":"Half';
+    expect(closeTruncatedJson(cut)).toBe('{"records":[{"values":{"name":"Casino Forum"},"sources":["https://forum.example/"]}]}');
+    const parsed = parseJobOutput(cut);
+    expect(parsed.success && parsed.data.records).toHaveLength(1);
+  });
+  it('leaves complete or unrelated text alone', () => {
+    expect(closeTruncatedJson('{"records":[]}')).toBeNull();
+    expect(closeTruncatedJson('no json here')).toBeNull();
   });
 });
