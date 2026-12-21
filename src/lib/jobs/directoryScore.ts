@@ -6,9 +6,14 @@ export type DirectoryStats = {
     submitted: number;
     approved: number;
     declined: number;
+    /** Attempts the directory itself stopped, with nothing sent and nobody able to carry on. */
+    failed: number;
 };
 
-export const EMPTY_DIRECTORY_STATS: DirectoryStats = { attempts: 0, humanNeeded: 0, submitted: 0, approved: 0, declined: 0 };
+/** Failed attempts before Nucleas leaves a directory and uses another. */
+export const DIRECTORY_ATTEMPT_LIMIT = 2;
+
+export const EMPTY_DIRECTORY_STATS: DirectoryStats = { attempts: 0, humanNeeded: 0, submitted: 0, approved: 0, declined: 0, failed: 0 };
 /** Do not send the bot to the same directory host more often than this, across the organization. */
 export const DOMAIN_PACING_MS = 15 * 60_000;
 /** After a CAPTCHA or bot challenge, the bot leaves the directory alone this long. People can still finish it. */
@@ -49,6 +54,7 @@ export function retireReason(stats: DirectoryStats, relevance?: number | null): 
     if (stats.approved > 0) return null;
     if (stats.humanNeeded >= 3 && stats.humanNeeded / Math.max(1, stats.attempts) >= 0.66) return `Hard wall: needed a person on ${stats.humanNeeded} of ${stats.attempts} attempts and never approved a listing.`;
     if (stats.declined >= 2) return `Declined ${stats.declined} submissions and never approved one.`;
+    if (stats.failed >= DIRECTORY_ATTEMPT_LIMIT && !stats.submitted) return `${stats.failed} attempts could not complete the form, so Nucleas moved on to other directories.`;
     return null;
 }
 

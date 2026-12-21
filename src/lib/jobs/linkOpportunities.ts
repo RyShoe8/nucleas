@@ -59,7 +59,7 @@ type OpportunityLean = {
 };
 
 function view(row: OpportunityLean): LinkOpportunityView {
-  const submissionView = (submission: LinkSubmissionView): LinkSubmissionView => ({ state: submission.state, message: submission.message, receipt: submission.receipt, contact: submission.contact });
+  const submissionView = (submission: LinkSubmissionView): LinkSubmissionView => ({ state: submission.state, message: submission.message, ...(submission.movedOn ? { movedOn: true } : {}), receipt: submission.receipt, contact: submission.contact });
   return {
     id: String(row._id),
     runId: String(row.runId),

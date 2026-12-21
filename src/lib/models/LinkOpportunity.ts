@@ -25,6 +25,8 @@ const submissionSchema = new Schema({
   notBefore: Date,
   startedAt: Date,
   finishedAt: Date,
+  /** Nucleas gave up on this directory and moved to others, so nobody is asked to finish it. */
+  movedOn: Boolean,
   message: { type: String, maxlength: 1000 },
   requestedBy: Schema.Types.ObjectId,
   contact: { type: new Schema({ email: String, inboxId: String, inboxKind: { type: String, enum: ['mail', 'watch'] } }, { _id: false }), default: undefined },

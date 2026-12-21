@@ -92,7 +92,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
     // One status word per candidate.
     const status = (retained || needsHuman) && canAct && !done && !inflight ? 'Needs you' : inflight ? 'Running' : uncertain && !done ? 'Needs a check'
         : o.status === 'live' ? o.indexedAt ? 'Live · indexed' : 'Live' : o.status === 'submitted' ? 'Submitted'
-        : ['recommended', 'approved'].includes(o.status) ? 'Ready' : LABEL[o.status];
+        : ['recommended', 'approved'].includes(o.status) ? o.submission?.movedOn ? 'Moved on' : 'Ready' : LABEL[o.status];
     const tone = status === 'Needs you' || status === 'Needs a check' ? 'border-sky-400/60 text-sky-300' : status === 'Running' ? 'border-primary/60 text-primary' : done ? 'border-emerald-400/60 text-emerald-300' : 'border-border';
 
     const packetView = <LinkSubmission companyName={job.companyName} opportunity={o} submissionEmail={submissionEmail} />;

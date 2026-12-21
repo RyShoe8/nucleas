@@ -13,6 +13,9 @@ describe('directory scoring', () => {
         expect(retireReason({ ...EMPTY_DIRECTORY_STATS, attempts: 3, humanNeeded: 3, approved: 1 })).toBeNull();
         expect(retireReason({ ...EMPTY_DIRECTORY_STATS, attempts: 2, humanNeeded: 2 })).toBeNull();
         expect(retireReason({ ...EMPTY_DIRECTORY_STATS, submitted: 2, declined: 2 })).toMatch(/Declined/);
+        expect(retireReason({ ...EMPTY_DIRECTORY_STATS, attempts: 1, failed: 1 })).toBeNull();
+        expect(retireReason({ ...EMPTY_DIRECTORY_STATS, attempts: 2, failed: 2 })).toMatch(/moved on/);
+        expect(retireReason({ ...EMPTY_DIRECTORY_STATS, attempts: 3, failed: 2, submitted: 1 })).toBeNull();
         expect(retireReason(EMPTY_DIRECTORY_STATS, 40)).toMatch(/Low relevance/);
     });
     it('scores approving, relevant, bot-friendly directories higher', () => {

@@ -323,6 +323,20 @@ describe('durable link submission delivery', () => {
         expect(await LinkOpportunity.findById(f.id).lean()).toMatchObject({ submission: { state: 'manual', message: expect.stringContaining('worker update') } });
         expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
     });
+    it('moves on from a directory after two attempts it stopped, without asking a person or blaming it for our outages', async () => {
+        const f = await fixture();
+        const attempt = async () => { expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true }); await executeLinkSubmission(f.id); return LinkOpportunity.findById(f.id).lean(); };
+        worker.mockRejectedValueOnce(new BrowserWorkerError('Not found', 404));
+        await attempt();
+        expect((await LinkProspect.findOne({ domain: 'directory.org' }).lean())?.stats?.failed).toBe(0);
+        worker.mockResolvedValue({ state: 'finished', result: { status: 'manual', message: 'The form has no field for the website.', url: 'https://directory.org/add', stop: { step: 1, url: 'https://directory.org/add', title: 'Add', reasons: ['No website field.'], nextAction: '', headings: [], alerts: [], buttons: [] } } });
+        expect((await attempt())?.submission?.movedOn).toBeUndefined();
+        expect((await attempt())?.submission).toMatchObject({ state: 'manual', movedOn: true, message: expect.stringContaining('moved on to other directories') });
+        expect(await LinkProspect.findOne({ domain: 'directory.org' }).lean()).toMatchObject({ status: 'retired', stats: { failed: 2 } });
+        // A person can still choose to try it.
+        expect(await requestLinkSubmission(viewer, f.jobId, f.id)).toMatchObject({ ok: true });
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission?.movedOn).toBeUndefined();
+    });
     it('leaves paid listings and links outside the company for manual action', async () => {
         for (const options of [{ cost: 'paid' }, { target: 'https://unrelated.org/' }]) {
             const f = await fixture(options);

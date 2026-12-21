@@ -84,7 +84,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const hold = automatic ? await directoryHold({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl) : null;
     if (hold && !hold.until) {
         // Retired: leave the automatic pool so it does not take a queue slot every pass.
-        await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: { submission: { state: 'manual', message: hold.reason, requestedAt: new Date(), finishedAt: new Date() } } });
+        await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: { submission: { state: 'manual', movedOn: true, message: hold.reason, requestedAt: new Date(), finishedAt: new Date() } } });
         return { ok: false, status: 409, error: hold.reason };
     }
     const job = await Job.findOne({_id:jobId,organizationId:row.organizationId,companyId:row.companyId}).select('submissionContact').lean();
@@ -123,6 +123,8 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
     }, { new: true }).lean();
     if (!row) return;
     let dispatched = false;
+    // Set only when the worker reached the form and says where it stopped, so an outage of ours never counts against a directory.
+    let stoppedByForm = false;
     let receipt: PublicSubmissionResult = { status: 'manual', url: row.opportunityUrl, message: 'Use the prepared submission package.' };
     try {
         const job = await Job.findOne({ _id: row.jobId, organizationId: row.organizationId, companyId: row.companyId }).lean();
@@ -138,7 +140,7 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
         if (hold) {
             await LinkOpportunity.updateOne({_id:row._id,'submission.state':'submitting','submission.attemptId':row.submission?.attemptId},hold.until
                 ? {$set:{'submission.state':'queued','submission.message':hold.reason,'submission.notBefore':hold.until},$unset:{'submission.startedAt':''}}
-                : {$set:{'submission.state':'manual','submission.message':hold.reason,'submission.finishedAt':new Date()},$unset:{'submission.startedAt':'','submission.key':''}});
+                : {$set:{'submission.state':'manual','submission.movedOn':true,'submission.message':hold.reason,'submission.finishedAt':new Date()},$unset:{'submission.startedAt':'','submission.key':''}});
             return;
         }
         if (!job || !run || !['approved', 'submission_rejected'].includes(row.status) || ['archived', 'rejected'].includes(job.status)) throw Error('The responsibility or opportunity is no longer eligible to submit.');
@@ -197,6 +199,7 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
             }); },
         }); });
         if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
+        stoppedByForm = Boolean(returned.stop);
         receipt = {...returned,submissionContact:identity.contact};
         if(receipt.handoff)receipt.handoff={...receipt.handoff,repositoryScreenshot:screenshots[0]??null,extraScreenshots:screenshots.slice(1),listingLogo};
     } catch (error) {
@@ -220,6 +223,11 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
     const scope = { organizationId: row.organizationId, companyId: row.companyId };
     if (needsHuman) await recordDirectoryOutcome(scope, row.opportunityUrl, 'human');
     if (submitted) await recordDirectoryOutcome(scope, row.opportunityUrl, 'submitted');
+    // A form the bot could not finish, with no open browser for a person to carry on in, counts against the directory.
+    if (stoppedByForm && state === 'manual' && !receipt.handoff) {
+        const retired = await recordDirectoryOutcome(scope, row.opportunityUrl, 'failed');
+        if (retired) await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'manual', 'submission.finishedAt': now }, { $set: { 'submission.movedOn': true, 'submission.message': `${retired} ${receipt.message}`.slice(0, 1000) } });
+    }
 }
 
 /** Cron safety net: future clean runs only. Turning auto on never publishes an old backlog. */
