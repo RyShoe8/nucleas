@@ -356,10 +356,10 @@ it('routes primary and specialist work to every assigned reviewer without exposi
  expect((await attentionFor(owner)).some(i=>i.payload.jobId===String(primaryJob._id))).toBe(true);
  expect((await attentionFor(colleague)).some(i=>i.payload.jobId===String(primaryJob._id))).toBe(false);
 });
-it('asks one question when a company has no free directories left and the last run found nothing',async()=>{
+it('does not prompt to pay or pause when the saved queue is temporarily empty',async()=>{
  const job=await createJob({status:'active',nextRunAt:new Date(Date.now()+86400000),design:{skill:'link_building',title:'Link building'},leadStock:{exhaustedAt:new Date()}});
  const run=await JobRun.create({organizationId:org,companyId:company,jobId:job._id,status:'completed',outcomeKind:'research_progress',startedAt:new Date()});
- expect((await attentionFor(owner))[0]?.detail).toContain('Include paid listings in the search, or pause this job?');
+ expect(await attentionFor(owner)).toEqual([]);
  await Job.updateOne({_id:job._id},{$set:{'linkBuilding.listings':'include_paid'}});
  expect(await attentionFor(owner)).toEqual([]);
  await Job.updateOne({_id:job._id},{$set:{'linkBuilding.listings':'free_only'}});

@@ -60,6 +60,8 @@ export const MAX_NEW_PER_RUN = 5;
 import { siteRequest, secretFor, siteSchema } from '@/lib/roundups/sources';
 import { queueLaunchPromo, launchProjectId } from '@/lib/video/launchPromo';
 import { launchEndpoint, refreshLaunchGuidance } from './gameLaunch';
+import { readLaunchPage, type LaunchDetails } from './launchPage';
+import { finishLaunch, launchEvidence } from './compose';
 
 export interface PublishDeps {
   publishedGames?: typeof siteRequest;
@@ -96,6 +98,7 @@ interface SourceEntry {
 }
 
 interface ItemFacts {
+  launch?: LaunchDetails;
   requiredLinks?: string[];
   editorialText?: string;
   dealValuePct?: number;
@@ -210,8 +213,9 @@ async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEnt
   if(config.source.type==='video')throw Error('Video publications use their approved studio result.');
   if (config.source.type === 'site') {
     if (entry.publishedGame) {
-      const image = config.image?.url ?? (entry.url ? await readPageFacts(entry.url, deps.fetcher).then(page => page.image).catch(() => null) : null);
-      return { ...entry.publishedGame, title: entry.title, link: entry.url, extra: [], image, images: [], video: null };
+      const page = entry.url ? await readLaunchPage(entry.url, deps.fetcher).catch(() => null) : null;
+      const launch: LaunchDetails = page?.launch ?? { additions: [], editions: [], incomplete: true };
+      return { ...entry.publishedGame, title: entry.title, link: entry.url, launch, extra: launchEvidence(launch), image: config.image?.url ?? page?.image ?? null, images: [], video: null };
     }
     if (entry.roundup && config.source.roundup?.imageRequired && !config.image) throw new Error('Upload the required image before running this roundup.');
     if (entry.roundup) return { title: entry.title, ...entry.roundup, extra: [], link: entry.url, image: config.image?.url ?? null, images: [], video: null };
@@ -357,6 +361,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
       continue;
     }
     const composeInput = {
+        launch: facts.launch,
         platform: channel.platform,
         companyName: context.companyName,
         persona: context.persona ?? '',
@@ -375,6 +380,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     draft ??= await composePost({ ...composeInput, roomToThink: false }, write).catch(() => null);
     // Always review the exact draft handed to delivery, including rewritten links.
     const finalize=(draft:Draft)=>{
+      if (facts.launch && facts.link) return finishLaunch(composeInput.platform, draft, facts.link, facts.launch);
       if (draft && !(config.source.type === 'site' && config.source.roundup) && config.socialLinkTemplate && facts.link && channel.platform === 'reddit') {
         draft.body = draft.body.replace(/https?:\/\/[^\s<>\)\]]+/g, facts.link);
         if (!draft.body.includes(facts.link)) draft.body = `${draft.body}\n\n${facts.link}`;
@@ -387,7 +393,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     if (draft) {
       const reviewWriter = deps.review ?? engineWriter(job, context.failures, false, { need: 'review' });
       const revise = strong ?? write;
-      const facts_ = [`Name: ${facts.title}`, facts.description, facts.text.slice(0, 4000), ...describeResearchedFacts(researched)].filter(Boolean).join('\n');
+      const facts_ = [`Name: ${facts.title}`, facts.description, facts.text.slice(0, 4000), ...(facts.launch ? [facts.link, ...facts.extra, facts.launch.editions.length ? facts.link + '?tab=editions' : ''] : []), ...describeResearchedFacts(researched)].filter(Boolean).join('\n');
       const review = async (candidate: Draft) => readPostReview(await reviewWriter({
         system: postReviewPrompt({ companyName: context.companyName, persona: context.persona ?? '', noun: config.source.noun, platform: PLATFORM_LABEL[channel.platform] }),
         user: `# Facts\n${facts_}\n\n# Post\n${candidate.title ? `${candidate.title}\n` : ''}${candidate.body}`,
@@ -404,9 +410,16 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
       if (!verdict) reviewProblem = 'Brand voice and factual review did not complete. The draft is saved for human review and was not posted automatically.';
       else if (!verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
     }
-    out.set(channel.platform, draft
-      ? { draft, written: !reviewProblem, ...(reviewProblem ? { problem: reviewProblem } : {}), ...(researched.length ? { researched } : {}) }
-      : { draft: fallbackDraft(channel.platform, facts, config.source.noun), written: false });
+    const launchIssue = facts.launch?.incomplete ? 'Check the game page and editions before posting. Nucleas could not verify the full release details.'
+      : facts.launch && !facts.launch.additions.length ? 'No PlayBound additions were verified. Check the game page before posting.' : '';
+    const problem = [launchIssue, reviewProblem].filter(Boolean).join(' ');
+    const fallback = () => fallbackDraft(channel.platform, facts, config.source.noun);
+    out.set(channel.platform, {
+      draft: draft ?? (facts.launch ? finalize(fallback()) : fallback()),
+      written: Boolean(draft) && !problem,
+      ...(problem ? { problem } : {}),
+      ...(researched.length ? { researched } : {}),
+    });
   }
   return out;
 }

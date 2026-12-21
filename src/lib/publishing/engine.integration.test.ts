@@ -50,6 +50,9 @@ const sitemap = () => `<urlset>${pages.map((p) => `<url><loc>https://playbound.c
 const fetcher = async (url: string) => {
   if (url === 'https://playbound.club/sitemap.xml') return new Response(sitemap(), { status: 200 });
   const slug = /\/games\/([a-z0-9-]+)$/.exec(url)?.[1];
+  if (slug === 'original-slug') return new Response(`<meta property="og:image" content="https://playbound.club/original-slug.jpg">
+    <section id="playbound-enhancements"><ul><li><h3>Cloud saves</h3><p>Windows only</p><p>Restore progress.</p></li></ul></section>
+    <a href="/games/original-slug/editions/remix">Remix</a>`);
   if (slug && pages.includes(slug)) return new Response(`<meta property="og:title" content="Game ${slug}"><meta property="og:description" content="About ${slug}"><meta property="og:image" content="https://playbound.club/${slug}.jpg"><main>Text</main>`, { status: 200 });
   return new Response('missing', { status: 404 });
 };
@@ -133,6 +136,11 @@ describe('publishing jobs', () => {
       expect(cards.map(card => card.platform).sort()).toEqual(['bluesky','facebook','reddit']);
       expect(cards.every(card => card.assets?.[0]?.url === 'https://playbound.club/original-slug.jpg')).toBe(true);
       expect(cards.every(card => card.link === url && card.status === 'ready')).toBe(true);
+      for (const card of cards) {
+        expect(card.body).toContain('Cloud saves (Windows only)');
+        expect(card.body).toContain('Remix');
+        expect(card.body).toContain(url + '/editions/remix');
+      }
       expect(published).toHaveLength(0);
     } finally { vi.unstubAllEnvs(); }
   });

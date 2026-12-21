@@ -4,6 +4,20 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 vi.mock('../TeamEvidence', () => ({ LiveExchange: () => null }));
 import type { JobView } from './JobPrimitives';
+import SubmittedSites from './SubmittedSites';
+
+it('summarizes submitted sites without counting pending or unavailable checks as active', () => {
+  const markup = renderToStaticMarkup(createElement(SubmittedSites, { sites: [
+    { id: '1', url: 'https://directory.org/member', state: 'Active', submittedAt: null, checkedAt: null },
+    { id: '2', url: 'https://pending.org/', state: 'Pending', submittedAt: null, checkedAt: null },
+    { id: '3', url: 'https://unavailable.org/', state: 'Unverified', submittedAt: null, checkedAt: null },
+  ] }));
+  expect(markup).toContain('Submitted sites · 3');
+  expect(markup).toContain('1 active');
+  expect(markup).toContain('href="https://directory.org/member"');
+  expect(markup).toContain('Pending');
+  expect(markup).toContain('Unverified');
+});
 import WorkBoard, { JobPanel } from './WorkBoard';
 import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
 

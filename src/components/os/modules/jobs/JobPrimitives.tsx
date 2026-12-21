@@ -142,6 +142,7 @@ export interface JobView {
     runs: JobRunView[];
     canManage: boolean;
     opportunities: LinkOpportunityView[];
+    submittedSites?: import('@/lib/jobs/linkOpportunities').SubmittedSite[] | null;
     publishing: PublishingView | null;
 }
 

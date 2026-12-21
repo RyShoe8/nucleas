@@ -44,7 +44,7 @@ import { approvedSeoBrief, saveGeneratedSeoBrief } from './seoBriefs';
 import { marketingPlanConfigSchema, marketingPlanDesign } from './templates/marketingPlan';
 import { approvedMarketingPlan, saveGeneratedMarketingPlan } from './marketingPlans';
 import Project from '@/lib/models/Project';
-import { bulkDecideRunOpportunities, listLinkOpportunities, type LinkOpportunityView } from './linkOpportunities';
+import { bulkDecideRunOpportunities, listLinkOpportunities, submittedSites, type SubmittedSite, type LinkOpportunityView } from './linkOpportunities';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
@@ -130,6 +130,7 @@ export interface JobView {
   runs: JobRunView[];
   canManage: boolean;
   opportunities: LinkOpportunityView[];
+  submittedSites?: SubmittedSite[] | null;
   /** Publishing jobs: channels, notify list and the posts waiting for a person. */
   publishing: PublishingView | null;
 }
@@ -285,6 +286,7 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
     // One job's extras failing to load must not take the whole Work list down with it.
+    ...(design?.skill === 'link_building' ? { submittedSites: await submittedSites(job._id).catch(() => null) } : {}),
     opportunities: design?.skill === 'link_building' ? await listLinkOpportunities(job._id, focus?.opportunityId, runs).catch((error: unknown) => { console.error('[jobs] link opportunities unavailable', { jobId: String(job._id), error }); return []; }) : [],
     publishing: design?.skill === 'social_publish' || design?.skill === 'casino_discovery' || design?.skill === 'signature_outreach' ? await publishingView(job,focus?.deliveryId).catch((error: unknown) => { console.error('[jobs] publishing view unavailable', { jobId: String(job._id), error }); return null; }) : null,
   };

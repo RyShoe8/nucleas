@@ -4,13 +4,14 @@ import type { JobDesign } from '@/lib/jobs/schema';
 import { SOCIAL_PLATFORMS, type PublishingConfig } from './config';
 
 export const launchEndpoint = 'https://playbound.club/api/integrations/nucleas/roundup';
-const benefitGuidance = 'Lead with gameplay. Include all verified PlayBound benefits that apply to this game and help the player.';
+const originalBenefits = 'Lead with gameplay. Include all verified PlayBound benefits that apply to this game and help the player.';
+const benefitGuidance = originalBenefits + ' Explain what PlayBound adds separately from built-in features. Describe each available edition and link to it. Give Facebook and Reddit room for a deeper gameplay story and practical edition advice.';
 
 export const launchVideoBrief = 'Prepare one 30–60 second PlayBound-branded promo per game from existing gameplay footage. Cut together a gameplay hook, distinct moments and a PlayBound end card. Use company footage or reusable public clips. No recording is required. Send the video for review alongside the social drafts.';
 
 // Approved campaigns carry a saved copy of the original generated instructions.
 export function refreshLaunchGuidance(text: string): string {
-  const updated = text.replace('Lead with gameplay and mention at most one verified PlayBound benefit.', benefitGuidance);
+  const updated = text.includes(benefitGuidance) ? text : text.replace('Lead with gameplay and mention at most one verified PlayBound benefit.', originalBenefits).replace(originalBenefits, benefitGuidance);
   return updated.includes(launchVideoBrief) ? updated : updated.replace('Keep each draft in the approved brand voice for human review.', 'Keep each draft in the approved brand voice for human review. ' + launchVideoBrief);
 }
 

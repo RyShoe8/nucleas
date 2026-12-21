@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { LinkProspect } from '@/lib/models/LinkProspect';
@@ -76,6 +76,21 @@ it('retires a lead that stays unreachable instead of rechecking it every day', a
   }
   await LinkProspect.updateOne({ _id: kept!._id }, { $set: { nextCheckAt: new Date(0) } });
   const visited: string[] = [];
-  await linkProspectContext(job, async (url: string) => { visited.push(url); return down(); });
+  const search = vi.fn().mockResolvedValue({ hits: [] });
+  const context = await linkProspectContext(job, async (url: string) => { visited.push(url); return down(); }, search);
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(context).toContain('Continue with fresh web searches');
   expect(visited).toEqual([]);
+});
+
+it('refills an empty queue without resetting cooldowns or exclusions', async () => {
+  const until = new Date(Date.now() + 86400000);
+  await LinkProspect.insertMany(seeds.map(seed => ({ ...scope, domain: new URL(seed.url).hostname.replace(/^www\./,''), status: 'unavailable', nextCheckAt: until })));
+  await rememberProspectOutcome(scope, 'https://excluded.org/', 'Not eligible', 'ineligible');
+  const search = vi.fn().mockResolvedValue({ hits: ['webwiki.com','excluded.org','newdirectory.org','newdirectory.org'].map(domain =>
+    ({ title: 'Submit a site', url: 'https://' + domain + '/submit' })) });
+  const visited: string[] = [];
+  await linkProspectContext(scope, async url => { visited.push(url); return { ok: false, status: 404, reason: 'Unavailable' }; }, search);
+  expect(visited).toEqual(['https://newdirectory.org/submit']);
+  expect(await LinkProspect.findOne({ ...scope, domain: 'webwiki.com' }).lean()).toMatchObject({ nextCheckAt: until });
 });
