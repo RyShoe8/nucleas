@@ -3,13 +3,21 @@ import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { LinkProspect } from '@/lib/models/LinkProspect';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
-import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
+import { dueProspects, readyProspects, linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
 import seeds from './directoryLeads.json';
 let replica: MongoMemoryReplSet;
 const scope = { organizationId: new Types.ObjectId(), companyId: new Types.ObjectId() };
 beforeAll(async () => { replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(replica.getUri()); await LinkProspect.init(); }, 120000);
 afterAll(async () => { await mongoose.disconnect(); await replica?.stop(); });
 beforeEach(async () => { await Promise.all([LinkProspect.deleteMany({}), LinkOpportunity.deleteMany({})]); });
+it('prioritizes standard platforms in existing queues while keeping fallback leads and exclusions', async () => {
+  const now = new Date();
+  await LinkProspect.insertMany(['niche.test', 'webwiki.com', 'unita.co'].map((domain, priority) =>
+    ({ ...scope, domain, priority, status: domain === 'unita.co' ? 'used' : 'new' })));
+  expect((await dueProspects(scope, 2, now)).map(p => p.domain)).toEqual(['webwiki.com', 'niche.test']);
+  await LinkProspect.updateMany({ ...scope, status: 'new' }, { $set: { status: 'checked', 'ready.at': now, nextCheckAt: new Date(+now + 60000) } });
+  expect((await readyProspects(scope, now)).map(p => p.domain)).toEqual(['webwiki.com', 'niche.test']);
+});
 it('imports source provenance and advances past checked leads instead of starting over', async () => {
   const visited: string[] = [];
   const read = async (url: string) => { visited.push(url); return { ok: false as const, status: 403, reason: 'Blocked' }; };

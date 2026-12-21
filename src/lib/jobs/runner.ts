@@ -672,7 +672,7 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
   let done: string;
   try { done = activeDesign.skill === 'casino_discovery' ? await discoveryMemory(job) : activeDesign.skill === 'link_building' ? await linkOpportunityMemory(job._id) : await earlierRecords(job._id, run._id); }
   catch(error) { return fail(error instanceof Error ? error.message : 'Could not verify discovery inventory.'); }
-  let prospectContext = activeDesign.skill === 'link_building' ? await linkProspectContext(job).catch(error => { console.error('[link-building] candidate queue unavailable', { jobId: String(job._id), error }); return 'The saved candidate queue could not be loaded. Research real directories and forums; never invent an opportunity.'; }) : '';
+  let prospectContext = activeDesign.skill === 'link_building' ? await linkProspectContext(job).catch(error => { console.error('[link-building] candidate queue unavailable', { jobId: String(job._id), error }); return 'The saved candidate queue could not be loaded. Search general website and business directories first. Never invent an opportunity.'; }) : '';
   // What asking teammates cost belongs to this run, so it counts against the monthly budget.
   let cost = adviceCost;
   const usedModels: string[] = [];
