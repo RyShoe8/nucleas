@@ -12,7 +12,7 @@ import type { JobView } from './JobPrimitives';
  * The teammate explains what went wrong in plain words; "Try again" and "Fix it for me" sit next to the chat.
  * (This replaces the old "Fix Error" button, which opened a separate assistant window.)
  */
-export default function TalkItThrough({ jobId, runId, deliveryId, opportunityId, error, name, canRetry = false, onChange }: { jobId: string; name?: string; canRetry?: boolean; onChange?: (job: JobView) => void } & ErrorTarget) {
+export default function TalkItThrough({ jobId, runId, deliveryId, opportunityId, error, name, canRetry = false, problem = true, onChange }: { /** False on work that is going fine: an open conversation, with no repair steps. */ problem?: boolean; jobId: string; name?: string; canRetry?: boolean; onChange?: (job: JobView) => void } & ErrorTarget) {
     const wm = useWindowManager();
     const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [note, setNote] = useState('');
     const who = name?.split(' ')[0] || 'your teammate';
@@ -28,10 +28,10 @@ export default function TalkItThrough({ jobId, runId, deliveryId, opportunityId,
     };
     const retryable = canRetry && !deliveryId && !opportunityId;
     return <div className="w-full space-y-2">
-        {!open && <button type="button" className="ui-button-primary" onClick={() => setOpen(true)}>Talk to {who} about it</button>}
+        {!open && <button type="button" className={problem ? 'ui-button-primary' : 'ui-button'} onClick={() => setOpen(true)}>Talk to {who}{problem ? ' about it' : ''}</button>}
         {open && <DeskChat name={name} compact focus={{ jobId, runId, deliveryId, opportunityId, error }}
-            opener="What went wrong, and what should I do?" suggestions={['What should I do next?', 'Will the next run fix it?']}
-            extra={<>
+            {...(problem ? { opener: 'What went wrong, and what should I do?', suggestions: ['What should I do next?', 'Will the next run fix it?'] } : { suggestions: ['How is this going?', 'What happens next?'] })}
+            extra={problem && <>
                 {retryable && <button type="button" className={teamStyles.chip} disabled={busy} onClick={() => void retry()}>{busy ? 'Starting…' : 'Try again'}</button>}
                 <button type="button" className={teamStyles.chip} onClick={repair}>Fix it for me</button>
             </>} />}

@@ -8,6 +8,7 @@ import { usePageVisible } from '@/hooks/os/usePageVisible';
 import { useSearchParams } from 'next/navigation';
 import JumpTo from '../shell/JumpTo';
 import { ShellRail, type Go } from '@/components/os/shell/ShellNav';
+import { jobTarget } from '@/lib/os/workspaceRoutes';
 import { navKeyFor } from '@/lib/os/shellNav';
 
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
@@ -62,13 +63,16 @@ export default function DesktopModule() {
     // Present only inside the desktop app; false while rendering on the server so the first paint matches.
     const hasLauncher = useSyncExternalStore(() => () => {}, () => Boolean(window.nucleasDesktop?.showLauncher), () => false);
     const auth = useOsAuth();
-    const moduleId = params.get('module') ?? 'assistant';
-    const definition = ModuleRegistry.get(moduleId);
+    let moduleId = params.get('module') ?? 'assistant';
     let payload: Record<string, string> | undefined;
     try {
         const parsed: unknown = JSON.parse(params.get('payload') ?? '{}');
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every(value => typeof value === 'string')) payload = parsed as Record<string, string>;
     } catch { /* Invalid context must not execute code or break the shell. */ }
+    // Links made before the job window existed still open it.
+    const job = jobTarget(moduleId, payload);
+    if (job) ({ moduleId, payload } = job);
+    const definition = ModuleRegistry.get(moduleId);
     const title = definition?.windowTitle?.(payload) || definition?.title || 'Nucleas';
     useEffect(() => { document.title = title; }, [title]);
     // Only the window you are using moves your office character; the bar's hidden voice page never does.

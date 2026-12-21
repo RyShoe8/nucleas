@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 vi.mock('../TeamEvidence', () => ({ LiveExchange: () => null }));
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import WorkBoard, { JobPanel } from './WorkBoard';
 import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
 
@@ -54,13 +54,14 @@ describe('a job row in a few words', () => {
 });
 
 describe('the Work board', () => {
-  const render = (jobs: JobView[]) => renderToStaticMarkup(createElement(WorkBoard, { jobs, activity: [], names: new Map([[id('b'), 'PlayBound']]), selected: 'all', createdId: null, onChange: () => {} }));
+  const render = (jobs: JobView[]) => renderToStaticMarkup(createElement(WorkBoard, { jobs, activity: [], names: new Map([[id('b'), 'PlayBound']]), selected: 'all', createdId: null }));
 
   it('puts what needs you first, with who it is for, then the company opened to that member', () => {
     const html = render([job({ publishing: publishing([delivery()]), design: { ...job().design, skill: 'social_publish', title: 'New game posts', schedule: { kind: 'hourly' } } }), job({ id: id('c'), design: { ...job().design, title: 'Evergreen posts' } })]);
     expect(html.indexOf('Needs you')).toBeLessThan(html.indexOf('New game posts'));
     expect(html).toContain('Post “Factorio” to Reddit');
-    expect(html).toContain('PlayBound · Marketing · New game posts');
+    expect(html).toContain('Marketing · PlayBound');
+    expect(html).toContain('New game posts');
     expect(html).toContain('1 waiting');
     expect(html).toContain('Evergreen posts');
   });
@@ -78,7 +79,7 @@ describe('the Work board', () => {
     const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'run', id: 'older' }, onChange: () => {} }));
     expect(html).toContain('Six pages skipped after a site change');
     expect(html).not.toContain('A newer warning');
-    expect(html).toContain('aria-label="Work options"');
+    expect(html).toContain('>Details</strong>');
     expect(html).toContain('>Approve result<');
     expect(html).toContain('>Decline<');
   });

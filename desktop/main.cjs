@@ -129,11 +129,14 @@ async function setupFormAssistant() {
   if (response === 1) require('electron').clipboard.writeText(folder);
 }
 
+/** The same Needs you list the website shows. */
+function showNeedsYou() { return openModule({ moduleId: 'work', payload: { view: 'review' } }); }
+
 function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Nucleas', click: showLauncher }, { label: 'Ask Nucleas', click: () => openModule({ moduleId: 'assistant' }) },
-    { label: 'Needs you & email summaries', click: () => attention?.show() },
+    { label: 'Needs you & email summaries', click: showNeedsYou },
     { type: 'separator' },
     { label: 'Show floating bar', type: 'checkbox', enabled: taskbarSupported, checked: taskbarSupported && saved.floatingBarEnabled !== false, click: item => {
       saved.floatingBarEnabled = item.checked; persist(); configureTaskbar(); trayMenu();
@@ -169,7 +172,7 @@ function configureTaskbar() {
       if (key && restoreWindow(windows, key)) return;
       return openModule({ moduleId: 'assistant' });
     }, submit: submitTaskbarQuestion,
-    attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: anchor => attention?.show(false, anchor),
+    attention: () => attention?.snapshot() ?? { count: 0 }, openAttention: showNeedsYou,
     recording: () => captureWindows.size > 0,
     openTool: tool => { const capture = [...captureWindows].find(w => !w.isDestroyed()); if (tool === 'recording' && capture) { capture.restore(); capture.show(); capture.focus(); return; } return openModule({ moduleId: 'tools', payload: { tool } }); },
     openCreativeTool: (moduleId, payload) => openModule({ moduleId, payload }),
@@ -523,7 +526,7 @@ else {
     } else void checkUpdates();
     configureTaskbar();
     if (!quitting && !testRun) fullscreenObserver = watchFullscreen(app, value => { fullscreen = value; taskbar?.suppress(value); });
-    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, windows, changed: () => taskbar?.broadcast(), notify: (items, sound) => { if (sound && !taskbar?.active) shell.beep(); taskbar?.notify(items, sound); } });
+    if (!quitting && !testRun) attention = startAttention({ profile, catalog, openModule, changed: () => taskbar?.broadcast(), notify: (items, sound) => { if (sound && !taskbar?.active) shell.beep(); taskbar?.notify(items, sound); } });
   });
   app.on('before-quit', () => { quitting = true; clearInterval(authRefreshTimer); desktopAuth?.stop(); wakeWord?.stop(); fullscreenObserver?.stop(); taskbar?.stop(); attention?.stop(); });
   app.on('will-quit', () => { if (persistTimer) flushBounds(); globalShortcut.unregisterAll(); });

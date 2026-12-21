@@ -43,7 +43,7 @@ export function navKeyFor(atHome: boolean, active?: { moduleId: string; payload?
   const p = active.payload ?? {};
   if (active.moduleId === 'work' && p.view === 'review') return 'needs';
   if ((active.moduleId === 'work' || active.moduleId === 'team-space') && p.space && TEAM_SPACES.some(s => s.id === p.space)) return `team:${p.space as TeamSpaceId}`;
-  if (active.moduleId === 'desk') { const s = spaceForRole(p.role); if (s) return `team:${s.id}`; }
+  if (active.moduleId === 'desk' || active.moduleId === 'job') { const s = spaceForRole(p.role); if (s) return `team:${s.id}`; }
   if (active.moduleId === 'companies' || active.moduleId === 'company') return 'companies';
   if (active.moduleId === 'meeting') return 'meeting';
   if (active.moduleId === 'comms') return 'comms';

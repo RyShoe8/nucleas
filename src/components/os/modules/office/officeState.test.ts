@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityItem } from '@/lib/activity/types-client';
-import type { JobView } from '../jobs/JobCard';
+import type { JobView } from '../jobs/JobPrimitives';
 import { OFFICE_ROLES, buildOffice, screenValue } from './officeState';
 
 const id = (c: string) => c.repeat(24);

@@ -46,7 +46,6 @@
       "taskbar-preload.cjs",
       "attention.cjs",
       "live-changes.cjs",
-      "attention-preload.cjs",
       "window-lifecycle.cjs",
       "window-controls.cjs",
       "operator.cjs",

@@ -42,3 +42,13 @@ test('opens trusted workflow links in the native module with their exact context
   assert.equal(desktopLink(url.href, catalog), null);
   assert.equal(desktopLink('https://example.com/os/desktop?module=company', catalog), null);
 });
+test('a job has one window whichever screen or notification opened it', () => {
+  const catalog = [{ id: 'work' }, { id: 'desk' }, { id: 'company' }], jobId = 'a'.repeat(24);
+  const key = (moduleId, payload) => moduleRequest({ moduleId, payload }, catalog).key;
+  const job = key('work', { jobId });
+  assert.equal(key('desk', { jobId, role: 'marketing', deskTool: 'work' }), job);
+  assert.equal(key('work', { jobId, jobTitle: 'Link building' }), job);
+  assert.notEqual(key('work', { jobId, runId: 'r' }), job);
+  assert.notEqual(key('work', { view: 'review' }), job);
+  assert.notEqual(key('work', { jobId, create: '1' }), job);
+});

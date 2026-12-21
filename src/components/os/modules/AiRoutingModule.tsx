@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import dynamic from 'next/dynamic';
 const AiCredentialsPanel = dynamic(() => import('./AiCredentialsPanel'));
 
@@ -464,7 +465,7 @@ function FreeModelChecks({ rows, onRun, onCancel, onRemove }: { rows: CheckRow[]
                                             <button type="button" disabled={busy} className="text-[10px] underline text-text-secondary hover:text-text-primary"
                                                 title="Takes this model off the list. Refreshing keeps it off until the host stops listing it and lists it again."
                                                 onClick={async () => {
-                                                    if (!window.confirm(`Remove ${short(r.model)} from the ${r.profileLabel} model list?`)) return;
+                                                    if (!await askConfirm(`Remove ${short(r.model)} from the ${r.profileLabel} model list?`, { confirm: 'Remove', danger: true })) return;
                                                     setBusy(true);
                                                     await onRemove(r);
                                                     setBusy(false);
@@ -685,7 +686,7 @@ export default function AiRoutingModule({ embedded = false }: { embedded?: boole
                     <button
                         type="button"
                         disabled={!data.needs.some((n) => LEVELS.some((l) => n.overrides[l.key]))}
-                        onClick={() => { if (window.confirm('Put every task at every level back to the engine’s own pick? Models you chose by hand are cleared.')) void save({ clearAll: true }); }}
+                        onClick={async () => { if (await askConfirm('Put every task at every level back to the engine’s own pick? Models you chose by hand are cleared.', { confirm: 'Reset all to Auto', danger: true })) void save({ clearAll: true }); }}
                         className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card disabled:opacity-40"
                         title="Clear every model you chose by hand, at every level"
                     >

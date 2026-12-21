@@ -6,10 +6,12 @@ function supportsTaskbar(platform, release, arch) {
   return platform === 'win32' && ['x64', 'arm64'].includes(arch) && major >= 10 && build >= 10240;
 }
 function supportsNativeTaskbar(platform,release,arch){return supportsTaskbar(platform,release,arch)&&Number(release.split('.')[2])>=22000;}
+/** The Needs you bubble opens the shared list in the Work window. */
+const NEEDS_YOU_KEY = 'work:{"view":"review"}';
 function minimizedWindows(windows) {
   // Permanent bubbles restore these windows; keep the extra strip for other apps only.
-  const permanent = new Set(['office', 'assistant', 'comms', 'attention', 'tools']);
-  return [...windows].filter(([key, win]) => !permanent.has(key.split(':')[0]) && !win.isDestroyed() && win.isMinimized())
+  const permanent = new Set(['office', 'assistant', 'comms', 'tools']);
+  return [...windows].filter(([key, win]) => !permanent.has(key.split(':')[0]) && key !== NEEDS_YOU_KEY && !win.isDestroyed() && win.isMinimized())
     .map(([key, win]) => ({ key, title: win.getTitle().slice(0, 160) || 'Nucleas' }));
 }
 function restoreWindow(windows, key) {

@@ -4,7 +4,8 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useState } from 'react';
 import BrandVoicePanel from './jobs/BrandVoicePanel';
-import JobCard, { jobIsBusy, type JobView } from './jobs/JobCard';
+import JobRow from './jobs/JobRow';
+import { jobIsBusy, type JobView } from './jobs/JobPrimitives';
 import type { ModuleRenderContext } from '@/lib/os/types';
 
 /** A company's Voice: the persona every content tool writes in, plus the jobs that build it. Opens from the company window. */
@@ -43,7 +44,6 @@ export default function BrandVoiceModule({ payload, embedded = false }: ModuleRe
         return stopPolling;
     }, [busy, reload]);
 
-    const replace = (next: JobView) => setJobs((list) => list.map((job) => (job.id === next.id ? next : job)));
 
     if (!companyId) return <div className="p-4 text-sm text-text-secondary">Open Voice from a company.</div>;
     return (
@@ -60,7 +60,7 @@ export default function BrandVoiceModule({ payload, embedded = false }: ModuleRe
                 <section className="space-y-2">
                     <h3 className="ui-kicker">Voice generation</h3>
                     {jobs.map((job) => (
-                        <JobCard key={job.id} job={job} onChange={replace} />
+                        <JobRow key={job.id} job={job} />
                     ))}
                 </section>
             ) : null}

@@ -1,4 +1,6 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
+import { goalLabel, jobState } from '@/lib/work/presentation';
 import TalkItThrough from './TalkItThrough';
 import DismissAttention from './DismissAttention';
 import { needsErrorHelp } from '@/lib/os/fixError';
@@ -16,7 +18,7 @@ import type { DeliveryView } from '@/lib/publishing/engine';
 import RunHistory from '../workspace/RunHistory';
 import WorkSurface, { type WorkSection } from '../workspace/WorkSurface';
 import WorkReferences from '../workspace/WorkReferences';
-import { hasPostedReceipt, workState } from '@/lib/work/presentation';
+import { hasPostedReceipt } from '@/lib/work/presentation';
 import { LiveExchange } from '../TeamEvidence';
 import MarketingPlanEditor from './MarketingPlanEditor';
 import ResponsibilityEditor from './ResponsibilityEditor';
@@ -34,9 +36,8 @@ import { useReviewPresence } from '../office/useReviewPresence';
 import { requestedRunNotice } from './runPresentation';
 
 /**
- * The Work window: what needs you first, as one list across every job, then each company's team members
- * and the jobs they own. A job opens to three tabs: what is waiting (one at a time), its settings (each
- * saved as you change it), and how it went (history, then the deeper detail one click further).
+ * One job, the same wherever it is opened: a sentence on where it stands, the next step, the result, a conversation
+ * with its teammate, then Details (history, evidence, costs and settings, each setting saved as you change it).
  */
 
 function Pill({ tone, children }: { tone: 'wait' | 'on' | 'off' | 'busy' | 'bad'; children: React.ReactNode }) {
@@ -281,6 +282,7 @@ function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (ru
 }
 
 export default function WorkPanel({ job: source, focus, onChange, onFocusRun, embedded = false }: { embedded?: boolean; job: JobView; focus?: QueueItem['target']; onChange: (job: JobView) => void; onFocusRun?: (id: string) => void }) {
+    const wm = useWindowManager();
     const [confirmed, setConfirmed] = useState<Map<string, DeliveryView>>(() => new Map());
     const job = withoutConfirmedPosts(source, confirmed);
     const [section, setSection] = useState<WorkSection>('result');
@@ -329,7 +331,7 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
     };
     const canRun = job.publishing?.source.type !== 'video' && job.canManage && ['ready', 'active'].includes(job.status) && job.deliveryRunnable && !jobIsBusy(job);
     const deleteWork = async () => {
-        if (!window.confirm('Delete this responsibility from active work? Future runs stop. Results and history are kept. A run already in progress may finish.')) return;
+        if (!await askConfirm('Delete this responsibility from active work? Future runs stop. Results and history are kept. A run already in progress may finish.', { confirm: 'Delete responsibility', danger: true })) return;
         setBusy(true); setError(null);
         try {
             const res = await post(job.id, { action: 'archive' });
@@ -341,14 +343,26 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
     };
     const schedule = job.design?.schedule;
     const cadence = workCadence(job);
+    const waiting = queueFor(job);
+    const state = jobState(job, { asks: waiting.map(item => item.label), owner: job.ownerName ? job.ownerName.split(' ')[0] : 'The team' });
+    const goal = job.design?.schedule?.kind === 'goal' ? job.goalProgress : undefined;
+    // A stopped run already offers this conversation beside its reason.
+    const latest = job.runs[0];
+    const chatElsewhere = Boolean(latest && needsErrorHelp(latest, job.design?.skill));
+    const runLabel = job.design?.skill === 'link_building' ? 'Research another opportunity' : latest?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now';
+    const runButton = canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : runLabel}</button>;
+    // Running it is the next step only when nothing has run yet, or nothing is left to act on for a link job.
+    const runIsNext = !latest || (job.design?.skill === 'link_building' && !job.opportunities.some(o => ['approved', 'recommended'].includes(o.status)));
     const openRun = (run: JobRunView) => { setViewRunId(run.id); setSection('evidence'); };
     return <PostConfirmed.Provider value={post => {
         setConfirmed(previous => new Map(previous).set(post.id, post));
         setResultRunId(undefined);
         setNotice(post.platform === 'admin' ? 'Marked as added.' : `${PLATFORM_LABEL[post.platform]} marked as posted.`);
     }}>
-    <WorkSurface embedded={embedded} title={workHeading(job)} owner={`${job.companyName} · ${job.ownerName ?? memberName(memberOf(job))}`} cadence={cadence} status={workState(job).label} section={section} onSection={setSection}
-        actions={<div className="flex flex-wrap items-center gap-2">{section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}</div>}
+    <WorkSurface embedded={embedded} title={workHeading(job)} company={job.companyName} owner={ownerOf(job)} onOwner={() => wm.open('desk', { payload: { role: memberOf(job), ...(job.ownerName ? { employeeName: job.ownerName } : {}), ...(job.assignedMemberId ? { assignedMemberId: job.assignedMemberId } : {}) } })}
+        cadence={cadence} status={state} sentence={state.sentence} progress={goal && goal.target > 0 ? { completed: goal.completed, target: goal.target, label: goalLabel(job) } : undefined} section={section} onSection={setSection}
+        chat={chatElsewhere ? undefined : <TalkItThrough key={job.id} jobId={job.id} name={ownerOf(job)} problem={false} />}
+        actions={section === 'settings' && job.canManage && job.status !== 'archived' && <button type="button" className="ui-button-danger" disabled={busy} onClick={() => void deleteWork()}>Delete responsibility</button>}
         notice={<>{(notice || requestedRunId) && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice || requestedRunNotice(job.runs.find(run => run.id === requestedRunId))}</p>}{error && <p role="alert" className="text-red-400">{error}</p>}{job.error && job.error !== job.runs[0]?.error && <p role="alert" className="text-amber-300">{job.error}</p>}</>}
         result={<div className="space-y-4">
             {!job.design && job.workAgreement && <details className="space-y-2 text-sm"><summary>Agreed definition of done</summary>
@@ -359,13 +373,14 @@ export default function WorkPanel({ job: source, focus, onChange, onFocusRun, em
             {blockedPlan && <div className="space-y-2"><p className="text-sm">{missingProposal ? 'The saved approach could not be loaded. Rebuild it from the original request and answers.' : 'Planning stopped before a new plan was saved. Retry from the saved request and any previous answers.'}</p>{job.canManage ? <button type="button" className="ui-button-primary" disabled={busy} onClick={() => void retryPlan()}>{busy ? 'Restarting planning…' : 'Retry planning'}</button> : <p className="text-xs text-text-secondary">A manager or administrator can retry planning.</p>}</div>}
 
             {resultFocus?.kind === 'run' && !job.runs.some(r => r.id === resultFocus.id) ? <p role="alert">This linked run is not available. Open history or refresh to try again.</p> : <TodoTab job={job} focus={resultFocus} clearedPost={Boolean(resolved || confirmed.size) && !resultRunId} onChange={changed} onViewRun={openRun} />}
-            <details open={!!error || !job.design || !job.runs.length || job.design.skill === 'link_building' && !job.opportunities.some(o=>['approved','recommended'].includes(o.status))} className="text-sm"><summary className="cursor-pointer text-text-secondary">Run again or check the schedule</summary><div className="mt-3 space-y-3">
-            {schedule && schedule.kind !== 'once' && <p className="text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
-            <div className="flex flex-wrap items-center gap-2">{(error || ((job.error || job.status === 'failed') && !(job.runs[0] && needsErrorHelp(job.runs[0], job.design?.skill)))) && <TalkItThrough jobId={job.id} error={error || job.error || undefined} name={ownerOf(job)} canRetry={canRun} onChange={changed} />}{(!job.runs[0] || !needsErrorHelp(job.runs[0], job.design?.skill)) && <DismissAttention job={job} onChange={changed} />}</div>
-            {canRun && <button type="button" className="ui-button" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : job.design?.skill === 'link_building' ? 'Research another opportunity' : job.runs[0]?.status === 'failed' ? 'Try another run' : job.publishing ? 'Check now' : 'Run now'}</button>}
-            </div></details>
+            <div className="flex flex-wrap items-center gap-3">{(error || ((job.error || job.status === 'failed') && !chatElsewhere)) && <TalkItThrough jobId={job.id} error={error || job.error || undefined} name={ownerOf(job)} canRetry={canRun} onChange={changed} />}
+                {runIsNext && runButton}{!chatElsewhere && <DismissAttention job={job} onChange={changed} />}</div>
         </div>}
-        evidence={<div className="space-y-5">{job.design?.skill === 'marketing_plan' && <details><summary className="cursor-pointer font-medium">Saved company marketing plan</summary><p className="my-3 text-sm text-text-secondary">This is the company’s saved strategy, not the output of the run shown above. A new run only replaces it after its result is accepted.</p><MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} hideEmpty /></details>}{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
+        evidence={<div className="space-y-5">
+            {(schedule && schedule.kind !== 'once' || !runIsNext && runButton) && <div className="flex flex-wrap items-center gap-3">
+                {schedule && schedule.kind !== 'once' && <p className="min-w-0 flex-1 text-sm text-text-secondary">Schedule {['ready', 'active'].includes(job.status) ? 'enabled' : job.status === 'paused' ? 'paused' : 'not enabled'}{job.nextRunAt && ['ready', 'active'].includes(job.status) ? ` · Next run ${new Date(job.nextRunAt).toLocaleString()}` : ''}</p>}
+                {!runIsNext && runButton}</div>}
+            {job.design?.skill === 'marketing_plan' && <details><summary className="cursor-pointer font-medium">Saved company marketing plan</summary><p className="my-3 text-sm text-text-secondary">This is the company’s saved strategy, not the output of the run shown above. A new run only replaces it after its result is accepted.</p><MarketingPlanEditor companyId={job.companyId} updatedAt={job.updatedAt} hideEmpty /></details>}{job.workAgreement && <WorkReferences companyId={job.companyId} agreement={job.workAgreement} />}
             {selectedRun && <><p className="text-sm text-text-secondary">{new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.status.replaceAll('_', ' ')}</p><Results job={job} run={selectedRun} view="evidence" onChange={changed} />{viewRunId && <details><summary className="cursor-pointer">Result from this run</summary><div className="mt-4"><Results job={job} run={selectedRun} view="content" /></div></details>}</>}
             {selectedRun && <button className="ui-button" onClick={() => { setResultRunId(selectedRun.id); setSection('result'); }}>Open this result</button>}
             {selectedRun?.editHistory?.length ? <details><summary className="cursor-pointer">Draft versions · {selectedRun.editHistory.length} retained revisions</summary><div className="mt-4 space-y-4">{selectedRun.editHistory.map(h => <details key={h.revision}><summary className="cursor-pointer text-sm">Version {h.revision} · replaced {new Date(h.editedAt).toLocaleString()}</summary><div className="mt-3"><Results job={job} run={{ ...selectedRun, output: h.output, review: h.review ?? null, issues: h.issues ?? [], quality: h.quality }} /></div></details>)}</div></details> : null}

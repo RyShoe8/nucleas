@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import type { WorkAgreement } from '@/lib/work/agreements';
@@ -52,8 +53,8 @@ function ResponsibilityEditor({ row: r, assessments, versions, onJob, refresh }:
     const complete = r.targets.filter(t => t.status === 'current').length;
     const pending = r.targets.filter(t => t.status === 'review').length;
     const ordered = [...r.targets].sort((a, b) => Number(['review', 'blocked'].includes(b.status)) - Number(['review', 'blocked'].includes(a.status)));
-    return <WorkSurface title={r.agreement.outcome} owner={`${r.companyName} · ${TEAM[r.agreement.role].name}`} cadence="Ongoing responsibility" status={r.error ? 'Blocked · needs attention' : r.status === 'proposed' ? 'Review the approach' : pending ? `${pending} pages need review` : r.status === 'active' ? 'Work enabled' : r.status === 'monitoring' ? 'Monitoring · completed pages resting' : r.status === 'paused' ? 'Paused' : 'Archived'} section={section} onSection={setSection}
-        actions={r.canManage && r.status !== 'archived' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={() => window.confirm('Delete this responsibility from active work? Future work stops. Results and evidence are kept; a run already in progress may finish.') && void act('archive')}>Delete responsibility</button>}
+    return <WorkSurface title={r.agreement.outcome} company={r.companyName} owner={TEAM[r.agreement.role].name} cadence="Ongoing responsibility" status={r.status === 'archived' ? { name: 'Done', tone: 'done' } : responsibilityNeedsYou(r) ? { name: 'Needs you', tone: 'attention' } : r.status === 'paused' ? { name: 'Paused', tone: 'quiet' } : r.status === 'active' ? { name: 'Working', tone: 'working' } : { name: 'On schedule', tone: 'quiet' }} sentence={r.error ? 'This work is stuck. The reason is below.' : r.status === 'proposed' ? 'Confirm the approach and spending to start.' : pending ? `${pending} ${pending === 1 ? 'page needs' : 'pages need'} your review.` : r.status === 'active' ? 'The team is working through these pages.' : r.status === 'monitoring' ? 'Finished pages are being watched. Nothing for you to do.' : r.status === 'paused' ? 'Paused. Nothing runs until you switch it back on in Details.' : 'Removed from active work. Its results are kept.'} section={section} onSection={setSection}
+        actions={r.canManage && r.status !== 'archived' && <button type="button" className="ui-button text-red-400" disabled={busy} onClick={async () => await askConfirm('Delete this responsibility from active work? Future work stops. Results and evidence are kept; a run already in progress may finish.', { confirm: 'Delete responsibility', danger: true }) && void act('archive')}>Delete responsibility</button>}
         notice={<>{(error || r.error) && <ErrorMessage className="text-amber-300">{error || r.error}</ErrorMessage>}{notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}</>}
         result={<div className="space-y-5">
             <p>{complete} of {r.targets.length} pages meet the standard · {pending} awaiting review</p>

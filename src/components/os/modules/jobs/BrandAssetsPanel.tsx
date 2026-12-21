@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useEffect, useRef, useState } from 'react';
@@ -60,7 +61,7 @@ export default function BrandAssetsPanel({ companyId, companyName }: { companyId
     };
 
     const remove = async (kind: 'logo' | 'icon') => {
-        if (!window.confirm(`Remove the ${kind}?`)) return;
+        if (!await askConfirm(`Remove the ${kind}?`, { confirm: 'Remove', danger: true })) return;
         setBusy(kind);
         setError(null);
         try {

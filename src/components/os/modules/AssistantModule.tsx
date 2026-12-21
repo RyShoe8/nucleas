@@ -14,7 +14,8 @@ import AnswerPresentation from './assistant/AnswerPresentation';
 import PrivateConversation from './assistant/PrivateConversation';
 import { copyAskSelection } from './assistant/copyAnswer';
 import BuildCard, { type BuildView } from './building/BuildCard';
-import JobCard, { type JobView } from './jobs/JobCard';
+import JobRow from './jobs/JobRow';
+import type { JobView } from './jobs/JobPrimitives';
 import AskComposer, { type AttachmentRef } from './assistant/AskComposer';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import {
@@ -518,12 +519,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                             {t.workDraft && <div className="mt-3 rounded-xl border border-border p-4 space-y-2"><p className="font-medium">{t.workDraft.companyName} · Work agreement</p><p className="text-sm text-text-secondary">{t.workDraft.outcome}</p><p className="text-xs text-text-secondary">{t.workDraft.assetIds?.length ?? 0} reference files retained · open the agreement to see its current state</p><button className="ui-button-primary" onClick={() => wm.open('work', { payload: { companyId: t.workDraft!.companyId, companyName: t.workDraft!.companyName, create: '1', draftTurnId: t.id } })}>Review work agreement</button></div>}
                             {t.job ? (
                                 <div className="mt-2">
-                                    <JobCard
-                                        job={t.job}
-                                        compact
-                                        onChange={(next) => setTurns((list) => (list ?? []).map((x) => (x.job?.id === next.id ? { ...x, job: next } : x)))}
-                                        onOpenJobs={() => wm.open('work', { payload: { jobId: t.job!.id, companyId: t.job!.companyId, navigationKey: String(Date.now()) } })}
-                                    />
+                                    <JobRow job={t.job} />
                                 </div>
                             ) : null}
                             {t.role !== 'user' && !t.pending ? <AnswerDetails stages={t.stages} evidence={t.evidence} contextSources={t.contextSources} costMicros={t.costMicros} /> : null}

@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import SurfaceIcon from '../shell/SurfaceIcon';
 import ErrorMessage, {ErrorScopeProvider} from '@/components/os/errors/ErrorMessage';
 
@@ -33,7 +34,7 @@ import WorkModule from './WorkModule';
 export default function CompanyModule({ payload, windowId }: ModuleRenderContext) {
     // The screen can move to another company in place, keeping the tab you are on.
     const [companyId, setCompanyId] = useState(payload?.companyId);
-    const [section, setSection] = useState(payload?.jobId || payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : payload?.view === 'analytics' || payload?.metric ? 'analytics' : companySection(payload?.section));
+    const [section, setSection] = useState(payload?.responsibilityId || payload?.create || payload?.view === 'decisions' ? 'work' : payload?.view === 'analytics' || payload?.metric ? 'analytics' : companySection(payload?.section));
     const [analyticsMetric, setAnalyticsMetric] = useState(payload?.metric);
     const [reportPeriod, setReportPeriod] = useState(() => {
         const days = Number(payload?.period);
@@ -44,14 +45,12 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     const openAnalytics = (metric?: string) => { setAnalyticsMetric(metric); setSection('analytics'); };
     const [libraryView, setLibraryView] = useState(payload?.section === 'about' ? 'about' : payload?.view ?? 'plan');
     const [settingsView, setSettingsView] = useState(payload?.section === 'activity' ? 'activity' : payload?.section === 'connections' || payload?.section === 'setup' ? 'connections' : 'basics');
-    const openWork = (jobId: string) => { setWorkTarget({ navigationKey: String(Date.now()) }); setFocusJobId(jobId); setSection('work'); };
     const openKnowledge = () => { setLibraryView('about'); setSection('library'); };
     const [detail, setDetail] = useState<OsCompanyDetail | null>(null);
     useVoiceWorkspace({ moduleId: 'company', companyId: companyId ?? '', companyName: detail && detail.company.id === companyId ? detail.company.name : payload?.companyName, section });
     const [error, setError] = useState<string | null>(null);
     const [activityKey, setActivityKey] = useState(0);
     const [workTarget, setWorkTarget] = useState(payload);
-    const [focusJobId, setFocusJobId] = useState<string | undefined>(typeof payload?.jobId === 'string' ? payload.jobId : undefined);
     // In its own desktop window the company picker lives in the title bar, so the page does not repeat the name.
     const titleSlot = useTitleSlot(windowId);
     // Combined numbers for every website until one is chosen; the logo goes back to all of them.
@@ -108,7 +107,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
     if (!detail) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
 
     const { company, projects, connections } = detail;
-    const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setFocusJobId(undefined); setWorkTarget(undefined); setSite(null); setCompanyId(next.id); }} />;
+    const switcher = (compact: boolean) => <CompanySwitcher compact={compact} current={company} onSwitch={(next) => { setDetail(null); setWorkTarget(undefined); setSite(null); setCompanyId(next.id); }} />;
     const websites = company.websites?.length ? company.websites : company.domain ? [company.domain] : [];
     if (titleSlot && typeof document !== 'undefined') document.title = company.name;
     const titleBar = titleSlot ? createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">{switcher(true)}</div>, titleSlot) : null;
@@ -157,8 +156,8 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 </div>
             </header>}
 
-            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule embedded key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(workTarget?.navigationKey ? { navigationKey: workTarget.navigationKey } : {}), ...(workTarget?.view === 'history' || workTarget?.view === 'decisions' ? { view: 'history' } : {}), ...(focusJobId ? { jobId: focusJobId } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
-            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} canManage={detail.canManage} onWork={openWork} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} onWork={openWork} />} />} /></RetainedSection>
+            <RetainedSection key={company.id + 'work'} active={section === 'work'}><WorkModule embedded key={company.id} payload={{ companyId: company.id, companyName: company.name, ...(workTarget?.navigationKey ? { navigationKey: workTarget.navigationKey } : {}), ...(workTarget?.view === 'history' || workTarget?.view === 'decisions' ? { view: 'history' } : {}), ...(workTarget?.runId ? { runId: workTarget.runId } : {}), ...(workTarget?.deliveryId ? { deliveryId: workTarget.deliveryId } : {}), ...(workTarget?.opportunityId ? { opportunityId: workTarget.opportunityId } : {}), ...(workTarget?.responsibilityId ? { responsibilityId: workTarget.responsibilityId } : {}), ...(workTarget?.create ? { create: workTarget.create } : {}), ...(workTarget?.role ? { role: workTarget.role } : {}), ...(workTarget?.ownerKind ? { ownerKind: workTarget.ownerKind } : {}), ...(workTarget?.assignedMemberId ? { assignedMemberId: workTarget.assignedMemberId } : {}), ...(workTarget?.draftTurnId ? { draftTurnId: workTarget.draftTurnId } : {}) }} /></RetainedSection>
+            <RetainedSection key={company.id + 'library'} active={section === 'library'}><CompanyLibrary key={company.id} companyId={company.id} companyName={company.name} initialView={libraryView} onViewChange={setLibraryView} canManage={detail.canManage} knowledge={<CompanyAbout companyId={company.id} companyName={company.name} overviewAction={<PropertyOverviewButton companyId={company.id} companyName={company.name} canManage={detail.canManage} />} />} /></RetainedSection>
             {section === 'settings' && <nav aria-label="Company settings sections" className="surface-segments">{[['basics', 'Company details'], ['connections', 'Connections'], ['activity', 'Activity & receipts']].map(([key, label]) => <button key={key} aria-pressed={settingsView === key} onClick={() => setSettingsView(key)}>{label}</button>)}</nav>}
             <RetainedSection key={company.id + 'basics'} active={section === 'settings' && settingsView === 'basics'}><section className="space-y-5"><h2 className="font-semibold">Company details</h2><button className="ui-button" onClick={openKnowledge}>Open company knowledge & brand</button>
 
@@ -224,7 +223,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <div className="rounded-lg border border-border"><GameIntegratorPanel key={company.id} initialCompanyId={company.id} /></div>
             </div>
             </section></RetainedSection>
-            <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} onOpenJob={openWork} /></RetainedSection>
+            <RetainedSection key={company.id + 'activity'} active={section === 'settings' && settingsView === 'activity'}><CompanyTimeline key={company.id} companyId={company.id} refreshKey={activityKey} /></RetainedSection>
         </div></WorkspaceNavigation></ErrorScopeProvider>
     );
 }
@@ -243,7 +242,7 @@ function ArchiveCompanyButton({ companyId, companyName, onArchived }: { companyI
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const archive = async () => {
-        if (!window.confirm(`Archive ${companyName}?\n\nIt disappears from every list, window and Ask, and its jobs, watches and metric syncs stop. Nothing is erased: its connections, history and settings are kept, and an Administrator can restore it from Companies → Archived.`)) return;
+        if (!await askConfirm(`Archive ${companyName}?\n\nIt disappears from every list, window and Ask, and its jobs, watches and metric syncs stop. Nothing is erased: its connections, history and settings are kept, and an Administrator can restore it from Companies → Archived.`, { confirm: 'Archive company', danger: true })) return;
         setBusy(true);
         setError(null);
         const failed = await setArchivedRequest(companyId, true);
@@ -287,7 +286,7 @@ function RelationshipEditor({ companyId, relationship, canManage, onSaved }: { c
     const [error, setError] = useState<string | null>(null);
     const change = async (next: OsCompanySummary['relationship']) => {
         if (next === relationship || saving) return;
-        if (!window.confirm(`Change this company to "${RELATIONSHIP_LABEL[next]}"? It moves to that list, and for our own businesses the profile and team come from its linked hub project when it has one. Nothing is deleted; you can change it back.`)) return;
+        if (!await askConfirm(`Change this company to "${RELATIONSHIP_LABEL[next]}"? It moves to that list, and for our own businesses the profile and team come from its linked hub project when it has one. Nothing is deleted; you can change it back.`, { confirm: 'Change it' })) return;
         setSaving(true);
         setError(null);
         const res = await fetch(`/api/os/companies/${companyId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ relationship: next }) }).catch(() => null);

@@ -1,5 +1,6 @@
 'use client';
 
+import { askConfirm } from '@/lib/os/askConfirm';
 import { useState } from 'react';
 
 /** Generates a company's signed event endpoint and shows the secret once, with a sending snippet. */
@@ -9,7 +10,7 @@ export default function WebhookSetup({ connectionId, connected, onDone }: { conn
     const [busy, setBusy] = useState(false);
 
     const generate = async () => {
-        if (connected && !window.confirm('Generate a new secret? The current one stops working immediately.')) return;
+        if (connected && !await askConfirm('Generate a new secret? The current one stops working immediately.', { confirm: 'Generate a new secret', danger: true })) return;
         setBusy(true);
         setError(null);
         const res = await fetch(`/api/os/connections/${connectionId}/webhook`, { method: 'POST' });

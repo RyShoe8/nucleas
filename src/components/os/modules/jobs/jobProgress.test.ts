@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobListProgress, type JobView } from './JobCard';
+import { jobListProgress, type JobView } from './JobPrimitives';
 
 function job(overrides: Partial<JobView>): JobView {
   return {

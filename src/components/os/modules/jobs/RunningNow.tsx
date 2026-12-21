@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import type { ActivityItem } from '@/lib/activity/types-client';
 import { ActivityRows } from './ActivityList';
-import JobCard, { JobStatusBadge, jobIsBusy, jobListProgress, type JobView } from './JobCard';
+import { JobStatusBadge, jobIsBusy, jobListProgress, type JobView } from './JobPrimitives';
+import { useOpenJob } from './JobRow';
 
 const RECENT_LINES = 6;
 
@@ -18,9 +19,9 @@ export function jobActivityLines(job: JobView): string[] {
     return lines.filter((line, index) => line && line !== lines[index - 1]);
 }
 
-function RunningJob({ job, onChange }: { job: JobView; onChange: (job: JobView) => void }) {
+function RunningJob({ job }: { job: JobView }) {
     const [showAll, setShowAll] = useState(false);
-    const [open, setOpen] = useState(false);
+    const open = useOpenJob();
     const progress = jobListProgress(job);
     const lines = jobActivityLines(job);
     const shown = showAll ? lines : lines.slice(-RECENT_LINES);
@@ -51,22 +52,21 @@ function RunningJob({ job, onChange }: { job: JobView; onChange: (job: JobView) 
                 {lines.length > RECENT_LINES ? (
                     <button type="button" className="underline" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show recent' : `Show all ${lines.length}`}</button>
                 ) : null}
-                <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Open'}</button>
+                <button type="button" className="underline" onClick={() => open(job)}>Open</button>
             </div>
-            {open ? <div className="mt-2"><JobCard job={job} onChange={onChange} headerShownAbove /></div> : null}
         </li>
     );
 }
 
 /** Everything Nucleas is doing now, pinned to the bottom of the Work window so it stays in view while the list scrolls. */
-export default function RunningNow({ jobs, items, onChange }: { jobs: JobView[]; items: ActivityItem[]; onChange: (job: JobView) => void }) {
+export default function RunningNow({ jobs, items }: { jobs: JobView[]; items: ActivityItem[] }) {
     const count = jobs.length + items.length;
     if (!count) return null;
     return (
         <section aria-label="Running now" className="sticky bottom-0 z-10 -mx-3 -mb-3 max-h-[50vh] overflow-y-auto border-t border-border bg-background-card px-3 py-2">
             <h3 className="ui-kicker mb-2">Running now · {count}</h3>
             <ul className="space-y-2">
-                {jobs.map((job) => <RunningJob key={job.id} job={job} onChange={onChange} />)}
+                {jobs.map((job) => <RunningJob key={job.id} job={job} />)}
                 {items.length ? <ActivityRows items={items} showCompany /> : null}
             </ul>
         </section>

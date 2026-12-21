@@ -13,6 +13,9 @@ function moduleRequest(value, catalog) {
   if (!payload || Array.isArray(payload) || typeof payload !== 'object' || Object.keys(payload).length > 30) return null;
   if (Object.entries(payload).some(([key, v]) => key.length > 80 || typeof v !== 'string' || v.length > 2000)) return null;
   const sorted = Object.fromEntries(Object.entries(payload).sort(([a], [b]) => a.localeCompare(b)));
+  // A job has one window, whichever screen or notification opened it.
+  const job = sorted.jobId && !sorted.create && (['job', 'work'].includes(value.moduleId) || (value.moduleId === 'desk' && ['desk', 'work', undefined].includes(sorted.deskTool)));
+  if (job) return { moduleId: value.moduleId, payload: sorted, key: `job:${[sorted.jobId, sorted.runId, sorted.opportunityId, sorted.deliveryId].map(id => id ?? '').join(':')}` };
   return { moduleId: value.moduleId, payload: sorted, key: value.moduleId === "meeting" ? "meeting:{}" : `${value.moduleId}:${JSON.stringify(sorted)}` };
 }
 /** Resolve links from messages and work receipts through the same catalog as the floating bar. */

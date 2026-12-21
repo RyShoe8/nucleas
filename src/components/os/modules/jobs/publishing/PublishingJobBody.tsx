@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
@@ -283,7 +284,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
                         ))}
                         {lastRun?.output ? <p>Last check: {lastRun.output.summary}{lastRun.output.gaps.length ? ` ${lastRun.output.gaps.join(' ')}` : ''}</p> : null}
                         {lastRun?.error ? <p className="text-red-400">Last check failed: {lastRun.error}</p> : null}
-                        {job.canManage && !running ? <button type="button" className="ui-button" disabled={busy !== null} onClick={() => window.confirm('Archive this job? It stops checking and posting.') && void act('archive')}>Archive job</button> : null}
+                        {job.canManage && !running ? <button type="button" className="ui-button" disabled={busy !== null} onClick={async () => await askConfirm('Archive this job? It stops checking and posting.', { confirm: 'Archive job', danger: true }) && void act('archive')}>Archive job</button> : null}
                     </div>
                 </details>
             </div>

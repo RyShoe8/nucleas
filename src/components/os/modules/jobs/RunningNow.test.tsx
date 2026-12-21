@@ -1,8 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 vi.mock('./ActivityList', () => ({ ActivityRows: () => createElement('li', null, 'activity rows') }));
-import type { JobView } from './JobCard';
+import type { JobView } from './JobPrimitives';
 import RunningNow, { isRunningJob, jobActivityLines } from './RunningNow';
 
 const job = (overrides: Record<string, unknown> = {}) => ({
@@ -11,7 +12,7 @@ const job = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 }) as unknown as JobView;
 const running = (progress: string[]) => ({ id: 'r', status: 'running', progress, progressState: { stage: 'researching', label: progress.at(-1) ?? 'Starting', percent: 40, updatedAt: '2026-11-05T00:00:00Z' } });
-const render = (jobs: JobView[]) => renderToStaticMarkup(createElement(RunningNow, { jobs, items: [], onChange: () => {} }));
+const render = (jobs: JobView[]) => renderToStaticMarkup(createElement(RunningNow, { jobs, items: [] }));
 
 describe('which jobs count as running', () => {
   it('includes a dry run from the moment it is started', () => {

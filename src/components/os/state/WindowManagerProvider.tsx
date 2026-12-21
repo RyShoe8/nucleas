@@ -1,5 +1,6 @@
 'use client';
 
+import { desktopJobPayload, jobTarget } from '@/lib/os/workspaceRoutes';
 import { desktopPayload } from '@/lib/os/desktopWindows';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { initialLayout, windowReducer } from '@/lib/os/windowManager';
@@ -111,6 +112,11 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
             }
             options = undefined;
         }
+        const job = jobTarget(moduleId, options?.payload);
+        if (job) {
+            moduleId = window.nucleasDesktop ? 'work' : 'job';
+            options = { ...options, payload: window.nucleasDesktop ? desktopJobPayload(job.payload) : job.payload };
+        }
         const mod = ModuleRegistry.get(moduleId);
         if (!mod) {
             console.warn(`[OS] Tried to open unknown module: ${moduleId}`);
@@ -134,6 +140,12 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
             const payload = { ...options?.payload, navigationKey: String(Date.now()) };
             dispatch({ type: 'FOCUS', windowId: work.id, payload });
             return work.id;
+        }
+        // One window per job, whichever screen opened it. Opening it for another run moves the same window there.
+        const sameJob = job ? current.windows.find((w) => w.moduleId === 'job' && !w.poppedOut && w.payload?.jobId === job.payload.jobId) : undefined;
+        if (sameJob && job) {
+            dispatch({ type: 'FOCUS', windowId: sameJob.id, payload: { ...(sameJob.payload?.jobTitle ? { jobTitle: sameJob.payload.jobTitle } : {}), ...job.payload } });
+            return sameJob.id;
         }
         // A module plus its payload identifies one logical window. Payload-free modules are
         // singletons; opening them again should restore/focus, not create a duplicate.

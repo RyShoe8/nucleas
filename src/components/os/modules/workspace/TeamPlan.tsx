@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from '@/lib/os/askConfirm';
 import {useEffect,useState,useRef} from 'react';
 import {delegate,type Person,type Assignment} from '@/lib/work/delegation';
 import type {WorkAgreement} from '@/lib/work/agreements';
@@ -58,7 +59,7 @@ export default function TeamPlan({companyId,people,request,assetIds,level,open,d
             <p>{batch.automatic?'Nucleas prepares the next step automatically once earlier results are accepted or changes merge.':batch.rows.every(r=>r.created)?'All assignments prepared.':'Review earlier results before preparing the next step.'}</p>
             <button type="button" className="ui-button" disabled={locked} onClick={()=>void update('refresh')}>Refresh progress</button>
             {batch.rows.some(r=>r.ready)&&<button type="button" className="ui-button-primary" disabled={locked} onClick={()=>void update('assign')}>Prepare ready assignments</button>}
-            <button type="button" className="ui-button" disabled={locked} onClick={()=>{if(confirm('Close the plan and drop waiting steps? Existing assignments will stay active.'))void update('close')}}>Close plan</button>
+            <button type="button" className="ui-button" disabled={locked} onClick={async()=>{if(await askConfirm('Close the plan and drop waiting steps? Existing assignments will stay active.',{confirm:'Close plan',danger:true}))void update('close')}}>Close plan</button>
         </>:plan?<><p>Assignments in the same step can start together. Later steps start automatically after earlier results pass review. External changes still need approval.</p>
             {plan.map((r,i)=><div className="space-y-1" key={i}><label>Step {r.stage+1} · <select className="ui-control" disabled={locked} value={r.member.id} onChange={e=>{const member=people.find(p=>p.id===e.target.value);if(member)setPlan(plan.map((p,n)=>n===i?{...p,member}:p))}}>{people.map(p=><option key={p.id} value={p.id}>{p.name} · {p.role}</option>)}</select></label>
                 <textarea data-voice-draft={r.member.id} aria-label={'Assignment for '+r.member.name} minLength={10} maxLength={3000} disabled={locked} className="ui-control w-full" value={r.task} onChange={e=>setPlan(plan.map((p,n)=>n===i?{...p,task:e.target.value}:p))}/></div>)}

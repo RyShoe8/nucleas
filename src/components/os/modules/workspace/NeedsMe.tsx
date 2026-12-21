@@ -2,16 +2,17 @@
 import PushToggle from '@/components/os/native/PushToggle';
 import { roleMatches } from '@/lib/os/shellNav';
 import SurfaceIcon from '../../shell/SurfaceIcon';
-import SnoozeAttention from './SnoozeAttention';
-import AttentionAnswer from './AttentionAnswer';
+import AttentionCard from './NeedsYouCard';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 import { ATTENTION_CHANGE_EVENTS, DIGEST_LABELS, DIGEST_MINUTES, type AttentionItem, type DigestMinutes } from '@/lib/attention/types';
+import { useRecentChanges } from '@/hooks/os/useRecentChanges';
 import { visibleInterval } from '@/lib/os/visibleInterval';
-/** changedAt: when work was last changed here, keyed job:<id> or responsibility:<id>. Its items hide at once until a list
- *  fetched after that change says whether they still need you; the server list can take a few seconds to rebuild. */
-export default function NeedsMe({companyId,query='',role,assignedMemberId,changedAt={},onOpen}:{companyId?:string;query?:string;role?:string;assignedMemberId?:string;changedAt?:Record<string,number>;onOpen:(item:AttentionItem)=>void}) {
+/** Items about work that was just changed hide at once, until a list fetched after that change says whether they still
+ *  need you; the server list can take a few seconds to rebuild. */
+export default function NeedsMe({companyId,query='',role,assignedMemberId,onOpen}:{companyId?:string;query?:string;role?:string;assignedMemberId?:string;onOpen:(item:AttentionItem)=>void}) {
   const [items, setItems] = useState<AttentionItem[]>([]), [interval, setInterval] = useState<DigestMinutes>(0), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const changedAt = useRecentChanges();
   const [sound,setSound] = useState(true);
   const [loaded, setLoaded] = useState(false), [fetchedAt, setFetchedAt] = useState(0), [notice, setNotice] = useState('');
   const load = useCallback(async (signal: AbortSignal) => {
@@ -38,15 +39,7 @@ export default function NeedsMe({companyId,query='',role,assignedMemberId,change
   const visible=items.filter(i=>!pending(i)&&(!companyId||i.companyId===companyId)&&roleMatches(role,i.payload.role)&&(!assignedMemberId||i.payload.assignedMemberId===assignedMemberId)&&`${i.title} ${i.companyName} ${i.employeeName} ${i.detail}`.toLowerCase().includes(query.toLowerCase()));
   return <div className="space-y-4"><p className="attention-intro">{visible.length ? `${visible.length} ${visible.length === 1 ? 'decision' : 'decisions'} waiting for you. ` : ''}</p>{error && <ErrorMessage>{error}</ErrorMessage>}{notice && <p role="status" className="text-sm text-text-secondary">{notice}</p>}
     {!loaded && !error ? <p role="status">Loading your requests…</p> : !visible.length && !error ? <div className="attention-empty"><span className="surface-icon"><SurfaceIcon name="result" /></span><strong>You’re all caught up</strong><p>New decisions will appear here when the team needs you.</p></div> : <section className="space-y-3" aria-label="Review requests">
-      {visible.map(current => <article key={current.id} className="review-request">
-        <div className="min-w-0 flex-1 basis-64 space-y-1"><p className="text-xs text-text-secondary">{[current.companyName, current.employeeName].filter(Boolean).join(' · ')}</p>
-        <h3 className="text-lg font-semibold">{current.title}</h3><p className="break-words text-sm">{current.detail}</p></div>
-        <AttentionAnswer item={current} onAnswered={message => { setItems(old => old.filter(i => i.id !== current.id)); setNotice(message); }} />
-        <div className="review-actions">
-          <button type="button" className={current.answer ? 'ui-button' : 'ui-button-primary'} onClick={() => onOpen(current)}>{current.answer ? 'Details' : 'Review'}</button>
-          <SnoozeAttention itemId={current.id} onSnoozed={() => { setItems(old => old.filter(i => i.id !== current.id)); }} />
-        </div>
-      </article>)}
+      {visible.map(current => <AttentionCard key={current.id} item={current} onOpen={onOpen} onDone={(id, message) => { setItems(old => old.filter(i => i.id !== id)); if (message) setNotice(message); }} />)}
     </section>}
     <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm">Notification preferences</summary><PushToggle />
     <label className="flex items-center gap-2 py-2 text-sm">

@@ -11,7 +11,8 @@ import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading } from '../jobs/JobPrimitives';
 import TeamChatView, { post, useTeamChat } from '../comms/TeamChat';
 import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
-import { Avatar, RequestCard } from './TeamParts';
+import { Avatar } from './TeamParts';
+import AttentionCard from '../workspace/NeedsYouCard';
 import styles from './Teams.module.css';
 
 type Tab = 'overview' | 'discussion' | 'tools' | 'manage';
@@ -34,7 +35,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
   const waiting = attentionFor(attention, work, names);
   const spent = work.reduce((n, j) => n + j.spentThisMonthMicros, 0);
   const companies = [...new Set(work.map(j => j.companyId))].map(cid => ({ id: cid, name: work.find(j => j.companyId === cid)!.companyName, jobs: work.filter(j => j.companyId === cid) }));
-  const openDesk = (role: string, jobId?: string) => wm.open('desk', { payload: { role, ...(jobId ? { jobId } : {}) } });
+  const openDesk = (role: string) => wm.open('desk', { payload: { role } });
   const give = (role: string) => wm.open('desk', { payload: { role, create: '1' } });
   const meet = () => wm.open('meeting', { payload: { view: 'team', roomTopic: `${space.label} team meeting`, teammateRoles: roles.join(',') } });
 
@@ -86,7 +87,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
                     {line.goal && <span className={`${styles.badge} tabular-nums`}>{line.goal}</span>}
                   </div>
                 </div>
-                <button type="button" className={`${styles.btn} ${styles.sm}`} onClick={() => wm.open('desk', { payload: { role: line.role, companyId: j.companyId, companyName: j.companyName, employeeName: j.ownerName || name, jobId: j.id, ...(j.assignedMemberId ? { assignedMemberId: j.assignedMemberId } : {}) } })}>Open</button>
+                <button type="button" className={`${styles.btn} ${styles.sm}`} onClick={() => wm.open('job', { payload: { jobId: j.id, jobTitle: workHeading(j), role: line.role, companyId: j.companyId, companyName: j.companyName } })}>Open</button>
                 {line.percent !== null && <div className={styles.bar}><i style={{ width: `${Math.max(4, line.percent)}%` }} /></div>}
               </div>; })}
             </div>)}
@@ -94,7 +95,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
         </section>
         <section><h2 className={styles.colHead}>Needs you {waiting.length > 0 && <span className={styles.count}>{waiting.length}</span>}</h2>
           <div className={styles.stack}>
-            {waiting.length ? waiting.map(i => <RequestCard key={i.id} item={i} role={jobs?.find(j => j.id === i.payload.jobId) ? jobLine(jobs.find(j => j.id === i.payload.jobId)!).role : roles[0]} />)
+            {waiting.length ? waiting.map(i => <AttentionCard key={i.id} item={i} role={jobs?.find(j => j.id === i.payload.jobId) ? jobLine(jobs.find(j => j.id === i.payload.jobId)!).role : roles[0]} />)
               : <div className={`${styles.card} ${styles.empty}`}>Nothing waits on you here.</div>}
           </div>
         </section>
