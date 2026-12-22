@@ -50,7 +50,6 @@ export const defaultPlatformAiSettings: PlatformAiSettings = {
  * itemCapMicros: the most any single question, run, plan or code change may spend (null = the default).
  */
 export const aiBudgetSettingsSchema = z.object({ limitMicros: micros.nullable(), itemCapMicros: micros.nullable().default(null), paused: z.boolean().default(false) }).strict();
-export type AiBudgetSettings = z.infer<typeof aiBudgetSettingsSchema>;
 
 // Decimal parsing avoids floating-point drift and rejects exponent/negative input.
 export function dollarsToMicros(value: string): number {

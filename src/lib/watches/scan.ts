@@ -140,6 +140,3 @@ export function dealScore(deal: DealMetrics | null | undefined): number {
   return deal ? Math.min(MAX_DISCOUNT_PCT, Math.max(0, Math.round(dealStrengthPct(deal) * 100))) : 0;
 }
 
-export function isFlagged(score: number, threshold: number): boolean {
-  return score >= threshold;
-}

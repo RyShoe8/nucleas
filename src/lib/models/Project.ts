@@ -245,8 +245,8 @@ const ProjectSchema: Schema = new Schema(
     ],
     tasks: [
       {
-        objectiveId: { type: Schema.Types.ObjectId, ref: 'AiObjective' },
-        aiPlanId: { type: Schema.Types.ObjectId, ref: 'AiPlan' },
+        objectiveId: { type: Schema.Types.ObjectId },
+        aiPlanId: { type: Schema.Types.ObjectId },
         acceptanceCriteria: { type: [String], default: undefined },
         dependencyTaskIds: { type: [Schema.Types.ObjectId], default: undefined },
         name: {

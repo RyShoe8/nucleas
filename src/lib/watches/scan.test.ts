@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { cleanEmailText, dealScore, detectKeywords, effectiveLookbackHours, gmailQueryFor, isFlagged, keywordMatchScore, prefilter, relevanceScore, sendersMatch } from './scan';
+import { cleanEmailText, dealScore, detectKeywords, effectiveLookbackHours, gmailQueryFor, keywordMatchScore, prefilter, relevanceScore, sendersMatch } from './scan';
 import { buildDealMetricsFromAmounts } from './dealMetrics';
 import { expandKeyPoints, extractKeyPointsFallback, parseKeyPoints } from './keyPoints';
 import { isNonDealUrl, pickDealLink } from './dealLink';
@@ -79,10 +79,6 @@ describe('relevanceScore', () => {
 });
 
 describe('flagging', () => {
-  it('flags at or above the threshold', () => {
-    expect(isFlagged(60, 60)).toBe(true);
-    expect(isFlagged(59, 60)).toBe(false);
-  });
 
   it('scores a deal by its strength percent: the larger of the savings and the bonus, not capped at 100', () => {
     // $25 for $100 is 75% off but a 300% bonus: the larger counts, so big bonuses still rank above small ones.

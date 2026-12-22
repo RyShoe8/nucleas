@@ -1,4 +1,4 @@
-import mongoose, { Schema, type InferSchemaType } from 'mongoose';
+import mongoose, { Schema } from 'mongoose';
 
 const StripeWebhookEventSchema = new Schema(
   {
@@ -7,8 +7,6 @@ const StripeWebhookEventSchema = new Schema(
   },
   { timestamps: false }
 );
-
-export type StripeWebhookEventDoc = InferSchemaType<typeof StripeWebhookEventSchema>;
 
 export const StripeWebhookEventModel =
   mongoose.models.StripeWebhookEvent ??

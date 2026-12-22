@@ -1,5 +1,4 @@
 import type { TeamRole } from '@/lib/companies/teamRoles';
-import type { Room } from './officeState';
 
 export const AMENITIES = {
     conference: { name: 'Meeting table', action: 'Meeting', capacity: 6 },
@@ -14,9 +13,3 @@ export const AMENITIES = {
 } as const;
 export type Amenity = keyof typeof AMENITIES;
 export type OfficeVisit = { companyId: string; role: TeamRole; amenity: Amenity };
-export function validVisits(visits: OfficeVisit[], rooms: Room[]) {
-    return visits.filter(visit => {
-        const desk = rooms.find(room => room.companyId === visit.companyId)?.desks.find(desk => desk.role === visit.role);
-        return desk && (desk.state === 'idle' || desk.state === 'away');
-    });
-}

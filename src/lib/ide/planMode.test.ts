@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ideChatSchema } from '@/lib/ide/ideChatSchema';
-import {
-  appendInteractionModePrompt,
-  orchestraStagePrompt,
-  pipelineStageForInteractionMode,
-  shouldForcePlainChat,
-  toolProfileForOrchestraStage,
-} from '@/lib/ide/planModePrompt';
+import { appendInteractionModePrompt, shouldForcePlainChat } from '@/lib/ide/planModePrompt';
 import { parseNucleasPlan } from '@/lib/ide/parseNucleasPlan';
 import { runSceneFromState } from '@/lib/ide/runScenePhases';
 
@@ -38,21 +32,6 @@ describe('ide plan mode helpers', () => {
     expect(appendInteractionModePrompt('Base.', 'build')).toMatch(/approved the plan/);
     expect(shouldForcePlainChat('plan')).toBe(false);
     expect(shouldForcePlainChat('chat')).toBe(false);
-  });
-
-  it('gives orchestra stage prompts for chat lead → dig → review', () => {
-    expect(orchestraStagePrompt('planner', 'chat')).toMatch(/Lead deep investigation/);
-    expect(orchestraStagePrompt('worker', 'chat')).toMatch(/Execute the Planner/);
-    expect(orchestraStagePrompt('worker', 'chat')).toMatch(/quote short excerpts/i);
-    expect(orchestraStagePrompt('reviewer', 'chat')).toMatch(/nucleas-gate/);
-    expect(orchestraStagePrompt('reviewer', 'chat')).toMatch(/explain from those excerpts/i);
-    expect(orchestraStagePrompt('reviewer', 'chat')).toMatch(/Do not invent/);
-    expect(orchestraStagePrompt('planner', 'plan')).toMatch(/nucleas-plan/);
-    expect(toolProfileForOrchestraStage('planner', 'chat')).toBe('repo');
-    expect(toolProfileForOrchestraStage('worker', 'chat')).toBe('full');
-    expect(toolProfileForOrchestraStage('reviewer', 'chat')).toBe('none');
-    expect(pipelineStageForInteractionMode('chat')).toBe('planner');
-    expect(pipelineStageForInteractionMode('build')).toBe('planner');
   });
 
   it('parses a nucleas-plan fence and strips it from display text', () => {

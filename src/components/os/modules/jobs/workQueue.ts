@@ -72,30 +72,3 @@ export function memberName(role: TeamRole): string {
     return TEAM[role]?.name ?? role;
 }
 
-/** The job's state in a few words, for its row: what it does next, not what it is. */
-export function jobLine(job: JobView, schedule: string): string {
-    const running = job.runs.find((run) => run.status === 'running');
-    if (running) return `Working now · ${running.progressState.label}`;
-    if (job.status === 'designing') return 'Preparing a plan';
-    if (job.status === 'needs_answers') return 'Waiting for your answers';
-    if (job.status === 'proposed') return 'Waiting for your approval';
-    if (job.status === 'testing') return 'Starting a trial run';
-    if (job.status === 'paused') return `Paused · ${schedule}`;
-    if (job.status === 'done') return 'Finished';
-    if (job.status === 'failed') return job.error || 'Failed';
-    const last = job.lastRunAt ? `last ${new Date(job.lastRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'not run yet';
-    return `${schedule} · ${last}`;
-}
-
-/** How results reach the world, in a few words: what goes out on its own and what waits for you. */
-export function modeLine(job: JobView): string | null {
-    const view = job.publishing;
-    if (view) {
-        const auto = view.channels.filter((c) => c.mode === 'auto').map((c) => PLATFORM_LABEL[c.platform]);
-        const manual = view.channels.filter((c) => c.mode === 'manual').map((c) => PLATFORM_LABEL[c.platform]);
-        return [auto.length ? `${auto.join(', ')} automatic` : '', manual.length ? `${manual.join(', ')} waits for you` : ''].filter(Boolean).join(' · ') || null;
-    }
-    if (job.completion === 'automatic') return 'Results count automatically when every check passes';
-    if (job.completion === 'review') return 'You review each result';
-    return null;
-}

@@ -113,28 +113,6 @@ export async function scoutSources(strategy: ResearchStrategy, scout: (assignmen
   return scout([strategy.source, strategy.discovery, 'Return a concise shortlist of candidate identities or source titles, exact URLs, pages actually opened, and remaining unknowns. Do not produce the final deliverable.'].join('\n'));
 }
 
-/** Open a bounded sample ourselves; model-reported links alone cannot establish a negative finding. */
-export async function openScoutSources(
-  report: string,
-  open: (url: string) => Promise<{ url: string; title: string | null; thin: boolean; links: string[] }>,
-) {
-  const urls = new Set<string>();
-  for (const match of report.matchAll(/https:\/\/[^\s<>"')\]]+/gi)) {
-    try {
-      const url = new URL(match[0].replace(/[.,;]+$/, ''));
-      url.hash = '';
-      urls.add(url.href);
-    } catch { continue; }
-    if (urls.size === 4) break;
-  }
-  return Promise.all([...urls].map(async url => {
-    try {
-      const page = await open(url);
-      return `Opened ${page.url} (${page.title || 'untitled'}; ${page.thin ? 'limited content' : 'readable'}). Relevant links: ${page.links.filter(link => /feed|rss|atom|about|team|contact|social|bsky|affiliate|partner/i.test(link)).slice(0, 8).join(', ') || 'none observed in this response'}`.slice(0, 900);
-    } catch { return `Could not open ${url}; evidence unknown.`; }
-  }));
-}
-
 export function changedMethod(previous: ResearchStrategy, revised: ResearchStrategy): ResearchStrategy {
   const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (normalize(previous.source) !== normalize(revised.source) || normalize(previous.discovery) !== normalize(revised.discovery)) return revised;

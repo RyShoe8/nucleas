@@ -22,7 +22,7 @@ import type { EvidencePack } from '@/lib/ai/repo/evidencePack';
 import { parseReviewerGate } from '@/lib/ide/parseReviewerGate';
 import { looksLikeProjectInternalQuery } from '@/lib/ai/tools/serverBrowseAssist';
 import { gatherRepoAssistContext } from '@/lib/ai/tools/serverRepoAssist';
-import { AiObjective, AiRun } from '@/lib/models/AiControl';
+import { AiRun } from '@/lib/models/AiControl';
 import { contextBudgetChars, listAvailableModels, outputBudgetTokens } from '@/lib/ai/engine/catalog';
 import { readEngineSettings, selectModel, type CostLevel, type Need } from '@/lib/ai/engine/select';
 import { executeInRemoteSandbox } from '@/lib/ai/executionWorkerClient';
@@ -159,21 +159,15 @@ function mergeTurnCosts(turns: TeamChatTurn[]): {
 
 async function recentActivityCounts(organizationId: string, projectId: Types.ObjectId) {
   const scope = { organizationId, projectId };
-  const [objectives, runs] = await Promise.all([
-    AiObjective.find(scope).select('_id').sort({ createdAt: -1 }).limit(26).maxTimeMS(3000).lean(),
-    AiRun.find(scope).select('_id').sort({ createdAt: -1 }).limit(26).maxTimeMS(3000).lean(),
-  ]);
-  return {
-    recentObjectiveCount: Math.min(objectives.length, 25),
-    recentRunCount: Math.min(runs.length, 25),
-  };
+  const runs = await AiRun.find(scope).select('_id').sort({ createdAt: -1 }).limit(26).maxTimeMS(3000).lean();
+  return { recentRunCount: Math.min(runs.length, 25) };
 }
 
 function unavailableContext(
   projectName: string,
   reason: string,
   settings: { remoteEnabled: boolean; planningEnabled: boolean },
-  counts: { recentObjectiveCount: number; recentRunCount: number }
+  counts: { recentRunCount: number }
 ): TeamContextSummary {
   return {
     projectName,
@@ -184,7 +178,6 @@ function unavailableContext(
     included: [
       `Project name: ${projectName}`,
       'Recent private thread turns (when available)',
-      `Recent objectives in project: ${counts.recentObjectiveCount}${counts.recentObjectiveCount >= 25 ? '+' : ''}`,
       `Recent AI runs in project: ${counts.recentRunCount}${counts.recentRunCount >= 25 ? '+' : ''}`,
     ],
     ...counts,
@@ -215,7 +208,6 @@ async function buildTeamContextSummary(
   projectId: Types.ObjectId
 ): Promise<TeamContextSummary> {
   const counts = await recentActivityCounts(organizationId, projectId).catch(() => ({
-    recentObjectiveCount: 0,
     recentRunCount: 0,
   }));
   const platform = await readSettings(platformSettingsId);
@@ -267,7 +259,6 @@ async function buildTeamContextSummary(
       `Project name: ${projectName}`,
       'Models chosen by the AI engine at the selected cost level',
       'Recent private thread turns (when available)',
-      `Recent objectives in project: ${counts.recentObjectiveCount}${counts.recentObjectiveCount >= 25 ? '+' : ''}`,
       `Recent AI runs in project: ${counts.recentRunCount}${counts.recentRunCount >= 25 ? '+' : ''}`,
       'Tools: web_search, image_search, web_fetch, optional browser_navigate, image_generate when supported',
     ],
@@ -517,7 +508,7 @@ export async function attemptOrchestratedIdeReply(input: {
 
   const sharedContext = [
     `You are the Nucleas assistant for the project "${input.projectName}": you plan, research, write and code for the team.`,
-    `This project has about ${context.recentObjectiveCount} recent objectives and ${context.recentRunCount} recent AI runs recorded in Nucleas.`,
+    `This project has about ${context.recentRunCount} recent AI runs recorded in Nucleas.`,
     'Do not claim to have changed project data or completed tasks outside this chat.',
     'If you lack information or tools, say what is missing instead of inventing project or web facts.',
     ...(ruleBlock ? [ruleBlock] : []),

@@ -4,7 +4,7 @@ import { navigationContext } from '@/lib/os/navigationCatalog';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
 import { CONTENT_STANDARD, coverageSchema, coverageBrief, evaluateQuality, qualityReviewPrompt, sourcePassages, type ContentQuality } from '@/lib/ai/research/contentQuality';
-import { numericClaimWarnings, numericTokens } from '@/lib/ai/research/numericClaims';
+import { numericClaimWarnings } from '@/lib/ai/research/numericClaims';
 import 'server-only';
 import { changedMethod, planResearch, researchStrategy, scoutSources, strategyBrief, strategyInstructions } from './researchStrategy';
 import { NEWS_SLIDES_PROMPT } from '@/lib/ai/answerSlides';
@@ -208,17 +208,6 @@ export interface OrchestratedAnswer {
 }
 
 export { extractJson } from '@/lib/ai/json';
-
-/** Numeric screening retains small values, dates and units. It does not establish factual support. */
-export function significantNumbers(text: string): string[] {
-  return numericTokens(text);
-}
-
-/** Numbers the draft states that appear in none of the sources. Derived figures will show here too; that only triggers review. */
-export function untracedNumbers(draft: string, sources: string[]): string[] {
-  const known = new Set(sources.flatMap(significantNumbers));
-  return significantNumbers(draft).filter((n) => !known.has(n));
-}
 
 function money(cents: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);

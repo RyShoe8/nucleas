@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  connectionStatus,
-  evaluatePublishPreconditions,
-  projectRepositorySchema,
-  publishBlockMessages,
-} from './githubPublish';
+import { connectionStatus, projectRepositorySchema } from './githubPublish';
 
 describe('projectRepositorySchema', () => {
   it('accepts a normalized GitHub binding', () => {
@@ -37,34 +32,6 @@ describe('projectRepositorySchema', () => {
         ...patch,
       }).success
     ).toBe(false);
-  });
-});
-
-describe('evaluatePublishPreconditions', () => {
-  const ready = {
-    accepted: true,
-    executionVerified: true,
-    hasRepository: true,
-    githubConfigured: true,
-    installationConnected: true,
-  };
-
-  it('allows publish only when every gate passes', () => {
-    expect(evaluatePublishPreconditions(ready)).toEqual({ ok: true });
-  });
-
-  it.each([
-    [{ accepted: false }, 'review_not_accepted'],
-    [{ executionVerified: false }, 'execution_unverified'],
-    [{ hasRepository: false }, 'repository_missing'],
-    [{ githubConfigured: false }, 'github_not_configured'],
-    [{ installationConnected: false }, 'awaiting_app_install'],
-  ] as const)('blocks %j', (patch, reason) => {
-    expect(evaluatePublishPreconditions({ ...ready, ...patch })).toEqual({
-      ok: false,
-      reason,
-    });
-    expect(publishBlockMessages[reason].length).toBeGreaterThan(10);
   });
 });
 

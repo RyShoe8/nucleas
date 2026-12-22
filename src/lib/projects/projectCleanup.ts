@@ -58,32 +58,3 @@ export function normalizeTaskStatus(status: unknown): 'active' | 'completed' | '
   return 'active';
 }
 
-export async function cleanupNewlyCompletedTasks(
-  projectId: string,
-  previousTasks: ProjectTaskRef[],
-  nextTasks: Array<{ _id?: { toString: () => string }; status?: unknown }>
-): Promise<void> {
-  const { cleanupCompletedTaskMedia } = await import('@/lib/recordings/recordingCleanup');
-
-  for (let index = 0; index < nextTasks.length; index += 1) {
-    const nextTask = nextTasks[index];
-    const nextStatus = normalizeTaskStatus(nextTask.status);
-    if (nextStatus !== 'completed') continue;
-
-    const taskId = nextTask._id?.toString();
-    const previousTask = taskId
-      ? previousTasks.find((task) => task._id?.toString() === taskId)
-      : previousTasks[index];
-    const previousStatus = normalizeTaskStatus(
-      (previousTask as { status?: unknown } | undefined)?.status
-    );
-
-    if (previousStatus === 'completed') continue;
-
-    await cleanupCompletedTaskMedia({
-      taskId,
-      taskIndex: index,
-      projectId,
-    });
-  }
-}

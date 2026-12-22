@@ -6,7 +6,6 @@ import { resultDecision } from '@/lib/work/presentation';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import ContentQualityDetails from '../ContentQualityDetails';
 
-import { TEAM } from '@/lib/companies/teamRoles';
 import { useUndo } from '@/hooks/os/useUndo';
 import { askText } from '@/lib/os/askText';
 import { useEffect, useState } from 'react';
@@ -17,7 +16,6 @@ import { redditPostFromRecord, subredditSubmitUrl } from '@/lib/jobs/redditPost'
 import { costSummary, type ModelStep } from '@/lib/jobs/modelPath';
 import { failedRunSummary } from './runPresentation';
 import type { PublishingView } from '@/lib/publishing/engine';
-import { linkNeedsAction } from './linkAttention';
 import { memberName, memberOf } from './workQueue';
 
 // ---------- Types (mirror the server's JobView) ----------
@@ -146,78 +144,9 @@ export interface JobView {
     publishing: PublishingView | null;
 }
 
-export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
-    designing: 'Designing',
-    needs_answers: 'Needs your answers',
-    proposed: 'Awaiting approval',
-    testing: 'Dry run',
-    ready: 'Ready',
-    active: 'Active',
-    paused: 'Paused',
-    done: 'Done',
-    rejected: 'Rejected',
-    archived: 'Archived',
-    failed: 'Failed',
-};
-
-const STATUS_TONE: Partial<Record<JobStatus, string>> = {
-    needs_answers: 'text-amber-400 border-amber-400/40',
-    proposed: 'text-amber-400 border-amber-400/40',
-    designing: 'text-sky-400 border-sky-400/40',
-    testing: 'text-sky-400 border-sky-400/40',
-    ready: 'text-emerald-400 border-emerald-400/40',
-    active: 'text-emerald-400 border-emerald-400/40',
-    done: 'text-emerald-400 border-emerald-400/40',
-    failed: 'text-red-400 border-red-400/40',
-};
-
-export function JobStatusBadge({ status, label }: { status: JobStatus; label?: string }) {
-    const tone = label === 'Dry run failed' ? 'text-red-400 border-red-400/40' : STATUS_TONE[status] ?? 'text-text-secondary border-border';
-    return <span className={`text-[10px] px-1.5 py-0.5 rounded border whitespace-nowrap ${tone}`}>{label ?? JOB_STATUS_LABEL[status]}</span>;
-}
-
 /** Whether the card should keep refreshing (something is being worked on). */
 export function jobIsBusy(job: JobView): boolean {
     return job.status === 'designing' || job.runs.some((r) => r.status === 'running') || job.opportunities.some(opportunity => ['queued', 'submitting'].includes(opportunity.submission?.state ?? ''));
-}
-
-export interface JobListProgress {
-    label: string;
-    percent: number;
-    tone: 'active' | 'waiting' | 'complete' | 'failed' | 'muted';
-}
-
-/** Compact, deterministic status for collapsed rows in the Jobs window. */
-export function jobListProgress(job: JobView): JobListProgress {
-    const running = job.runs.find((run) => run.status === 'running');
-    if (running) return { label: running.progressState.label, percent: running.progressState.percent, tone: 'active' };
-
-    const waiting = job.publishing?.ready.filter((d) => d.status === 'ready').length ?? 0;
-    if (waiting) return { label: `${waiting} waiting for you`, percent: 100, tone: 'waiting' };
-
-    if (job.design?.skill === 'link_building') {
-        const recommended = job.opportunities.filter((opportunity) => linkNeedsAction(opportunity.status) && !opportunity.submission?.movedOn && !['queued', 'submitting'].includes(opportunity.submission?.state ?? '')).length;
-        if (recommended) return { label: `${recommended} link recommendation${recommended === 1 ? '' : 's'} ready`, percent: 100, tone: 'waiting' };
-    }
-
-    const review = job.runs.find((run) => run.status === 'needs_review' && !(job.design?.skill === 'link_building' && job.opportunities.some(o => o.runId === run.id)));
-    if (review) return { label: review.progressState.label || 'Ready for review', percent: 100, tone: 'waiting' };
-
-    const failedSample = job.status === 'proposed' ? job.runs.find((run) => run.dryRun && run.status === 'failed') : undefined;
-    if (failedSample) return { label: failedSample.error || 'Dry run failed — retry when ready', percent: 100, tone: 'failed' };
-
-    if (job.status === 'designing') return { label: 'Designing job', percent: 10, tone: 'active' };
-    if (job.status === 'needs_answers') return { label: 'Waiting for your answers', percent: 20, tone: 'waiting' };
-    if (job.status === 'proposed') return { label: 'Waiting for approval', percent: 25, tone: 'waiting' };
-    if (job.status === 'testing') return { label: 'Preparing dry run', percent: 5, tone: 'active' };
-    if (job.status === 'ready') return { label: 'Ready to run', percent: 0, tone: 'complete' };
-    if (job.status === 'active' && job.design?.schedule.kind === 'hourly') return { label: 'Checks every hour', percent: 0, tone: 'complete' };
-    if (job.status === 'active') return { label: job.nextRunAt ? `Next run ${new Date(job.nextRunAt).toLocaleString()}` : 'Waiting for next run', percent: 0, tone: 'complete' };
-    if (job.status === 'paused') return { label: 'Paused', percent: 0, tone: 'muted' };
-    if (job.status === 'done') return { label: 'Complete', percent: 100, tone: 'complete' };
-    if (job.status === 'failed') return { label: job.error || job.runs[0]?.error || 'Failed', percent: 100, tone: 'failed' };
-    if (job.status === 'rejected') return { label: 'Rejected', percent: 100, tone: 'muted' };
-    return { label: 'Archived', percent: 100, tone: 'muted' };
 }
 
 export function scheduleLabel(s: JobDesign['schedule'] | undefined): string {
@@ -248,63 +177,7 @@ export function workCadence(job: Pick<JobView, 'design' | 'workAgreement'> & Par
     return job.workAgreement?.mode === 'once' ? 'One-off' : job.workAgreement?.mode === 'ongoing' ? 'Ongoing' : job.workAgreement?.mode === 'repeating' ? 'Repeating' : 'Timing pending';
 }
 
-export function JobLastChecked({ job }: { job: JobView }) {
-    if (!job.design || job.design.schedule.kind === 'once') return null;
-    if (!job.lastRunAt) return <span> · Not checked yet</span>;
-    const date = new Date(job.lastRunAt);
-    const label = date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    return <span> · Last checked <time dateTime={job.lastRunAt} title={date.toLocaleString()}>{label}</time></span>;
-}
-
 export const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(micros < 100_000 ? 3 : 2)}`;
-
-export interface JobFact {
-    label: string;
-    value: string;
-    /** Share of the budget used, 0 to 1, when this fact is spending against a budget. */
-    used?: number;
-}
-
-/** A job's key details as labelled facts. The company is left out where the card already sits under its company. */
-export function jobFacts(job: JobView, options: { showCompany: boolean }): JobFact[] {
-    const d = job.design;
-    const facts: JobFact[] = [];
-    if (options.showCompany) facts.push({ label: 'Company', value: job.companyName });
-    if (job.teamRole && options.showCompany) facts.push({ label: 'Owner', value: TEAM[job.teamRole].name });
-    if (d) facts.push({ label: 'Schedule', value: workCadence(job) });
-    if (d && d.schedule.kind !== 'once') {
-        facts.push({ label: 'Last checked', value: job.lastRunAt ? new Date(job.lastRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not yet' });
-    }
-    if (job.completion && d?.skill !== 'social_publish') facts.push({ label: 'Results', value: job.completion === 'automatic' ? 'Automatic' : 'You review' });
-    // Publishing jobs spend little and per post; a budget would only be noise.
-    if (d?.skill !== 'social_publish') {
-        if (manualArtifact(d?.skill)) {
-            if (job.spentThisMonthMicros) facts.push({ label: 'Spent', value: usd(job.spentThisMonthMicros) });
-        } else if (job.spentThisMonthMicros) {
-            facts.push({ label: 'Spent this month', value: usd(job.spentThisMonthMicros) });
-        }
-    }
-    return facts;
-}
-
-export function JobFacts({ facts }: { facts: JobFact[] }) {
-    if (!facts.length) return null;
-    return (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-            {facts.map((fact) => (
-                <div key={fact.label} className="min-w-0">
-                    <dt className="text-[10px] uppercase tracking-wide text-text-secondary">{fact.label}</dt>
-                    <dd className="break-words text-xs text-text-primary">{fact.value}</dd>
-                    {fact.used !== undefined ? (
-                        <dd className="mt-1 h-1 overflow-hidden rounded-full bg-background-elevated" aria-hidden="true">
-                            <div className={`h-full rounded-full ${fact.used >= 0.9 ? 'bg-amber-400' : 'bg-primary'}`} style={{ width: `${Math.round(fact.used * 100)}%` }} />
-                        </dd>
-                    ) : null}
-                </div>
-            ))}
-        </dl>
-    );
-}
 
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';

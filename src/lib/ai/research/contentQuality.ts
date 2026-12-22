@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { extractJson } from '@/lib/ai/json';
-import { sameUrl } from '@/lib/ai/evidenceUrl';
 import type { PageCheck } from './pageChecks';
 import { numericTokens } from './numericClaims';
 
@@ -148,7 +147,3 @@ export function evaluateQuality(raw: unknown, sources: SourcePassage[], coverage
   return { ...base, status: issues.length ? 'incomplete' : 'ready', claims, coverage: covered, editorial: review.editorial, notes: review.notes, issues: [...new Set(issues)].slice(0, 100) };
 }
 
-/** Original quotes stay available for reuse; a model-written summary never upgrades itself to evidence. */
-export function matchingSource(url: string, sources: SourcePassage[]) {
-  return sources.find(s => s.url && sameUrl(s.url) === sameUrl(url));
-}

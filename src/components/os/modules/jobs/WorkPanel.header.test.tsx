@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
-import { jobFacts, type JobView } from './JobPrimitives';
+import { type JobView } from './JobPrimitives';
 import WorkPanel from './WorkPanel';
 
 function render(embedded: boolean, overrides: Partial<JobView> = {}) {
@@ -54,24 +54,6 @@ describe('the job window header', () => {
   it('still says when a dry run failed, which the row above does not', () => {
     const failed = render(true, { status: 'proposed', runs: [{ id: 'r', status: 'failed', dryRun: true, createdAt: '2026-11-05T00:00:00Z' }] } as never);
     expect(failed).toContain('The trial run failed: retry it or reject the plan.');
-  });
-
-  it('labels each detail instead of running them together', () => {
-    const job = { companyName: 'Tailnote', completion: 'review', lastRunAt: null, monthlyBudgetMicros: 10_100_000, spentThisMonthMicros: 1_470_000, design: { skill: 'signature_outreach', schedule: { kind: 'weekly', weekdays: [1, 3, 5], time: '09:00', timezone: 'America/Chicago' } } } as unknown as JobView;
-    const facts = jobFacts(job, { showCompany: true });
-    expect(facts.map((fact) => fact.label)).toEqual(['Company', 'Schedule', 'Last checked', 'Results', 'Spent this month']);
-    expect(facts.find((fact) => fact.label === 'Last checked')?.value).toBe('Not yet');
-    expect(facts.find((fact) => fact.label === 'Results')?.value).toBe('You review');
-    // What was spent, with no per-responsibility budget beside it.
-    expect(facts.find((fact) => fact.label === 'Spent this month')).toMatchObject({ value: '$1.47' });
-    expect(facts.find((fact) => fact.label === 'Spent this month')?.used).toBeUndefined();
-    expect(jobFacts(job, { showCompany: false }).map((fact) => fact.label)).not.toContain('Company');
-  });
-
-  it('does not show spending where it would only be noise', () => {
-    const base = { companyName: 'T', monthlyBudgetMicros: 1_000_000, spentThisMonthMicros: 3_000_000, design: { schedule: { kind: 'once' } } };
-    expect(jobFacts({ ...base, design: { ...base.design, skill: 'social_publish' } } as unknown as JobView, { showCompany: false }).map((fact) => fact.label)).not.toContain('Spent this month');
-    expect(jobFacts(base as unknown as JobView, { showCompany: false }).find((fact) => fact.label === 'Spent this month')?.value).toBe('$3.00');
   });
 
   it('does not put secondary settings controls in front of the result', () => {

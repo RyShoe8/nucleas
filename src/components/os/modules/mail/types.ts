@@ -21,8 +21,6 @@ export interface Account {
     mine?: boolean;
 }
 
-export interface Counts { inbox: number; updates: number; promotions: number; suspicious: number }
-
 export interface Triage { bucket: Bucket; reasons: string[]; risk: number }
 
 export interface ThreadSummary {

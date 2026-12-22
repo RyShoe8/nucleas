@@ -13,7 +13,7 @@ vi.mock('./checkResults', () => ({
 }));
 vi.mock('./catalog', () => ({ listAvailableModels: async () => [] }));
 vi.mock('@/lib/ai/rolePipeline/profiles', () => ({ gatewayFromModelProfile: async () => ({}) }));
-vi.mock('@/lib/ai/control/dispatchLock', () => ({ holdDispatchLock: async () => {}, releaseDispatchLock: async () => {}, waitForDispatchLock: async () => {} }));
+vi.mock('@/lib/ai/control/dispatchLock', () => ({ holdDispatchLock: async () => {}, releaseDispatchLock: async () => {} }));
 
 import { GatewayError } from '@nucleas/ai-core/gateway';
 import { runQueuedModelChecks, type CheckCaller } from './modelChecks';

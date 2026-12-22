@@ -10,7 +10,7 @@ import {
   usesMaxCompletionTokens,
   type GatewayConfiguration,
 } from '@nucleas/ai-core/gateway';
-import { digestValue } from '@nucleas/ai-core/planning';
+import { digestValue } from '@nucleas/ai-core/digest';
 import type { ModelRequest } from '@nucleas/ai-contracts';
 import { AiModelCheck } from '@/lib/ai/engine/checkResults';
 import { getPipelineInferencePolicy } from '@/lib/ai/control/config';

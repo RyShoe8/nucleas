@@ -73,17 +73,6 @@ export function scoreRetrieval(shown: string[], truth: string[], k: number): Ret
   return { recall: truth.length ? found.length / truth.length : 0, hit: found.length > 0, firstRank: ranks.length ? Math.min(...ranks) + 1 : 0 };
 }
 
-export interface PlanScore { precision: number; recall: number; f1: number }
-
-/** How well the files a plan will change match the files the real change touched. */
-export function scorePlanTargets(planFiles: string[], truth: string[]): PlanScore {
-  const planned = planFiles.filter(isSourceFile);
-  const hit = planned.filter((f) => truth.includes(f)).length;
-  const precision = planned.length ? hit / planned.length : 0;
-  const recall = truth.length ? truth.filter((t) => planned.includes(t)).length / truth.length : 0;
-  return { precision, recall, f1: precision + recall ? (2 * precision * recall) / (precision + recall) : 0 };
-}
-
 export interface MethodSummary { cases: number; hitRate: number; meanRecall: number; meanFirstRank: number }
 
 export function summarize(scores: RetrievalScore[]): MethodSummary {

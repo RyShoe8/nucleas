@@ -67,10 +67,6 @@ function sessionRemove(key: string): void {
   }
 }
 
-export function isStoredIdeProjectId(value: string | null | undefined): value is string {
-  return isRealIdeProjectId(value);
-}
-
 /** Last real Mongo project id (never __free_chat__). */
 export function readStoredIdeProjectId(): string | null {
   const raw = storageGet(LAST_PROJECT_KEY)?.trim() ?? '';

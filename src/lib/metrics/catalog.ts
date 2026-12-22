@@ -94,10 +94,6 @@ export const METRICS: MetricDefinition[] = [
   { key: 'cash_available', label: 'Cash available', unit: 'money', kind: 'snapshot', capabilityId: 'finance.cash.read', provider: 'mercury', higherIsBetter: true, sensitive: true, extract: (o, today) => [{ date: today, value: Math.round(cash(o).totalAvailable * 100) }] },
 ];
 
-export function getMetric(key: string): MetricDefinition | undefined {
-  return METRICS.find((m) => m.key === key);
-}
-
 /** Capabilities to run for a sync, and whether each takes a day window. */
 export const SYNC_CAPABILITIES: { capabilityId: string; provider: string; windowed: boolean }[] = [
   { capabilityId: 'analytics.traffic.read', provider: 'ga4', windowed: true },

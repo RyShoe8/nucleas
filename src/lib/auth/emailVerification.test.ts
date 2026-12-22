@@ -4,7 +4,6 @@ import {
   hashEmailVerificationToken,
   getEmailVerificationLink,
   isEmailVerificationPending,
-  isLegacyVerifiedUser,
 } from '@/lib/auth/emailVerification';
 
 describe('emailVerification', () => {
@@ -30,13 +29,5 @@ describe('emailVerification', () => {
       false
     );
     expect(isEmailVerificationPending({ emailVerified: false, emailVerificationTokenHash: null })).toBe(false);
-  });
-
-  it('treats legacy users without token hash as verified', () => {
-    expect(isLegacyVerifiedUser({ emailVerified: false, emailVerificationTokenHash: undefined })).toBe(
-      true
-    );
-    expect(isLegacyVerifiedUser({ emailVerified: true, emailVerificationTokenHash: 'x' })).toBe(true);
-    expect(isLegacyVerifiedUser({ emailVerified: false, emailVerificationTokenHash: 'x' })).toBe(false);
   });
 });

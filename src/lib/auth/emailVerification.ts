@@ -20,14 +20,6 @@ export function getEmailVerificationLink(token: string, baseUrl?: string): strin
   return `${url}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
 }
 
-/** Legacy accounts without a verification token are treated as verified. */
-export function isLegacyVerifiedUser(user: {
-  emailVerified?: boolean;
-  emailVerificationTokenHash?: string | null;
-}): boolean {
-  return user.emailVerified === true || !user.emailVerificationTokenHash;
-}
-
 export function isEmailVerificationPending(user: {
   emailVerified?: boolean;
   emailVerificationTokenHash?: string | null;

@@ -19,7 +19,7 @@ it('summarizes submitted sites without counting pending or unavailable checks as
   expect(markup).toContain('Unverified');
 });
 import JobPanel from './WorkPanel';
-import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
+import { memberOf, queueFor } from './workQueue';
 
 const id = (c: string) => c.repeat(24);
 const job = (overrides: Record<string, unknown> = {}) => ({
@@ -61,14 +61,6 @@ describe('what a job needs from a person', () => {
 });
 
 describe('a job row in a few words', () => {
-  it('says how results go out', () => {
-    expect(modeLine(job({ publishing: publishing([]) }))).toBe('Facebook, Bluesky automatic · Reddit waits for you');
-    expect(modeLine(job({ completion: 'automatic' }))).toBe('Results count automatically when every check passes');
-  });
-  it('says what it is doing', () => {
-    expect(jobLine(job({ status: 'paused' }), 'Every day at 09:00')).toBe('Paused · Every day at 09:00');
-    expect(jobLine(job({ runs: [{ id: 'r', status: 'running', progressState: { label: 'Reading sites' } }] }), 'x')).toBe('Working now · Reading sites');
-  });
   it('belongs to its team member', () => {
     expect(memberOf(job({ teamRole: 'engineering' }))).toBe('engineering');
   });

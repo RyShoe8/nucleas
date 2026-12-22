@@ -79,8 +79,6 @@ export interface VoiceCommandReply {
     risky: boolean;
 }
 
-export const VOICE_ACTIONS = ['open_app', 'click', 'type', 'choose', 'ask_nucleas', 'remember_navigation', 'reply', 'done'] as const;
-
 /** Most steps a single spoken request may take. */
 export const MAX_VOICE_STEPS = 4;
 

@@ -101,14 +101,6 @@ function writeFlag(key: string): void {
     }
 }
 
-export function hasSeenInstallOnLoad(): boolean {
-    return readFlag(PWA_INSTALL_KEYS.seenOnLoad);
-}
-
-export function markSeenInstallOnLoad(): void {
-    writeFlag(PWA_INSTALL_KEYS.seenOnLoad);
-}
-
 export function isInstallDismissed(): boolean {
     return readFlag(PWA_INSTALL_KEYS.dismissed);
 }

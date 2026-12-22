@@ -3,21 +3,12 @@ import Comment from '@/lib/models/Comment';
 import Meeting from '@/lib/models/Meeting';
 import ProjectInsightState from '@/lib/models/ProjectInsightState';
 import User from '@/lib/models/User';
-import { deleteAssetsForTask } from '@/lib/assets/assetCleanup';
-import {
-  cleanupPublishedContentMedia,
-  deleteRecordingsForTask,
-} from '@/lib/recordings/recordingCleanup';
+import { cleanupPublishedContentMedia } from '@/lib/recordings/recordingCleanup';
 import {
   contentItemCommentsFilter,
   projectCommentsFilter,
   taskCommentsFilter,
 } from '@/lib/cleanup/commentFilters';
-
-export type RemovedTaskRef = {
-  taskId?: string;
-  taskIndex: number;
-};
 
 export async function deleteCommentsForProject(projectId: string): Promise<number> {
   const result = await Comment.deleteMany(projectCommentsFilter(projectId));
@@ -71,38 +62,3 @@ export async function cleanupContentItemDelete(contentItemId: string): Promise<v
   await cleanupPublishedContentMedia(contentItemId);
 }
 
-export async function cleanupRemovedTasks(
-  projectId: string,
-  removedTasks: RemovedTaskRef[]
-): Promise<void> {
-  for (const removed of removedTasks) {
-    await deleteCommentsForTask(projectId, removed.taskId, removed.taskIndex);
-    await deleteAssetsForTask({
-      taskId: removed.taskId,
-      taskIndex: removed.taskIndex,
-      projectId,
-    });
-    if (removed.taskId) {
-      await deleteRecordingsForTask(removed.taskId);
-    }
-  }
-}
-
-export function findRemovedTasks(
-  previousTasks: Array<{ _id?: { toString(): string } }>,
-  nextTasks: Array<{ _id?: { toString(): string } }>
-): RemovedTaskRef[] {
-  const nextIds = new Set(
-    nextTasks.map((task) => task._id?.toString()).filter((id): id is string => Boolean(id))
-  );
-
-  const removed: RemovedTaskRef[] = [];
-  previousTasks.forEach((task, taskIndex) => {
-    const taskId = task._id?.toString();
-    if (taskId && !nextIds.has(taskId)) {
-      removed.push({ taskId, taskIndex });
-    }
-  });
-
-  return removed;
-}

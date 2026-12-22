@@ -7,8 +7,6 @@ const LOOKUP_EXTRA =
   /\b(find\s+(me\s+)?(as\s+much\s+)?(info|information|details)|information\b[\s\S]{0,40}\babout\b|about\s+the\s+(game|movie|show|band|book|album|title)|see\s+if\s+you\s+can\s+find|does\s+(it|this)\s+exist)\b/i;
 const ANAPHORIC_LOOKUP =
   /\b(see\s+if\s+you\s+can\s+find(\s+it)?|find\s+it|does\s+(it|this)\s+exist|it\s+does\s+exist|fan\s+remake)\b/i;
-const LOOKUP_MEDIA =
-  /\b(screenshots?|images?|photos?|pictures?)\b/i;
 const CODE_HEAVY =
   /\b(refactor|typescript|javascript|python|bugfix|stack\s*trace|compile)\b/i;
 /** Project / codebase questions should use repo tools, not proactive web_search. */
@@ -86,10 +84,6 @@ export function resolveAssistSearchQuery(userText: string, priorUserTexts: strin
   return `${recent}\n${current}`.trim().slice(0, 400) || current.slice(0, 400);
 }
 
-/** Web lookup that also wants screenshots / photos cited. */
-export function wantsLookupScreenshots(text: string): boolean {
-  return LOOKUP_MEDIA.test(extractChatHeuristicText(text));
-}
 
 export function formatWebSearchContext(input: {
   query: string;

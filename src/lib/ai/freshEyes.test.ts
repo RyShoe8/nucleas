@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { freshEyesPrompt, parseFreshEyes, renderFreshEyes, MAX_FRESH_EYES_ISSUES } from './freshEyes';
-import { freshEyesRequest } from '@/lib/companies/meetingPlan';
 
 describe('fresh-eyes review', () => {
   it('tells the reviewer it sees only the document', () => {
@@ -13,11 +12,8 @@ describe('fresh-eyes review', () => {
     expect(parseFreshEyes('```json\n{"issues": []}\n```')).toEqual([]);
     expect(parseFreshEyes('looks fine to me')).toBeNull();
   });
-  it('renders issues for the author and the meeting', () => {
+  it('renders issues for the author', () => {
     const issues = [{ problem: 'No owner for step 2', fix: 'Name Dana' }];
     expect(renderFreshEyes(issues)).toContain('Suggested fix: Name Dana');
-    const request = freshEyesRequest('## Goal\nShip it', issues);
-    expect(request).toContain('No owner for step 2');
-    expect(request).toContain('## Plan');
   });
 });

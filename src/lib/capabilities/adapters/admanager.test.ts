@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
-import { adsenseInventoryDefinition, adsenseInventoryRows, admanagerAdsenseRevenue, adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, listAdManagerSites, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
+import { adsenseInventoryDefinition, adsenseInventoryRows, admanagerAdsenseRevenue, adUnitSite, admanagerPrebidRevenue, admanagerRevenue, adxReportDefinition, chunkRange, exchangeName, headerBiddingSource, implausibleCpm, parseAdxRows, parseAdxSiteRows, parsePrebidRows, prebidReportDefinition, summarizePrebid, type AdxRow } from './admanager';
 import { PrebidDaily } from '@/lib/models/PrebidDaily';
 import { ExternalResource } from '@/lib/models/Integration';
 import type { CapabilityRunContext } from '../types';
@@ -106,18 +106,6 @@ describe('Ad Manager reporting', () => {
     expect(() => parseAdxRows([row()], 'playbound.club', { startDate: '2026-11-02', endDate: '2026-11-03' })).toThrow('outside');
     expect(() => parseAdxRows([{ ...row(), metricValueGroups: [] }], 'playbound.club', range)).toThrow('comparison');
     expect(parseAdxRows([], 'playbound.club', range)).toEqual([]);
-  });
-  it('follows both network and site pagination', async () => {
-    const fetcher = vi.fn(async (url: string) => {
-      if (url.includes('/networks?')) return json(url.includes('pageToken') ? { networks: [{ name: 'networks/2' }] } : { networks: [{ name: 'networks/1' }], nextPageToken: 'next' });
-      if (url.includes('networks/1/sites')) return json(url.includes('pageToken') ? { sites: [{ name: 'networks/1/sites/2', url: 'other.com' }] } : { sites: [{ name: 'networks/1/sites/1', url: 'https://www.Playbound.club/' }], nextPageToken: 'more' });
-      return json({ sites: [] });
-    });
-    expect(await listAdManagerSites(fetcher, 'token')).toEqual([
-      { name: 'networks/1/sites/1', domain: 'playbound.club', network: 'networks/1' },
-      { name: 'networks/1/sites/2', domain: 'other.com', network: 'networks/1' },
-    ]);
-    expect(fetcher).toHaveBeenCalledTimes(5);
   });
   it('resumes a persisted operation, fetches every result page, and releases its lease', async () => {
     vi.stubEnv('GOOGLE_CLIENT_ID', 'test'); vi.stubEnv('GOOGLE_CLIENT_SECRET', 'test');

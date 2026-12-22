@@ -314,22 +314,6 @@ export function cleanedCompanyLabel(input: { label: string; provider?: string | 
   return next && next !== label ? next : null;
 }
 
-export function formatContextTokens(tokens: number | null | undefined): string {
-  if (tokens == null || !Number.isFinite(tokens) || tokens <= 0) return 'Unknown';
-  if (tokens >= 1_000_000) {
-    const millions = tokens / 1_000_000;
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
-  }
-  if (tokens >= 1000) {
-    const k = tokens / 1000;
-    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
-  }
-  return String(tokens);
-}
-
-/** Amber highlight for the company’s strongest model in native `<select>` options. */
-export const FLAGSHIP_MODEL_OPTION_STYLE = { color: '#b45309', fontWeight: 600 } as const;
-
 /**
  * Compact model name for pickers, diorama, and summaries — e.g. "Qwen 3", "GPT 5.6", "Astra 6".
  * Full API ids are unchanged elsewhere.
@@ -392,12 +376,3 @@ export function shortModelDisplayName(raw: string): string {
   return segment.length > 36 ? `${segment.slice(0, 36)}…` : segment;
 }
 
-export function modelOptionLabel(input: {
-  label: string;
-  bestAt?: string;
-  flagship?: boolean;
-}): string {
-  const short = shortModelDisplayName(input.label);
-  const base = input.bestAt ? `${short} — ${input.bestAt}` : short;
-  return input.flagship ? `★ ${base}` : base;
-}

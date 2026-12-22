@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Types } from 'mongoose';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth/middleware';
 import connectDB from '@/lib/db/mongodb';
@@ -36,4 +37,17 @@ export async function requireAiProject(request: NextRequest, projectId: string, 
   }
   if (manage && !canManage) throw new AiHttpError(403, 'A manager or administrator must approve plans.');
   return { userId: session.userId, organizationId: user.organizationId, employeeId: employee?._id, project, canManage, ownerIds };
+}
+
+export type OrganizationAccess = { userId: string; organizationId: string; employeeId: string | null; canManage: boolean; ownerIds: Types.ObjectId[] };
+/** The signed-in member and their organization, for AI routes that are not tied to one project. */
+export async function requireOrganizationAccess(request: NextRequest): Promise<OrganizationAccess> {
+  const auth = await requireAuth(request);
+  if (auth instanceof NextResponse) throw new AiHttpError(401, 'Sign in to continue.');
+  await connectDB();
+  const user = await User.findById(auth.userId).select('organizationId').lean();
+  if (!user?.organizationId) throw new AiHttpError(403, 'Organization membership required.');
+  const employee = await Employee.findOne({ userId: auth.userId, organizationId: user.organizationId }).select('role').lean();
+  return { userId: auth.userId, organizationId: user.organizationId, employeeId: employee ? String(employee._id) : null,
+    canManage: isManagerOrAdminRole(employee?.role), ownerIds: await getOrganizationUserIds(auth.userId, user.organizationId) };
 }

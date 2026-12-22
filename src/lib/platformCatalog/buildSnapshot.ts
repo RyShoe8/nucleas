@@ -103,13 +103,3 @@ export function toPublicCatalog(snapshot: PlatformCatalogSnapshot): PublicPlatfo
   };
 }
 
-export function getStackSlice(snapshot: PlatformCatalogSnapshot, slug: string): StackCatalogSlice {
-  return snapshot.slices[slug] ?? emptySlice();
-}
-
-export function getStackOptionsById(
-  snapshot: PlatformCatalogSnapshot,
-  slug: string
-): Map<string, CatalogOptionRow> {
-  return snapshot.optionsByStack[slug] ?? new Map();
-}

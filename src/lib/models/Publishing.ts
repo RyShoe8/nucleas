@@ -55,7 +55,6 @@ export const PublishItem: Model<PublishItemDoc> = (mongoose.models.PublishItem a
  * retried automatically, so a crash cannot double-post). posted, failed, skipped are final.
  */
 export const PUBLISH_DELIVERY_STATUSES = ['ready', 'publishing', 'uncertain', 'posted', 'failed', 'skipped'] as const;
-export type PublishDeliveryStatus = (typeof PUBLISH_DELIVERY_STATUSES)[number];
 
 const assetSchema = new Schema(
   { kind: { type: String, enum: ['image', 'video'], required: true }, url: { type: String, required: true, maxlength: 2000 } },

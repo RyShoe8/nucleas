@@ -10,7 +10,6 @@ const BASE = 'https://admanager.googleapis.com/v1';
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 interface Network { name: string; displayName?: string; currencyCode?: string; timeZone?: string }
 interface Site { name: string; url: string }
-export interface AdManagerSite { name: string; domain: string; network: string }
 export interface AdManagerNetwork { name: string; displayName: string; code: string; sites: string[] }
 
 /** A network chosen for one company is stored as "<network>@<companyId>", because several companies may share it. */
@@ -66,21 +65,6 @@ export async function listAdManagerNetworks(fetchImpl: FetchLike, token: string)
       code,
       sites: [...new Set(sites.filter((s) => s.url).map((s) => normalizeDomain(s.url)))].sort(),
     });
-  }
-  return out;
-}
-
-export async function listAdManagerSites(fetchImpl: FetchLike, token: string): Promise<AdManagerSite[]> {
-  const networks = await listAll<Network>(fetchImpl, token, 'networks', 'networks');
-  const out: AdManagerSite[] = [];
-  for (const network of networks) {
-    if (!/^networks\/\d+$/.test(network.name)) throw new Error('Ad Manager returned an invalid network.');
-    const sites = await listAll<Site>(fetchImpl, token, `${network.name}/sites`, 'sites');
-    for (const site of sites) {
-      if (site.name.startsWith(network.name + '/sites/') && site.url) {
-        out.push({ name: site.name, domain: normalizeDomain(site.url), network: network.displayName ? `${network.displayName} (${network.name})` : network.name });
-      }
-    }
   }
   return out;
 }

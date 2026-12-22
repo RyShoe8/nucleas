@@ -39,6 +39,3 @@ export function sceneObjects(world: Pick<World, 'suites'>): SceneObject[] {
     });
   });
 }
-export function objectDestination(world: World, target: ObjectVisit, companyId: string): Destination | null {
-  return sceneObjects(world).find(o => `object:${o.id}` === target && o.companyId === companyId)?.destination ?? null;
-}

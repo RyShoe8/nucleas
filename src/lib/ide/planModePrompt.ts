@@ -185,12 +185,3 @@ export function toolProfileForInteractionMode(
   return interactionMode === 'plan' ? 'repo' : 'full';
 }
 
-/**
- * @deprecated Worker tabs always run the full orchestra. Kept for callers that
- * still map UI mode → an initial desk guess.
- */
-export function pipelineStageForInteractionMode(
-  _interactionMode: IdeInteractionMode
-): 'planner' | 'worker' {
-  return 'planner';
-}

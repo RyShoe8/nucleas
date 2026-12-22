@@ -16,7 +16,6 @@ export const createCompanySchema = z.object({
   domain: z.string().trim().max(500).optional().default(''),
   relationship: z.enum(['owned', 'client']),
 });
-export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
 
 const DEFAULT_COLOR = '#3b82f6';
 type Result = { ok: true; id: string; name: string } | { ok: false; status: number; error: string };

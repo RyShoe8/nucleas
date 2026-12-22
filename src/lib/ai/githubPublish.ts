@@ -24,8 +24,6 @@ export const projectRepositorySchema = z
   })
   .strict();
 
-export type ProjectRepositoryInput = z.infer<typeof projectRepositorySchema>;
-
 export type RepositoryConnectionStatus =
   | 'configured'
   | 'awaiting_app_install'
@@ -68,17 +66,3 @@ export function connectionStatus(input: {
   return 'configured';
 }
 
-export function evaluatePublishPreconditions(input: {
-  accepted: boolean;
-  executionVerified: boolean;
-  hasRepository: boolean;
-  githubConfigured: boolean;
-  installationConnected: boolean;
-}): { ok: true } | { ok: false; reason: PublishBlockReason } {
-  if (!input.accepted) return { ok: false, reason: 'review_not_accepted' };
-  if (!input.executionVerified) return { ok: false, reason: 'execution_unverified' };
-  if (!input.hasRepository) return { ok: false, reason: 'repository_missing' };
-  if (!input.githubConfigured) return { ok: false, reason: 'github_not_configured' };
-  if (!input.installationConnected) return { ok: false, reason: 'awaiting_app_install' };
-  return { ok: true };
-}

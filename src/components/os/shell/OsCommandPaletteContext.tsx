@@ -33,9 +33,3 @@ export function useOsCommandPalette(): OsCommandPaletteContextValue {
     return ctx;
 }
 
-/** Platform-appropriate shortcut label for the command palette. */
-export function getCommandPaletteShortcutLabel(): string {
-    if (typeof navigator === 'undefined') return '⌘K';
-    const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
-    return isMac ? '⌘K' : 'Ctrl+K';
-}

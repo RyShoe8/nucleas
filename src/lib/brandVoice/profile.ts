@@ -37,32 +37,6 @@ function optionalCoercedDate() {
   );
 }
 
-const OPTIONAL_STRING_KEYS = new Set(["secondary", "corpusHash"]);
-const OPTIONAL_DATE_KEYS = new Set(["memoryUpdatedAt", "analyzedAt"]);
-
-function sanitizeNestedRecord(record: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(record)) {
-    if (val === null) {
-      if (OPTIONAL_STRING_KEYS.has(key) || OPTIONAL_DATE_KEYS.has(key)) continue;
-      out[key] = "";
-      continue;
-    }
-    if (typeof val === "object" && !Array.isArray(val) && !(val instanceof Date)) {
-      out[key] = sanitizeNestedRecord(val as Record<string, unknown>);
-    } else {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
-/** Strip null/empty optional nested fields before Zod parse (Mongo legacy shape). */
-export function sanitizeBrandProfileInput(v: unknown): unknown {
-  if (v == null) return undefined;
-  if (typeof v !== "object" || Array.isArray(v)) return v;
-  return sanitizeNestedRecord(v as Record<string, unknown>);
-}
 
 const stringList = (max: number) =>
   z.preprocess(
@@ -83,8 +57,6 @@ export const brandMemorySchema = z.object({
   recurringWarnings: stringList(20),
   memoryUpdatedAt: optionalCoercedDate(),
 });
-
-export type BrandMemory = z.infer<typeof brandMemorySchema>;
 
 export const brandPositioningSchema = z.object({
   primary: coercedString(),
@@ -117,8 +89,6 @@ export const brandColorProfileSchema = z.object({
   lightingMood: coercedString(),
 });
 
-export type BrandColorProfile = z.infer<typeof brandColorProfileSchema>;
-
 export const visualPersonalitySchema = z.object({
   visualTone: coercedString(),
   compositionStyle: stringList(10),
@@ -137,8 +107,6 @@ export const visualPersonalitySchema = z.object({
   recurringMotifs: stringList(15),
 });
 
-export type VisualPersonality = z.infer<typeof visualPersonalitySchema>;
-
 export const sharedIdentitySchema = z.object({
   audienceType: coercedString(),
   internetCultureAlignment: coercedString(),
@@ -146,8 +114,6 @@ export const sharedIdentitySchema = z.object({
   energyProfile: coercedString(),
   trustStyle: coercedString(),
 });
-
-export type SharedIdentity = z.infer<typeof sharedIdentitySchema>;
 
 export const brandProfileSchema = z.object({
   positioning: brandPositioningSchema.default({ primary: "" }),
@@ -204,59 +170,3 @@ export const brandProfileSchema = z.object({
 
 export type BrandProfile = z.infer<typeof brandProfileSchema>;
 
-/** Normalize profile before Mongo write — never persist null optional strings. */
-export function sanitizeBrandProfileForStorage(profile: BrandProfile): BrandProfile {
-  return brandProfileSchema.parse(sanitizeBrandProfileInput(profile));
-}
-
-export const generationConstraintsSchema = z.object({
-  positioning: z.string(),
-  audienceRelationship: z.string(),
-  emotionalBaseline: z.string(),
-  taboos: z.array(z.string()),
-  rhetoricalPatterns: z.array(z.string()),
-  contentObjectives: z.array(z.string()),
-  primaryTrait: z.string(),
-  secondaryTrait: z.string(),
-  soundsLike: z.array(z.string()),
-  doesNotSoundLike: z.array(z.string()),
-  favoritePhrases: z.array(z.string()),
-  recurringTopics: z.array(z.string()),
-  recurringCTAs: z.array(z.string()),
-  recurringEnemies: z.array(z.string()),
-  archetype: z.string().optional(),
-  sharedIdentity: sharedIdentitySchema.optional(),
-});
-
-export type GenerationConstraints = z.infer<typeof generationConstraintsSchema>;
-
-export function emptyVisualPersonality(): VisualPersonality {
-  return visualPersonalitySchema.parse({});
-}
-
-export function emptySharedIdentity(): SharedIdentity {
-  return sharedIdentitySchema.parse({});
-}
-
-export function emptyBrandMemory(): BrandMemory {
-  return brandMemorySchema.parse({});
-}
-
-export function emptyBrandProfile(): BrandProfile {
-  return brandProfileSchema.parse({
-    positioning: { primary: "" },
-    audienceRelationship: { style: "" },
-    emotionalBaseline: { primary: "" },
-    taboos: [],
-    rhetoricalPatterns: [],
-    contentObjectives: [],
-    contradictions: { primaryTrait: "", secondaryTrait: "" },
-    contrastive: { soundsLike: [], doesNotSoundLike: [] },
-    memory: emptyBrandMemory(),
-    archetype: "",
-    visualPersonality: emptyVisualPersonality(),
-    sharedIdentity: emptySharedIdentity(),
-    confidence: 0,
-    visualConfidence: 0,
-  });
-}

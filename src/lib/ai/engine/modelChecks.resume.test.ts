@@ -4,7 +4,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('./checkResults', () => ({ AiModelCheck: {}, toCheckRow: () => ({}) }));
 vi.mock('./catalog', () => ({ listAvailableModels: async () => [] }));
 vi.mock('@/lib/ai/rolePipeline/profiles', () => ({ gatewayFromModelProfile: async () => ({}) }));
-vi.mock('@/lib/ai/control/dispatchLock', () => ({ holdDispatchLock: async () => {}, releaseDispatchLock: async () => {}, waitForDispatchLock: async () => {} }));
+vi.mock('@/lib/ai/control/dispatchLock', () => ({ holdDispatchLock: async () => {}, releaseDispatchLock: async () => {} }));
 
 import { CHECK_STAGES, finishCheck, newProgress, runCheckStage, type CheckCaller, type CheckProgress } from './modelChecks';
 

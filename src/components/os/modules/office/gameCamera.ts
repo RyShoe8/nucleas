@@ -6,7 +6,6 @@ export const MIN_ZOOM=.04,MAX_ZOOM=2.5;
  * same shared space, rather than creating a different office or moving employees. */
 export function iso(p:Point,z=0,portrait=false):Point {return portrait?{x:p.y,y:p.x-z}:{x:p.x,y:p.y-z};}
 export function uniso(p:Point,portrait=false):Point {return portrait?{x:p.y,y:p.x}:{x:p.x,y:p.y};}
-export function screenPoint(p:Point,c:Camera):Point {return {x:p.x*c.zoom+c.x,y:p.y*c.zoom+c.y};}
 export function scenePoint(p:Point,c:Camera):Point {return {x:(p.x-c.x)/c.zoom,y:(p.y-c.y)/c.zoom};}
 export function zoomAt(c:Camera,p:Point,zoom:number):Camera {
  const before=scenePoint(p,c),next=Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,zoom));

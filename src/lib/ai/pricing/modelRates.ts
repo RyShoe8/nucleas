@@ -201,13 +201,3 @@ export function estimateCostMicros(input: {
   return total;
 }
 
-/** Settle rule shared by chat + pipeline stages. */
-export function resolveSettledCostMicros(input: {
-  noProviderFee: boolean;
-  model: string;
-  inputTokens: number | null | undefined;
-  outputTokens: number | null | undefined;
-}): number | null {
-  if (input.noProviderFee) return 0;
-  return estimateCostMicros(input);
-}

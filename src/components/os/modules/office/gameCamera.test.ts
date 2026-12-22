@@ -1,5 +1,7 @@
 import {describe,it,expect} from 'vitest';
-import {iso,uniso,screenPoint,scenePoint,zoomAt,focusCamera,fitCamera,clampCamera,MAX_ZOOM} from './gameCamera';
+import {iso,uniso,scenePoint,zoomAt,focusCamera,fitCamera,clampCamera,MAX_ZOOM} from './gameCamera';
+
+const screenPoint=(p:{x:number;y:number},c:{x:number;y:number;zoom:number})=>({x:p.x*c.zoom+c.x,y:p.y*c.zoom+c.y});
 describe('office game camera',()=>{
  it.each([[1600,900],[390,844]])('fits the shared building inside %s × %s, without changing world positions',(width,height)=>{
   const camera=fitCamera(3300,1800,width,height);

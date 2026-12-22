@@ -1,6 +1,5 @@
 /** Reference pricing only; never changes the settlement ledger. */
 export const PRICING_SOURCE = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
-export const PRICING_SOURCE_PAGE = 'https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json';
 export type PricingRow = {
   id: string; provider: string; mode: string;
   input: number | null; output: number | null; cacheRead: number | null;

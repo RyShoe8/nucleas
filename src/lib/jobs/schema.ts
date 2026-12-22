@@ -10,7 +10,6 @@ export const SAVED_INSTRUCTION_LIMIT = 32_000;
  */
 
 export const JOB_CATEGORIES = ['research', 'content', 'marketing', 'data', 'outreach', 'operations'] as const;
-export type JobCategory = (typeof JOB_CATEGORIES)[number];
 
 /**
  * Ways results can be delivered, least access first. The designer must pick the lowest that works.

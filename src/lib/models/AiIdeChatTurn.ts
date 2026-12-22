@@ -115,4 +115,3 @@ function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
 
 export type AiIdeChatTurnDoc = InferSchemaType<typeof schema>;
 export const AiIdeChatTurn = modelFor<AiIdeChatTurnDoc>('AiIdeChatTurn', schema);
-export const ideChatHistoryModes = ideModes;

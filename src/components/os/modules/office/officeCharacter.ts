@@ -1,7 +1,6 @@
 import { employeeAppearance } from '@/lib/companies/employeeIdentity';
 import type { DeskFacing } from './officeSimulation';
 export type CharacterPose = 'walk' | 'sit' | 'type' | 'pool' | 'coffee' | 'idle' | 'game' | 'arcade' | 'read' | 'water' | 'draw' | 'present' | 'discuss' | 'talk-seated' | 'listen-seated';
-export const CHARACTER_SIZE = { width: 40, height: 56 };
 const shade = (hex: string, factor: number) => '#' + [1, 3, 5].map(i => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * factor)).toString(16).padStart(2, '0')).join('');
 /** Original pixel clusters, not a scaled vector figure. Frames are baked and reused. */
 export function characterFrame(id: string, facing: DeskFacing, pose: CharacterPose, frame: number) {

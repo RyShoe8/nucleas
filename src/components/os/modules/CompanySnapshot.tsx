@@ -86,26 +86,6 @@ export function ChangeBadge({ change }: { change: number | null }) {
     );
 }
 
-const DAY_MS = 86_400_000;
-
-/** Which days get a label under a chart: every day for a week, then every few, always the first and the last. */
-export function dayTicks(firstMs: number, lastMs: number): { ms: number; label: string; major: boolean }[] {
-    const days = Math.max(0, Math.round((lastMs - firstMs) / DAY_MS));
-    const step = days <= 7 ? 1 : days <= 14 ? 2 : days <= 31 ? 7 : 14;
-    const out: { ms: number; label: string; major: boolean }[] = [];
-    for (let i = 0; i <= days; i++) {
-        const ms = firstMs + i * DAY_MS;
-        // Count back from the last day so the most recent day is always labelled; drop a label that would crowd the first.
-        const major = i === 0 || i === days || ((days - i) % step === 0 && i >= Math.ceil(step / 2));
-        const date = new Date(ms);
-        const label = days <= 7
-            ? date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', timeZone: 'UTC' })
-            : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-        out.push({ ms, label, major });
-    }
-    return out;
-}
-
 function MetricChart({ series, label, start, end, format, height = 180 }: { series: { value: number; date?: string }[]; label: string; start?: string; end?: string; format?: (value: number) => string; height?: number }) {
     return <TimeSeriesChart label={label} points={series.filter(p => p.date).map(p => ({ date: p.date!, value: p.value }))} start={start} end={end} format={format} height={height} />;
 }

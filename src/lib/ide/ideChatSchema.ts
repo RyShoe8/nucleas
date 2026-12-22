@@ -58,4 +58,3 @@ export const ideChatSchema = z
     }
   });
 
-export type IdeChatInput = z.infer<typeof ideChatSchema>;

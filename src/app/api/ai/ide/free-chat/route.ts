@@ -1,8 +1,7 @@
 import { NextRequest } from 'next/server';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
-import { requireAttentionAccess } from '@/lib/ai/control/attention';
-import { AiHttpError } from '@/lib/ai/control/access';
+import { AiHttpError, requireOrganizationAccess } from '@/lib/ai/control/access';
 import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
 import { attemptDirectModelChat } from '@/lib/ai/ideDirectChat';
 import { isIdeDirectMode, normalizeIdeChatMode } from '@/lib/ide/modes';
@@ -118,7 +117,7 @@ function ndjsonResponse(
 
 export async function GET(request: NextRequest) {
   try {
-    const access = await requireAttentionAccess(request);
+    const access = await requireOrganizationAccess(request);
     const modeRaw = request.nextUrl.searchParams.get('mode')?.trim() ?? '';
     const mode = normalizeIdeChatMode(modeRaw);
     if (!mode || !isIdeDirectMode(mode)) {
@@ -143,7 +142,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const access = await requireAttentionAccess(request);
+    const access = await requireOrganizationAccess(request);
     const input = ideChatSchema.parse(await readAiBody(request));
     if (!isIdeDirectMode(input.mode)) {
       throw new AiHttpError(400, 'Free Chat only supports Direct mode.');
@@ -263,7 +262,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const access = await requireAttentionAccess(request);
+    const access = await requireOrganizationAccess(request);
     const requestId = request.nextUrl.searchParams.get('requestId')?.trim() ?? '';
     if (!requestId) {
       throw new AiHttpError(400, 'Provide the chat turn requestId to reject.');

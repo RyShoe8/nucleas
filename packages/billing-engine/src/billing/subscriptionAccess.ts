@@ -65,19 +65,3 @@ export function mapOrgSubStatus(
   }
 }
 
-export type OrganizationSubscriptionAccess = {
-  isPaid: boolean;
-  canServeSignatures: boolean;
-  canExportSignatures: boolean;
-};
-
-export function getOrganizationSubscriptionAccess(
-  org: Pick<OrganizationBillingFields, 'subscriptionStatus'> | null | undefined
-): OrganizationSubscriptionAccess {
-  const isPaid = isOrganizationPaid(org);
-  return {
-    isPaid,
-    canServeSignatures: isPaid,
-    canExportSignatures: isPaid,
-  };
-}

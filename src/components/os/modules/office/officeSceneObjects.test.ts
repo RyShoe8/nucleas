@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {buildOffice} from './officeState';
 import {makeWorld,chooseDestinations,routeBetween} from './officeSimulation';
-import {sceneObjects,objectDestination} from './officeSceneObjects';
+import {sceneObjects} from './officeSceneObjects';
 import {officeTheme} from './officeTheme';
 import {studioStyle} from './officeSimulation';
 const rooms=()=>buildOffice({companies:[{id:'a',name:'PlayBound',relationship:'owned'},{id:'b',name:'Home End',relationship:'client'}],jobs:[],activity:[],today:[],assignments:['a','b'].flatMap(companyId=>(['design','creative','engineering','marketing'] as const).map(role=>({companyId,role,active:true,displayName:role})))});
@@ -38,7 +38,6 @@ describe('interactive studio inventory',()=>{
   const visitor=world.people[0];
   const target=`object:${display.id}` as const;
   expect(chooseDestinations(world,0,{[visitor.id]:target}).get(visitor.id)).toEqual(display.destination);
-  expect(objectDestination(world,target,room.companyId)).toEqual(display.destination);
   expect(display.destination.label).toContain('casino guides');
  });
  it('has themed, uniquely addressable objects with accessible routes inside each studio',()=>{
@@ -65,7 +64,6 @@ describe('interactive studio inventory',()=>{
   expect(places.get(own[0].id)?.key).toBe(target);
   expect(places.get(own[1].id)?.objectId).toBeUndefined();
   expect(places.get(foreign.id)).toBe(foreign.home);
-  expect(objectDestination(world,target,'b')).toBeNull();
  });
  it('gives active work priority and preserves independent visits to different objects',()=>{
   const world=makeWorld(rooms()),people=world.people.filter(p=>p.room.companyId==='a');

@@ -12,10 +12,6 @@ export const COMMS_INBOX_KINDS = ['personal', 'team'] as const;
 export const COMMS_MEMBER_ROLES = ['lead', 'member'] as const;
 export const COMMS_CHANNELS = ['bluesky', 'facebook_page', 'gmail'] as const;
 export const COMMS_CONVERSATION_KINDS = ['reply', 'mention', 'quote', 'dm'] as const;
-export type CommsInboxKind = (typeof COMMS_INBOX_KINDS)[number];
-export type CommsMemberRole = (typeof COMMS_MEMBER_ROLES)[number];
-export type CommsChannel = (typeof COMMS_CHANNELS)[number];
-export type CommsConversationKind = (typeof COMMS_CONVERSATION_KINDS)[number];
 
 const memberSchema = new Schema(
   {

@@ -84,43 +84,6 @@ export function watchAbortReleaseDispatchLock(
   return () => signal.removeEventListener('abort', onAbort);
 }
 
-/**
- * Waits (up to maxWaitMs) until the shared lock can be claimed, instead of failing straight away
- * when another run is using the shared local model. Throws unavailable after the wait.
- */
-export async function waitForDispatchLock(options: { maxWaitMs?: number; pollMs?: number; signal?: AbortSignal } = {}): Promise<void> {
-  const deadline = Date.now() + (options.maxWaitMs ?? 90_000);
-  for (;;) {
-    try {
-      await assertDispatchLockClaimable(new Date());
-      return;
-    } catch (error) {
-      if (!(error instanceof GatewayError) || Date.now() + (options.pollMs ?? 2000) > deadline) throw error;
-    }
-    if (options.signal?.aborted) throw new GatewayError('cancelled');
-    await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 2000));
-  }
-}
-
-/**
- * Runs an admission when the shared model is free, waiting its turn. Another run can take the lock in the moment after a
- * wait ends, so being beaten to it means waiting again until the time runs out. onWaiting is called once.
- */
-export async function whenDispatchFree<T>(admit: () => Promise<T>, options: { maxWaitMs?: number; pollMs?: number; signal?: AbortSignal; onWaiting?: () => void } = {}): Promise<T> {
-  const deadline = Date.now() + (options.maxWaitMs ?? 90_000);
-  let told = false;
-  for (;;) {
-    try {
-      if (await freeModelBusy() && !told) { told = true; options.onWaiting?.(); }
-      await waitForDispatchLock({ maxWaitMs: Math.max(0, deadline - Date.now()), pollMs: options.pollMs, signal: options.signal });
-      return await admit();
-    } catch (error) {
-      const beaten = error instanceof GatewayError && error.details?.kind === 'dispatch_lock_held';
-      if (!beaten || Date.now() >= deadline) throw error;
-    }
-  }
-}
-
 type Waiter = { _id: unknown; company: string; interactive?: boolean | null; queuedAt: Date };
 
 /** Old tickets eventually outrank new interactive traffic. Among peers, favor companies using fewer slots. */
@@ -177,15 +140,4 @@ export async function scheduleRogly<T>(admit: () => Promise<T>, options: {
  */
 export async function holdDispatchLock(token: string, ms: number, company?: string): Promise<void> {
   await claimSlot({ token, company, expiresAt: new Date(Date.now() + ms) });
-}
-
-/** True when the shared free model is busy with other work right now (someone holds the lock). */
-export async function freeModelBusy(now = new Date()): Promise<boolean> {
-  try {
-    await assertDispatchLockClaimable(now);
-    return false;
-  } catch (error) {
-    if (error instanceof GatewayError) return true;
-    throw error;
-  }
 }

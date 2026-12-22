@@ -22,7 +22,3 @@ export function useInspectorLight(): boolean {
   return useContext(InspectorLightContext);
 }
 
-/** When isLight, return only light classes; otherwise include dark pair. */
-export function lightSurface(light: string, dark: string, isLight: boolean): string {
-  return isLight ? light : `${light} ${dark}`;
-}

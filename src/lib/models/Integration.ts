@@ -6,7 +6,6 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
  */
 
 export const INTEGRATION_STATUSES = ['declared', 'connected', 'needs_reauth', 'error', 'disabled'] as const;
-export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
 const connectionSchema = new Schema(
   {

@@ -55,11 +55,6 @@ function analyze(files: Map<string, string>): Analysis {
   return analysis;
 }
 
-/** Reverse import graph: target path → files that import it. */
-export function buildImporters(files: Map<string, string>): Map<string, Set<string>> {
-  return analyze(files).usedBy;
-}
-
 /** Files that call the app's own HTTP routes, through path literals such as '/api/users' or `/api/users/${id}`. */
 function routeCalls(content: string, handlers: RouteEntry[]): string[] {
   const found = new Set<string>();
