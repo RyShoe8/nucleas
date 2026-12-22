@@ -3,7 +3,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import type { JobSchedule } from '@/lib/jobs/schema';
 import { EMPTY_SUBMISSION_CONTACT, SubmissionContactFields } from '../jobs/SubmissionContactEditor';
-import type { JobView } from '../jobs/JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

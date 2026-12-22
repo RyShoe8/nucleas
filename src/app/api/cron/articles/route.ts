@@ -1,9 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import { startDueDigests } from '@/lib/watches/digest';
 import { resumeStaleArticles } from '@/lib/articles/pipeline';
 import { defaultArticleDeps } from '@/lib/articles/deps';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { cronDenied } from '@/lib/security/bearer';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -14,10 +15,8 @@ export const maxDuration = 300;
  * cron so an article run (up to 240 s) never shares a request with mailbox scans.
  */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  const actual = Buffer.from(request.headers.get('authorization') ?? '');
-  const expected = Buffer.from(`Bearer ${secret ?? ''}`);
-  if (!secret || actual.length !== expected.length || !timingSafeEqual(actual, expected)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const denied = cronDenied(request);
+  if (denied) return denied;
   try {
     await connectDB();
     const digests = await startDueDigests({ limit: 2 }).catch((error: unknown) => {
@@ -28,7 +27,7 @@ export async function GET(request: NextRequest) {
       console.error('[cron/articles] resuming articles failed', error instanceof Error ? error.message : 'unknown');
       return 0;
     });
-    return NextResponse.json({ digestsStarted: digests.started, articlesResumed }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ digestsStarted: digests.started, articlesResumed });
   } catch (error) {
     console.error('[cron/articles] failed', error instanceof Error ? error.message : 'unknown');
     return NextResponse.json({ error: 'Article runs unavailable.' }, { status: 503 });

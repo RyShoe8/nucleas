@@ -2,6 +2,7 @@ import {requestLinkSubmission,executeLinkSubmission} from '@/lib/jobs/linkSubmis
 import {after,NextRequest,NextResponse} from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import {claimWorkerFallback,consumeBrowserFill,localSubmissionEvent} from '@/lib/submissions/browserFill';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=300;
 export async function POST(request:NextRequest){
   const body=await request.json().catch(()=>null);
@@ -13,11 +14,11 @@ export async function POST(request:NextRequest){
     const queued=await requestLinkSubmission(task.viewer,task.jobId,task.opportunityId,{version:task.version,email:task.email});
     if(!queued.ok)return NextResponse.json({error:queued.error},{status:queued.status});
     after(()=>executeLinkSubmission(queued.opportunityId));
-    return NextResponse.json({queued:true},{headers:{'Cache-Control':'no-store'}});
+    return noStoreJson({queued:true});
   }
   if(body.event!==undefined){
     const ok=await localSubmissionEvent(body.token,body.event);
-    return NextResponse.json({ok},{status:ok?200:409,headers:{'Cache-Control':'no-store'}});
+    return noStoreJson({ok}, ok?200:409);
   }
   const packet=await consumeBrowserFill(body.token);
   return NextResponse.json(packet??{error:'This handoff expired or was already opened. Return to Nucleas and open the filled form again.'},{status:packet?200:410,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});

@@ -13,6 +13,7 @@
 import { displayedNames, identifierTerms, snapshotCandidates } from './digSelect';
 import { contextAround, describeEntry } from './entryFacts';
 import { connectingLine, findReferences, reachableFrom, routeFileFor, shortestPaths } from './references';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export interface PathHop {
   file: string;
@@ -69,7 +70,7 @@ export function usageLine(files: Map<string, string>, from: string, via: { line:
   names.delete('import'); names.delete('from'); names.delete('type'); names.delete('default'); names.delete('');
   if (!names.size) return via.line;
   const lines = (files.get(from) ?? '').split('\n');
-  const re = new RegExp(`(?<![\\w.$])(?:${[...names].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`);
+  const re = new RegExp(`(?<![\\w.$])(?:${[...names].map((n) => escapeRegExp(n)).join('|')})\\b`);
   for (let i = via.line; i < lines.length; i += 1) if (re.test(lines[i])) return i + 1;
   return via.line;
 }

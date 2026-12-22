@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createLoginOAuthState } from '@/lib/auth/loginOauthState';
 import { readDesktopGrant, validDesktopId } from '@/lib/auth/desktopGrant';
+import { googleAuthUrl } from '@/lib/google/oauth';
 
 /**
  * Initiate Google OAuth flow
@@ -27,18 +28,9 @@ export async function GET(request: NextRequest) {
     const state = await createLoginOAuthState(invitationToken ?? undefined, desktop);
 
     // Google OAuth authorization URL
-    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-    authUrl.searchParams.set('client_id', clientId);
-    authUrl.searchParams.set('redirect_uri', redirectUri);
-    authUrl.searchParams.set('response_type', 'code');
-    authUrl.searchParams.set('scope', 'openid email profile');
-    if (!desktop) {
-      authUrl.searchParams.set('access_type', 'offline');
-      authUrl.searchParams.set('prompt', 'consent');
-    }
-    authUrl.searchParams.set('state', state);
+    const authUrl = googleAuthUrl({ clientId, redirectUri, state, scopes: ['openid', 'email', 'profile'], online: !!desktop });
 
-    const response = NextResponse.redirect(authUrl.toString());
+    const response = NextResponse.redirect(authUrl);
     if (desktop) response.cookies.set('desktop-oauth-state', state, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 600 });
     return response;
   } catch {

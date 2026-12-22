@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
-import { type JobView } from './JobPrimitives';
 import WorkPanel from './WorkPanel';
+import type { JobView } from '@/lib/jobs/jobs';
 
 function render(embedded: boolean, overrides: Partial<JobView> = {}) {
   const job = {

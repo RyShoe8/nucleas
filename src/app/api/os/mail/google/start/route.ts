@@ -4,13 +4,9 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyProfile } from '@/lib/companies/companyProfile';
 import { canUseMail, MAIL_FORBIDDEN } from '@/lib/mail/accounts';
 import { buildGmailAuthUrl, createGmailState, gmailRedirectUri } from '@/lib/mail/gmailOAuth';
+import { desktopFlowOf } from '@/lib/integrations/oauth';
 
 export const dynamic = 'force-dynamic';
-
-const desktopFlowOf = (request: NextRequest) => {
-  const flow = request.nextUrl.searchParams.get('desktopFlow') ?? '';
-  return /^[a-f0-9]{32}$/.test(flow) ? flow : undefined;
-};
 
 /** Starts Google sign-in for one Gmail mailbox. Optional ?companyId= files it under a company. */
 export async function GET(request: NextRequest) {

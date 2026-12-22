@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { checkAdminAccount, clearAdminAccount, getAdminAccount, saveSessionPaste } from '@/lib/companies/adminAccount';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 90;
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (viewer instanceof NextResponse) return viewer;
   const view = await getAdminAccount(viewer, (await params).id);
   if (!view) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json(view, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(view);
 }
 
 /** Save a session pasted from a logged-in browser: { baseUrl, session } (a Playwright storageState or a cookie export). */

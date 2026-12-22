@@ -1,7 +1,6 @@
 import { itemSpend } from '@/lib/ai/control/itemCap';
 import { independentChecks } from '@/lib/ai/control/resourceLimits';
 import { workTrace } from './workTrace';
-import { createHash } from 'node:crypto';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { enqueueResearchRun } from '@/lib/redis/jobQueue';
 import { signalChange } from '@/lib/redis/changes';
@@ -77,6 +76,7 @@ import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { listCompanyConnections } from '@/lib/integrations/connections';
 import type { TeamChatTurn } from '@/lib/ai/teamChat';
 import { runPublishing } from '@/lib/publishing/engine';
+import { sha256Hex } from '@/lib/security/sha256';
 
 /**
  * Runs a job once: the engine's research model does the work with tools and returns structured,
@@ -868,10 +868,10 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
 
   // Same-run recovery only. Refresh authorization and context on every claim. A changed
   // brief or policy invalidates the saved draft. Live evidence checks still run again.
-  const checkpointKey = createHash('sha256').update(JSON.stringify({
+  const checkpointKey = sha256Hex(JSON.stringify({
     job: String(job._id), company: String(job.companyId), design: activeDesign, agreement: job.workAgreement,
     propertyHost, level, dryRun: !!run.dryRun, voiceContext, directionContext, listing: job.linkBuilding,
-  })).digest('hex');
+  }));
   const savedCheckpoint = (await JobRun.findOne({ _id: run._id, leaseOwner: owner, 'researchCheckpoint.key': checkpointKey })
     .select('researchCheckpoint').lean())?.researchCheckpoint;
   const resumedOutput = savedCheckpoint ? jobRunOutputSchema.safeParse(savedCheckpoint.output).data : undefined;
@@ -1028,9 +1028,9 @@ async function executeJobRunUncapped(runId: string): Promise<void> {
     const exhaustedProfiles = new Set<string>();
     // A retained draft saves one discovery pass. It still goes through all current
     // duplicate, evidence, eligibility and review checks before any delivery.
-    const verificationKey = freeResearch ? createHash('sha256').update(JSON.stringify({
+    const verificationKey = freeResearch ? sha256Hex(JSON.stringify({
       design: job.design, agreement: job.workAgreement, listing: job.linkBuilding, propertyHost,
-    })).digest('hex') : undefined;
+    })) : undefined;
     const previousRun = verificationKey ? await JobRun.findOne({ jobId: job._id, organizationId: job.organizationId,
       companyId: job.companyId, _id: { $lt: run._id }, dryRun: !!run.dryRun,
     }).sort({ _id: -1 }).select('finishedAt status verificationKey output').lean() : null;

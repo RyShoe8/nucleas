@@ -2,38 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Types } from 'mongoose';
 import connectDB from '@/lib/db/mongodb';
 import BlogPost from '@/lib/models/BlogPost';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { slugifyTitle } from '@/lib/blog/slugify';
 import { serializeBlogPost } from '@/lib/blog/serializeBlogPost';
 import { blogApiErrorResponse } from '@/lib/blog/blogApiErrorResponse';
 import { safeSanitizeBlogHtml } from '@/lib/blog/sanitizeBlogHtml';
 import { applyDerivedSeoOnSave } from '@/lib/blog/deriveBlogSeo';
 import { coverImageUrlError } from '@/lib/blog/coverImageUrl';
-
-async function uniqueSlug(base: string, excludeId: string): Promise<string> {
-  const slug = base || 'post';
-  let n = 0;
-  while (true) {
-    const candidate = n === 0 ? slug : `${slug}-${n}`;
-    const existing = await BlogPost.findOne({ slug: candidate, _id: { $ne: excludeId } })
-      .select('_id')
-      .lean();
-    if (!existing) return candidate;
-    n += 1;
-  }
-}
-
-function parseTags(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean);
-}
+import { parseTags, uniqueSlug } from '@/lib/blog/postFields';
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireAdminUser();
+    const auth = await requirePlatformAdmin();
     if (auth.error) return auth.error;
 
     await connectDB();
@@ -61,7 +44,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireAdminUser();
+    const auth = await requirePlatformAdmin();
     if (auth.error) return auth.error;
 
     await connectDB();
@@ -152,7 +135,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireAdminUser();
+    const auth = await requirePlatformAdmin();
     if (auth.error) return auth.error;
 
     await connectDB();

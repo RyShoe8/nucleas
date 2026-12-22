@@ -2,7 +2,7 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import { SAVED_INSTRUCTION_LIMIT } from '@/lib/jobs/schema';
-import type { JobView } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export default function ResponsibilityEditor({ job, onSaved }: { job: JobView; onSaved: () => void }) {
   const [open, setOpen] = useState(false);

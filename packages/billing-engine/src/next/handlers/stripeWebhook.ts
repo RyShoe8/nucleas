@@ -12,7 +12,6 @@ import { persistOrganizationSubscriptionStripeItems } from '../../stripe/subscri
 import { syncStripeSubscriptionSeatsForOrganization } from '../../stripe/syncSubscriptionSeats';
 import {
   isActiveSubscriptionStatus,
-  mapOrgSubStatus,
   mapSubscriptionStatus,
   organizationPlanForStripeStatus,
 } from '../../billing/subscriptionAccess';
@@ -69,7 +68,7 @@ async function syncActiveSubscriptionItems(
   sub: Stripe.Subscription,
   planDoc: SubscriptionPlanDoc
 ): Promise<void> {
-  if (!isActiveSubscriptionStatus(mapOrgSubStatus(sub.status))) return;
+  if (!isActiveSubscriptionStatus(mapSubscriptionStatus(sub.status))) return;
   await persistOrganizationSubscriptionStripeItems(orgObjId, sub, planDoc);
   await syncStripeSubscriptionSeatsForOrganization(orgObjId);
 }
@@ -157,7 +156,7 @@ export async function POST(request: Request) {
                   subscriptionPlanId: planObjId,
                   stripeCustomerId: customerId,
                   stripeSubscriptionId: subId,
-                  status: mapOrgSubStatus(sub.status),
+                  status: mapSubscriptionStatus(sub.status),
                   seats: count,
                   startedAt: new Date(),
                   renewsAt,
@@ -239,9 +238,8 @@ export async function POST(request: Request) {
           resolvedOrgId = updated ? String(updated._id) : null;
         }
 
-        const orgSubStatus = isDeleted ? 'canceled' : mapOrgSubStatus(sub.status);
         const orgSubPatch: Record<string, unknown> = {
-          status: orgSubStatus,
+          status: subscriptionStatus,
           stripeCustomerId: String(sub.customer),
           cancelAtPeriodEnd: isDeleted ? false : sub.cancel_at_period_end === true,
         };
@@ -272,7 +270,7 @@ export async function POST(request: Request) {
           }
         }
 
-        if (orgObjId && (isDeleted || orgSubStatus === 'canceled')) {
+        if (orgObjId && (isDeleted || subscriptionStatus === 'canceled')) {
           await notifyOrganizationBilling(orgObjId, 'subscription_canceled', event.id);
         }
         break;

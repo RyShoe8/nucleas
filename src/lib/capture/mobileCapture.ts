@@ -13,7 +13,7 @@ function isCameraCaptureSupported(): boolean {
   );
 }
 
-function hasScreenCaptureApi(): boolean {
+export function hasScreenCaptureApi(): boolean {
   return (
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getDisplayMedia === 'function'

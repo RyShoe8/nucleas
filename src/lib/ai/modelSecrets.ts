@@ -1,7 +1,6 @@
 import 'server-only';
 import crypto from 'crypto';
-
-const ALGO = 'aes-256-gcm';
+import { aesGcmDecrypt, aesGcmEncrypt } from '@/lib/security/aesGcm';
 
 function getKey(): Buffer {
   const explicit = process.env.AI_MODEL_SECRETS_KEY?.trim();
@@ -16,23 +15,9 @@ function getKey(): Buffer {
 }
 
 /** Encrypt a model API key / bearer for at-rest storage. Never log the plaintext. */
-export function encryptModelSecret(plain: string): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(ALGO, getKey(), iv);
-  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, enc]).toString('base64url');
-}
+export const encryptModelSecret = (plain: string): string => aesGcmEncrypt(getKey(), plain);
 
-export function decryptModelSecret(encoded: string): string {
-  const buf = Buffer.from(encoded, 'base64url');
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const enc = buf.subarray(28);
-  const decipher = crypto.createDecipheriv(ALGO, getKey(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
-}
+export const decryptModelSecret = (encoded: string): string => aesGcmDecrypt(getKey(), encoded);
 
 export function secretLast4(plain: string): string {
   const trimmed = plain.trim();

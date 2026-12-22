@@ -1,6 +1,8 @@
 import { extractJson } from '@/lib/ai/json';
 import { formFieldSchema, formFingerprint, type AdminTarget, type FormField } from './config';
 import type { Writer } from './compose';
+import { escapeRegExp } from '@/lib/utils/text';
+import { pad2 } from '@/lib/utils/format';
 
 /**
  * Adding records to a company's own admin through its form, with the admin session a person captured.
@@ -87,8 +89,6 @@ export function fillUserPrompt(fields: FormField[], facts: RecordFacts, noun: st
   ].filter(Boolean).join('\n');
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
 /** One value made fit for its control, or undefined when it cannot be. */
 export function coerceValue(field: FormField, raw: unknown): string | boolean | undefined {
   if (raw === null || raw === undefined) return undefined;
@@ -112,8 +112,8 @@ export function coerceValue(field: FormField, raw: unknown): string | boolean | 
   if (field.type === 'date' || field.type === 'datetime-local') {
     const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T12:00:00` : text);
     if (!Number.isFinite(date.getTime())) return undefined;
-    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-    return field.type === 'date' ? day : `${day}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    const day = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    return field.type === 'date' ? day : `${day}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   }
   if (field.type === 'url') {
     try {
@@ -220,7 +220,7 @@ function targetFrom(session: AdminSession, snapshot: FormSnapshot, listUrl: stri
 export async function learnAdminForm(input: { session: AdminSession; request: string; noun: string; browser: AdminBrowser; pick?: PickLink }): Promise<LearnResult> {
   const origin = new URL(input.session.baseUrl).origin;
   const host = new URL(origin).host.replace(/^www\./, '');
-  const explicit = new RegExp(`(?:https?://)?(?:www\\.)?${host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^\\s"'<>)]*)`, 'i').exec(input.request)?.[1];
+  const explicit = new RegExp(`(?:https?://)?(?:www\\.)?${escapeRegExp(host)}(/[^\\s"'<>)]*)`, 'i').exec(input.request)?.[1];
   const tryForm = async (url: string, links: { text: string; href: string }[]): Promise<LearnResult | null> => {
     const snapshot = await input.browser.inspect(input.session, url);
     if (!snapshot.loggedIn) return { ok: false, error: 'The saved admin session is no longer signed in. Log in again (Company → Admin account).' };
@@ -307,7 +307,7 @@ async function foundInList(browser: AdminBrowser, session: AdminSession, target:
   const found = await browser.read(session, url.toString()).catch(() => null);
   if (!found?.loggedIn) return false;
   // The page repeats what was searched for ('Search: ...', 'No results for "..."'), which is not the record.
-  const term = norm(name).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const term = escapeRegExp(norm(name).slice(0, 80));
   return listShows(norm(found.text).replace(new RegExp(`\\b(?:search|for|matching):? ?["“'‘]?${term}`, 'g'), ' '), target.fields, values);
 }
 

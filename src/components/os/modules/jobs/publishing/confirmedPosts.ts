@@ -1,6 +1,6 @@
-import type { JobView } from '../JobPrimitives';
 import { createContext } from 'react';
 import type { DeliveryView } from '@/lib/publishing/engine';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export const PostConfirmed = createContext<((post: DeliveryView) => void) | null>(null);
 

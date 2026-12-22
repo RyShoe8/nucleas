@@ -1,6 +1,5 @@
 import 'server-only';
 import {Schema, model,models,type Model} from 'mongoose';
-import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import type {CompanyViewer} from '@/lib/companies/companyProfile';
 import {linkWorkAssets} from './resources';
@@ -9,6 +8,7 @@ import {Job,JobRun} from '@/lib/models/Job';
 import {BuildRequest} from '@/lib/models/BuildRequest';
 import {workAgreementSchema} from './agreements';
 import type {CreatedWork} from './submissions';
+import { sha256Hex } from '@/lib/security/sha256';
 
 const plan=z.array(z.object({stage:z.number().int().min(0).max(5),agreement:workAgreementSchema})).min(2).max(6);
 type Plan=z.infer<typeof plan>;
@@ -18,7 +18,7 @@ schema.index({organization:1,user:1,company:1,closed:1,started:-1});
 schema.index({automatic:1,closed:1,checked:1});
 const Batches=(models.TeamWorkBatch as Model<Batch>)||model<Batch>('TeamWorkBatch',schema);
 function scope(v:CompanyViewer,company:string){return {organization:String(v.organizationId),user:String(v.userId),company};}
-const hash=(s:string)=>createHash('sha256').update(s).digest('hex').slice(0,24);
+const hash=(s:string)=>sha256Hex(s).slice(0,24);
 async function inspect(b:Batch){
     const ids=b.steps.map((_,i)=>hash(b._id+'/'+i));
     const filter={organizationId:b.organization,companyId:b.company,sourceTurnId:{$in:ids}};

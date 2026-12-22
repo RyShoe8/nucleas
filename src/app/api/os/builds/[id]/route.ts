@@ -11,6 +11,7 @@ import {
   runBuild,
   type ActionResult,
 } from '@/lib/building/builds';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 // Approving starts the build right after the response; the build service stops at four minutes.
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (viewer instanceof NextResponse) return viewer;
   const build = await getBuild(viewer, (await params).id);
   if (!build) return NextResponse.json({ error: 'Build not found.' }, { status: 404 });
-  return NextResponse.json({ build }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ build });
 }
 
 /** { action: approve | edit | reject | retry | discard | open_pr, planMarkdown?, title?, reason? } */

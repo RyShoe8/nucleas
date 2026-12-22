@@ -6,13 +6,14 @@ import { candidateList, decideCandidate, queueCandidateReddit } from '@/lib/casi
 import { CasinoCandidate } from '@/lib/models/CasinoCandidate';
 import { casinoResearchSchema, canonicalCasinoDomain, readiness } from '@/lib/casinoDiscovery/schema';
 import { Types } from 'mongoose';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 type Context = {params:Promise<{id:string}>};
 export async function GET(request:NextRequest,{params}:Context){
  const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
  const job=await getJob(viewer,(await params).id);if(!job||job.design?.skill!=='casino_discovery')return NextResponse.json({error:'Discovery job not found.'},{status:404});
- return NextResponse.json({candidates:await candidateList(viewer.organizationId,new Types.ObjectId(job.companyId))},{headers:{'Cache-Control':'no-store'}});
+ return noStoreJson({candidates:await candidateList(viewer.organizationId,new Types.ObjectId(job.companyId))});
 }
 export async function POST(request:NextRequest,{params}:Context){
  const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;

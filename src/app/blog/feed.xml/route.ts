@@ -1,6 +1,6 @@
 import connectDB from '@/lib/db/mongodb';
 import BlogPost from '@/lib/models/BlogPost';
-import { getSiteBaseUrl } from '@/lib/blog/getBlogShareUrl';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 import { resolveBlogSeoFields } from '@/lib/blog/deriveBlogSeo';
 
 function escapeXml(value: string): string {

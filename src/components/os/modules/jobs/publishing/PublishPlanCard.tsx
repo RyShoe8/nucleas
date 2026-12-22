@@ -5,8 +5,8 @@ import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker
 import { useState } from 'react';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import type { PublishPlan } from '@/lib/publishing/setup';
-import type { JobView } from '../JobPrimitives';
 import { ChannelPicker, NotifyPicker, type ChannelChoice } from './Pickers';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /**
  * The confirmation Nucleas shows after reading a publishing request: what it will watch, where each

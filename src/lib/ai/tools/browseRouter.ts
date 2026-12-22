@@ -1,3 +1,4 @@
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 /** Cost-aware browse routing: prefer search/fetch; escalate to Playwright only when needed. */
 
 export type BrowseChoice = 'web_search' | 'web_fetch' | 'browser_navigate';
@@ -31,10 +32,4 @@ export function chooseBrowseTool(input: {
     };
   }
   return { tool: 'web_search', reason: 'Fallback to search.' };
-}
-
-export function isBrowserWorkerConfigured(): boolean {
-  const url = process.env.NUCLEAS_BROWSER_WORKER_URL?.trim() ?? '';
-  const secret = process.env.NUCLEAS_BROWSER_WORKER_SECRET?.trim() ?? '';
-  return Boolean(url.startsWith('https://') && secret.length >= 16);
 }

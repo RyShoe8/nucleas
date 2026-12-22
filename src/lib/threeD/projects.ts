@@ -1,5 +1,5 @@
 import 'server-only';
-import {createHash,randomUUID} from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {Types} from 'mongoose';
 import {z} from 'zod';
 import {getCompanyProfile,type CompanyViewer} from '@/lib/companies/companyProfile';
@@ -7,9 +7,10 @@ import {ThreeDProject,ThreeDFile} from '@/lib/models/ThreeDProject';
 import Asset from '@/lib/models/Asset';
 import {openCreativeStorage,creativeUrl,CREATIVE_PREFIX,type CreativeStorageClient} from '@/lib/storage/roglyCreative';
 import {validateGlb,MAX_MODEL_BYTES} from '../../../public/three-d/validate.mjs';
-const objectId=z.string().regex(/^[a-f0-9]{24}$/i);
+import { sha256Hex } from '@/lib/security/sha256';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 export async function threeDScope(viewer:CompanyViewer,companyId:string){
-    objectId.parse(companyId);if(!await getCompanyProfile(viewer,companyId))throw Error('Company not found.');
+    objectIdSchema.parse(companyId);if(!await getCompanyProfile(viewer,companyId))throw Error('Company not found.');
     return {organizationId:viewer.organizationId,companyId:new Types.ObjectId(companyId)};
 }
 async function storage(viewer:CompanyViewer){const c=await openCreativeStorage(viewer.organizationId);if(!c)throw Error('Creative storage is not connected.');return c;}
@@ -26,7 +27,7 @@ export async function createThreeDProject(viewer:CompanyViewer,companyId:string,
     return {id:String(id),revision:0};
 }
 export async function startThreeDUpload(viewer:CompanyViewer,companyId:string,data:unknown){
-    const value=z.object({projectId:objectId,revision:z.number().int().min(0),size:z.number().int().min(20).max(MAX_MODEL_BYTES),sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict().parse(data);
+    const value=z.object({projectId:objectIdSchema,revision:z.number().int().min(0),size:z.number().int().min(20).max(MAX_MODEL_BYTES),sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict().parse(data);
     const scope=await threeDScope(viewer,companyId);
     if(!await ThreeDProject.exists({...scope,_id:value.projectId,revision:value.revision}))throw Error('The project changed. Reopen the latest version.');
     if(await ThreeDFile.countDocuments({...scope,userId:viewer.userId,state:{$ne:'complete'},expiresAt:{$gt:new Date()}})>=6)throw Error('Finish existing uploads first.');
@@ -35,7 +36,7 @@ export async function startThreeDUpload(viewer:CompanyViewer,companyId:string,da
     }finally{client.destroy();}
 }
 export async function completeThreeDUpload(viewer:CompanyViewer,companyId:string,id:string){
-    const scope={...await threeDScope(viewer,companyId),_id:objectId.parse(id),userId:viewer.userId};
+    const scope={...await threeDScope(viewer,companyId),_id:objectIdSchema.parse(id),userId:viewer.userId};
     const done=await ThreeDFile.findOne({...scope,state:'complete'}).lean();if(done)return {id,revision:done.revision+1};
     const lease=randomUUID();
     const row=await ThreeDFile.findOneAndUpdate({...scope,expiresAt:{$gt:new Date()},$or:[{state:'pending'},{state:'verifying',updatedAt:{$lt:new Date(Date.now()-300000)}}]},{$set:{state:'verifying',lease}},{new:true}).lean();
@@ -47,7 +48,7 @@ export async function completeThreeDUpload(viewer:CompanyViewer,companyId:string
         const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0;
         try{while(true){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>row.size)throw Error('Upload exceeds declared size.');chunks.push(value);}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
         const bytes=Buffer.concat(chunks);
-        if(size!==row.size||createHash('sha256').update(bytes).digest('hex')!==row.sha256)throw Error('Upload integrity check failed.');
+        if(size!==row.size||sha256Hex(bytes)!==row.sha256)throw Error('Upload integrity check failed.');
         validateGlb(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
         const etag=response.headers.get('etag');if(!etag)throw Error('Missing storage verification receipt.');
         // A unique immutable source per upload prevents one editor replacing another's bytes.
@@ -64,18 +65,18 @@ export async function completeThreeDUpload(viewer:CompanyViewer,companyId:string
     }catch(e){await ThreeDFile.updateOne({...scope,lease},{$set:{state:'pending'},$unset:{lease:1}});throw e;}finally{client?.destroy();}
 }
 export async function readThreeDProject(viewer:CompanyViewer,companyId:string,id:string,versionId?:string){
-    const scope=await threeDScope(viewer,companyId),project=await ThreeDProject.findOne({...scope,_id:objectId.parse(id)}).lean();
+    const scope=await threeDScope(viewer,companyId),project=await ThreeDProject.findOne({...scope,_id:objectIdSchema.parse(id)}).lean();
     if(!project)throw Error('Project not found.');
     const versions=await ThreeDFile.find({...scope,projectId:project._id,state:'complete'}).select('revision size createdAt userId').sort({revision:-1}).limit(100).lean();
     if(!project.sourceId)return {project,url:null,versions};
-    const file=await ThreeDFile.findOne({...scope,_id:versionId?objectId.parse(versionId):project.sourceId,projectId:project._id,state:'complete'}).lean();
+    const file=await ThreeDFile.findOne({...scope,_id:versionId?objectIdSchema.parse(versionId):project.sourceId,projectId:project._id,state:'complete'}).lean();
     if(!file)throw Error('The latest upload has not finished verification.');
     const client=await storage(viewer);try{return {project,versions,openedRevision:file.revision+1,url:await signed(client,companyId,String(file._id)),sha256:file.sha256,size:file.size};}finally{client.destroy();}
 }
 
 /** Review is bound to the exact saved revision. New saves invalidate approval. */
 export async function reviewThreeDProject(viewer:CompanyViewer,companyId:string,data:unknown){
-    const value=z.object({projectId:objectId,revision:z.number().int().positive(),review:z.enum(['ready','approved','changes_requested']),note:z.string().trim().max(2000).default('')}).strict().parse(data);
+    const value=z.object({projectId:objectIdSchema,revision:z.number().int().positive(),review:z.enum(['ready','approved','changes_requested']),note:z.string().trim().max(2000).default('')}).strict().parse(data);
     const scope=await threeDScope(viewer,companyId);
     const project=await ThreeDProject.findOne({...scope,_id:value.projectId,revision:value.revision}).lean();
     if(!project?.sourceId||!await ThreeDFile.exists({...scope,_id:project.sourceId,projectId:project._id,state:'complete'}))throw Error('Save and verify the model before review.');

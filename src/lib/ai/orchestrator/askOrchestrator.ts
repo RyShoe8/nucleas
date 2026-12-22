@@ -33,6 +33,7 @@ import { addImage, addSource, emptyEvidence, finishEvidence, mergeEvidence, type
 import { addChecksToEvidence, checkAnswerLinks, checkPages, describeChecks, describeSizes, linksToCheck, siteSizes, sitesIn, type PageCheck } from '@/lib/ai/research/pageChecks';
 import { followUpRounds, gapCheckPrompt, gapCheckRequest, readGapCheck, RESEARCH_METHOD, WHAT_COUNTS_GUIDANCE, WORKER_RULES } from '@/lib/ai/research/standard';
 import { extractJson } from '@/lib/ai/json';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 /**
  * Cost-aware Ask pipeline:
@@ -1151,7 +1152,7 @@ async function runAskOrchestratorUncapped(
   let repairBuild: BuildView | undefined;
   if (workDiagnosis) {
     const inspected = fetched.find(row => row.tool === 'nucleas_work_detail')?.result;
-    const diagnostic = z.object({ work: z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) }), run: z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) }).optional() }).passthrough().safeParse(inspected?.diagnostic);
+    const diagnostic = z.object({ work: z.object({ id: objectIdSchema }), run: z.object({ id: objectIdSchema }).optional() }).passthrough().safeParse(inspected?.diagnostic);
     const own = [...repos.entries()].find(([, fullName]) => /(^|\/)nucleas$/i.test(fullName));
     if (inspected?.ok === true && inspected.requestedRunFound !== false && diagnostic.success && own) {
       const [companyId] = own;

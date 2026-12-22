@@ -12,8 +12,8 @@ import { slugifyTitle } from '@/lib/blog/slugify';
 import { PLATFORM_RULES, manualPostText } from '@/lib/publishing/compose';
 import { PLATFORM_LABEL, MANUAL_ONLY } from '@/lib/publishing/config';
 import type { DeliveryView } from '@/lib/publishing/engine';
-import type { JobView } from '../JobPrimitives';
 import { postJobAction as act, confirmPosted, readDelivery, savePostCopy } from '../jobApi';
+import type { JobView } from '@/lib/jobs/jobs';
 
 
 /** Where a person goes to post this by hand, prefilled where the platform allows it. */

@@ -2,8 +2,8 @@ import { Types } from 'mongoose';
 import { IntegrationConnection } from '@/lib/models/Integration';
 import { readConnectionCredential } from '@/lib/integrations/connections';
 import { FACEBOOK_GRAPH } from '@/lib/integrations/facebook/facebookOAuth';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export interface SocialLink { network: string; url: string }
 
 export const blueskyProfileUrl = (accountLabel: string | undefined): string | null => {

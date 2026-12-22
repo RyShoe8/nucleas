@@ -13,9 +13,9 @@ import { resolveBlogSeoFields } from '@/lib/blog/deriveBlogSeo';
 import {
   getBlogIndexUrl,
   getBlogPostUrl,
-  getSiteBaseUrl,
   toAbsoluteAssetUrl,
 } from '@/lib/blog/getBlogShareUrl';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 function defaultOgImages(alt: string) {
   const url = toAbsoluteAssetUrl(BLOG_OG_IMAGE);

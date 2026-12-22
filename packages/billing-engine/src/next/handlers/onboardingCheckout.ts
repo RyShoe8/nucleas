@@ -13,8 +13,6 @@ import {
 } from '../../billing/createCheckoutSession';
 import { stripeBillingEnabled } from '../../billing/subscriptionAccess';
 
-export const dynamic = 'force-dynamic';
-
 const BodySchema = z.object({
   subscriptionPlanId: z.string().min(1),
 });

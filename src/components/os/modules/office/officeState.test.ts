@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityItem } from '@/lib/activity/types-client';
-import type { JobView } from '../jobs/JobPrimitives';
 import { OFFICE_ROLES, buildOffice, screenValue } from './officeState';
+import type { JobView } from '@/lib/jobs/jobs';
 
 const id = (c: string) => c.repeat(24);
 const job = (overrides: Record<string, unknown> = {}) => ({

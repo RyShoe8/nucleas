@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyProfile } from '@/lib/companies/companyProfile';
 import { startAnimationUpload, finishAnimationUpload } from '@/lib/animation/animationUploads';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration = 120;
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
@@ -12,7 +13,7 @@ export async function POST(request: NextRequest) {
     const input = JSON.parse(raw);
     const result = input.action === 'start' ? await startAnimationUpload(viewer, companyId, input) : input.action === 'complete' && typeof input.id === 'string' ? await finishAnimationUpload(viewer, companyId, input.id) : null;
     if (!result) return NextResponse.json({ error: 'Unknown upload action.' }, { status: 400 });
-    return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
+    return noStoreJson(result);
   } catch (error) {
     // Never return provider request headers, credentials or signed URLs in an error.
     const message = error instanceof Error && !('$metadata' in error) ? error.message : 'Rogly storage could not finish this request. Retry or check the storage connection.';

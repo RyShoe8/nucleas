@@ -3,8 +3,7 @@ import { IntegrationConnection } from '@/lib/models/Integration';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { connectWithApiKey } from '@/lib/integrations/connections';
 import { exchangeFacebookPages, pickFacebookPage } from '@/lib/integrations/facebook/facebookPages';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /** Finishes Facebook sign-in for one company: picks its Page and stores the Page token like a pasted one (verified first). */
 export async function completeFacebookConnection(

@@ -4,12 +4,12 @@ import {z} from 'zod';
 import {ThreeDAccount,ThreeDOAuthState} from '@/lib/models/ThreeDAccount';
 import {sealSecret,openSecret} from '@/lib/security/secretBox';
 import type {CompanyViewer} from '@/lib/companies/companyProfile';
+import { sha256Hex } from '@/lib/security/sha256';
 
 const auth='https://oauth.tripo3d.ai/oauth2';
 const resource='https://msapi.tripo3d.ai/mcp';
 const scopes='offline_access asset:read asset:download asset:upload asset:create asset:edit task:read task:cancel';
 const purpose='three-d:tripo';
-const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const tokenSchema=z.object({access_token:z.string().min(1).max(16000),refresh_token:z.string().max(16000).optional(),expires_in:z.number().positive().max(31536000).optional(),token_type:z.string().refine(v=>v.toLowerCase()==='bearer')});
 async function jsonRequest(url:string,init:RequestInit){
     const response=await fetch(url,{...init,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)});
@@ -31,7 +31,7 @@ export async function startTripoOAuth(viewer:CompanyViewer,origin:string){
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Nucleas 3D Studio',redirect_uris:[redirect],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'}),
     }));
     const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
-    await ThreeDOAuthState.create({digest:digest(state),organizationId:viewer.organizationId,userId:viewer.userId,
+    await ThreeDOAuthState.create({digest:sha256Hex(state),organizationId:viewer.organizationId,userId:viewer.userId,
         sealed:sealSecret(purpose,JSON.stringify({clientId:registration.client_id,verifier,redirect})),expiresAt:new Date(Date.now()+600000)});
     const url=new URL(`${auth}/auth`);
     url.search=new URLSearchParams({client_id:registration.client_id,redirect_uri:redirect,response_type:'code',scope:scopes,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',resource}).toString();
@@ -39,7 +39,7 @@ export async function startTripoOAuth(viewer:CompanyViewer,origin:string){
 }
 export async function finishTripoOAuth(viewer:CompanyViewer,state:string,code:string){
     if(!/^[A-Za-z0-9_-]{43}$/.test(state)||!code||code.length>8000)throw Error('Invalid OAuth callback.');
-    const pending=await ThreeDOAuthState.findOneAndDelete({digest:digest(state),organizationId:viewer.organizationId,userId:viewer.userId,expiresAt:{$gt:new Date()}}).select('+sealed');
+    const pending=await ThreeDOAuthState.findOneAndDelete({digest:sha256Hex(state),organizationId:viewer.organizationId,userId:viewer.userId,expiresAt:{$gt:new Date()}}).select('+sealed');
     if(!pending)throw Error('This sign-in expired or was already used. Start again from 3D Studio.');
     const {clientId,verifier,redirect}=JSON.parse(openSecret(purpose,pending.sealed));
     const token=tokenSchema.parse(await jsonRequest(`${auth}/token`,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code,client_id:clientId,redirect_uri:redirect,code_verifier:verifier,resource})}));

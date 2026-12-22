@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { VideoProject,VideoFile } from '@/lib/models/VideoStudio';
 import { companyVideo,inspectVideoProject,videoScope,createVideoProject,startVideoUpload,completeVideoUpload,getVideoFileUrl,approveVideoRender,getVideoProject,listStudioProjects } from '@/lib/video/projects';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=300;
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
@@ -12,12 +13,12 @@ export async function GET(request:NextRequest){
   try{const id=request.nextUrl.searchParams.get('id'),fileId=request.nextUrl.searchParams.get('fileId');
     const studio=request.nextUrl.searchParams.get('studio');
     if(!id&&!fileId&&(studio==='audio'||studio==='video')){
-      return NextResponse.json({projects:await listStudioProjects(viewer,company,studio)},{headers});
+      return noStoreJson({projects:await listStudioProjects(viewer,company,studio)});
     }
-    if(request.nextUrl.searchParams.get('library')){const scope=await videoScope(viewer,company);return NextResponse.json({files:await VideoFile.find({...scope,kind:'render',state:'complete'}).select('name projectId createdAt').sort({createdAt:-1}).limit(100).lean()},{headers});}
+    if(request.nextUrl.searchParams.get('library')){const scope=await videoScope(viewer,company);return noStoreJson({files:await VideoFile.find({...scope,kind:'render',state:'complete'}).select('name projectId createdAt').sort({createdAt:-1}).limit(100).lean()});}
     if(fileId&&request.nextUrl.searchParams.get('download')){const file=await getVideoFileUrl(viewer,company,fileId);return NextResponse.redirect(file.url,{status:302,headers});}
-    return NextResponse.json(fileId?await getVideoFileUrl(viewer,company,fileId):id?await inspectVideoProject(viewer,company,id):await companyVideo(viewer,company,{}),{headers});
-  }catch{return NextResponse.json({error:'Video project or file not found.'},{status:404,headers});}
+    return noStoreJson(fileId?await getVideoFileUrl(viewer,company,fileId):id?await inspectVideoProject(viewer,company,id):await companyVideo(viewer,company,{}));
+  }catch{return noStoreJson({error:'Video project or file not found.'}, 404);}
 }
 export async function POST(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
@@ -59,6 +60,6 @@ export async function POST(request:NextRequest){
       const changed=await VideoProject.updateOne({...scope,_id:input.id,revision:input.revision},{$set:{inspection:input.inspection}});
       if(!changed.matchedCount)throw Error('The project changed. Reopen it first.');result={saved:true};
     }else throw Error('Unknown video action.');
-    return NextResponse.json(result,{headers});
-  }catch(error){const message=error instanceof z.ZodError?'Invalid video request.':error instanceof Error?error.message:'Video operation failed.';return NextResponse.json({error:message},{status:422,headers});}
+    return noStoreJson(result);
+  }catch(error){const message=error instanceof z.ZodError?'Invalid video request.':error instanceof Error?error.message:'Video operation failed.';return noStoreJson({error:message}, 422);}
 }

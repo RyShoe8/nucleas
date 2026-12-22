@@ -1,8 +1,8 @@
 'use client';
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
-import type { JobView } from './workspace/workTypes';
+import { shortDay } from '@/lib/utils/format';
+import type { JobView } from '@/lib/jobs/jobs';
 type Board = import('@/lib/companies/teamBoard').TeamBoardView;
-const shortDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'source'; } };
 
 /** What the team has worked out together so far: the plan it is building and the observations it relies on. */

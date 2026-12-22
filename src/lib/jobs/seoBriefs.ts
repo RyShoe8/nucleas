@@ -4,6 +4,7 @@ import Project from '@/lib/models/Project';
 import { SeoBrief } from '@/lib/models/SeoBrief';
 import { isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import type { JobRunOutput } from './schema';
+import { pages, strings } from './planFields';
 
 export interface SeoBriefView {
   projectId: string;
@@ -22,24 +23,6 @@ export interface SeoBriefView {
   revision: number;
   approvedAt: string | null;
   updatedAt: string;
-}
-
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value : String(value ?? '').split(/[,\n]/)).map(String).map((v) => v.trim()).filter(Boolean).slice(0, 100);
-function pages(value: unknown): SeoBriefView['priorityPages'] {
-  let raw = value;
-  if (typeof raw === 'string') {
-    try { raw = JSON.parse(raw); } catch { return []; }
-  }
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row) => {
-    if (!row || typeof row !== 'object') return [];
-    const item = row as Record<string, unknown>;
-    try {
-      const url = new URL(String(item.url ?? ''));
-      if (!['http:', 'https:'].includes(url.protocol)) return [];
-      return [{ url: url.toString(), purpose: String(item.purpose ?? '').slice(0, 500), keywords: strings(item.keywords).slice(0, 30) }];
-    } catch { return []; }
-  }).slice(0, 50);
 }
 
 type SeoBriefRow = { projectId: Types.ObjectId; projectName: string; status: 'draft' | 'approved'; summary: string; audience: string; goals?: string[]; primaryTopics?: string[]; competitors?: string[]; excludedTopics?: string[]; geographicTargets?: string[]; positioning?: string; priorityPages?: SeoBriefView['priorityPages']; notes?: string; revision: number; approvedAt?: Date; updatedAt: Date };

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import connectDB from '@/lib/db/mongodb';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import {
   getPlatformOnboardingSettings,
   PlatformOnboardingSettingsModel,
@@ -35,7 +35,7 @@ const PatchSchema = z.object({
 });
 
 export async function GET() {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();
@@ -53,7 +53,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   let json: unknown;
@@ -95,7 +95,7 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   const url = new URL(request.url);

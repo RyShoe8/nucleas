@@ -4,7 +4,8 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useRef, useState } from 'react';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import { canEditResult } from '@/lib/work/resultDraft';
-import { post, Results, RunBlock, type JobRunView, type JobView } from '../jobs/JobPrimitives';
+import { post, Results, RunBlock } from '../jobs/JobPrimitives';
+import type { JobRunView, JobView } from '@/lib/jobs/jobs';
 
 /** Keep text editing and its approval together, with source evidence retained. */
 export default function ResultReview({ job, run, onChange, onEvidence }: { job: JobView; run: JobRunView; onChange: (job: JobView) => void; onEvidence: (run: JobRunView) => void }) {

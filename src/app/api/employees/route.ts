@@ -9,7 +9,7 @@ import connectDB from '@/lib/db/mongodb';
 import Employee from '@/lib/models/Employee';
 import Invitation from '@/lib/models/Invitation';
 import { requireAuth } from '@/lib/auth/middleware';
-import { generateInvitationToken } from '@/lib/utils/invitation';
+import { randomToken } from '@/lib/security/randomToken';
 import { sendEmployeeInvitationEmail } from '@/lib/services/employeeInvitation';
 import { syncUserToBrevoInBackground } from '@/lib/services/brevoContactSync';
 import { getOrganizationForBillingUser } from '@/lib/billing/organizationResolve';
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
             
             // Update existing invitation with new token and reset expiration
             invitation = existingInvitation;
-            invitation.token = generateInvitationToken(); // Generate new token
+            invitation.token = randomToken(); // Generate new token
             invitation.role = role;
             invitation.jobTitle = jobTitle || undefined;
             invitation.weeklyHours = parseFloat(weeklyHours);
@@ -151,7 +151,7 @@ export async function POST(request: NextRequest) {
           // Update invitation with new employee ID and new token
           invitation = existingInvitation;
           invitation.employeeId = employee._id;
-          invitation.token = generateInvitationToken(); // Generate new token
+          invitation.token = randomToken(); // Generate new token
           invitation.role = role;
           invitation.jobTitle = jobTitle || undefined;
           invitation.weeklyHours = parseFloat(weeklyHours);
@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
         });
 
         // Create invitation
-        const token = generateInvitationToken();
+        const token = randomToken();
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + 7);
 

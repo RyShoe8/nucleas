@@ -1,7 +1,7 @@
 import connectDB from '@/lib/db/mongodb';
 import UserCalendarConnection from '@/lib/models/UserCalendarConnection';
 import { decryptToken } from '@/lib/scheduling/tokenCrypto';
-import { refreshAccessToken } from '@/lib/scheduling/googleCalendar';
+import { refreshAccessToken } from '@/lib/google/oauth';
 import { Types } from 'mongoose';
 
 export async function getGoogleAccessTokenForUser(

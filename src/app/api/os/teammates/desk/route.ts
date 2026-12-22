@@ -3,6 +3,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { openDeskChat } from '@/lib/comms/deskChat';
 import { getJob } from '@/lib/jobs/jobs';
 import { teamRoleFor } from '@/lib/companies/teamRoles';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -14,9 +15,9 @@ export async function POST(request: NextRequest) {
   let role = body.role;
   if (!role && typeof body.jobId === 'string') {
     const job = await getJob(viewer, body.jobId).catch(() => null);
-    if (!job) return NextResponse.json({ error: 'This work is not available.' }, { status: 404, headers });
+    if (!job) return noStoreJson({ error: 'This work is not available.' }, 404);
     role = teamRoleFor(job);
   }
   const result = await openDeskChat(viewer, role);
-  return result.ok ? NextResponse.json({ id: result.id, name: result.name }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
+  return result.ok ? noStoreJson({ id: result.id, name: result.name }) : noStoreJson({ error: result.error }, result.status);
 }

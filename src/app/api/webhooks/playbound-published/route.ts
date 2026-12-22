@@ -3,7 +3,7 @@ import { after } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import { Job } from '@/lib/models/Job';
 import { claimDueJobRuns, executeJobRun } from '@/lib/jobs/jobs';
-import { signature } from '@/lib/roundups/sources';
+import { signature } from '@/lib/connectors/transport';
 
 export const maxDuration = 800;
 

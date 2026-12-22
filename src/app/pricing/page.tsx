@@ -8,10 +8,11 @@ import { pricingPlanCtaHref } from '@/lib/billing/pricingPlanCta';
 import { getMarketingTrialCopy } from '@/lib/billing/marketingTrialCopy';
 import { StructuredData } from '@/components/StructuredData';
 import AnimateIn from '@/components/home/AnimateIn';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 export const dynamic = 'force-dynamic';
 
-const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+const baseUrl = getSiteBaseUrl();
 
 export async function generateMetadata(): Promise<Metadata> {
   const trial = await getMarketingTrialCopy();

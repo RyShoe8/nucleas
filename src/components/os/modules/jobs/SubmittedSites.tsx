@@ -1,6 +1,5 @@
 import type { SubmittedSite } from '@/lib/jobs/linkOpportunities';
-
-const date = (value: string) => new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+import { shortDate } from '@/lib/utils/format';
 
 export default function SubmittedSites({ sites }: { sites: SubmittedSite[] | null | undefined }) {
     if (sites === undefined) return null;
@@ -20,11 +19,11 @@ export default function SubmittedSites({ sites }: { sites: SubmittedSite[] | nul
                         {link && /^https?:$/.test(link.protocol)
                             ? <a className="break-all font-medium hover:underline" href={link.href} target="_blank" rel="noreferrer">{link.hostname.replace(/^www\./, '')} ↗</a>
                             : <span className="break-all">{site.url}</span>}
-                        {site.submittedAt && <div className="text-xs text-text-secondary">Submitted {date(site.submittedAt)}</div>}
+                        {site.submittedAt && <div className="text-xs text-text-secondary">Submitted {shortDate(site.submittedAt)}</div>}
                     </div>
                     <div className="shrink-0 text-right">
                         <span className={site.state === 'Active' ? 'font-semibold text-emerald-400' : 'font-medium'}>{site.state}</span>
-                        {site.checkedAt && <div className="text-xs text-text-secondary">Checked {date(site.checkedAt)}</div>}
+                        {site.checkedAt && <div className="text-xs text-text-secondary">Checked {shortDate(site.checkedAt)}</div>}
                     </div>
                 </li>;
             })}

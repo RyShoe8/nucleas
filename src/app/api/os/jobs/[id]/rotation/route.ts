@@ -4,6 +4,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getJob } from '@/lib/jobs/jobs';
 import { Job } from '@/lib/models/Job';
 import { rotationView } from '@/lib/publishing/engine';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -16,5 +17,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!(await getJob(viewer, id))) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
   const job = await Job.findOne({ _id: new Types.ObjectId(id), organizationId: viewer.organizationId }).select('organizationId companyId createdByUserId publishing').lean();
   const view = job ? await rotationView(job as never) : null;
-  return view ? NextResponse.json({ rotation: view }, { headers: { 'Cache-Control': 'no-store' } }) : NextResponse.json({ error: 'This job is not an evergreen rotation.' }, { status: 404 });
+  return view ? noStoreJson({ rotation: view }) : NextResponse.json({ error: 'This job is not an evergreen rotation.' }, { status: 404 });
 }

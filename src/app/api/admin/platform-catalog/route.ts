@@ -3,7 +3,7 @@ import connectDB from '@/lib/db/mongodb';
 import PlatformCategory from '@/lib/models/PlatformCategory';
 import PlatformOption from '@/lib/models/PlatformOption';
 import PlatformStack from '@/lib/models/PlatformStack';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { loadPlatformCatalog } from '@/lib/platformCatalog/loadPlatformCatalog';
 import { toPublicCatalog } from '@/lib/platformCatalog/buildSnapshot';
 
@@ -58,7 +58,7 @@ function mapCategoriesWithOptions(
 }
 
 export async function GET() {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

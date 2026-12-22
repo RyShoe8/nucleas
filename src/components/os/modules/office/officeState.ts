@@ -1,8 +1,8 @@
 import type { ActivityItem } from '@/lib/activity/types-client';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
-import type { JobView } from '@/components/os/modules/workspace/workTypes';
 import { jobIsBusy } from '@/lib/jobs/busy';
 import { memberOf, queueFor } from '../jobs/workQueue';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /**
  * The office as data: one room per company, a desk for each team member, and what each one is doing.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyProfile } from '@/lib/companies/companyProfile';
 import { freshEyesReview } from '@/lib/ai/freshEyes';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -31,5 +32,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     signal: request.signal,
   }).catch((error) => { console.error('[meetings] fresh-eyes review failed', error); return null; });
   if (!review) return NextResponse.json({ error: 'The fresh-eyes review is unavailable right now.' }, { status: 503 });
-  return NextResponse.json({ issues: review.issues, model: review.model, costMicros: review.costMicros }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ issues: review.issues, model: review.model, costMicros: review.costMicros });
 }

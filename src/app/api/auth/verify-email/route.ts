@@ -3,7 +3,7 @@ import connectDB from '@/lib/db/mongodb';
 import User from '@/lib/models/User';
 import { createSession } from '@/lib/auth/session';
 import { hashEmailVerificationToken } from '@/lib/auth/emailVerification';
-import { getAppBaseUrl } from '@/lib/utils/invitation';
+import { getAppBaseUrl } from '@/lib/utils/appBaseUrl';
 import { effectiveRegistrationApproval } from '@/lib/auth/registrationApproval';
 
 export async function GET(request: NextRequest) {

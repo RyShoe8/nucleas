@@ -5,14 +5,9 @@ import Modal from '@/components/ui/Modal';
 import EditorSections from '../workspace/EditorSections';
 import PriorityPagesEditor from './PriorityPagesEditor';
 import ArtifactHistory from './ArtifactHistory';
+import type { MarketingPlanView } from '@/lib/jobs/marketingPlans';
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';
-type MarketingPlanView = {
-    companyId: string; companyName: string; status: 'draft' | 'approved' | 'rejected'; summary: string; audience: string; goals: string[]; positioning: string; messagingPillars: string[];
-    primaryTopics: string[]; competitors: string[]; excludedTopics: string[]; geographicTargets: string[]; priorityPages: { url: string; purpose: string; keywords: string[] }[]; seoStrategy: string;
-    aiCitationStrategy: string; aiTargetQuestions: string[]; aiSourceTargets: string[]; socialStrategy: string; socialPlatforms: string[]; socialContentPillars: string[]; socialCadence: string; kpis: string[]; notes: string;
-    revision: number; approvedAt: string | null;
-};
 
 export default function MarketingPlanEditor({ companyId, updatedAt, hideEmpty = false }: { companyId: string; updatedAt?: string; hideEmpty?: boolean }) {
     const [plan, setPlan] = useState<MarketingPlanView | null>(null);

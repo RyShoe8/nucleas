@@ -2,8 +2,8 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useRef, useState } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
-import type { JobView } from './JobPrimitives';
 import MarketingPlanEditor from './MarketingPlanEditor';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** Both Library and the publishing workspace use the same canonical generation flow. */
 export function useMarketingGeneration(companyId: string, companyName: string, onWork: (job: JobView) => void, /** The approval given with the request, so the plan starts at once. */ given: { approve?: 'review'; draftTurnId?: string } = {}) {

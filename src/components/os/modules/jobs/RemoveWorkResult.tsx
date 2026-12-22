@@ -2,7 +2,7 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
 import { postJobAction } from './jobApi';
-import type { JobView } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** Remove a handled/deferred card, retaining its audit and duplicate-prevention records. */
 export default function RemoveWorkResult({ jobId, id, kind, label, onChange }: {

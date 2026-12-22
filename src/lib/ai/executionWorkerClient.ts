@@ -1,5 +1,5 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { executionWorkerResponseSchema } from '@nucleas/ai-contracts';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
@@ -7,6 +7,7 @@ import { createInstallationAccessToken } from '@/lib/ai/githubAppClient';
 import { AiProjectRepository } from '@/lib/models/AiProjectRepository';
 import { AiIdeExecutionArtifact } from '@/lib/models/AiIdeExecutionArtifact';
 import { readPlatformSettings } from '@/lib/ai/control/settings';
+import { sha256Hex } from '@/lib/security/sha256';
 
 let indexes: Promise<unknown> | undefined;
 
@@ -36,12 +37,12 @@ export function verifyExecutionWorkerPayload(result: ReturnType<typeof execution
       throw new Error(`Execution worker patch does not contain the reported file: ${path.slice(0, 200)}`);
     }
   }
-  const patchSha256 = createHash('sha256').update(result.patch, 'utf8').digest('hex');
-  const payloadSha256 = createHash('sha256').update(JSON.stringify({
+  const patchSha256 = sha256Hex(result.patch);
+  const payloadSha256 = sha256Hex(JSON.stringify({
     requestId: result.requestId, status: result.status, summary: result.summary,
     baseCommit: result.baseCommit, changedFiles: paths, patchSha256, evidence: result.evidence,
     limitations: result.limitations, routing: result.routing,
-  }), 'utf8').digest('hex');
+  }));
   return {
     verified: true,
     payloadSha256,

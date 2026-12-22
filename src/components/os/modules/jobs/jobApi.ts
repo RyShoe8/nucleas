@@ -1,4 +1,4 @@
-import type { JobView } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export async function readDelivery(jobId: string, deliveryId: string): Promise<JobView | null> {
     try {

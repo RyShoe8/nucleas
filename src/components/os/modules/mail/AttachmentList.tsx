@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
-import type {ThreadMessage} from './types';
+import type { ThreadMessage } from '@/lib/mail/messages';
 export default function AttachmentList({message}:{message:ThreadMessage}){
  const [busy,setBusy]=useState<string|null>(null),[error,setError]=useState('');
  const pending=useRef<AbortController|null>(null);

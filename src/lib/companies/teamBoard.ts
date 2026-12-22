@@ -1,9 +1,10 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import mongoose, { Schema, Types, type InferSchemaType, type Model } from 'mongoose';
 import { linksInText } from '@/lib/ai/evidence';
 import { TEAM, type TeamRole } from './teamRoles';
 import type { ContentQuality } from '@/lib/ai/research/contentQuality';
+import { sha256Hex } from '@/lib/security/sha256';
 
 /**
  * What a company's team has worked out together, built up as work happens rather than written once.
@@ -37,7 +38,7 @@ export interface BoardEvidence { fact: string; url: string; member: TeamRole; at
 export interface BoardPoint { point: string; member: TeamRole; about?: string; at: string }
 export interface TeamBoardView { evidence: BoardEvidence[]; plan: BoardPoint[]; history?: BoardEvidence[] }
 
-const evidenceId = (row: BoardEvidence) => row.id ?? createHash('sha256').update(`${row.url}|${row.fact}|${new Date(row.at).toISOString()}`).digest('hex').slice(0, 32);
+const evidenceId = (row: BoardEvidence) => row.id ?? sha256Hex(`${row.url}|${row.fact}|${new Date(row.at).toISOString()}`).slice(0, 32);
 
 /** Unverified observations from an intern's findings; a link is not proof the claim was checked. */
 export function evidenceFromFindings(findings: string): { fact: string; url: string }[] {

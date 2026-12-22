@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import PlatformCategory from '@/lib/models/PlatformCategory';
 import PlatformOption from '@/lib/models/PlatformOption';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { invalidatePlatformCatalogCache } from '@/lib/platformCatalog/loadPlatformCatalog';
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   const { id } = await params;
@@ -35,7 +35,7 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   const { id } = await params;

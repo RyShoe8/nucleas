@@ -5,6 +5,7 @@ import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/c
 import { createInstallationOctokit } from '@/lib/ai/githubAppClient';
 import { AiProjectRepository } from '@/lib/models/AiProjectRepository';
 import { BuildRequest } from '@/lib/models/BuildRequest';
+import { historyEvent } from '@/lib/work/historyEvent';
 import { decideMerge, type CheckState } from './mergeDecision';
 import { notifyServerReady } from '@/lib/gameIntegrator/serverBuilds';
 
@@ -45,7 +46,6 @@ export async function saveBuildSettings(viewer: CompanyViewer, companyId: string
   return { ok: true as const, autoConfirm };
 }
 
-const event = (action: string, note?: string) => ({ at: new Date(), action, ...(note ? { note: note.slice(0, 500) } : {}) });
 
 /** Cron: merge auto-confirmed pull requests whose checks are green; hand back the ones that are not. */
 export async function advanceAutoMerges(limit = 10): Promise<{ merged: number; handedBack: number }> {
@@ -74,23 +74,23 @@ export async function advanceAutoMerges(limit = 10): Promise<{ merged: number; h
       });
       if (decision.action === 'wait') continue;
       if (decision.action === 'already_merged') {
-        await BuildRequest.updateOne({ _id: doc._id, status: 'pr_opened' }, { $set: { status: 'merged', 'pullRequest.mergedAt': new Date() }, $push: { events: event('merged', 'Merged on GitHub') } });
+        await BuildRequest.updateOne({ _id: doc._id, status: 'pr_opened' }, { $set: { status: 'merged', 'pullRequest.mergedAt': new Date() }, $push: { events: historyEvent(null, 'merged', 'Merged on GitHub') } });
         merged++;
         if (doc.gameIntegrator?.slug && pr.url) await notifyServerReady(String(doc._id), pr.url).catch(() => undefined);
         continue;
       }
       if (decision.action === 'hand_back') {
-        await BuildRequest.updateOne({ _id: doc._id }, { $set: { 'pullRequest.autoMerge': false }, $push: { events: event('auto_merge_stopped', decision.reason) } });
+        await BuildRequest.updateOne({ _id: doc._id }, { $set: { 'pullRequest.autoMerge': false }, $push: { events: historyEvent(null, 'auto_merge_stopped', decision.reason) } });
         handedBack++;
         continue;
       }
       await octokit.pulls.merge({ owner, repo, pull_number: pr.number, merge_method: 'squash', sha: pull.data.head.sha });
-      await BuildRequest.updateOne({ _id: doc._id, status: 'pr_opened' }, { $set: { status: 'merged', 'pullRequest.mergedAt': new Date() }, $push: { events: event('merged', 'Auto-confirmed: checks passed') } });
+      await BuildRequest.updateOne({ _id: doc._id, status: 'pr_opened' }, { $set: { status: 'merged', 'pullRequest.mergedAt': new Date() }, $push: { events: historyEvent(null, 'merged', 'Auto-confirmed: checks passed') } });
       merged++;
       if (doc.gameIntegrator?.slug && pr.url) await notifyServerReady(String(doc._id), pr.url).catch(() => undefined);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown';
-      await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: event('auto_merge_error', `GitHub: ${message}`) } });
+      await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: historyEvent(null, 'auto_merge_error', `GitHub: ${message}`) } });
     }
   }
   return { merged, handedBack };

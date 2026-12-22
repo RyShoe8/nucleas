@@ -1,8 +1,5 @@
 import { BLOG_PATH } from '@/lib/blog/blogConstants';
-
-export function getSiteBaseUrl(): string {
-  return process.env.NEXTAUTH_URL || 'https://nucleas.app';
-}
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 export function getBlogIndexUrl(): string {
   return `${getSiteBaseUrl()}${BLOG_PATH}`;

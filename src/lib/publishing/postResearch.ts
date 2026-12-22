@@ -5,6 +5,7 @@ import type { PageCheck } from '@/lib/ai/research/pageChecks';
 import { POST_METHOD } from '@/lib/ai/research/standard';
 import { quoteOnPage } from '@/lib/jobs/signatureQualification';
 import type { Writer } from './compose';
+import { hostOf } from '@/lib/utils/url';
 
 /**
  * Research for a post about a new item, built to spend little. Code searches and opens the pages, which costs nothing.
@@ -21,14 +22,6 @@ export interface ResearchedFact {
 
 export type SearchFn = (query: string) => Promise<{ url: string; title?: string }[]>;
 export type OpenFn = (urls: string[]) => Promise<PageCheck[]>;
-
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-  } catch {
-    return '';
-  }
-};
 
 /** "Factorio · PlayBound" is about Factorio. */
 export function itemName(title: string): string {

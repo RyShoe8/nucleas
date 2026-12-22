@@ -3,7 +3,6 @@ export const VIDEO_ENGINES = { filmcraft: '0.21.0', effectcraft: '0.26.0' } as c
 export type VideoEditor = keyof typeof VIDEO_ENGINES;
 export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 export const VIDEO_EXTENSIONS = ['fcproj','ecproj','mp4','webm','mov','wav','mp3','ogg','m4a','png','jpg','jpeg','webp','gif','srt','vtt'] as const;
-export const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
 export const editorSchema = z.enum(['filmcraft','effectcraft']);
 export const titleSchema = z.string().trim().min(1).max(160);
 export const reviewSchema = z.object({ visual:z.literal(true), audio:z.literal(true), captions:z.literal(true), rights:z.literal(true), brand:z.literal(true) }).strict();

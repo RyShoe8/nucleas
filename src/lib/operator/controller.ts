@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import type { FormObservation, FormDecision } from '../submissions/formAgent';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export type Scope = {organizationId:string; companyId?:string};
 export type Mode = 'off'|'observe'|'pilot';
@@ -8,7 +8,7 @@ export type OperatorEvent = {
     geometry?:{layout:string;expected:string;match:boolean;shadow:boolean;regions?:{id:string;x:number;y:number;w:number;h:number;invalid:boolean;modal:boolean;action:'inspect'|'prefill'}[]};
     visual?:string; changed?:boolean; outcome?:string; costMicros:number|null; at:string;
 };
-export const digest = (value:unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
+export const digest = (value:unknown) => sha256Hex(JSON.stringify(value)).slice(0,24);
 
 // Pilot approvals are deployment configuration, never values from a page, model or client.
 export function operatorMode(scope:Scope, config=process.env.NUCLEAS_OPERATOR_PILOTS):Mode {

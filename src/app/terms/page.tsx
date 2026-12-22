@@ -1,7 +1,8 @@
 import Card from '@/components/ui/Card';
 import { StructuredData } from '@/components/StructuredData';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
-const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+const baseUrl = getSiteBaseUrl();
 
 export const metadata = {
   title: 'Terms of Service',

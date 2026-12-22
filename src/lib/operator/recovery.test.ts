@@ -3,7 +3,7 @@ import {openLead} from '../jobs/researchEvidence';
 import {recoverableField,type FormObservation} from '../submissions/formAgent';
 
 const mocks=vi.hoisted(()=>({render:vi.fn(),read:vi.fn()}));
-vi.mock('../ai/tools/browseRouter',()=>({isBrowserWorkerConfigured:()=>true}));
+vi.mock('../ai/tools/browserWorker',()=>({isBrowserWorkerConfigured:()=>true}));
 vi.mock('../ai/tools/browserClient',()=>({browserNavigate:mocks.render}));
 vi.mock('../ai/tools/webFetch',()=>({webFetch:mocks.read}));
 const url='https://directory.example/add';

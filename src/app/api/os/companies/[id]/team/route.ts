@@ -19,13 +19,15 @@ import { saveSpecialist, validateWorkOwner } from '@/lib/companies/teamSpecialis
 
 import { reviewerIds } from '@/lib/companies/reviewers';
 import { signalChange } from '@/lib/redis/changes';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export const maxDuration = 800;
 const edit = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('specialist'), role: z.enum(TEAM_ROLES), memberId: z.string().regex(/^[a-f\d]{24}$/i).optional(), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), reviewerEmployeeIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(100).optional(), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
-  z.object({ action: z.literal('staff'), role: z.enum(TEAM_ROLES), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(), reviewerEmployeeIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(100).optional(), remit: z.string().trim().min(10).max(2000).optional(), lessons: z.string().trim().max(4000).optional() }),
+  z.object({ action: z.literal('specialist'), role: z.enum(TEAM_ROLES), memberId: objectIdSchema.optional(), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: objectIdSchema.nullable().optional(), reviewerEmployeeIds: z.array(objectIdSchema).max(100).optional(), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
+  z.object({ action: z.literal('staff'), role: z.enum(TEAM_ROLES), active: z.boolean(), displayName: z.string().trim().min(1).max(60), specialty: z.string().trim().max(120), reviewerEmployeeId: objectIdSchema.nullable().optional(), reviewerEmployeeIds: z.array(objectIdSchema).max(100).optional(), remit: z.string().trim().min(10).max(2000).optional(), lessons: z.string().trim().max(4000).optional() }),
   z.object({ action: z.literal('profile'), role: z.enum(TEAM_ROLES), remit: z.string().trim().min(10).max(2000), lessons: z.string().trim().max(4000) }),
-  z.object({ action: z.literal('assign'), role: z.enum(TEAM_ROLES), jobId: z.string().regex(/^[a-f\d]{24}$/i), assignedMemberId: z.string().regex(/^[a-f\d]{24}$/i).optional() }),
+  z.object({ action: z.literal('assign'), role: z.enum(TEAM_ROLES), jobId: objectIdSchema, assignedMemberId: objectIdSchema.optional() }),
   z.object({ action: z.literal('delegate'), role: z.enum(TEAM_ROLES).optional(), request: z.string().trim().min(10).max(6000) }),
 ]);
 
@@ -43,10 +45,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     availableReviewers(viewer.organizationId, company),
     WorkResponsibility.find({ organizationId: viewer.organizationId, companyId: id, status: { $ne: 'archived' } }).select('agreement.role agreement.assignedMemberId status').lean(),
   ]);
-  return NextResponse.json({ board, reviewers, responsibilities: responsibilities.map(r => ({ id: String(r._id), teamRole: r.agreement.role, assignedMemberId: r.agreement.assignedMemberId, status: r.status })), canManage: isCompanyManager(viewer), specialists: profiles.filter(p => p.additional).map(saved => ({ ...TEAM[saved.role], ...saved, name: saved.displayName, playbook: { craft: PLAYBOOKS[saved.role].craft, bar: PLAYBOOKS[saved.role].bar, avoids: PLAYBOOKS[saved.role].avoids, sources: PLAYBOOKS[saved.role].sources } })), members: profiles.filter(p => !p.additional).map(saved => {
+  return noStoreJson({ board, reviewers, responsibilities: responsibilities.map(r => ({ id: String(r._id), teamRole: r.agreement.role, assignedMemberId: r.agreement.assignedMemberId, status: r.status })), canManage: isCompanyManager(viewer), specialists: profiles.filter(p => p.additional).map(saved => ({ ...TEAM[saved.role], ...saved, name: saved.displayName, playbook: { craft: PLAYBOOKS[saved.role].craft, bar: PLAYBOOKS[saved.role].bar, avoids: PLAYBOOKS[saved.role].avoids, sources: PLAYBOOKS[saved.role].sources } })), members: profiles.filter(p => !p.additional).map(saved => {
     const role = saved.role;
     return { ...TEAM[role], ...saved, name: saved?.displayName ?? TEAM[role].name, playbook: { craft: PLAYBOOKS[role].craft, bar: PLAYBOOKS[role].bar, avoids: PLAYBOOKS[role].avoids, sources: PLAYBOOKS[role].sources } };
-  }), builds: builds.filter(build => build.companyId === id), jobs: jobs.map(job => ({ ...job, teamRole: teamRoleFor(job) })) }, { headers: { 'Cache-Control': 'no-store' } });
+  }), builds: builds.filter(build => build.companyId === id), jobs: jobs.map(job => ({ ...job, teamRole: teamRoleFor(job) })) });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

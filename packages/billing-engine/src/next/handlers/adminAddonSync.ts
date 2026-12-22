@@ -1,34 +1,18 @@
 import { NextResponse } from 'next/server';
-import { connectBillingDb, getBillingContext } from '../../context';
+import { connectBillingDb } from '../../context';
 import { SubscriptionAddonModel } from '../../models/SubscriptionAddon';
 import { syncAddonToStripe, type AddonForSync } from '../../stripe/syncAddonToStripe';
-import { validObjectId } from '../../utils/validObjectId';
+import { adminId, type IdParams, notFound } from './admin';
 
-export const dynamic = 'force-dynamic';
-
-type Params = { params: Promise<{ id: string }> };
-
-async function requireAdmin(): Promise<Response | null> {
-  const session = await getBillingContext().auth.getSession();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  return getBillingContext().auth.requirePlatformAdmin();
-}
-
-export async function POST(_request: Request, { params }: Params) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const { id } = await params;
-  if (!validObjectId(id)) {
-    return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
-  }
+export async function POST(_request: Request, context: IdParams) {
+  const id = await adminId(context);
+  if (id instanceof Response) return id;
   if (!process.env.STRIPE_SECRET_KEY) {
     return NextResponse.json({ error: 'Stripe not configured' }, { status: 503 });
   }
   await connectBillingDb();
   const addon = await SubscriptionAddonModel.findById(id);
-  if (!addon) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!addon) return notFound();
   try {
     const ids = await syncAddonToStripe(addon as AddonForSync);
     addon.set(ids);

@@ -15,6 +15,7 @@ import { BENCHMARK_SOURCE, benchmarkRows, benchmarkStatus, mediaLeaderboards, sa
 import { buildMediaRanking } from '@/lib/ai/engine/mediaRankings';
 import { buildRanking } from '@/lib/ai/engine/rankings';
 import { COST_LEVELS, NEED_LABELS, clearOverridesForModel, NEEDS, isCostLevel, isPriceCeiling, rankPaid, readEngineSettings, saveEngineSettings, selectModel, type CostLevel, type Need } from '@/lib/ai/engine/select';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 /** Model checks run after the response; each free model takes a minute or two. */
@@ -60,8 +61,7 @@ export async function GET(request: NextRequest) {
       ),
     }))
   );
-  return NextResponse.json(
-    {
+  return noStoreJson({
       sharedProfiles: [...new Map(models.filter(m => m.provider === 'openai' && openAiPool(m.model)).map(m => [m.profileId, { id: m.profileId, label: m.profileLabel }])).values()],
       sharedProfile: settings.sharedProfile,
       sharedFrom: settings.sharedFrom,
@@ -104,9 +104,7 @@ export async function GET(request: NextRequest) {
             return `${n.label} (${settings.defaultCostLevel}): ${reason ?? 'Not selected'}`;
           }),
         })),
-    },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
+    });
 }
 
 /** Set the org default cost level or price ceilings, choose or clear the model for a need at one level, or set/remove the benchmark API key. */

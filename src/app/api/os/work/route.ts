@@ -7,10 +7,11 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyProfile, isCompanyManager } from '@/lib/companies/companyProfile';
 import { validateWorkOwner } from '@/lib/companies/teamSpecialists';
 import { claimWorkDraft, finishWorkDraft, releaseWorkDraft } from '@/lib/work/submissions';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration = 800;
 export async function GET(request: NextRequest) {
     const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
-    return NextResponse.json({ responsibilities: await listResponsibilities(viewer, request.nextUrl.searchParams.get('companyId') ?? undefined, request.nextUrl.searchParams.get('all') === '1') }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ responsibilities: await listResponsibilities(viewer, request.nextUrl.searchParams.get('companyId') ?? undefined, request.nextUrl.searchParams.get('all') === '1') });
 }
 export async function POST(request: NextRequest) {
     const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;

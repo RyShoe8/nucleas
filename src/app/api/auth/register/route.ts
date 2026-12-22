@@ -13,15 +13,16 @@ import {
   syncUserToBrevoInBackground,
 } from '@/lib/services/brevoContactSync';
 import {
-  generateEmailVerificationToken,
   getEmailVerificationExpiresAt,
   getEmailVerificationLink,
   hashEmailVerificationToken,
 } from '@/lib/auth/emailVerification';
+import { randomToken } from '@/lib/security/randomToken';
 import { sendVerificationEmail } from '@/lib/services/email';
 import { RECAPTCHA_ACTIONS } from '@/lib/recaptcha/actions';
 import { registrationApprovalForSignup } from '@/lib/auth/registrationApproval';
 import { recaptchaFailureResponse, verifyRecaptchaToken } from '@/lib/recaptcha/verifyRecaptcha';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export async function POST(request: NextRequest) {
   try {
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
 
     // Create user
     const soloSignup = !invitationToken;
-    const verificationToken = soloSignup ? generateEmailVerificationToken() : null;
+    const verificationToken = soloSignup ? randomToken() : null;
 
     const user = await User.create({
       email: email.toLowerCase(),
@@ -152,7 +153,7 @@ export async function POST(request: NextRequest) {
       // If still not found, try case-insensitive email search as fallback
       if (!employee) {
         employee = await Employee.findOne({
-          email: { $regex: new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+          email: { $regex: new RegExp(`^${escapeRegExp(email)}$`, 'i') },
           organizationId: organizationId,
           userId: { $exists: false },
         });

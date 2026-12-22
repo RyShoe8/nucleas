@@ -3,24 +3,7 @@ import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
-
-interface CodeRepository {
-    fullName: string;
-    defaultBranch: string;
-    appConnected: boolean;
-}
-
-interface CodeProject {
-    projectId: string;
-    projectName: string;
-    repository: CodeRepository | null;
-}
-
-interface CompanyCode {
-    githubConfigured: boolean;
-    canManage: boolean;
-    projects: CodeProject[];
-}
+import type { CodeRepository, CodeProject, CompanyCode } from '@/lib/building/companyCode';
 
 interface AppRepository {
     fullName: string;

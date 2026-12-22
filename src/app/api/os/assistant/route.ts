@@ -6,6 +6,7 @@ import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 import { parseAttachmentRefs } from '@/lib/ai/attachments/uploads';
 import { meetingRequestSchema } from '@/lib/companies/teamMeeting';
 import { assistantRequest, enqueueAssistant } from '@/lib/ai/company/assistantQueue';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 800; // Vercel Pro with Fluid Compute allows up to 800 s; the plan budgets below are sized to it.
@@ -65,7 +66,7 @@ export async function POST(request: NextRequest) {
     if ((!input.text.trim() && !attachments.length) || input.text.length > 32000) return NextResponse.json({ error: 'Message must be 1–32,000 characters.' }, { status: 400 });
     try {
       const { signal: _signal, ...savedInput } = input;
-      return NextResponse.json({ requestId: await enqueueAssistant(viewer, savedInput, requestId) }, { status: 202, headers: { 'Cache-Control': 'private, no-store' } });
+      return noStoreJson({ requestId: await enqueueAssistant(viewer, savedInput, requestId) }, 202);
     } catch {
       return NextResponse.json({ error: 'The background assistant worker is unavailable. Your request has not started. Try again once the worker is online.' }, { status: 503 });
     }

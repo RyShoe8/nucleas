@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { fetchPublicText, type FetchLike } from './fetchPublic';
+import { fetchPublicText } from './fetchPublic';
 import type { PublishSource } from './config';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 const eventSchema = z.object({
-  id: z.string().regex(/^[a-f0-9]{24}$/i), title: z.string().trim().min(1).max(500),
+  id: objectIdSchema, title: z.string().trim().min(1).max(500),
   description: z.string().max(20000).default(''), eventType: z.literal('game_night'),
   startsAt: z.string().datetime({ offset: true }), endsAt: z.string().datetime({ offset: true }),
   timezone: z.string().min(1).refine(v => { try { new Intl.DateTimeFormat('en', { timeZone: v }); return true; } catch { return false; } }),

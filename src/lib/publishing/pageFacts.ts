@@ -1,6 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
-import { fetchPublicText, type FetchLike } from './fetchPublic';
+import { fetchPublicText } from './fetchPublic';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /** What a post can say and show about a page: its own title, summary, cover image, other images and video. */
 export interface PageFacts {
@@ -73,16 +74,6 @@ function decodeEntities(value: string): string {
   return sanitizeHtml(value, { allowedTags: [], allowedAttributes: {} }).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 }
 
-function absolute(raw: string | null | undefined, base: string): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw.trim(), base).toString();
-    return isSafePublicHttpsUrl(url) ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A YouTube or Vimeo embed as its watch link, so a post can point at the trailer. */
 function watchLink(src: string): string | null {
   const youtube = /youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{6,})/.exec(src)?.[1];
@@ -94,7 +85,7 @@ function watchLink(src: string): string | null {
 export function extractPageFacts(html: string, pageUrl: string): PageFacts {
   const title = meta(html, 'og:title') ?? meta(html, 'twitter:title') ?? decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').trim();
   const description = meta(html, 'og:description') ?? meta(html, 'description') ?? meta(html, 'twitter:description') ?? '';
-  const image = structuredCoverImage(html, pageUrl) ?? absolute(meta(html, 'og:image') ?? meta(html, 'og:image:url') ?? meta(html, 'twitter:image'), pageUrl);
+  const image = structuredCoverImage(html, pageUrl) ?? absoluteUrl(meta(html, 'og:image') ?? meta(html, 'og:image:url') ?? meta(html, 'twitter:image'), pageUrl);
   const body = /<main\b[\s\S]*?<\/main>/i.exec(html)?.[0] ?? /<article\b[\s\S]*?<\/article>/i.exec(html)?.[0] ?? html;
   const editorial: string[] = [];
   for (const section of body.matchAll(/<section\b[^>]*>([\s\S]*?)<\/section>/gi)) {
@@ -110,12 +101,12 @@ export function extractPageFacts(html: string, pageUrl: string): PageFacts {
   for (const match of body.matchAll(/<img\b[^>]*>/gi)) {
     const el = match[0];
     const src = /\bsrc=["']([^"']+)["']/i.exec(el)?.[1];
-    const url = absolute(src, pageUrl);
+    const url = absoluteUrl(src, pageUrl);
     if (!url || /\.svg(\?|$)/i.test(url) || /logo|icon|avatar|sprite|pixel/i.test(url) || url === image || images.includes(url)) continue;
     images.push(url);
     if (images.length >= 4) break;
   }
-  let video = absolute(meta(html, 'og:video:secure_url') ?? meta(html, 'og:video:url') ?? meta(html, 'og:video'), pageUrl);
+  let video = absoluteUrl(meta(html, 'og:video:secure_url') ?? meta(html, 'og:video:url') ?? meta(html, 'og:video'), pageUrl);
   video = video ? watchLink(video) ?? video : null;
   if (!video) {
     for (const match of body.matchAll(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/gi)) {

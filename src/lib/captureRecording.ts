@@ -1,3 +1,4 @@
+import { requestDisplayStream, stopStream } from '@/lib/capture/displayCapture';
 import { isTouchMobileDevice } from '@/lib/capture/mobileCapture';
 
 export class RecordingCaptureError extends Error {
@@ -35,53 +36,10 @@ export type RecordingSession = {
 export const MAX_RECORDING_SECONDS = 20 * 60;
 export const STABILIZATION_SECONDS = 5;
 
-type CaptureStartFocusBehavior = 'focus-capturing-application' | 'focus-captured-surface' | 'no-focus-change';
-
-interface CaptureControllerLike {
-  setFocusBehavior(behavior: CaptureStartFocusBehavior): void;
-}
-
-type DisplayMediaOptionsWithController = DisplayMediaStreamOptions & {
-  controller?: CaptureControllerLike;
-  preferCurrentTab?: boolean;
-};
-
 type AudioMixContext = {
   audioContext: AudioContext;
   destination: MediaStreamAudioDestinationNode;
 };
-
-function createCaptureController(): CaptureControllerLike | null {
-  const CaptureControllerCtor = (globalThis as { CaptureController?: new () => CaptureControllerLike })
-    .CaptureController;
-  if (!CaptureControllerCtor) return null;
-  try {
-    return new CaptureControllerCtor();
-  } catch {
-    return null;
-  }
-}
-
-function keepCapturingPageFocused(
-  controller: CaptureControllerLike | null,
-  stream: MediaStream
-): void {
-  const videoTrack = stream.getVideoTracks()[0];
-  const displaySurface = videoTrack?.getSettings().displaySurface;
-
-  if (controller && (displaySurface === 'browser' || displaySurface === 'window')) {
-    try {
-      controller.setFocusBehavior('focus-capturing-application');
-      return;
-    } catch {
-      // fall through
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    window.focus();
-  }
-}
 
 function mapCaptureError(error: unknown): RecordingCaptureError {
   if (error instanceof RecordingCaptureError) return error;
@@ -141,10 +99,6 @@ function pickAudioMimeType(): string {
     if (MediaRecorder.isTypeSupported(type)) return type;
   }
   return 'audio/webm';
-}
-
-function stopStream(stream: MediaStream | null): void {
-  stream?.getTracks().forEach((track) => track.stop());
 }
 
 function chunksToFile(chunks: Blob[], mimeType: string, fileName: string): File {
@@ -290,37 +244,12 @@ export async function prepareRecordingSession(
       micStream = await acquireMicStream(preflightMicStream);
     }
 
-    const controller = createCaptureController();
-    if (controller) {
-      try {
-        controller.setFocusBehavior('focus-capturing-application');
-      } catch {
-        // unsupported before getDisplayMedia
-      }
-    }
-
-    const isMobile = isTouchMobileDevice();
-    const displayMediaOptions: DisplayMediaOptionsWithController = {
-      video: isMobile
-        ? {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 24, max: 24 },
-          }
-        : {
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            frameRate: { ideal: 30, max: 30 },
-          },
+    displayStream = await requestDisplayStream({
+      video: isTouchMobileDevice()
+        ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 24 } }
+        : { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } },
       audio: audioSource === 'system',
-      preferCurrentTab: isMobile,
-    };
-    if (controller) {
-      displayMediaOptions.controller = controller;
-    }
-
-    displayStream = await navigator.mediaDevices.getDisplayMedia(displayMediaOptions);
-    keepCapturingPageFocused(controller, displayStream);
+    });
 
     const videoTrack = displayStream.getVideoTracks()[0];
     if (videoTrack) {

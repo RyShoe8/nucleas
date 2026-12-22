@@ -1,8 +1,8 @@
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
-import type { JobView } from './JobPrimitives';
 import { failureRequest } from '@/lib/work/failure';
 import { linkNeedsAction } from './linkAttention';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** One thing a person has to do for a job, in plain words, with when it started waiting. */
 export interface QueueItem {

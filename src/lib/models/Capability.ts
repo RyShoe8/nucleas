@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /** Receipt for every capability invocation. Append-mostly; status advances, history is never rewritten. */
 const invocationSchema = new Schema(
@@ -72,10 +73,6 @@ const approvalSchema = new Schema(
   { timestamps: true }
 );
 approvalSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
-
-function modelFor<T>(name: string, schema: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, schema);
-}
 
 export type CapabilityInvocationDoc = InferSchemaType<typeof invocationSchema>;
 export const CapabilityInvocation = modelFor<CapabilityInvocationDoc>('CapabilityInvocation', invocationSchema);

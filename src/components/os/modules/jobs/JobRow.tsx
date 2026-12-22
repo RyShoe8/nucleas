@@ -1,8 +1,9 @@
 'use client';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { stateLine } from '@/lib/work/presentation';
-import { workHeading, type JobView } from './JobPrimitives';
+import { workHeading } from './JobPrimitives';
 import { queueFor } from './workQueue';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** Opens a job in the one job window, whichever list it was in. */
 export function useOpenJob() {

@@ -1,14 +1,6 @@
 import Link from 'next/link';
 import type { IBlogPost } from '@/lib/models/BlogPost';
-
-function formatDate(value?: Date | string | null) {
-  if (!value) return '';
-  return new Date(value).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
+import { longDate } from '@/lib/utils/format';
 
 export default function BlogPostCard({ post }: { post: IBlogPost | Record<string, unknown> }) {
   const p = post as IBlogPost;
@@ -29,7 +21,7 @@ export default function BlogPostCard({ post }: { post: IBlogPost | Record<string
       )}
       <div className="p-6">
         {publishedAt && (
-          <p className="text-xs text-text-muted mb-2">{formatDate(publishedAt)}</p>
+          <p className="text-xs text-text-muted mb-2">{longDate(publishedAt)}</p>
         )}
         <h2 className="text-xl font-semibold text-text-primary group-hover:text-primary transition-colors">
           {title}

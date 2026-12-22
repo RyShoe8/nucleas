@@ -5,6 +5,8 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listAvailableModels } from '@/lib/ai/engine/catalog';
 import { ContentEvaluation, gradeContentEvaluation, recentContentEvaluations, runContentEvaluation } from '@/lib/ai/engine/contentEvaluations';
 import { CONTENT_CASES, CONTENT_SUITE_VERSION, WORK_SUITE_VERSION } from '@/lib/ai/eval/contentCases';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -18,13 +20,12 @@ export async function GET(request: NextRequest) {
   const viewer = await admin(request);
   if (viewer instanceof NextResponse) return viewer;
   const history = await recentContentEvaluations(viewer.organizationId);
-  return NextResponse.json({ ...history, cases: CONTENT_CASES, suite: CONTENT_SUITE_VERSION }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ ...history, cases: CONTENT_CASES, suite: CONTENT_SUITE_VERSION });
 }
-const id = z.string().regex(/^[a-f\d]{24}$/i);
 const grade = z.object({ caseId: z.string().max(80), factuality: z.number().int().min(0).max(4), coverage: z.number().int().min(0).max(4), voice: z.number().int().min(0).max(4), originality: z.number().int().min(0).max(4), criticalError: z.boolean(), notes: z.string().trim().min(3).max(1500) });
 const action = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('run'), profileId: id, draftRunId: id.optional(), suite: z.enum([CONTENT_SUITE_VERSION, WORK_SUITE_VERSION]).default(CONTENT_SUITE_VERSION), model: z.string().min(1).max(200), need: z.enum(['write', 'review']) }),
-  z.object({ action: z.literal('grade'), id, grades: z.array(grade).length(CONTENT_CASES.length) }),
+  z.object({ action: z.literal('run'), profileId: objectIdSchema, draftRunId: objectIdSchema.optional(), suite: z.enum([CONTENT_SUITE_VERSION, WORK_SUITE_VERSION]).default(CONTENT_SUITE_VERSION), model: z.string().min(1).max(200), need: z.enum(['write', 'review']) }),
+  z.object({ action: z.literal('grade'), id: objectIdSchema, grades: z.array(grade).length(CONTENT_CASES.length) }),
 ]);
 export async function POST(request: NextRequest) {
   const viewer = await admin(request);

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export type RepositoryEvidenceReceipt = {
   kind: 'repository';
@@ -19,7 +19,7 @@ export function repositoryEvidenceReceipt(input: Omit<RepositoryEvidenceReceipt,
     revision: input.revision.slice(0, 64),
     startLine: Math.max(1, Math.floor(input.startLine)),
     endLine: Math.max(input.startLine, Math.floor(input.endLine)),
-    sha256: createHash('sha256').update(input.content, 'utf8').digest('hex'),
+    sha256: sha256Hex(input.content),
   };
 }
 

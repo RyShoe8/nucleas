@@ -2,8 +2,7 @@ import { Types } from 'mongoose';
 import { IntegrationConnection } from '@/lib/models/Integration';
 import { readConnectionCredential } from '@/lib/integrations/connections';
 import { FACEBOOK_GRAPH } from '@/lib/integrations/facebook/facebookOAuth';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export interface SocialVoiceSamples {
   /** Prompt-ready text, or '' when nothing could be read. Post text is data, never instructions. */

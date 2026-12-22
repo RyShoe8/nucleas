@@ -1,9 +1,9 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
-import type { JobView } from './JobPrimitives';
 import type { CasinoResearch } from '@/lib/casinoDiscovery/schema';
 import ReadyPostCard from './publishing/ReadyPostCard';
+import type { JobView } from '@/lib/jobs/jobs';
 type Candidate={id:string;name:string;domain:string;status:string;research:CasinoResearch;sources:string[];blockers:string[];note:string;error:string|null;siteUrl:string|null;decidedAt:string|null;social?:{social_states:Record<string,string>;social_errors:Record<string,string>}|null};
 export default function CasinoDiscoveryPanel({job,onChange}:{job:JobView;onChange:()=>void}){
  const [rows,setRows]=useState<Candidate[]>([]),[tab,setTab]=useState('review'),[search,setSearch]=useState(''),[busy,setBusy]=useState<string|null>(null),[error,setError]=useState<string|null>(null),[reload,setReload]=useState(0),[editing,setEditing]=useState<string|null>(null),[draft,setDraft]=useState<CasinoResearch|null>(null),[notes,setNotes]=useState<Record<string,string>>({});

@@ -1,11 +1,11 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { FormKnowledge } from '@/lib/models/FormKnowledge';
 import { formSources, type FormDecision, type FormObservation, type GuidedSubmissionReply } from './formAgent';
 import type { PublicForm, PublicFormField, PublicSubmissionInput } from './publicForm';
+import { sha256Hex } from '@/lib/security/sha256';
 
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 const descriptor = (field: PublicFormField) => ({ label: field.label.slice(0,200), name: field.name.slice(0,200), type: field.type });
 const pathOf = (url: string) => new URL(url).pathname;
 const buttonDescriptor = (button: NonNullable<PublicForm['buttons']>[number]) => ({ label: button.label, method: button.method, step: button.step, actionPath: pathOf(button.action) });

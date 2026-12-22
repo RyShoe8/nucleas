@@ -1,13 +1,12 @@
 import { splitBlueskyCredential } from '@/lib/publishing/publishers';
 import type { BskyConvo, BskyChatMessage, BskyNotification, BskyPostView } from './parse';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * A small Bluesky client for Comms: read notifications, threads, our own posts and direct messages, and reply.
  * It signs in with the company's app password (`handle:app-password`, the same credential publishing uses) and talks
  * to the account's own server (PDS), which forwards feed calls to Bluesky and chat calls to the chat service.
  */
-
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class BlueskyError extends Error {
   constructor(

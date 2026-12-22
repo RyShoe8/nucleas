@@ -8,24 +8,28 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 
-interface ScreenshotNameDialogProps {
+interface MediaNameDialogProps {
+  kind: 'recording' | 'screenshot';
   isOpen: boolean;
   defaultName: string;
-  submitLabel?: string;
+  submitLabel: string;
+  busy?: boolean;
   onConfirm: (name: string) => void;
   onCancel: () => void;
 }
 
-export default function ScreenshotNameDialog({
+/** Ask only for a name, for tools that already know where the recording or screenshot goes. */
+export default function MediaNameDialog({
+  kind,
   isOpen,
   defaultName,
-  submitLabel = 'Upload',
+  submitLabel,
+  busy = false,
   onConfirm,
   onCancel,
-}: ScreenshotNameDialogProps) {
+}: MediaNameDialogProps) {
   const [name, setName] = useState(defaultName);
   const mounted = useClientReady();
-
 
   const [previous, setPrevious] = useState({ isOpen, defaultName });
   if (previous.isOpen !== isOpen || previous.defaultName !== defaultName) {
@@ -37,7 +41,7 @@ export default function ScreenshotNameDialog({
     if (!isOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !busy) {
         e.stopImmediatePropagation();
         onCancel();
       }
@@ -45,7 +49,7 @@ export default function ScreenshotNameDialog({
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onCancel]);
+  }, [isOpen, onCancel, busy]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,20 +62,21 @@ export default function ScreenshotNameDialog({
   if (!mounted || !isOpen) return null;
 
   return createPortal(
-    <Modal isOpen={isOpen} onClose={onCancel} title="Name screenshot" maxWidth="sm" stackAboveLightbox>
+    <Modal isOpen={isOpen} onClose={busy ? () => {} : onCancel} title={`Name ${kind}`} maxWidth="sm" stackAboveLightbox>
       <form onSubmit={handleSubmit} className="space-y-4">
         <Input
           label="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Screenshot"
+          placeholder={kind === 'recording' ? 'Recording' : 'Screenshot'}
           autoFocus
+          disabled={busy}
         />
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onCancel}>
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!name.trim()}>
+          <Button type="submit" disabled={!name.trim() || busy}>
             {submitLabel}
           </Button>
         </div>

@@ -1,6 +1,6 @@
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import 'server-only';
-import {createHash,randomBytes} from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {z} from 'zod';
 import {getCompanyProfile,loadCompanyViewer,type CompanyViewer} from '@/lib/companies/companyProfile';
 import {assertSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
@@ -8,16 +8,17 @@ import {VideoProject,VideoFile,VideoRender} from '@/lib/models/VideoStudio';
 import {getVideoProject,videoScope} from './projects';
 import {videoStorageLease} from './storageLease';
 import {videoStorage,videoUrl,verifyVideoObject} from './storage';
-import {objectId,MAX_VIDEO_BYTES} from './contracts';
+import { MAX_VIDEO_BYTES } from './contracts';
 import {productionOptionsSchema} from './productionContract';
+import { sha256Hex } from '@/lib/security/sha256';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { browserWorker } from '@/lib/ai/tools/browserWorker';
 export const ACTIVE_RENDERS=['queued','running'];
 export const BACKGROUND_MEDIA_LIMIT=256*1024*1024;
-const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
-const workerConfig=()=>{const url=process.env.NUCLEAS_BROWSER_WORKER_URL?.replace(/\/+$/,'');const secret=process.env.NUCLEAS_BROWSER_WORKER_SECRET;return url&&secret?{url,secret}:null;};
 /** Video render slots: the optional video-only worker first, then the main browser worker. Same shared secret. */
-const renderWorkers=()=>{const main=workerConfig();if(!main)return [];const video=process.env.NUCLEAS_VIDEO_WORKER_URL?.trim().replace(/\/+$/,'');return video&&video!==main.url?[{url:video,secret:main.secret},main]:[main];};
+const renderWorkers=()=>{const main=browserWorker();if(!main)return [];const video=process.env.NUCLEAS_VIDEO_WORKER_URL?.trim().replace(/\/+$/,'');return video&&video!==main.url?[{url:video,secret:main.secret},main]:[main];};
 export async function enqueueVideoRender(viewer:CompanyViewer,companyId:string,projectId:string,production?:unknown){
-  if(!workerConfig())throw Error('The existing browser worker is not connected. Use Render here until it is available.');
+  if(!browserWorker())throw Error('The existing browser worker is not connected. Use Render here until it is available.');
   const p=await getVideoProject(viewer,companyId,projectId),release=await videoStorageLease(p._id,viewer.organizationId,companyId);
   try{
     if(production&&await AudioGeneration.exists({organizationId:viewer.organizationId,companyId,projectId,status:{$in:['queued','running']}}))throw Error('Finish generating and reviewing the project audio before producing the video.');
@@ -42,7 +43,7 @@ export async function enqueueVideoRender(viewer:CompanyViewer,companyId:string,p
 }
 export async function cancelVideoRender(viewer:CompanyViewer,companyId:string,id:string){
   const scope=await videoScope(viewer,companyId);
-  const result=await VideoRender.updateOne({...scope,_id:objectId.parse(id),status:{$in:ACTIVE_RENDERS}},{$set:{status:'cancelled',progress:'Cancelled'},$unset:{tokenHash:1,leaseUntil:1}});
+  const result=await VideoRender.updateOne({...scope,_id:objectIdSchema.parse(id),status:{$in:ACTIVE_RENDERS}},{$set:{status:'cancelled',progress:'Cancelled'},$unset:{tokenHash:1,leaseUntil:1}});
   if(result.modifiedCount)await Promise.all(renderWorkers().map(config=>fetch(`${config.url}/video/cancel`,{method:'POST',headers:{Authorization:`Bearer ${config.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id}),redirect:'error',signal:AbortSignal.timeout(5000)}).catch(()=>{})));
   return {cancelled:Boolean(result.modifiedCount)};
 }
@@ -68,22 +69,22 @@ export async function dispatchVideoRenders(){
 }
 async function dispatchTo(config:{url:string;secret:string}):Promise<{id?:string;empty?:boolean}>{
   const token=randomBytes(32).toString('hex');
-  const run=await VideoRender.findOneAndUpdate({status:'queued'},{$set:{status:'running',tokenHash:tokenHash(token),leaseUntil:new Date(Date.now()+30*60000),progress:'Starting the render worker'},$inc:{attempts:1}},{sort:{createdAt:1},new:true}).lean();
+  const run=await VideoRender.findOneAndUpdate({status:'queued'},{$set:{status:'running',tokenHash:sha256Hex(token),leaseUntil:new Date(Date.now()+30*60000),progress:'Starting the render worker'},$inc:{attempts:1}},{sort:{createdAt:1},new:true}).lean();
   if(!run)return {empty:true};
   try{
     const response=await fetch(`${config.url}/video/render`,{method:'POST',headers:{Authorization:`Bearer ${config.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id:String(run._id),callback:`https://nucleas.app/api/internal/video-renders/${run._id}`,token}),redirect:'error',signal:AbortSignal.timeout(12000)});
-    if(response.status===409){await VideoRender.updateOne({_id:run._id,status:'running',tokenHash:tokenHash(token)},{$set:{status:'queued',progress:'Waiting for the current render to finish'},$inc:{attempts:-1},$unset:{tokenHash:1,leaseUntil:1}});return {};}
+    if(response.status===409){await VideoRender.updateOne({_id:run._id,status:'running',tokenHash:sha256Hex(token)},{$set:{status:'queued',progress:'Waiting for the current render to finish'},$inc:{attempts:-1},$unset:{tokenHash:1,leaseUntil:1}});return {};}
     if(!response.ok)throw Error(response.status===404?'The browser worker needs the video-rendering update.':'The render worker could not accept this request.');
     return {id:String(run._id)};
   }catch(error){
     // A timeout may mean the worker accepted it. Revoke its token before retrying.
-    await VideoRender.updateOne({_id:run._id,status:'running',tokenHash:tokenHash(token)},{$set:{status:run.attempts>=2?'failed':'queued',error:error instanceof Error?error.message:'The render worker is unavailable.',progress:'Waiting to reconnect'},$unset:{tokenHash:1,leaseUntil:1}});
+    await VideoRender.updateOne({_id:run._id,status:'running',tokenHash:sha256Hex(token)},{$set:{status:run.attempts>=2?'failed':'queued',error:error instanceof Error?error.message:'The render worker is unavailable.',progress:'Waiting to reconnect'},$unset:{tokenHash:1,leaseUntil:1}});
     return {};
   }
 }
 export async function authorizeVideoRender(id:string,token:string){
-  objectId.parse(id);if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid render authorization.');
-  const run=await VideoRender.findOne({_id:id,tokenHash:tokenHash(token),status:{$in:['running','completed']},leaseUntil:{$gt:new Date()}}).lean();
+  objectIdSchema.parse(id);if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid render authorization.');
+  const run=await VideoRender.findOne({_id:id,tokenHash:sha256Hex(token),status:{$in:['running','completed']},leaseUntil:{$gt:new Date()}}).lean();
   if(!run)throw Error('The render was cancelled, expired or replaced.');return run;
 }
 export async function videoRenderManifest(id:string,token:string){
@@ -125,7 +126,7 @@ export async function videoRenderCallback(id:string,token:string,raw:unknown){
     z.object({action:z.literal('upload'),size:z.number().int().positive().max(MAX_VIDEO_BYTES),sha256:z.string().regex(/^[a-f0-9]{64}$/),technical:technicalSchema}).strict(),
     z.object({action:z.literal('complete')}).strict(),
   ]).parse(raw);
-  const run=await authorizeVideoRender(id,token),scope={_id:run._id,tokenHash:tokenHash(token),status:'running'};
+  const run=await authorizeVideoRender(id,token),scope={_id:run._id,tokenHash:sha256Hex(token),status:'running'};
   if(run.status==='completed'&&input.action==='complete')return {completed:true};
   if(run.status!=='running')throw Error('Render already completed.');
   if(input.action==='heartbeat'){

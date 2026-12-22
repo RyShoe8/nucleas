@@ -2,13 +2,14 @@ import { NextRequest } from 'next/server';
 import { Types } from 'mongoose';
 import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { AiHttpError } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import { encryptModelSecret, secretLast4 } from '@/lib/ai/modelSecrets';
 import { modelProfilePatchSchema } from '@/lib/ai/rolePipeline/schemas';
 import { mapModelProfilePublic } from '@/lib/ai/rolePipeline/profiles';
 import { clearProviderBalanceCache } from '@/lib/ai/rolePipeline/providerBalance';
 import { AiModelProfile } from '@/lib/models/AiModelProfile';
 import connectDB from '@/lib/db/mongodb';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -41,7 +42,7 @@ export async function PATCH(request: NextRequest, context: Context) {
     const row = await AiModelProfile.findByIdAndUpdate(id, { $set }, { new: true, runValidators: true });
     if (!row) throw new AiHttpError(404, 'Model profile not found.');
     if (input.manualBalanceMicros !== undefined) clearProviderBalanceCache(id);
-    return aiResponse({ profile: mapModelProfilePublic(row) });
+    return noStoreJson({ profile: mapModelProfilePublic(row) });
   } catch (error) {
     return aiError(error);
   }
@@ -59,7 +60,7 @@ export async function DELETE(request: NextRequest, context: Context) {
     await connectDB();
     const deleted = await AiModelProfile.findByIdAndDelete(id);
     if (!deleted) throw new AiHttpError(404, 'Model profile not found.');
-    return aiResponse({ ok: true });
+    return noStoreJson({ ok: true });
   } catch (error) {
     return aiError(error);
   }

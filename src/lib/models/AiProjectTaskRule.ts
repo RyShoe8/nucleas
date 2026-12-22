@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /** Current = orchestrated/direct/all; the rest are legacy values kept for stored rules. */
 const modes = [
@@ -30,10 +31,6 @@ const schema = new Schema(
 );
 
 schema.index({ organizationId: 1, projectId: 1, sortOrder: 1, _id: 1 });
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 export type AiProjectTaskRuleDoc = InferSchemaType<typeof schema>;
 export const AiProjectTaskRule = modelFor<AiProjectTaskRuleDoc>('AiProjectTaskRule', schema);

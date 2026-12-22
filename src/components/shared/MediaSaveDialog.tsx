@@ -2,7 +2,7 @@
 
 import { useClientReady } from '@/hooks/useClientReady';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -11,41 +11,41 @@ import Select from '@/components/ui/Select';
 import type { IProject } from '@/lib/models/Project';
 import type { MediaUploadTarget } from '@/lib/mediaUploadTarget';
 
-interface RecordingSaveDialogProps {
+interface MediaSaveDialogProps {
+  kind: 'recording' | 'screenshot';
   isOpen: boolean;
   defaultName: string;
   previewUrl: string | null;
   projects: IProject[];
-  micWarning?: string | null;
-  transcodeDebug?: string | null;
   onSave: (name: string, target: MediaUploadTarget | null) => void;
   onDownload: (name: string) => void;
   onCancel: () => void;
   saving?: boolean;
+  /** Recordings only: the video is still being prepared. */
   processing?: boolean;
-  statusMessage?: string | null;
+  /** Anything to say above the form, such as a microphone warning. */
+  children?: ReactNode;
 }
 
-export default function RecordingSaveDialog({
+/** Name a recording or screenshot, pick where it belongs, then save or download it. */
+export default function MediaSaveDialog({
+  kind,
   isOpen,
   defaultName,
   previewUrl,
   projects,
-  micWarning,
-  transcodeDebug,
   onSave,
   onDownload,
   onCancel,
   saving = false,
   processing = false,
-  statusMessage,
-}: RecordingSaveDialogProps) {
+  children,
+}: MediaSaveDialogProps) {
   const [name, setName] = useState(defaultName);
   const [projectId, setProjectId] = useState('');
   const [taskId, setTaskId] = useState('');
   const mounted = useClientReady();
   const busy = saving || processing;
-
 
   const [previous, setPrevious] = useState({ isOpen, defaultName });
   if (previous.isOpen !== isOpen || previous.defaultName !== defaultName) {
@@ -113,38 +113,27 @@ export default function RecordingSaveDialog({
     <Modal
       isOpen={isOpen}
       onClose={busy ? () => {} : onCancel}
-      title="Save recording"
+      title={`Save ${kind}`}
       maxWidth="sm"
       stackAboveLightbox
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {previewUrl && (
           <div className="rounded-lg border border-border overflow-hidden bg-background-elevated">
-            <video src={previewUrl} controls className="w-full max-h-48 bg-black" />
+            {kind === 'recording' ? (
+              <video src={previewUrl} controls className="w-full max-h-48 bg-black" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewUrl} alt="Screenshot preview" className="w-full max-h-40 object-contain" />
+            )}
           </div>
         )}
-        {micWarning && (
-          <p className="text-xs text-warning">{micWarning}</p>
-        )}
-        {transcodeDebug && process.env.NODE_ENV === 'development' && (
-          <button
-            type="button"
-            className="text-xs text-text-muted underline hover:text-text-secondary"
-            onClick={() => {
-              void navigator.clipboard.writeText(transcodeDebug);
-            }}
-          >
-            Copy transcode debug info
-          </button>
-        )}
-        {statusMessage && busy && (
-          <p className="text-xs text-text-muted">{statusMessage}</p>
-        )}
+        {children}
         <Input
           label="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Recording"
+          placeholder={kind === 'recording' ? 'Recording' : 'Screenshot'}
           autoFocus
           disabled={busy}
         />
@@ -183,7 +172,7 @@ export default function RecordingSaveDialog({
             Download
           </Button>
           <Button type="submit" disabled={!name.trim() || busy}>
-            {processing ? 'Processing…' : saving ? 'Uploading…' : 'Save to Nucleas'}
+            {processing ? 'Processing…' : saving ? (kind === 'recording' ? 'Uploading…' : 'Saving…') : 'Save to Nucleas'}
           </Button>
         </div>
       </form>

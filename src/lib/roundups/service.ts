@@ -14,18 +14,18 @@ import { sourceRoundupCopy } from './copy';
 import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { selectRoundupTransport, assertRoundupConnection, listConnectorItems, publishConnectorSnapshot, connectorCoverageId, connectorPublishIds } from './connectorBridge';
 import type { RoundupDraft, RoundupResponse } from './types';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export class RoundupError extends Error { constructor(message: string, public status = 400) { super(message); } }
-const oid = z.string().regex(/^[a-f\d]{24}$/i);
 const clean = (max: number) => z.string().trim().min(1).max(max).transform(s => sanitizeHtml(s, { allowedTags: [], allowedAttributes: {} }).trim()).refine(Boolean, 'Copy cannot be empty.');
 export const copySchema = z.object({ title: clean(160), summary: clean(400), bodyMarkdown: clean(40000) }).strict();
 export const actionSchema = z.discriminatedUnion('action', [
-  z.object({ companyId: oid, action: z.literal('configure'), repoIds: z.array(oid).min(1).max(20) }),
-  z.object({ companyId: oid, action: z.literal('generate') }),
-  z.object({ companyId: oid, action: z.literal('reopen') }),
-  z.object({ companyId: oid, action: z.literal('save'), id: oid }).merge(copySchema),
-  z.object({ companyId: oid, action: z.literal('reject'), id: oid }),
-  z.object({ companyId: oid, action: z.literal('publish'), id: oid }),
+  z.object({ companyId: objectIdSchema, action: z.literal('configure'), repoIds: z.array(objectIdSchema).min(1).max(20) }),
+  z.object({ companyId: objectIdSchema, action: z.literal('generate') }),
+  z.object({ companyId: objectIdSchema, action: z.literal('reopen') }),
+  z.object({ companyId: objectIdSchema, action: z.literal('save'), id: objectIdSchema }).merge(copySchema),
+  z.object({ companyId: objectIdSchema, action: z.literal('reject'), id: objectIdSchema }),
+  z.object({ companyId: objectIdSchema, action: z.literal('publish'), id: objectIdSchema }),
 ]);
 type Row = InstanceType<typeof ReleaseRoundup>;
 export function serialize(row: Row): RoundupDraft {

@@ -2,6 +2,7 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useCallback, useEffect, useState } from 'react';
 import { useOsCompanies } from '../CompaniesModule';
+import { formatMicros } from '@/lib/utils/format';
 
 type View = {
     settings: { enabled: boolean; capMicros: number; origin: string | null; lastCheckedAt: string | null };
@@ -9,8 +10,6 @@ type View = {
     requirements: string[];
     canManage: boolean;
 };
-
-const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
 
 /** Turns on the Game integrator for a games website and shows what each run did and spent. */
 export default function GameIntegratorPanel({ initialCompanyId }: { initialCompanyId?: string }) {
@@ -64,7 +63,7 @@ export default function GameIntegratorPanel({ initialCompanyId }: { initialCompa
     return <div className="space-y-4 p-4">
         <header className="space-y-2">
             <h2 className="text-base font-semibold">Game integrator</h2>
-            <p className="text-sm text-text-secondary">When a game is added on the website, Nucleas researches it, wires it into every system the site has, writes its page in the company Voice and hands it back for testing. It never publishes. Each game has a {data ? dollars(data.settings.capMicros) : '$5.00'} model budget.</p>
+            <p className="text-sm text-text-secondary">When a game is added on the website, Nucleas researches it, wires it into every system the site has, writes its page in the company Voice and hands it back for testing. It never publishes. Each game has a {data ? formatMicros(data.settings.capMicros) : '$5.00'} model budget.</p>
             <label className="block text-xs text-text-secondary">Company
                 <select aria-label="Game integrator company" className="ui-control mt-1 block w-full sm:max-w-xs" value={companyId} onChange={event => { setSelected(event.target.value); setData(null); }} disabled={busy}>
                     <option value="">Choose a company…</option>
@@ -88,7 +87,7 @@ export default function GameIntegratorPanel({ initialCompanyId }: { initialCompa
                 <span><span className="font-medium">Auto-confirm game server builds</span><span className="block text-xs text-text-secondary">Approves the server recipe plan, opens the pull request and merges it once GitHub shows every check green. A red check or a conflict comes back to you. This is the same switch as Auto-confirm in Engineering, under Code changes.</span></span>
             </label> : null}
             {data.runs.length ? <ul className="space-y-2">{data.runs.map(run => <li key={run.id} className="ui-card space-y-1 p-3 text-sm">
-                <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{run.slug ?? 'New game'}</span><span className="text-xs text-text-secondary">{run.outcome === 'done' ? 'Done' : 'Failed'} · {dollars(run.costMicros)} · {new Date(run.finishedAt).toLocaleString()}</span></div>
+                <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{run.slug ?? 'New game'}</span><span className="text-xs text-text-secondary">{run.outcome === 'done' ? 'Done' : 'Failed'} · {formatMicros(run.costMicros)} · {new Date(run.finishedAt).toLocaleString()}</span></div>
                 {run.error ? <p className="text-xs text-red-400">{run.error}</p> : null}
                 <p className="text-xs text-text-secondary">{run.summary}</p>
             </li>)}</ul> : <p className="text-sm text-text-secondary">No games integrated yet.</p>}

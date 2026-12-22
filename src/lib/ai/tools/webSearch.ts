@@ -1,8 +1,8 @@
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { recordSearchApiQuery } from '@/lib/ai/tools/searchApiMeter';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 export type WebSearchHit = {
   title: string;

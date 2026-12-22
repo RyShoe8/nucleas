@@ -3,6 +3,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { canUseWatches, WATCHES_FORBIDDEN } from '@/lib/watches/access';
 import { createWatch, listWatches } from '@/lib/watches/watches';
 import { listMailboxes } from '@/lib/watches/mailboxes';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (viewer instanceof NextResponse) return viewer;
   if (!canUseWatches(viewer)) return NextResponse.json({ error: WATCHES_FORBIDDEN }, { status: 403 });
   const [watches, mailboxes] = await Promise.all([listWatches(viewer), listMailboxes(viewer)]);
-  return NextResponse.json({ watches: watches ?? [], mailboxes: mailboxes ?? [] }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ watches: watches ?? [], mailboxes: mailboxes ?? [] });
 }
 
 export async function POST(request: NextRequest) {

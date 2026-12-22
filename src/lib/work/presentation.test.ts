@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { goalLabel, workState, resultDecision, jobState, stateLine } from './presentation';
-import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 const job = (overrides: Record<string, unknown> = {}) => ({ status: 'active', runs: [], error: null, publishing: null, ...overrides }) as unknown as JobView;
 it('keeps deleted work quiet even with unfinished or failed historical results', () => {
     for (const status of ['running', 'failed', 'needs_review']) {

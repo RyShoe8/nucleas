@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
 import { requireOrganizationAccess } from '@/lib/ai/control/access';
-import { aiError, aiResponse } from '@/lib/ai/control/http';
+import { aiError } from '@/lib/ai/control/http';
 import { freeChatLedgerProjectId } from '@/lib/ide/freeChat';
 import { loadIdeSpendBundle } from '@/lib/ide/ideSpend';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
       organizationId: access.organizationId,
       projectId: freeChatProjectId,
     });
-    return aiResponse({
+    return noStoreJson({
       freeChat: true,
       dailyEstimatedMicros: spend.project?.dailyEstimatedMicros ?? 0,
       monthlyEstimatedMicros: spend.project?.monthlyEstimatedMicros ?? 0,

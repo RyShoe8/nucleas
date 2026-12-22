@@ -1,5 +1,6 @@
 import type { PublishPlatform } from './config';
-import { fetchPublicText, type FetchLike } from './fetchPublic';
+import { fetchPublicText } from './fetchPublic';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Reads an example post by its link so its structure can shape new drafts. Bluesky and Reddit expose

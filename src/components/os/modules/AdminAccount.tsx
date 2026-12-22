@@ -3,20 +3,7 @@ import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-interface AdminAccountView {
-    configured: boolean;
-    canManage: boolean;
-    browserWorker: boolean;
-    baseUrl: string | null;
-    cookieCount: number;
-    capturedAt: string | null;
-    expiresAt: string | null;
-    expired: boolean;
-    lastCheckedAt: string | null;
-    lastCheckOk: boolean | null;
-    lastCheckNote: string | null;
-}
+import type { AdminAccountView } from '@/lib/companies/adminAccount';
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
 

@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { WorkResponsibility } from '@/lib/models/WorkResponsibility';
 import { advanceResponsibility } from '@/lib/work/responsibilities';
@@ -12,6 +11,8 @@ import { recoverPendingLinkResults, verifyDueLinkOpportunities } from '@/lib/job
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
 import { recoverStuckDeliveries } from '@/lib/publishing/engine';
 import { processLinkSubmissions } from '@/lib/jobs/linkSubmissionService';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { cronDenied } from '@/lib/security/bearer';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -19,12 +20,8 @@ export const maxDuration = 800;
 
 /** Fails job runs and designs that have been stuck too long, and finishes any queued free-model checks. */
 export async function GET(request: NextRequest) {
-  const secret = process.env.CRON_SECRET?.trim();
-  const actual = Buffer.from(request.headers.get('authorization') ?? '');
-  const expected = Buffer.from(`Bearer ${secret ?? ''}`);
-  if (!secret || actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronDenied(request);
+  if (denied) return denied;
   try {
     await connectDB();
     await reconcileResearchQueue();
@@ -54,7 +51,7 @@ export async function GET(request: NextRequest) {
     const linkSubmissions = await processLinkSubmissions(2);
     const propertyOverviewQueue = await processPropertyOverviewQueue();
     const checks = await runQueuedModelChecks({ budgetMs: 240_000 });
-    return NextResponse.json({ ...swept, settledHolds, expiredHolds, postsRecovered, scheduledRuns: scheduledRunIds.length, linksVerified, linkSubmissions, propertyOverviewQueue, modelChecks: checks }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ ...swept, settledHolds, expiredHolds, postsRecovered, scheduledRuns: scheduledRunIds.length, linksVerified, linkSubmissions, propertyOverviewQueue, modelChecks: checks });
   } catch (error) {
     console.error('[cron/jobs] failed', error instanceof Error ? error.message : 'unknown');
     return NextResponse.json({ error: 'Job sweep failed.' }, { status: 500 });

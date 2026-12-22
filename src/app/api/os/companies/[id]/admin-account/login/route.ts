@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { loginCancel, loginFinish, loginFrame, loginInput, loginStart } from '@/lib/companies/adminAccount';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest, { params }: Context) {
   if (typeof body.handle !== 'string') return NextResponse.json({ error: 'handle is required.' }, { status: 400 });
   if (body.action === 'frame') {
     const frame = await loginFrame(viewer, id, body.handle);
-    return frame.ok ? NextResponse.json({ image: frame.image, url: frame.url, title: frame.title }, { headers: { 'Cache-Control': 'no-store' } }) : fail(frame);
+    return frame.ok ? noStoreJson({ image: frame.image, url: frame.url, title: frame.title }) : fail(frame);
   }
   if (body.action === 'input') {
     const result = await loginInput(viewer, id, body.handle, body.input);

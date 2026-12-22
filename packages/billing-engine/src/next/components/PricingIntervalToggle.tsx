@@ -3,8 +3,7 @@
 import type { PublicPricingPlan } from '../../types/publicPricing';
 import { planHasYearlyToggle } from '../../billing/pricingPlanDisplay';
 import { cn } from '../../ui/cn';
-
-type BillingInterval = 'month' | 'year';
+import type { BillingInterval } from '../../billing/planPricing';
 
 type BillingIntervalToggleShellProps = {
   value: BillingInterval;

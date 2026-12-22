@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import InsightItem from '@/lib/models/InsightItem';
-import { requireAdminInsights } from '@/lib/insights/requireAdminInsights';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

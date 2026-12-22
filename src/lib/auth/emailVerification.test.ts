@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  generateEmailVerificationToken,
   hashEmailVerificationToken,
   getEmailVerificationLink,
   isEmailVerificationPending,
 } from '@/lib/auth/emailVerification';
+import { randomToken } from '@/lib/security/randomToken';
 
 describe('emailVerification', () => {
   it('generates unique tokens and stable hashes', () => {
-    const a = generateEmailVerificationToken();
-    const b = generateEmailVerificationToken();
+    const a = randomToken();
+    const b = randomToken();
     expect(a).not.toBe(b);
     expect(a).toHaveLength(64);
     expect(hashEmailVerificationToken(a)).toHaveLength(64);

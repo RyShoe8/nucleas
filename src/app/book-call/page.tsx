@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import MarketingPageHeader from '@/components/home/MarketingPageHeader';
 import { SalesCallBookingPanel } from '@/components/billing/SalesCallBookingPanel';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 export const dynamic = 'force-dynamic';
 
-const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+const baseUrl = getSiteBaseUrl();
 
 export const metadata: Metadata = {
   title: 'Book a Call — Talk to Our Team',

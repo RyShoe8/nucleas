@@ -1,4 +1,4 @@
-import { getClientTeamEmployeeIds, type ClientTeamSource } from '@/lib/utils/clientTeam';
+import { getClientTeamEmployeeIds, type ClientTeamSource, normalizeEmployeeId } from '@/lib/utils/clientTeam';
 
 export type ProjectTeamSource = {
   assignedToEmployeeIds?: unknown[];
@@ -8,15 +8,6 @@ export type ProjectTeamSource = {
     assignedToEmployeeId?: unknown;
   }>;
 };
-
-function normalizeEmployeeId(id: unknown): string | null {
-  if (id == null || id === '') return null;
-  if (typeof id === 'string') return id;
-  if (typeof id === 'object' && id !== null && 'toString' in id) {
-    return (id as { toString(): string }).toString();
-  }
-  return String(id);
-}
 
 /** Employee IDs on the project team (assignedToEmployeeIds + legacy single field). */
 export function getProjectTeamEmployeeIds(project: ProjectTeamSource): Set<string> {

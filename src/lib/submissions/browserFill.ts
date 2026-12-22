@@ -1,6 +1,6 @@
 import 'server-only';
 import {executionRoute} from '../operator/routing';
-import {createHash,randomBytes} from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {Types} from 'mongoose';
 import {validateSubmissionContact} from './inboxes';
 import {updateLinkOpportunity} from '@/lib/jobs/linkOpportunities';
@@ -10,8 +10,8 @@ import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
 import {BrowserFillHandoff} from '@/lib/models/BrowserFillHandoff';
 import {linkSubmissionPacket} from '@/lib/jobs/linkSubmission';
 import {isSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
+import { sha256Hex } from '@/lib/security/sha256';
 
-const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
 export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=false,auto=false){
   if(!isCompanyManager(viewer))return {error:'Only managers can prepare a browser submission.',status:403} as const;
   if(typeof id!=='string'||!Types.ObjectId.isValid(id))return {error:'Opportunity not found.',status:404} as const;
@@ -50,7 +50,7 @@ export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=
   }
   const token=randomBytes(32).toString('hex'),expiresAt=new Date(Date.now()+10*60_000);
   const allowRemote=execute&&auto&&['recommended','approved','saved'].includes(row.status);
-  await BrowserFillHandoff.create({allowRemote,tokenHash:hash(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,...(execute?{executionUrl:packet.page,executionEmail:job.submissionContact?.email}:{}),opportunityVersion:row.updatedAt,packet:{...(execute?{execute:true,target:row.targetUrl,review:job.linkBuilding?.review==='before_submit',email:job.submissionContact?.email}:{}),version:1,title:company.name,url:packet.page,fields}});
+  await BrowserFillHandoff.create({allowRemote,tokenHash:sha256Hex(token),organizationId:viewer.organizationId,userId:viewer.userId,opportunityId:row._id,expiresAt,...(execute?{executionUrl:packet.page,executionEmail:job.submissionContact?.email}:{}),opportunityVersion:row.updatedAt,packet:{...(execute?{execute:true,target:row.targetUrl,review:job.linkBuilding?.review==='before_submit',email:job.submissionContact?.email}:{}),version:1,title:company.name,url:packet.page,fields}});
   return {url:`https://nucleas.app/desktop/form-fill/index.html${allowRemote?'?auto=1':''}#${token}`} as const;
 }
 // Mutually exclusive with consumeBrowserFill. No remote authority for ordinary
@@ -58,7 +58,7 @@ export async function createBrowserFill(viewer:CompanyViewer,id:unknown,execute=
 export async function claimWorkerFallback(token:string){
   if(!/^[a-f0-9]{64}$/.test(token))return null;
   const task=await BrowserFillHandoff.findOneAndDelete({
-    tokenHash:hash(token),allowRemote:true,'packet.execute':true,
+    tokenHash:sha256Hex(token),allowRemote:true,'packet.execute':true,
     expiresAt:{$gt:new Date()},executionHash:{$exists:false}
   }).lean();
   if(!task?.opportunityVersion||!task.executionEmail)return null;
@@ -78,8 +78,8 @@ export async function consumeBrowserFill(token:unknown){
   if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return null;
   const secret=randomBytes(32).toString('hex');
   const row=await BrowserFillHandoff.findOneAndUpdate(
-    {tokenHash:hash(token),expiresAt:{$gt:new Date()},executionHash:{$exists:false}},
-    {$set:{executionHash:hash(secret),expiresAt:new Date(Date.now()+30*60_000)},$unset:{packet:1}}
+    {tokenHash:sha256Hex(token),expiresAt:{$gt:new Date()},executionHash:{$exists:false}},
+    {$set:{executionHash:sha256Hex(secret),expiresAt:new Date(Date.now()+30*60_000)},$unset:{packet:1}}
   ).lean();
   if(!row?.packet||executionRoute({kind:'listing',intent:row.packet.execute?'submit':'fill',chrome:'ready',remote:false})!=='extension')return null;
   if(!row.packet.execute)return row.packet;
@@ -90,7 +90,7 @@ export async function consumeBrowserFill(token:unknown){
 // clicking so a lost browser response can never make the same listing eligible again.
 export async function localSubmissionEvent(token:string,event:unknown){
   if(!['reserve','received','pending'].includes(String(event))||typeof event!=='string')return false;
-  const task=await BrowserFillHandoff.findOne({executionHash:hash(token),expiresAt:{$gt:new Date()}}).lean();
+  const task=await BrowserFillHandoff.findOne({executionHash:sha256Hex(token),expiresAt:{$gt:new Date()}}).lean();
   if(!task?.executionUrl||!task.opportunityVersion)return false;
   const viewer=await loadCompanyViewer(task.userId);
   if(!viewer||!isCompanyManager(viewer)||String(viewer.organizationId)!==String(task.organizationId))return false;
@@ -111,7 +111,7 @@ export async function localSubmissionEvent(token:string,event:unknown){
   const identity=await validateSubmissionContact(row.organizationId,row.companyId,job.submissionContact);
   if(!identity.ok)return false;
   const url=new URL(task.executionUrl);
-  const key=hash(url.origin+url.pathname.replace(/\/+$/,''));
+  const key=sha256Hex(url.origin+url.pathname.replace(/\/+$/,''));
   const now=new Date();
   const message='Local submission started. Check the directory for a receipt before retrying.';
   try{

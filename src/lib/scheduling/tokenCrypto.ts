@@ -1,6 +1,5 @@
 import crypto from 'crypto';
-
-const ALGO = 'aes-256-gcm';
+import { aesGcmDecrypt } from '@/lib/security/aesGcm';
 
 function getKey(): Buffer {
   const explicitSecret = process.env.CALENDAR_TOKEN_ENCRYPTION_KEY;
@@ -17,13 +16,4 @@ function getKey(): Buffer {
   return crypto.createHash('sha256').update(secret).digest();
 }
 
-export function decryptToken(encoded: string): string {
-  const buf = Buffer.from(encoded, 'base64url');
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const enc = buf.subarray(28);
-  const decipher = crypto.createDecipheriv(ALGO, getKey(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
-}
-
+export const decryptToken = (encoded: string): string => aesGcmDecrypt(getKey(), encoded);

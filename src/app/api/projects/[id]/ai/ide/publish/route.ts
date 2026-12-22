@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { requireAiProject } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import { commitAndPushToDefaultBranch, ideCommitPushSchema } from '@/lib/ai/ideCommitPush';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest, context: Context) {
       access.project._id,
       input
     );
-    return aiResponse(result);
+    return noStoreJson(result);
   } catch (error) {
     return aiError(error);
   }

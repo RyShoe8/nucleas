@@ -7,6 +7,7 @@ import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { approveJob, createJob, createPublishing, createTemplateJob, executeJobRun, listJobs, runDesign } from '@/lib/jobs/jobs';
 import { claimWorkDraft, finishWorkDraft, releaseWorkDraft } from '@/lib/work/submissions';
 import { completionChoice, confirmedUnderstanding } from '@/lib/work/given';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 // Designing continues after the response (Nucleas investigates, then designs or asks).
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
     includeClosed: request.nextUrl.searchParams.get('all') === '1',
     companyId: request.nextUrl.searchParams.get('companyId') ?? undefined,
   });
-  return NextResponse.json({ jobs }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ jobs });
 }
 
 /** A new job from a request: { companyId, request, level?, approve? }. Returns at once; Nucleas designs it in the background. */

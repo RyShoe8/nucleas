@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { postTeamMessage, createTeamChannel, listTeamChat, openDirectMessage } from '@/lib/comms/teamChat';
 import { startRoom } from '@/lib/comms/liveRoom';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration=300;
@@ -10,7 +11,7 @@ const headers = { 'Cache-Control': 'private, no-store' };
 /** Team channels and direct messages this person can see, and who they can message. */
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
-  return NextResponse.json(await listTeamChat(viewer), { headers });
+  return noStoreJson(await listTeamChat(viewer));
 }
 
 /** Create a channel ({ name }), open a direct message ({ userId }) or start a live room ({ room: { topic, teammateRoles?, companyId? } }). */
@@ -25,5 +26,5 @@ export async function POST(request: NextRequest) {
         await respond(viewer,result.id,first.id);
     });
   }
-  return result.ok ? NextResponse.json({ id: result.id }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
+  return result.ok ? noStoreJson({ id: result.id }) : noStoreJson({ error: result.error }, result.status);
 }

@@ -1,10 +1,10 @@
 import 'server-only';
-import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import type {CompanyViewer} from '@/lib/companies/companyProfile';
 import {ThreeDProject} from '@/lib/models/ThreeDProject';
 import {threeDScope,readThreeDProject,startThreeDUpload,completeThreeDUpload} from './projects';
 import {inspectThreeD,editThreeD} from './edits';
+import { sha256Hex } from '@/lib/security/sha256';
 
 /** Employees use the same versioned sources as people. This tool cannot approve or publish. */
 export async function companyThreeD(viewer:CompanyViewer,companyId:string,input:{projectId?:string;revision?:number;operations?:string}){
@@ -17,11 +17,11 @@ export async function companyThreeD(viewer:CompanyViewer,companyId:string,input:
     const reader=response.body.getReader(),parts:Uint8Array[]=[];let size=0;
     try{while(true){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.length;if(size>saved.size)throw Error('Model exceeds its recorded size.');parts.push(chunk.value);}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
     const bytes=Buffer.concat(parts);
-    if(size!==saved.size||createHash('sha256').update(bytes).digest('hex')!==saved.sha256)throw Error('Saved model failed integrity verification.');
+    if(size!==saved.size||sha256Hex(bytes)!==saved.sha256)throw Error('Saved model failed integrity verification.');
     if(!input.operations)return {projectId:input.projectId,revision:saved.project.revision,review:saved.project.review,...inspectThreeD(bytes)};
     if(input.revision!==saved.project.revision)throw Error('Inspect the latest revision before editing.');
     const output=editThreeD(bytes,JSON.parse(z.string().max(16000).parse(input.operations)));
-    const upload=await startThreeDUpload(viewer,companyId,{projectId:input.projectId,revision:input.revision,size:output.length,sha256:createHash('sha256').update(output).digest('hex')});
+    const upload=await startThreeDUpload(viewer,companyId,{projectId:input.projectId,revision:input.revision,size:output.length,sha256:sha256Hex(output)});
     const put=await fetch(upload.url,{method:'PUT',headers:{'Content-Type':'application/octet-stream'},body:new Uint8Array(output),redirect:'error',signal:AbortSignal.timeout(90000)});
     if(!put.ok)throw Error('Draft upload failed. The previous version is unchanged.');
     const result=await completeThreeDUpload(viewer,companyId,upload.id);

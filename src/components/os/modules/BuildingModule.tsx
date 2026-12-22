@@ -3,7 +3,10 @@
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOsCompanies } from './CompaniesModule';
-import BuildCard, { StatusBadge, type BuildStatus, type BuildView } from './building/BuildCard';
+import BuildCard, { StatusBadge } from './building/BuildCard';
+import { timeAgo } from '@/lib/utils/format';
+import type { BuildStatus } from '@/lib/models/BuildRequest';
+import type { BuildView } from '@/lib/building/builds';
 
 /** Groups in queue order: what is running, what needs a person, then history. */
 const GROUPS: { key: string; label: string; statuses: BuildStatus[] }[] = [
@@ -15,15 +18,6 @@ const GROUPS: { key: string; label: string; statuses: BuildStatus[] }[] = [
     { key: 'done', label: 'Pull requests', statuses: ['pr_opened', 'merged'] },
     { key: 'closed', label: 'Rejected and discarded', statuses: ['rejected', 'discarded'] },
 ];
-
-function ago(iso: string | null): string {
-    if (!iso) return '';
-    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins}m ago`;
-    const hours = Math.round(mins / 60);
-    return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
-}
 
 /** Every company's code changes in one queue: approved plans build here and become pull requests. */
 export default function BuildingModule({ initialCompanyId }: { initialCompanyId?: string } = {}) {
@@ -158,7 +152,7 @@ export default function BuildingModule({ initialCompanyId }: { initialCompanyId?
                                                 <span className="min-w-0 flex-1">
                                                     <span className="block text-sm truncate">{b.title}</span>
                                                     <span className="block text-[11px] text-text-secondary truncate">
-                                                        {b.companyName} · {b.repository.fullName} · {ago(b.updatedAt)}
+                                                        {b.companyName} · {b.repository.fullName} · {timeAgo(b.updatedAt)}
                                                     </span>
                                                 </span>
                                                 <StatusBadge status={b.status} />

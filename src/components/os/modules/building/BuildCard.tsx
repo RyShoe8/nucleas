@@ -6,43 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import IdeChatMarkdown from '@/components/ide/IdeChatMarkdown';
 import WorkReferences from '../workspace/WorkReferences';
-
-export type BuildStatus = 'planning' | 'proposed' | 'rejected' | 'queued' | 'building' | 'ready' | 'failed' | 'pr_opened' | 'merged' | 'discarded';
-
-export interface BuildView {
-    workAgreement?: import('@/lib/work/agreements').WorkAgreement;
-    teamAdvice?: import('@/lib/companies/teamConsult').MemberAdvice[];
-    id: string;
-    companyId: string;
-    companyName: string;
-    status: BuildStatus;
-    request: string;
-    title: string;
-    summary: string;
-    steps: string[];
-    planMarkdown: string;
-    repository: { owner: string; repo: string; defaultBranch: string; fullName: string };
-    level: 'free' | 'low' | 'medium' | 'high' | null;
-    createdAt: string;
-    updatedAt: string;
-    approvedAt: string | null;
-    startedAt: string | null;
-    finishedAt: string | null;
-    attempts: number;
-    result: {
-        outcome: 'completed' | 'blocked' | 'failed' | null;
-        summary: string | null;
-        changedFiles: string[];
-        checks: { command: string; exitCode: number | null; timedOut: boolean }[];
-        limitations: string[];
-        model: string | null;
-        engineModel: boolean;
-        costMicros: number | null;
-    } | null;
-    error: string | null;
-    pullRequest: { url: string; number: number; branch: string } | null;
-    canManage: boolean;
-}
+import type { BuildStatus } from '@/lib/models/BuildRequest';
+import type { BuildView } from '@/lib/building/builds';
 
 export const STATUS_LABEL: Record<BuildStatus, string> = {
     planning: 'Planning',

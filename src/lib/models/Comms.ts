@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /**
  * Comms: one inbox for social replies, mentions and direct messages (Bluesky first; Facebook and Gmail later).
@@ -200,10 +201,6 @@ const readStateSchema = new Schema(
   { timestamps: false }
 );
 readStateSchema.index({ organizationId: 1, userId: 1, conversationId: 1 }, { unique: true });
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 export type CommsInboxDoc = InferSchemaType<typeof inboxSchema>;
 export type CommsSourceDoc = InferSchemaType<typeof sourceSchema>;

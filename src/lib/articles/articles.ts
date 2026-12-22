@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { ArticleDraft } from '@/lib/models/ArticleDraft';
 import { BrandVoice } from '@/lib/models/BrandVoice';
 import { getCompanyProfile, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 /** Anyone who can see a company can write for it; editing a draft is limited to the person who started it or a manager. */
 export const articleInputSchema = z.object({
-  companyId: z.string().regex(/^[a-f0-9]{24}$/i),
+  companyId: objectIdSchema,
   topic: z.string().trim().min(3).max(300),
   notes: z.string().trim().max(3000).default(''),
   length: z.enum(['short', 'standard', 'long']).default('standard'),

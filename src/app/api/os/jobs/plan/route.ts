@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { planRequest } from '@/lib/publishing/setup';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 // Finding a site's feed reads a few pages of it.
@@ -15,5 +16,5 @@ export async function POST(request: NextRequest) {
   const kind = body.kind === 'social_publish' || body.kind === 'admin_publish' ? body.kind : undefined;
   const result = await planRequest(viewer, { companyId: body.companyId, request: body.request, kind });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-  return NextResponse.json({ plan: result.plan }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ plan: result.plan });
 }

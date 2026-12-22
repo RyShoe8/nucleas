@@ -16,7 +16,8 @@ import MeetingsModule from './MeetingsModule';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TeamChatView, { teamLabel, useTeamChat } from './comms/TeamChat';
 import Sidebar, { samePlace, sourceLabel } from './comms/Sidebar';
-import { api, post, type FeedEntry, type InboxesResponse, type MailAccount, type Place, type QueueItem, type ThreadSummary } from './comms/types';
+import { api, post, type FeedEntry, type InboxesResponse, type MailAccount, type Place, type QueueItem } from './comms/types';
+import type { ThreadSummary } from '@/lib/mail/messages';
 
 const PAGE = 50;
 

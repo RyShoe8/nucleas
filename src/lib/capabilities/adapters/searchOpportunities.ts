@@ -2,6 +2,7 @@ import { siteKey } from '@/lib/companies/productionDomain';
 import type { CapabilityRunContext } from '../types';
 import { googleAccessToken } from './google';
 import { defaultRange, isoDate, providerJson } from './http';
+import type { GscRows } from '@/lib/capabilities/adapters/google';
 
 /**
  * SEO opportunities from a company's own Search Console data (free, first-party):
@@ -10,8 +11,6 @@ import { defaultRange, isoDate, providerJson } from './http';
  *  - low click-through: top positions that are seen but rarely clicked (title and description work);
  *  - declining pages: pages that lost clicks against the previous equal period.
  */
-
-type GscRows = { rows?: { keys: string[]; clicks: number; impressions: number; ctr: number; position: number }[] };
 
 export type OpportunityInput = { days: number; minImpressions: number; minPosition: number; maxPosition: number; website?: string };
 

@@ -1,5 +1,4 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { CasinoCandidate } from '@/lib/models/CasinoCandidate';
 import type { JobRunOutput } from '@/lib/jobs/schema';
@@ -12,6 +11,7 @@ import { composePost, manualPostText } from '@/lib/publishing/compose';
 import { getCompanyProfile, loadCompanyViewer } from '@/lib/companies/companyProfile';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { upstreamContext } from '@/lib/companies/upstreamContext';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export async function discoveryMemory(job: {organizationId:Types.ObjectId;companyId:Types.ObjectId}) {
  const [inventory,candidates] = await Promise.all([(await casinoIntake(job.organizationId,job.companyId)).inventory(), CasinoCandidate.find({organizationId:job.organizationId,companyId:job.companyId}).select('domain name status').lean()]);
@@ -92,7 +92,7 @@ export async function importCasinoDrafts(job: { organizationId:Types.ObjectId; c
  for (const record of records) {
    const domain = canonicalCasinoDomain(record.research.website_url);
    if (await CasinoCandidate.exists({ organizationId: job.organizationId, companyId: job.companyId, domain, status: 'rejected' })) throw new Error(`${record.research.name} is on the Don't add list.`);
-   const request_id = createHash('sha256').update(`draft:${job._id}:${runId}:${domain}`).digest('hex');
+   const request_id = sha256Hex(`draft:${job._id}:${runId}:${domain}`);
    const result = await intake.addDraft({ request_id, ...record });
    if (!Number.isSafeInteger(result.casino_id) || result.admin_url !== `${intake.origin}/admin/casinos/${result.casino_id}/edit`) throw new Error('Frugal Gambler did not confirm the admin record.');
    links.push(result.admin_url);

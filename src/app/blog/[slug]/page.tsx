@@ -12,10 +12,12 @@ import {
 } from '@/lib/blog/buildBlogMetadata';
 import { resolveBlogSeoFields } from '@/lib/blog/deriveBlogSeo';
 import { BLOG_NAME, BLOG_PATH, SITE_LOGO_URL } from '@/lib/blog/blogConstants';
-import { getBlogPostUrl, getSiteBaseUrl, toAbsoluteAssetUrl } from '@/lib/blog/getBlogShareUrl';
+import { getBlogPostUrl, toAbsoluteAssetUrl } from '@/lib/blog/getBlogShareUrl';
 import BlogPostBody from '@/components/blog/BlogPostBody';
 import BlogPostShareBar from '@/components/blog/BlogPostShareBar';
 import { StructuredData } from '@/components/StructuredData';
+import { longDate } from '@/lib/utils/format';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -34,15 +36,6 @@ export async function generateMetadata({ params }: Props) {
   return buildBlogPostMetadata({
     ...post,
     authorName,
-  });
-}
-
-function formatDate(value?: Date | string | null) {
-  if (!value) return '';
-  return new Date(value).toLocaleDateString('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
   });
 }
 
@@ -116,7 +109,7 @@ export default async function BlogPostPage({ params }: Props) {
             ← Back to {BLOG_NAME}
           </Link>
           {post.publishedAt && (
-            <p className="text-sm text-text-muted mt-4">{formatDate(post.publishedAt)}</p>
+            <p className="text-sm text-text-muted mt-4">{longDate(post.publishedAt)}</p>
           )}
           <h1 className="text-3xl md:text-5xl font-bold text-text-primary mt-2">{post.title}</h1>
           {post.excerpt && (

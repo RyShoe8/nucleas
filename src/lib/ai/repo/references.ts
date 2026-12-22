@@ -6,6 +6,7 @@
  */
 import { buildRepoIndex, dependenciesOf, normalizePath } from './imports';
 import { collectRoutes, routeFileFor as findRouteFile, routeForFile, type RouteEntry } from './routes';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export { routeForFile };
 
@@ -203,7 +204,7 @@ export function connectingLine(files: Map<string, string>, from: string, to: str
   const segments = to.replace(/\.[^./]+$/, '').replace(/\/(?:index|__init__)$/, '').split('/');
   const tail = segments[segments.length - 1];
   const tail2 = segments.slice(-2).join('/');
-  const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = (t: string) => escapeRegExp(t);
   for (const needle of [tail2, tail]) {
     const re = new RegExp(`(?<![\\w-])${escaped(needle)}(?![\\w-])`);
     const index = lines.findIndex((l) => re.test(l) && /import|require|include|from|use\b|render|@extends|get_template_part|layout|section/i.test(l));

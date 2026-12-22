@@ -1,8 +1,9 @@
 import { MetadataRoute } from 'next';
 import { getAllPublishedSlugs } from '@/lib/blog/getPublishedPosts';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+  const baseUrl = getSiteBaseUrl();
 
   const staticEntries: MetadataRoute.Sitemap = [
     {

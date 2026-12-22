@@ -5,8 +5,7 @@
  * checkable, so the model only has to choose and explain.
  */
 import type { EvidencePack } from './evidencePack';
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+import { clip } from '@/lib/utils/text';
 
 export function planTemplate(pack: EvidencePack | null): string {
   const path = (pack?.chains[0]?.hops ?? []).slice(0, 8).map((hop) => ({

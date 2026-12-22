@@ -8,10 +8,11 @@ import {abstractControls,validProposal} from '@/lib/operator/desktop';
 import {visionPolicy} from '@/lib/operator/visionPolicy';
 import {desktopMap} from '@/lib/operator/desktopMap';
 import {askEngine} from '@/lib/ai/engine/ask';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
-const reply=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const pos=z.number().int().min(-50000).max(50000);
-const request=z.object({allowPaid:z.boolean().optional(),company:z.string().regex(/^[a-f\d]{24}$/i),member:z.string().regex(/^[a-f\d]{24}$/i),
+const request=z.object({allowPaid:z.boolean().optional(),company:objectIdSchema,member:objectIdSchema,
     task:z.string().trim().min(1).max(500),
     snapshot:z.string().max(1600100).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/).optional(),
     controls:z.array(z.object({index:z.number().int(),kind:z.enum(['TabItem','ListItem','TreeItem','RadioButton','CheckBox','Button','Edit','ComboBox','Pane','Group','List','Window','Tree','DataGrid','Table','ScrollBar','Custom','MenuItem','SplitButton','Hyperlink','Slider','Other']),
@@ -21,26 +22,26 @@ const request=z.object({allowPaid:z.boolean().optional(),company:z.string().rege
 export async function GET(req:NextRequest){
     const viewer=await requireCompanyViewer(req);if(viewer instanceof NextResponse)return viewer;
     const company=req.nextUrl.searchParams.get('company');
-    if(!company)return reply({companies:(await listCompanyProfiles(viewer)).map(({id,name})=>({id,name}))});
-    if(!await getCompanyProfile(viewer,company))return reply({error:'Company unavailable.'},404);
-    return reply({canEscalate:isCompanyManager(viewer),vision:!!(await visionPolicy({organizationId:String(viewer.organizationId)})).profiles.length,members:(await members(viewer,company)).map(({id,name,role,primary})=>({id,role,primary,name:name+' · '+TEAM[role].name}))});
+    if(!company)return noStoreJson({companies:(await listCompanyProfiles(viewer)).map(({id,name})=>({id,name}))});
+    if(!await getCompanyProfile(viewer,company))return noStoreJson({error:'Company unavailable.'},404);
+    return noStoreJson({canEscalate:isCompanyManager(viewer),vision:!!(await visionPolicy({organizationId:String(viewer.organizationId)})).profiles.length,members:(await members(viewer,company)).map(({id,name,role,primary})=>({id,role,primary,name:name+' · '+TEAM[role].name}))});
 }
 export async function POST(req:NextRequest){
     const viewer=await requireCompanyViewer(req);if(viewer instanceof NextResponse)return viewer;
-    if(process.env.NUCLEAS_OPERATOR_DISABLED==='1')return reply({error:'Operator disabled.'},403);
+    if(process.env.NUCLEAS_OPERATOR_DISABLED==='1')return noStoreJson({error:'Operator disabled.'},403);
     const input=request.safeParse(await req.json().catch(()=>null));
-    if(!input.success)return reply({error:'Refresh the selected controls.'},400);
+    if(!input.success)return noStoreJson({error:'Refresh the selected controls.'},400);
     const {company,member,task,previous,allowPaid}=input.data;
-    if(allowPaid&&!isCompanyManager(viewer))return reply({error:'Manager access required for paid help.'},403);
+    if(allowPaid&&!isCompanyManager(viewer))return noStoreJson({error:'Manager access required for paid help.'},403);
     const profile=await getCompanyProfile(viewer,company);
-    if(!profile)return reply({error:'Company unavailable.'},404);
+    if(!profile)return noStoreJson({error:'Company unavailable.'},404);
     const owner=(await members(viewer,company)).find(m=>m.id===member);
-    if(!owner)return reply({error:'Select an active employee.'},403);
+    if(!owner)return noStoreJson({error:'Select an active employee.'},403);
     const controls=abstractControls(input.data.controls.map(c=>({...c,id:''})));
     const {profiles,model}=await visionPolicy({organizationId:String(viewer.organizationId)});
     const snapshot=input.data.snapshot;
-    if(snapshot&&!profiles.length)return reply({error:'No approved vision profile configured. Use the control list.'},409);
-    if(!snapshot&&!controls.length)return reply({error:'No controls found.'},400);
+    if(snapshot&&!profiles.length)return noStoreJson({error:'No approved vision profile configured. Use the control list.'},409);
+    if(!snapshot&&!controls.length)return noStoreJson({error:'No controls found.'},400);
     const image=snapshot??(profiles.length?await desktopMap(controls).catch(()=>null):null);
     const gesture=(s:string)=>{
         const m=/^(click|doubleClick|rightClick|scrollUp|scrollDown|drag) (\d{1,3}) (\d{1,3})(?: (\d{1,3}) (\d{1,3}))?$/.exec(s.trim());
@@ -65,7 +66,7 @@ export async function POST(req:NextRequest){
         result=await decide(!!snapshot);
     }
     if(!result&&!snapshot&&allowPaid&&!budgetBlocked&&!req.signal.aborted)result=await decide(false,true);
-    if(!result)return reply({error:snapshot?'No approved vision model answered. Try Point in window.':'No model answered. Use the local controls.'},503);
-    if(snapshot)return reply({gesture:result?gesture(result.text):null,model:result?.model});
-    return reply({proposal:result&&validProposal(result.text,controls)||null,model:result?.model});
+    if(!result)return noStoreJson({error:snapshot?'No approved vision model answered. Try Point in window.':'No model answered. Use the local controls.'},503);
+    if(snapshot)return noStoreJson({gesture:result?gesture(result.text):null,model:result?.model});
+    return noStoreJson({proposal:result&&validProposal(result.text,controls)||null,model:result?.model});
 }

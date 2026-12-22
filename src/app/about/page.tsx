@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { StructuredData } from '@/components/StructuredData';
 import AnimateIn from '@/components/home/AnimateIn';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
-const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+const baseUrl = getSiteBaseUrl();
 
 export const metadata = {
   title: 'About Nucleas — The Business Management Layer',

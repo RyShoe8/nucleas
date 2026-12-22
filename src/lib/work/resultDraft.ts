@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { JobDesign } from '@/lib/jobs/schema';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 export const resultEditSchema = z.object({
-    runId: z.string().regex(/^[a-f0-9]{24}$/i),
+    runId: objectIdSchema,
     revision: z.number().int().nonnegative(),
     changes: z.array(z.object({ record: z.number().int().min(0).max(99), field: z.string().min(1).max(100), value: z.union([z.string().max(30000), z.number().finite(), z.boolean(), z.array(z.string().max(5000)).max(100), z.null()]) })).min(1).max(200),
 });

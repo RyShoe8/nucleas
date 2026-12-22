@@ -1,10 +1,11 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { IntegrationConnection, IntegrationSecret } from '@/lib/models/Integration';
 import { BusinessEvent } from '@/lib/models/BusinessEvent';
 import { openSecret, sealSecret, secretHint } from '@/lib/security/secretBox';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
+import { sha256Hex } from '@/lib/security/sha256';
 
 /**
  * Signed first-party events from a company's own platform ("Signup events" integration).
@@ -32,7 +33,7 @@ export function signPayload(secret: string, timestamp: string, rawBody: string):
 }
 
 function subjectHash(companyId: Types.ObjectId, userId: string): string {
-  return createHash('sha256').update(`${companyId}:${userId}`).digest('hex');
+  return sha256Hex(`${companyId}:${userId}`);
 }
 
 export type SetupResult = { ok: true; url: string; secret: string } | { ok: false; status: 400 | 403 | 404; error: string };

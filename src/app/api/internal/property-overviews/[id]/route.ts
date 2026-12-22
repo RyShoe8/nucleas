@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { Types } from 'mongoose';
 import { z } from 'zod';
@@ -8,6 +7,7 @@ import { completePropertyOverviewJob, failPropertyOverviewJob, heartbeatProperty
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
 import { replaceCompanyOverview } from '@/lib/propertyOverview/storage';
 import { templateName } from '@/lib/propertyOverview/templates';
+import { hasBearer } from '@/lib/security/bearer';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -38,13 +38,6 @@ const analysisSchema = z.object({
 }).strict();
 const terminalSchema = z.discriminatedUnion('action', [z.object({ action: z.literal('complete') }).strict(), z.object({ action: z.literal('failed'), error: z.string().min(1).max(1500) }).strict()]);
 
-function authorized(request: NextRequest): boolean {
-  const secret = process.env.NUCLEAS_EXECUTION_WORKER_TOKEN?.trim();
-  const actual = Buffer.from(request.headers.get('authorization') ?? '');
-  const expected = Buffer.from(`Bearer ${secret ?? ''}`);
-  return Boolean(secret && actual.length === expected.length && timingSafeEqual(actual, expected));
-}
-
 async function finalize(id: Types.ObjectId): Promise<void> {
   const overview = await PropertyOverview.findById(id).select('organizationId companyId jobId runId rootUrl propertyDescription primaryKeywords demographicTarget competitors').lean<{ organizationId: Types.ObjectId; companyId: Types.ObjectId; jobId?: Types.ObjectId; runId?: Types.ObjectId; rootUrl: string; propertyDescription?: string; primaryKeywords?: string[]; demographicTarget?: string; competitors?: { name: string; domain: string; reason: string }[] }>();
   if (!overview) throw new Error('The active Company Overview no longer exists.');
@@ -64,7 +57,7 @@ async function finalize(id: Types.ObjectId): Promise<void> {
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
+  if (!hasBearer(request, process.env.NUCLEAS_EXECUTION_WORKER_TOKEN?.trim())) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   const { id } = await params;
   if (!Types.ObjectId.isValid(id)) return NextResponse.json({ error: 'Report not found.' }, { status: 404 });
   await connectDB();

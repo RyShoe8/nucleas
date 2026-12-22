@@ -6,6 +6,7 @@ import {
 } from '../../billing/changeStripeSubscriptionPlan';
 import { requireOwnerBilling } from '../../billing/requireOwnerSubscription';
 import { getBillingContext } from '../../context';
+import { readBody } from './admin';
 
 const BodySchema = z.object({
   subscriptionPlanId: z.string().min(1),
@@ -18,17 +19,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
 
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-
-  const parsed = BodySchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  const data = await readBody(request, BodySchema);
+  if (data instanceof Response) return data;
 
   const session = await getBillingContext().auth.getSession();
   const userEmail = session?.user?.email;
@@ -37,8 +29,8 @@ export async function POST(request: Request) {
     const result = await changeStripeSubscriptionPlan({
       org: gate.ctx.org,
       userEmail,
-      subscriptionPlanId: parsed.data.subscriptionPlanId,
-      billingInterval: parsed.data.billingInterval,
+      subscriptionPlanId: data.subscriptionPlanId,
+      billingInterval: data.billingInterval,
     });
     return NextResponse.json(result);
   } catch (err) {

@@ -2,17 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { completeWatchMailbox, verifyWatchState, watchRedirectUri } from '@/lib/watches/mailboxes';
 import { completeDesktopConnection } from '@/lib/integrations/desktopConnection';
+import { backToOs } from '@/lib/integrations/oauth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /** Back to Marketing → Inboxes, where connected mailboxes and their watches are. */
-function backToContent(request: NextRequest, params: Record<string, string>) {
-  const url = new URL('/', request.url);
-  url.searchParams.set('open', 'inboxes');
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return NextResponse.redirect(url);
-}
+const backToContent = (request: NextRequest, params: Record<string, string>) => backToOs(request, { open: 'inboxes', ...params });
 
 /** Google sign-in callback: needs a valid signed state issued to the same signed-in user. */
 export async function GET(request: NextRequest) {

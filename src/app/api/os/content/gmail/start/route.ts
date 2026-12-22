@@ -3,13 +3,9 @@ import { loginFirstForConnection } from '@/lib/auth/connectionStart';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { canUseWatches, WATCHES_FORBIDDEN } from '@/lib/watches/access';
 import { buildWatchAuthUrl, createWatchState, googleCredentials, watchRedirectUri } from '@/lib/watches/mailboxes';
+import { desktopFlowOf } from '@/lib/integrations/oauth';
 
 export const dynamic = 'force-dynamic';
-
-const desktopFlowOf = (request: NextRequest) => {
-  const flow = request.nextUrl.searchParams.get('desktopFlow') ?? '';
-  return /^[a-f0-9]{32}$/.test(flow) ? flow : undefined;
-};
 
 /**
  * Starts Google sign-in for a mailbox a watch will read (read-only Gmail access). It opens in the system browser,

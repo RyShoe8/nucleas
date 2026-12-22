@@ -1,5 +1,6 @@
 import mongoose, { Schema, Document, Model, Types } from 'mongoose';
-import type { MeetingJoinPlatform } from '@/lib/scheduling/extractMeetingJoinUrl';
+
+type MeetingJoinPlatform = 'google_meet' | 'zoom' | 'teams' | 'discord' | 'other';
 
 export interface IMeeting extends Document {
   userId: Types.ObjectId;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 /**
  * What a publishing job is set to do: where new items come from, which channels each one goes to (and
@@ -22,8 +23,6 @@ export const channelSchema = z.object({
   mode: z.enum(['auto', 'manual']),
 });
 export type PublishChannel = z.infer<typeof channelSchema>;
-
-const objectId = z.string().regex(/^[a-f0-9]{24}$/i);
 
 export const siteSourceSchema = z.object({
   type: z.literal('site'),
@@ -55,11 +54,11 @@ export const siteSourceSchema = z.object({
 
 export const mailboxSourceSchema = z.object({
   type: z.literal('mailbox'),
-  watchId: objectId,
+  watchId: objectIdSchema,
   noun: z.string().trim().min(1).max(40),
 });
 
-export const publishSourceSchema = z.discriminatedUnion('type', [siteSourceSchema, mailboxSourceSchema,z.object({type:z.literal('video'),projectId:objectId,noun:z.literal('approved video')})]);
+export const publishSourceSchema = z.discriminatedUnion('type', [siteSourceSchema, mailboxSourceSchema,z.object({type:z.literal('video'),projectId:objectIdSchema,noun:z.literal('approved video')})]);
 export type PublishSource = z.infer<typeof publishSourceSchema>;
 
 export const FORM_FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'datetime-local', 'time', 'url', 'email', 'tel', 'select', 'checkbox', 'radio', 'richtext', 'file'] as const;
@@ -102,7 +101,7 @@ export const adminFieldRulesSchema = z.array(z.object({
 
 export const publishingConfigSchema = z.object({
   source: publishSourceSchema,
-  image: z.object({ id: objectId, url: z.string().url(), alt: z.string().max(1000) }).optional(),
+  image: z.object({ id: objectIdSchema, url: z.string().url(), alt: z.string().max(1000) }).optional(),
   /** Public record URL for mailbox social posts; {slug} comes from the matching admin card. */
   socialLinkTemplate: z.string().max(2000).refine((value) => { try { return value.includes('{slug}') && new URL(value.replace('{slug}', 'example')).protocol === 'https:'; } catch { return false; } }, 'Use an https URL containing {slug}.').optional(),
   /** Mailbox social destinations only: require value strictly greater than this percent. */
@@ -115,7 +114,7 @@ export const publishingConfigSchema = z.object({
   /** Example posts per platform: their structure (not their wording) shapes the drafts. */
   examples: z.record(z.enum(PUBLISH_PLATFORMS), z.object({ url: z.string().max(2000).optional(), text: z.string().max(6000).default('') })).default({}),
   /** People told when a card is ready to post or the job needs attention. */
-  notifyUserIds: z.array(objectId).max(50).default([]),
+  notifyUserIds: z.array(objectIdSchema).max(50).default([]),
   /** Jobs that add records to the company's own admin (channel 'admin'). */
   admin: adminTargetSchema.optional(),
   /** Explicit field mappings override generated values, with optional verified-value conditions. */

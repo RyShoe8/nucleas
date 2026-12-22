@@ -1,5 +1,6 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
 import { runStateSchema } from '@nucleas/ai-contracts';
+import { modelFor } from '@/lib/models/modelFor';
 
 const scope = {
   organizationId: { type: String, required: true },
@@ -85,9 +86,6 @@ const dispatchUsageSchema = new Schema({
   lastStartedAt: { type: Date, required: true },
 });
 
-function modelFor<T>(name: string, schema: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, schema);
-}
 export const AiRun = modelFor<InferSchemaType<typeof runSchema>>('AiRun', runSchema);
 export const AiRunEvent = modelFor<InferSchemaType<typeof eventSchema>>('AiRunEvent', eventSchema);
 export const AiBudget = modelFor<InferSchemaType<typeof budgetSchema>>('AiBudget', budgetSchema);

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { isCostLevel } from '@/lib/ai/engine/select';
 import { understandRequest, type Answers, type Understanding } from '@/lib/jobs/understand';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -24,5 +25,5 @@ export async function POST(request: NextRequest) {
   const previous = body.previous && typeof body.previous === 'object' && Array.isArray((body.previous as { questions?: unknown }).questions) ? (body.previous as Pick<Understanding, 'questions'>) : undefined;
   const result = await understandRequest(viewer, { companyId: body.companyId, request: body.request, answers, previous, attachedImage, timezone: typeof body.timezone === 'string' ? body.timezone : undefined, level: isCostLevel(body.level) ? body.level : undefined });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-  return NextResponse.json({ understanding: result.understanding }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ understanding: result.understanding });
 }

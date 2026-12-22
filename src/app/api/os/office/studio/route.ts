@@ -8,6 +8,7 @@ import { signalChange } from '@/lib/redis/changes';
 import Employee from '@/lib/models/Employee';
 import Client from '@/lib/models/Client';
 import {FOCUS_PATTERN} from '@/lib/os/officeFocus';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -45,7 +46,7 @@ export async function GET(req: NextRequest) {
   // Redact restricted posters in place so a permission difference never moves another poster.
   const slots = posters.map(c=>canUserAccessClient(c,{userRole:v.role,employeeId:v.employeeId})?String(c._id):null);
   const mates = Object.values(team).filter(t=>t.active).map(({role,name,roleName,showBreaks,look})=>({role,name,roleName,showBreaks,look}));
-  return NextResponse.json({people,slots,mates,canEdit:v.role==='Administrator',...state(room)}, {headers});
+  return noStoreJson({people,slots,mates,canEdit:v.role==='Administrator',...state(room)});
 }
 
 export async function POST(req: NextRequest) {
@@ -65,15 +66,15 @@ export async function POST(req: NextRequest) {
     {_id:org,...(action==='pool'?{$or:[{pool:{$exists:false}},{'pool.start':{$lte:now-60000}}]}:{})},
     [{$set:{revision:{$add:['$revision',1]},...(action==='tv'?{tvOff:{$not:[{$ifNull:['$tvOff',false]}]}}:{pool:{id:'h:'+v.userId,start:now}})}}],
     {returnDocument:'after',includeResultMetadata:false});
-  if (!room) return NextResponse.json({error:'The pool table is in use. Try again shortly.'},{status:409,headers});
+  if (!room) return noStoreJson({error:'The pool table is in use. Try again shortly.'}, 409);
   await signalChange(String(org));
-  return NextResponse.json(state(room),{headers});
+  return noStoreJson(state(room));
 }
 
 /** Records what a person is looking at. The same place again only refreshes the check-in, so the walk is not restarted. */
 async function focus(orgKey: string, org: mongoose.Types.ObjectId, user: string, target: unknown) {
   if (typeof target !== 'string' || !FOCUS_PATTERN.test(target) || !/^[a-z0-9]{1,40}$/i.test(user))
-    return NextResponse.json({error:'Unknown office place.'},{status:400,headers});
+    return noStoreJson({error:'Unknown office place.'}, 400);
   const now = Date.now(), key = `focus.${user}`, prev = `$${key}`;
   const fresh = {$gt:[{$ifNull:[`${prev}.seen`,0]},now-FOCUS_STALE]};
   const same = {$and:[fresh,{$eq:[`${prev}.to`,target]}]};
@@ -86,5 +87,5 @@ async function focus(orgKey: string, org: mongoose.Types.ObjectId, user: string,
       {to:{$literal:target},from:{$cond:[fresh,`${prev}.to`,'desk']},since:now,seen:now}]},
   }}],{returnDocument:'after',includeResultMetadata:false});
   if (room?.focus?.[user]?.since === now) await signalChange(orgKey);
-  return NextResponse.json(state(room, now),{headers});
+  return noStoreJson(state(room, now));
 }

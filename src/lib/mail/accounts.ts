@@ -17,6 +17,7 @@ import { aiTriageUncertain } from './ai';
 
 import { canUseMail, MAIL_FORBIDDEN, ownedMailFilter } from './access';
 import { mailFilterFor } from './visibility';
+import { googleTokenRequest } from '@/lib/google/oauth';
 export { canUseMail, MAIL_FORBIDDEN };
 
 const purposeFor = (email: string) => `mail-gmail:${email.toLowerCase()}`;
@@ -192,12 +193,7 @@ export async function completeGmailConnection(viewer: CompanyViewer, input: { co
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Google sign-in is not configured.' };
   }
-  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ code: input.code, client_id: creds.clientId, client_secret: creds.clientSecret, redirect_uri: input.redirectUri, grant_type: 'authorization_code' }),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const tokenRes = await googleTokenRequest({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }, creds, fetchImpl);
   if (!tokenRes.ok) return { ok: false, error: 'Google did not accept the sign-in. Please try again.' };
   const tokens = (await tokenRes.json()) as { access_token?: string; refresh_token?: string; scope?: string };
   if (!tokens.access_token || !tokens.refresh_token) return { ok: false, error: 'Google did not grant offline access. Try again and approve every permission.' };

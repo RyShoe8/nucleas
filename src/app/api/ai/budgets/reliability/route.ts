@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
-import { aiError, aiResponse } from '@/lib/ai/control/http';
+import { aiError } from '@/lib/ai/control/http';
 import User from '@/lib/models/User';
 import { workReliability } from '@/lib/jobs/workReliability';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
@@ -20,13 +21,13 @@ export async function GET(request: NextRequest) {
         IntegrationConnection.find({organizationId:viewer.organizationId,companyId:{$ne:null},status:{$in:['error','needs_reauth']}}).select('provider status companyId').lean(),
         JobRun.countDocuments({organizationId:viewer.organizationId,status:'running',leaseExpiresAt:{$lt:now}})
       ]);
-      return aiResponse({connections,expired});
+      return noStoreJson({connections,expired});
     }
     const raw = request.nextUrl.searchParams.get('rollout');
     const rollout = raw ? new Date(raw) : undefined;
     if (rollout && (!Number.isFinite(rollout.getTime()) || rollout >= now || now.getTime() - rollout.getTime() > 16 * 86400000)) {
       return NextResponse.json({ error: 'Choose a release time within the last 16 days.' }, { status: 400 });
     }
-    return aiResponse(await workReliability(viewer.organizationId, now, rollout));
+    return noStoreJson(await workReliability(viewer.organizationId, now, rollout));
   } catch (error) { return aiError(error); }
 }

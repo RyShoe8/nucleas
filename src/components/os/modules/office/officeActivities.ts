@@ -1,4 +1,3 @@
-import type { TeamRole } from '@/lib/companies/teamRoles';
 
 export const AMENITIES = {
     conference: { name: 'Meeting table', action: 'Meeting', capacity: 6 },
@@ -12,4 +11,3 @@ export const AMENITIES = {
     reception: { name: 'Reception', action: 'At reception', capacity: 1 },
 } as const;
 export type Amenity = keyof typeof AMENITIES;
-export type OfficeVisit = { companyId: string; role: TeamRole; amenity: Amenity };

@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import User from '@/lib/models/User';
 import { AiHttpError } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import { listReservations, previewStaleHolds, reconcileReservation, releaseStaleHolds, STALE_HOLD_DEFAULT_HOURS, STALE_HOLD_MAX_HOURS } from '@/lib/ai/control/reservationReview';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 async function admin(request: NextRequest) {
@@ -19,23 +21,22 @@ export async function GET(request: NextRequest) {
   try {
     const viewer = await admin(request);
     const stale = request.nextUrl.searchParams.get('staleHours');
-    if (stale !== null) return aiResponse(await previewStaleHolds(String(viewer.organizationId), hours.parse(stale)));
-    return aiResponse(await listReservations(String(viewer.organizationId)));
+    if (stale !== null) return noStoreJson(await previewStaleHolds(String(viewer.organizationId), hours.parse(stale)));
+    return noStoreJson(await listReservations(String(viewer.organizationId)));
   }
   catch (error) { return aiError(error); }
 }
 const hours = z.coerce.number().int().min(1).max(STALE_HOLD_MAX_HOURS).default(STALE_HOLD_DEFAULT_HOURS);
-const runId = z.string().regex(/^[a-f\d]{24}$/i);
-const reconcile = z.object({ runId,
+const reconcile = z.object({ runId: objectIdSchema,
   verified: z.object({ actualMicros: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), evidence: z.string().trim().min(10).max(1000) }).optional(),
 }).strict();
-const releaseStale = z.object({ action: z.literal('release_stale'), olderThanHours: hours, runIds: z.array(runId).min(1).max(500) }).strict();
+const releaseStale = z.object({ action: z.literal('release_stale'), olderThanHours: hours, runIds: z.array(objectIdSchema).min(1).max(500) }).strict();
 const input = z.union([releaseStale, reconcile]);
 export async function POST(request: NextRequest) {
   try {
     const viewer = await admin(request);
     const body = input.parse(await readAiBody(request));
-    if ('action' in body) return aiResponse(await releaseStaleHolds(String(viewer.organizationId), String(viewer.userId), body.olderThanHours, body.runIds));
-    return aiResponse(await reconcileReservation(String(viewer.organizationId), String(viewer.userId), body.runId, body.verified));
+    if ('action' in body) return noStoreJson(await releaseStaleHolds(String(viewer.organizationId), String(viewer.userId), body.olderThanHours, body.runIds));
+    return noStoreJson(await reconcileReservation(String(viewer.organizationId), String(viewer.userId), body.runId, body.verified));
   } catch (error) { return aiError(error); }
 }

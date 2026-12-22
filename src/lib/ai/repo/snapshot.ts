@@ -2,6 +2,7 @@ import 'server-only';
 import mongoose, { Schema, Types, type InferSchemaType, type Model } from 'mongoose';
 import { getIdeRepositoryAccess } from '@/lib/ai/ideCommitPush';
 import { readTarGz } from './tar';
+import { escapeRegExp } from '@/lib/utils/text';
 
 /**
  * A local copy of a project's repository at one commit: every text file, kept in our database so
@@ -198,7 +199,7 @@ export function searchSnapshot(
   try {
     pattern = input.regex
       ? new RegExp(query, input.caseSensitive ? '' : 'i')
-      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), input.caseSensitive ? '' : 'i');
+      : new RegExp(escapeRegExp(query), input.caseSensitive ? '' : 'i');
   } catch {
     return { error: 'Invalid regular expression.' };
   }

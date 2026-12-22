@@ -2,6 +2,7 @@ import 'server-only';
 import { Types } from 'mongoose';
 import { PropertyOverview } from '@/lib/models/PropertyOverview';
 import { approvedMarketingPlan } from '@/lib/jobs/marketingPlans';
+import { clip } from '@/lib/utils/text';
 
 /**
  * The plans upstream of any company work, as compact prompt context: the completed Company Overview (what the
@@ -25,7 +26,6 @@ export async function upstreamContext(organizationId: Types.ObjectId | string, c
 
 type OverviewFacts = { propertyDescription?: string; primaryKeywords?: string[]; demographicTarget?: string };
 type PlanFacts = { summary?: string; audience?: string; positioning?: string; messagingPillars: string[]; socialContentPillars: string[]; excludedTopics: string[] };
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** Each part has its own limit and what to avoid comes first in the plan, so one long part can never push it out. */
 export function renderUpstream(overview: OverviewFacts | null, plan: PlanFacts | null, maxChars = 3200): string {

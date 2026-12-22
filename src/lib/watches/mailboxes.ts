@@ -1,11 +1,10 @@
 import 'server-only';
-import { SignJWT, jwtVerify } from 'jose';
-import { randomUUID } from 'crypto';
 import { Types } from 'mongoose';
 import { ContentWatch, WatchItem, WatchMailbox } from '@/lib/models/Watch';
 import { sealSecret } from '@/lib/security/secretBox';
 import { GmailApi } from '@/lib/mail/gmailClient';
-import { ALLOWED_CALLBACK_HOSTS } from '@/lib/integrations/google/googleOAuth';
+import { googleAuthUrl, googleTokenRequest } from '@/lib/google/oauth';
+import { oauthRedirectUri, signOAuthState, verifyOAuthState } from '@/lib/integrations/oauth';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { watchGoogleCredentials, watchMailboxPurpose } from './mailboxHealth';
 import { canUseWatches, WATCHES_FORBIDDEN } from './access';
@@ -16,56 +15,18 @@ import { canUseWatches, WATCHES_FORBIDDEN } from './access';
  */
 
 export const WATCH_GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
-export const WATCH_GMAIL_CALLBACK_PATH = '/api/os/content/gmail/callback';
+const PURPOSE = 'watch-google';
 
-export function watchRedirectUri(requestUrl: string): string | null {
-  const url = new URL(requestUrl);
-  if (!ALLOWED_CALLBACK_HOSTS.includes(url.host)) return null;
-  const protocol = url.hostname.endsWith('localhost') ? 'http:' : 'https:';
-  return `${protocol}//${url.host}${WATCH_GMAIL_CALLBACK_PATH}`;
-}
+export const watchRedirectUri = (requestUrl: string) => oauthRedirectUri(requestUrl, '/api/os/content/gmail/callback');
 
-type StatePayload = { userId: string; purpose: 'watch-google'; nonce: string; desktopFlow?: string };
+export const createWatchState = (userId: string, desktopFlow?: string) => signOAuthState(PURPOSE, { userId, desktopFlow });
 
-function stateKey(): Uint8Array {
-  const secret = process.env.NEXTAUTH_SECRET;
-  if (!secret) throw new Error('NEXTAUTH_SECRET is required');
-  return new TextEncoder().encode(`watch-google:${secret}`);
-}
-
-export async function createWatchState(userId: string, desktopFlow?: string): Promise<string> {
-  return new SignJWT({ userId, purpose: 'watch-google', nonce: randomUUID(), ...(desktopFlow ? { desktopFlow } : {}) } satisfies StatePayload)
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('10m')
-    .sign(stateKey());
-}
-
-export async function verifyWatchState(token: string): Promise<{ userId: string; desktopFlow?: string } | null> {
-  try {
-    const { payload } = await jwtVerify(token, stateKey());
-    if (payload.purpose !== 'watch-google' || typeof payload.userId !== 'string') return null;
-    return { userId: payload.userId, ...(typeof payload.desktopFlow === 'string' ? { desktopFlow: payload.desktopFlow } : {}) };
-  } catch {
-    return null;
-  }
-}
+export const verifyWatchState = (token: string) => verifyOAuthState(PURPOSE, token);
 
 export const googleCredentials = watchGoogleCredentials;
 
-export function buildWatchAuthUrl(options: { clientId: string; redirectUri: string; state: string; loginHint?: string }): string {
-  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  url.searchParams.set('client_id', options.clientId);
-  url.searchParams.set('redirect_uri', options.redirectUri);
-  url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', WATCH_GMAIL_SCOPE);
-  url.searchParams.set('access_type', 'offline');
-  // Always re-consent so Google returns a refresh token, and let the person pick which account.
-  url.searchParams.set('prompt', 'consent select_account');
-  url.searchParams.set('state', options.state);
-  if (options.loginHint) url.searchParams.set('login_hint', options.loginHint);
-  return url.toString();
-}
+export const buildWatchAuthUrl = (options: { clientId: string; redirectUri: string; state: string; loginHint?: string }) =>
+  googleAuthUrl({ ...options, scopes: [WATCH_GMAIL_SCOPE], pickAccount: true });
 
 export type ConnectResult = { ok: true; emailAddress: string } | { ok: false; error: string };
 
@@ -73,12 +34,7 @@ export type ConnectResult = { ok: true; emailAddress: string } | { ok: false; er
 export async function completeWatchMailbox(viewer: CompanyViewer, input: { code: string; redirectUri: string }, fetchImpl: typeof fetch = fetch): Promise<ConnectResult> {
   if (!canUseWatches(viewer)) return { ok: false, error: WATCHES_FORBIDDEN };
   const { clientId, clientSecret } = googleCredentials();
-  const res = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ code: input.code, client_id: clientId, client_secret: clientSecret, redirect_uri: input.redirectUri, grant_type: 'authorization_code' }),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await googleTokenRequest({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }, { clientId, clientSecret }, fetchImpl);
   if (!res.ok) {
     // Google's error code (for example redirect_uri_mismatch or invalid_client) says exactly what to fix.
     const detail = (await res.json().catch(() => ({}))) as { error?: unknown };

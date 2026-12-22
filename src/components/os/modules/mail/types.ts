@@ -1,7 +1,6 @@
-export type Bucket = 'important' | 'normal' | 'updates' | 'promotions' | 'suspicious';
-export type View = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious' | 'spam';
+import type { MailAddress } from '@/lib/mail/gmailParse';
 
-export interface MailAddress { name: string; email: string }
+export type View = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious' | 'spam';
 
 export interface Account {
     id: string;
@@ -19,41 +18,6 @@ export interface Account {
     visibility?: 'personal' | 'team';
     /** The viewer connected it (only they can reconnect or remove it). */
     mine?: boolean;
-}
-
-export interface Triage { bucket: Bucket; reasons: string[]; risk: number }
-
-export interface ThreadSummary {
-    id: string;
-    accountId: string;
-    threadId: string;
-    subject: string;
-    snippet: string;
-    from: MailAddress;
-    date: string;
-    unread: boolean;
-    starred: boolean;
-    count: number;
-    hasAttachments: boolean;
-    responseStatus?: 'replied'|'forwarded'|'both'|null;
-    aiSummary: string | null;
-    triage: Triage | null;
-}
-
-export interface ThreadMessage {
-    id: string;
-    from: MailAddress;
-    to: MailAddress[];
-    cc: MailAddress[];
-    date: string;
-    subject: string;
-    bodyText: string;
-    bodyHtml: string;
-    unread: boolean;
-    sent: boolean;
-    attachments: { filename: string; mimeType: string; size: number; attachmentId: string; inline: boolean; contentId?: string }[];
-    aiSummary: string | null;
-    triage: Triage | null;
 }
 
 export const ACCOUNT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#84a98c', '#ec4899', '#14b8a6', '#f97316'];

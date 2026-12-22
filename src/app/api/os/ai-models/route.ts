@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listAvailableModels, shortlistModels } from '@/lib/ai/engine/catalog';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,5 +28,5 @@ export async function GET(request: NextRequest) {
       models: p.models.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (b.price ?? 0) - (a.price ?? 0) || a.id.localeCompare(b.id)),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  return NextResponse.json({ providers: list }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ providers: list });
 }

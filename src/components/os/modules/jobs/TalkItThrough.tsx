@@ -5,7 +5,7 @@ import type { ErrorTarget } from '@/lib/os/fixError';
 import DeskChat from '../teams/DeskChat';
 import teamStyles from '../teams/Teams.module.css';
 import { postJobAction } from './jobApi';
-import type { JobView } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /**
  * Where a person works out a problem: a conversation with the teammate who did the work, opened right on the work.

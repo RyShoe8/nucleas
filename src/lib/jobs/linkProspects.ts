@@ -6,7 +6,7 @@ import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { webSearch } from '@/lib/ai/tools/webSearch';
 import { readPage, type ReadPage, type ReadResult } from './opportunityPages';
-const domainOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+import { hostOf } from '@/lib/utils/url';
 /** Days to wait after the 1st and 2nd failed read; the 3rd retires the lead. */
 const UNREACHABLE_BACKOFF_DAYS = [1, 3, 7];
 export const UNREACHABLE_LIMIT = 3;
@@ -18,7 +18,7 @@ type Scope = { organizationId: Types.ObjectId; companyId: Types.ObjectId; linkBu
 
 export async function seedLinkProspects({ organizationId, companyId }: Scope): Promise<void> {
   const scope = { organizationId, companyId };
-  await LinkProspect.bulkWrite(seeds.map((seed, priority) => ({ updateOne: { filter: { ...scope, domain: domainOf(seed.url) }, update: { $setOnInsert: { ...seed, priority, status: 'new' } }, upsert: true } })), { ordered: false });
+  await LinkProspect.bulkWrite(seeds.map((seed, priority) => ({ updateOne: { filter: { ...scope, domain: hostOf(seed.url) }, update: { $setOnInsert: { ...seed, priority, status: 'new' } }, upsert: true } })), { ordered: false });
 }
 type Prospect = LinkProspectDoc & { _id: Types.ObjectId };
 
@@ -36,7 +36,7 @@ const standardFirst = [
 
 async function usedDomains(scope: { organizationId: Types.ObjectId; companyId: Types.ObjectId }) {
   const prior = await LinkOpportunity.find({ ...scope, status: { $ne: 'nonexistent' } }).select('opportunityUrl').lean();
-  return [...new Set(prior.map(row => domainOf(row.opportunityUrl)).filter(Boolean))];
+  return [...new Set(prior.map(row => hostOf(row.opportunityUrl)).filter(Boolean))];
 }
 
 /** Prefer standard directories, then the oldest valid checks within each group. */
@@ -108,7 +108,7 @@ export async function refillDirectories({ organizationId, companyId }: Scope, no
     const result = await search(query, { organizationId: String(organizationId), limit: 12, depth: 'lite', signal: AbortSignal.timeout(10000) }).catch(() => null);
     const leads = new Map<string, string>();
     for (const hit of result?.hits ?? []) {
-      const domain = domainOf(hit.url);
+      const domain = hostOf(hit.url);
       if (!domain || used.has(domain) || leads.has(domain) || !isSafePublicHttpsUrl(hit.url)) continue;
       if (!/\b(submit|add|list|register|create|claim)\b/i.test([hit.title, hit.snippet, hit.url].join(' '))) continue;
       leads.set(domain, hit.url);
@@ -153,14 +153,14 @@ export async function linkProspectContext({ organizationId, companyId, linkBuild
 
 export async function rememberProspectOutcome({ organizationId, companyId }: Scope, url: string, reason: string, status: 'ineligible' | 'unavailable' | 'used'): Promise<void> {
   const scope = { organizationId, companyId };
-  const domain = domainOf(url); if (!domain) return;
+  const domain = hostOf(url); if (!domain) return;
   await LinkProspect.updateOne({ ...scope, domain }, { $set: { status, reason: reason.slice(0, 2000), checkedAt: new Date(), ...(status === 'unavailable' ? { nextCheckAt: new Date(Date.now() + 86400000) } : {}) }, $setOnInsert: { name: domain, url, sources: [] } }, { upsert: true });
 }
 
 /** Remembers a site whose evidence could not be verified, so later runs try others first. Only proof rules a site out for good. */
 export async function setProspectAside({ organizationId, companyId }: Scope, url: string, reason: string, now = new Date()): Promise<void> {
   const scope = { organizationId, companyId };
-  const domain = domainOf(url); if (!domain) return;
+  const domain = hostOf(url); if (!domain) return;
   const known = await LinkProspect.findOne({ ...scope, domain }).select('status setAsideCount').lean();
   if (known && ['ineligible', 'retired', 'used'].includes(known.status)) return;
   const count = (known?.setAsideCount ?? 0) + 1;
@@ -170,7 +170,7 @@ export async function setProspectAside({ organizationId, companyId }: Scope, url
 
 /** Sites among these addresses that an earlier run set aside and that are not due another look. */
 export async function sitesSetAside({ organizationId, companyId }: Scope, urls: string[], now = new Date()): Promise<Map<string, string>> {
-  const domains = [...new Set(urls.map(domainOf).filter(Boolean))];
+  const domains = [...new Set(urls.map(hostOf).filter(Boolean))];
   if (!domains.length) return new Map();
   const rows = await LinkProspect.find({ organizationId, companyId, domain: { $in: domains }, setAsideUntil: { $gt: now } }).select('domain setAsideUntil reason').lean();
   return new Map(rows.map(row => [row.domain, `Set aside until ${row.setAsideUntil!.toISOString().slice(0, 10)}: ${row.reason ?? 'its evidence could not be verified.'}`]));
@@ -181,10 +181,10 @@ export async function priorPlacementProblems({ organizationId, companyId }: Scop
   const [prior, excluded] = await Promise.all([LinkOpportunity.find({ ...scope, status: { $ne: 'nonexistent' } }).select('opportunityUrl status values.opportunity_type').lean(), LinkProspect.find({ ...scope, status: { $in: ['ineligible', 'retired'] } }).select('domain reason').lean()]);
   return records.flatMap((record, index) => {
     const url = String(record.values.opportunity_url ?? '');
-    const domain = domainOf(url);
+    const domain = hostOf(url);
     const blocked = excluded.find(row => row.domain === domain);
     if (blocked) return [{ record: index, field: 'opportunity_url', problem: `${url} is excluded for this company: ${blocked.reason}` }];
-    const existing = prior.find(row => row.opportunityUrl.replace(/\/$/, '') === url.replace(/\/$/, '') || /directory|profile/i.test(String(record.values.opportunity_type ?? '')) && /directory|profile/i.test(String(row.values?.opportunity_type ?? '')) && domainOf(row.opportunityUrl) === domain);
+    const existing = prior.find(row => row.opportunityUrl.replace(/\/$/, '') === url.replace(/\/$/, '') || /directory|profile/i.test(String(record.values.opportunity_type ?? '')) && /directory|profile/i.test(String(row.values?.opportunity_type ?? '')) && hostOf(row.opportunityUrl) === domain);
     return existing ? [{ record: index, field: 'opportunity_url', problem: `${url} repeats a ${existing.status} placement for this company. Select another eligible directory or forum.` }] : [];
   });
 }

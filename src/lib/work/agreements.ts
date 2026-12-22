@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TEAM_ROLES } from '@/lib/companies/teamRoles';
 import { jobScheduleSchema, type JobDesign } from '@/lib/jobs/schema';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export const workAgreementSchema = z.object({
     mode: z.enum(['once', 'repeating', 'ongoing']),
@@ -8,8 +9,8 @@ export const workAgreementSchema = z.object({
     outcome: z.string().trim().min(10).max(6000),
     standard: z.string().trim().min(10).max(2000),
     role: z.enum(TEAM_ROLES).default('marketing'),
-    assignedMemberId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
-    assetIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(6).default([]),
+    assignedMemberId: objectIdSchema.optional(),
+    assetIds: z.array(objectIdSchema).max(6).default([]),
     sources: z.array(z.string().url().max(2000).refine(url => /^https?:\/\//i.test(url), 'Use an HTTP or HTTPS source.')).max(12).default([]),
     schedule: jobScheduleSchema.optional(),
     targets: z.array(z.string().url().max(2000)).max(500).default([]),

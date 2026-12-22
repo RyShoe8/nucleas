@@ -5,8 +5,9 @@ import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useState } from 'react';
 import BrandVoicePanel from './jobs/BrandVoicePanel';
 import JobRow from './jobs/JobRow';
-import { jobIsBusy, type JobView } from './jobs/JobPrimitives';
+import { jobIsBusy } from './jobs/JobPrimitives';
 import type { ModuleRenderContext } from '@/lib/os/types';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** A company's Voice: the persona every content tool writes in, plus the jobs that build it. Opens from the company window. */
 export default function BrandVoiceModule({ payload, embedded = false }: ModuleRenderContext & { embedded?: boolean }) {

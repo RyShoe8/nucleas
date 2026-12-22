@@ -2,11 +2,10 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { shortDay } from '@/lib/utils/format';
 
 interface Row { url: string; title: string; postedAt: string | null; skipped: boolean; next: boolean }
 interface RotationData { everyDays: number; cycle: number; explicit: boolean; nextDue: string | null; pool: Row[]; available: { url: string; title: string }[]; problem: string | null }
-
-const dateLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 /** How often, as a number and a unit. Whole weeks show as weeks. */
 const split = (days: number): { n: number; unit: 'days' | 'weeks' } => (days % 7 === 0 ? { n: days / 7, unit: 'weeks' } : { n: days, unit: 'days' });
@@ -120,7 +119,7 @@ export default function RotationEditor({ jobId, canManage }: { jobId: string; ca
                 {saved ? <span role="status" className="text-[11px] text-emerald-400">Saved</span> : null}
             </div>
             <p className="text-[11px] text-text-secondary">
-                {data.nextDue ? `The next one goes out on ${dateLabel(data.nextDue)}.` : 'The first one goes out at the next hourly check.'}
+                {data.nextDue ? `The next one goes out on ${shortDay(data.nextDue)}.` : 'The first one goes out at the next hourly check.'}
                 {data.cycle > 1 ? ` Round ${data.cycle}: the list has started over.` : ''}
             </p>
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
@@ -142,7 +141,7 @@ export default function RotationEditor({ jobId, canManage }: { jobId: string; ca
                             <span className="w-5 shrink-0 text-right text-[11px] tabular-nums text-text-secondary">{index + 1}</span>
                             <a href={row.url} target="_blank" rel="noreferrer noopener" className="min-w-0 flex-1 break-words hover:underline">{row.title}</a>
                             {row.next ? <span className="shrink-0 rounded bg-primary/20 px-1.5 py-0.5 text-[10px] text-primary">Next</span> : null}
-                            {row.postedAt ? <span className="shrink-0 text-[11px] text-text-secondary">Posted {dateLabel(row.postedAt)}</span> : null}
+                            {row.postedAt ? <span className="shrink-0 text-[11px] text-text-secondary">Posted {shortDay(row.postedAt)}</span> : null}
                             {row.skipped ? <span className="shrink-0 text-[11px] text-amber-300">Skipped</span> : null}
                             {canManage ? (
                                 <span className="flex shrink-0 items-center gap-0.5">

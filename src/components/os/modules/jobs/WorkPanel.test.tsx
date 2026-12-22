@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 vi.mock('../TeamEvidence', () => ({ LiveExchange: () => null }));
-import type { JobView } from './JobPrimitives';
 import SubmittedSites from './SubmittedSites';
 
 it('summarizes submitted sites without counting pending or unavailable checks as active', () => {
@@ -20,6 +19,7 @@ it('summarizes submitted sites without counting pending or unavailable checks as
 });
 import JobPanel from './WorkPanel';
 import { memberOf, queueFor } from './workQueue';
+import type { JobView } from '@/lib/jobs/jobs';
 
 const id = (c: string) => c.repeat(24);
 const job = (overrides: Record<string, unknown> = {}) => ({

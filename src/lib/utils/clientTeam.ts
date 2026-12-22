@@ -6,7 +6,7 @@ export type ClientTeamSource = {
 
 export type ClientListRole = 'Administrator' | 'Manager' | 'User';
 
-function normalizeEmployeeId(id: unknown): string | null {
+export function normalizeEmployeeId(id: unknown): string | null {
   if (id == null || id === '') return null;
   if (typeof id === 'string') return id;
   if (typeof id === 'object' && id !== null && 'toString' in id) {

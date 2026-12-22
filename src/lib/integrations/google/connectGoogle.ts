@@ -6,8 +6,8 @@ import { listAdManagerNetworks, networkPinId } from '@/lib/capabilities/adapters
 import { siteKey } from '@/lib/companies/productionDomain';
 import { listAdSenseSites } from '@/lib/capabilities/adapters/adsense';
 import { isCompanyManager, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import { googleTokenRequest } from '@/lib/google/oauth';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export interface Ga4Property {
   id: string;
@@ -124,18 +124,7 @@ export async function completeGoogleConnection(
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return { ok: false, error: 'Google sign-in is not configured.' };
 
-  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code: input.code,
-      client_id: clientId,
-      client_secret: clientSecret,
-      redirect_uri: input.redirectUri,
-      grant_type: 'authorization_code',
-    }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const tokenRes = await googleTokenRequest({ grant_type: 'authorization_code', code: input.code, redirect_uri: input.redirectUri }, { clientId, clientSecret }, fetchImpl);
   if (!tokenRes.ok) return { ok: false, error: 'Google did not accept the sign-in. Please try again.' };
   const tokens = (await tokenRes.json()) as { access_token?: string; refresh_token?: string; scope?: string };
   if (!tokens.access_token || !tokens.refresh_token) {

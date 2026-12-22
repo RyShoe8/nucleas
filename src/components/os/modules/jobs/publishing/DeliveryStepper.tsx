@@ -2,8 +2,8 @@
 import {useSurfaceAction} from '@/lib/voice/desktopActions';
 import { useState } from 'react';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
-import type { JobView } from '../JobPrimitives';
 import ReadyPostCard from './ReadyPostCard';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** Waiting posts, one at a time: the one asked for first, then Next and Previous. */
 export default function DeliveryStepper({ job, focusId, onChange }: { job: JobView; focusId?: string; onChange: (job: JobView) => void }) {

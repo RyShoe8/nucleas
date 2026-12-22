@@ -4,6 +4,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { archiveArticle, getArticle, requeueArticle, restartArticle, saveArticleText } from '@/lib/articles/articles';
 import { advanceArticle } from '@/lib/articles/pipeline';
 import { defaultArticleDeps } from '@/lib/articles/deps';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   const article = await getArticle(viewer, (await params).id);
-  return article ? NextResponse.json({ article }, { headers: { 'Cache-Control': 'no-store' } }) : NextResponse.json({ error: 'Article not found.' }, { status: 404 });
+  return article ? noStoreJson({ article }) : NextResponse.json({ error: 'Article not found.' }, { status: 404 });
 }
 
 const patchSchema = z.object({ title: z.string().max(300).optional(), body: z.string().max(60000).optional(), metaDescription: z.string().max(400).optional() });

@@ -17,132 +17,13 @@ import { costSummary, type ModelStep } from '@/lib/jobs/modelPath';
 import { failedRunSummary } from './runPresentation';
 import type { PublishingView } from '@/lib/publishing/engine';
 import { memberName, memberOf } from './workQueue';
-
-// ---------- Types (mirror the server's JobView) ----------
-
-export type JobStatus = 'designing' | 'needs_answers' | 'proposed' | 'testing' | 'ready' | 'active' | 'paused' | 'done' | 'rejected' | 'archived' | 'failed';
-
-interface JobField {
-    key: string;
-    label: string;
-    type: string;
-    required: boolean;
-    description: string;
-}
-
-interface JobQuestion {
-    id: string;
-    question: string;
-    why: string;
-    options: { id: string; label: string; detail: string }[];
-    recommended?: string;
-}
-
-interface JobDesign {
-    skill?: 'signature_outreach' | 'casino_discovery' | 'link_building' | 'seo_brief' | 'marketing_plan' | 'brand_voice' | 'social_media' | 'ai_citations' | 'property_overview' | 'social_publish';
-    title: string;
-    category: string;
-    instructions: string;
-    fields: JobField[];
-    sourcePolicy: string;
-    delivery: { method: string; detail: string; setupSteps: string[] };
-    schedule: import('@/lib/jobs/schema').JobSchedule;
-    recordsPerRun: number;
-    safeguards: string[];
-    recommendedCompletion: 'review' | 'automatic';
-    findings: string[];
-    questions: JobQuestion[];
-}
-
-type LinkOpportunityStatus = 'recommended' | 'saved' | 'approved' | 'rejected' | 'submitted' | 'live' | 'submission_rejected' | 'removed' | 'expired' | 'nonexistent';
-export interface LinkOpportunityView {
-    submission?: import('@/lib/jobs/linkSettings').LinkSubmissionView;
-    previousSubmissions?: import('@/lib/jobs/linkSettings').PreviousLinkSubmissionView[];
-    id: string;
-    runStartedAt?: string;
-    runId: string;
-    status: LinkOpportunityStatus;
-    opportunityUrl: string;
-    targetUrl: string | null;
-    liveLinkUrl: string | null;
-    values: Record<string, unknown>;
-    sources: string[];
-    note: string | null;
-    submittedAt: string | null;
-    lastVerifiedAt: string | null;
-    nextVerificationAt: string | null;
-    verificationMessage: string | null;
-    indexedAt?: string | null;
-    updatedAt: string;
-}
-
-export interface JobRunView {
-    /** The stop reason in plain English, written once by AI when someone first views the failed run. */
-    plainReason?: string | null;
-    outcomeKind?: 'research_progress';
-    editorRevision?: number;
-    editHistory?: ({ revision: number; output: NonNullable<JobRunView['output']>; editedAt: string } & Pick<JobRunView, 'issues' | 'review' | 'quality'>)[];
-    quality?: import('@/lib/ai/research/contentQuality').ContentQuality;
-    adminDraftLinks?: string[];
-    id: string;
-    dryRun: boolean;
-    status: 'running' | 'needs_review' | 'completed' | 'rejected' | 'failed';
-    attempt: number;
-    startedAt: string;
-    finishedAt: string | null;
-    heartbeatAt: string | null;
-    progress: string[];
-    progressState: { stage: 'preparing' | 'researching' | 'validating' | 'reviewing' | 'saving' | 'complete'; label: string; percent: number; updatedAt: string };
-    output: { records: { values: Record<string, unknown>; sources: string[] }[]; summary: string; gaps: string[] } | null;
-    issues: { record: number; field?: string; problem: string }[];
-    review: { verdict: 'pass' | 'fail'; notes: string; model: string } | null;
-    costMicros: number;
-    researchProgress?: { discovered?: number; opened?: number; recalled?: number; needsCheck?: number; verified?: number; searchDown?: boolean };
-    modelPath?: ModelStep[];
-    costUnknown?: boolean;
-    error: string | null;
-}
-
-export interface JobView {
-    attentionDismissed?: boolean;
-    attentionRunToken?: string;
-    responsibilityId?: string;
-    assignedMemberId?: string;
-    ownerName?: string;
-    workAgreement?: import('@/lib/work/agreements').WorkAgreement;
-    teamRole?: import('@/lib/companies/teamRoles').TeamRole;
-    teamAdvice?: import('@/lib/companies/teamConsult').MemberAdvice[];
-    teamLog?: (import('@/lib/companies/teamConsult').TeamEvent & { at: string })[];
-    id: string;
-    companyId: string;
-    projectId: string | null;
-    companyName: string;
-    companySubreddit?: string | null;
-    status: JobStatus;
-    request: string;
-    design: JobDesign | null;
-  designIssues?: string[];
-    answers: Record<string, { option?: string; text?: string }>;
-    completion: 'review' | 'automatic' | null;
-    linkBuilding?: import('@/lib/jobs/linkSettings').LinkBuildingSettings;
-    submissionContact?: import('@/lib/submissions/contact').SubmissionContact;
-    level: 'free' | 'low' | 'medium' | 'high' | null;
-    spentThisMonthMicros: number;
-    deliveryLabel: string | null;
-    deliveryRunnable: boolean;
-    waitingForPlanBudget?: boolean;
-    createdAt: string;
-    updatedAt: string;
-    lastRunAt: string | null;
-    nextRunAt: string | null;
-    goalProgress?: { completed:number; pending:number; waiting?:number; target:number; due:number; periodStart:string; periodEnd:string; canStart:boolean };
-    error: string | null;
-    runs: JobRunView[];
-    canManage: boolean;
-    opportunities: LinkOpportunityView[];
-    submittedSites?: import('@/lib/jobs/linkOpportunities').SubmittedSite[] | null;
-    publishing: PublishingView | null;
-}
+import type { JobStatus } from '@/lib/models/Job';
+import type { JobDesign, JobField } from '@/lib/jobs/schema';
+import type { JobRunView, JobView } from '@/lib/jobs/jobs';
+import type { LinkOpportunityView } from '@/lib/jobs/linkOpportunities';
+import type { SeoBriefView } from '@/lib/jobs/seoBriefs';
+import { postJobAction as post } from './jobApi';
+import { formatMicros } from '@/lib/utils/format';
 
 /** Whether the card should keep refreshing (something is being worked on). */
 export function jobIsBusy(job: JobView): boolean {
@@ -177,13 +58,10 @@ export function workCadence(job: Pick<JobView, 'design' | 'workAgreement'> & Par
     return job.workAgreement?.mode === 'once' ? 'One-off' : job.workAgreement?.mode === 'ongoing' ? 'Ongoing' : job.workAgreement?.mode === 'repeating' ? 'Repeating' : 'Timing pending';
 }
 
-export const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(micros < 100_000 ? 3 : 2)}`;
-
 const BUTTON = 'ui-button';
 const PRIMARY = 'ui-button-primary';
 
 export { postJobAction as post } from './jobApi';
-import { postJobAction as post } from './jobApi';
 
 export function csv(fields: JobField[], runs: JobRunView[]): string {
     const esc = (v: unknown) => `"${String(Array.isArray(v) ? v.join('; ') : v ?? '').replace(/"/g, '""')}"`;
@@ -428,7 +306,7 @@ export function ModelPath({ run }: { run: Pick<JobRunView, 'modelPath' | 'costMi
     return (
         <section className="rounded-lg border border-border bg-background-elevated/40 p-4" aria-label="Models used">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">Models used</h3>
-            <p className="mb-4 text-xs text-text-secondary">{steps.length} model {steps.length === 1 ? 'call' : 'calls'} · {usd(run.costMicros)} recorded{unknownModels.length ? ' + unknown charges' : ''}</p>
+            <p className="mb-4 text-xs text-text-secondary">{steps.length} model {steps.length === 1 ? 'call' : 'calls'} · {formatMicros(run.costMicros)} recorded{unknownModels.length ? ' + unknown charges' : ''}</p>
             <ol className="space-y-2">
                 {steps.map((step, i) => (
                     <li key={i} className="relative ml-2 space-y-1 border-l-2 border-primary/30 pb-3 pl-4 text-sm leading-6">
@@ -438,7 +316,7 @@ export function ModelPath({ run }: { run: Pick<JobRunView, 'modelPath' | 'costMi
                         <span className="text-text-secondary"> · {step.note} · </span>
                         <span className="font-mono text-xs">{step.model}</span>
                         <span className={`ml-2 rounded border px-1.5 py-0.5 text-[10px] ${step.free ? 'border-border text-text-secondary' : 'border-primary/40 text-primary'}`}>{step.free ? 'Free' : 'Paid'}</span>
-                        <span className="ml-2 text-xs text-text-secondary">{step.costMicros === null ? (step.free ? '' : 'cost unknown') : usd(step.costMicros)}</span>
+                        <span className="ml-2 text-xs text-text-secondary">{step.costMicros === null ? (step.free ? '' : 'cost unknown') : formatMicros(step.costMicros)}</span>
                         <p className="text-xs text-text-secondary">{step.member ? `${step.member} · ` : ''}{step.reason}</p>
                         {step.assignment && <p className="whitespace-pre-line break-words text-xs"><strong>Assignment</strong> · {step.assignment}</p>}
                         {step.tools?.length ? <p className="text-xs"><strong>Tools used</strong> · {step.tools.join(', ')}</p> : null}
@@ -622,8 +500,6 @@ export function ownerOf(job: JobView): string {
 }
 
 export { default as OpportunityTracker } from './OpportunityTracker';
-
-type SeoBriefView = { projectId: string; projectName: string; status: 'draft' | 'approved'; summary: string; audience: string; goals: string[]; primaryTopics: string[]; competitors: string[]; excludedTopics: string[]; geographicTargets: string[]; positioning: string; priorityPages: { url: string; purpose: string; keywords: string[] }[]; notes: string; revision: number; approvedAt: string | null };
 
 export function SeoBriefEditor({ job }: { job: JobView }) {
     const [brief, setBrief] = useState<SeoBriefView | null>(null);

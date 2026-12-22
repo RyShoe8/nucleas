@@ -5,14 +5,14 @@ import {selectModel} from '@/lib/ai/engine/select';
 import {OperatorApproval,approvalId,visionPolicy} from '@/lib/operator/visionPolicy';
 import {digest} from '@/lib/operator/controller';
 import User from '@/lib/models/User';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
-function reply(data:unknown,status=200){return NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});}
 async function settings(req:NextRequest){
     const viewer=await requireCompanyViewer(req);
     if(viewer instanceof NextResponse)return viewer;
-    if(viewer.role!=='Administrator'&&!await User.exists({_id:viewer.userId,isAdmin:true}))return reply({error:'Administrator access required.'},403);
+    if(viewer.role!=='Administrator'&&!await User.exists({_id:viewer.userId,isAdmin:true}))return noStoreJson({error:'Administrator access required.'},403);
     const companyId=req.nextUrl.searchParams.get('company')??undefined;
-    if(companyId!==undefined&&(!/^[a-f\d]{24}$/i.test(companyId)||!await getCompanyProfile(viewer,companyId)))return reply({error:'Company unavailable.'},404);
+    if(companyId!==undefined&&(!/^[a-f\d]{24}$/i.test(companyId)||!await getCompanyProfile(viewer,companyId)))return noStoreJson({error:'Company unavailable.'},404);
     const scope={organizationId:String(viewer.organizationId),companyId};
     const id=approvalId(scope);
     const policy=await visionPolicy(scope);
@@ -22,16 +22,16 @@ async function settings(req:NextRequest){
     const available=choice?.free&&(!allowed.length||allowed.includes(choice.profileId))?choice:null;
     const key=available?digest([id,available.profileId,available.model]):null;
     if(req.method==='POST'){
-        if(policy.managed)return reply({error:'Managed by deployment settings.'},409);
+        if(policy.managed)return noStoreJson({error:'Managed by deployment settings.'},409);
         const body=await req.json().catch(()=>null);
         if(body?.enabled===false)await OperatorApproval.deleteOne({_id:id});
         else if(body?.enabled===true&&available&&body.key===key){
             await OperatorApproval.updateOne({_id:id},{$set:{model:available.model,profileId:available.profileId,approvedBy:String(viewer.userId)}},{upsert:true});
-        }else return reply({error:'The available route changed. Refresh before approving.'},409);
+        }else return noStoreJson({error:'The available route changed. Refresh before approving.'},409);
     }
     const current=req.method==='POST'?await visionPolicy(scope):policy;
     const approved=!!available&&current.profiles.includes(available.profileId)&&(!current.model||current.model===available.model);
-    return reply({managed:current.managed,approved,configured:!!current.profiles.length,mode:current.mode,key,
+    return noStoreJson({managed:current.managed,approved,configured:!!current.profiles.length,mode:current.mode,key,
         choice:available?available.label+' · '+available.model:null,
         ...(!companyId?{companies:(await listCompanyProfiles(viewer)).map(c=>({id:c.id,name:c.name}))}:{})});
 }

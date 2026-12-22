@@ -4,12 +4,12 @@ import User from '@/lib/models/User';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
 import { isValidEmail } from '@/lib/utils/security';
 import {
-  generateEmailVerificationToken,
   getEmailVerificationExpiresAt,
   getEmailVerificationLink,
   hashEmailVerificationToken,
   isEmailVerificationPending,
 } from '@/lib/auth/emailVerification';
+import { randomToken } from '@/lib/security/randomToken';
 import { sendVerificationEmail } from '@/lib/services/email';
 import { RECAPTCHA_ACTIONS } from '@/lib/recaptcha/actions';
 import { recaptchaFailureResponse, verifyRecaptchaToken } from '@/lib/recaptcha/verifyRecaptcha';
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const token = generateEmailVerificationToken();
+    const token = randomToken();
     user.emailVerificationTokenHash = hashEmailVerificationToken(token);
     user.emailVerificationExpires = getEmailVerificationExpiresAt();
     await user.save();

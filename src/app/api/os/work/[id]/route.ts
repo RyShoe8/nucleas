@@ -6,6 +6,7 @@ import { getCompanyProfile, isCompanyManager } from '@/lib/companies/companyProf
 import { Types } from 'mongoose';
 import { WorkResponsibility, WorkAssessment, WorkAgreementVersion } from '@/lib/models/WorkResponsibility';
 import { workAgreementSchema } from '@/lib/work/agreements';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration = 800;
 const update = z.object({ revision: z.number().int().nonnegative(), action: z.enum(['activate', 'pause', 'archive', 'assess', 'reopen', 'revise']), agreement: workAgreementSchema.optional(),
     monthlyBudgetMicros: z.number().int().positive().max(1e9).optional(), unitBudgetMicros: z.number().int().positive().max(1e9).optional(),
@@ -29,5 +30,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const assessments = await WorkAssessment.find({ responsibilityId: id, organizationId: viewer.organizationId, ...(request.nextUrl.searchParams.get('targetKey') ? { targetKey: request.nextUrl.searchParams.get('targetKey') } : {}) }).sort({ checkedAt: -1 }).limit(50).lean();
     const versions = await WorkAgreementVersion.find({ responsibilityId: id, organizationId: viewer.organizationId }).sort({ version: -1 }).limit(20).lean();
     const [responsibility] = await listResponsibilities(viewer, String(row.companyId), true, id);
-    return NextResponse.json({ responsibility, assessments, versions }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ responsibility, assessments, versions });
 }
