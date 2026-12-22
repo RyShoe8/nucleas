@@ -24,7 +24,7 @@ import type { Need } from '@/lib/ai/engine/select';
 import { researchSearch } from '@/lib/ai/tools/webSearch';
 import { checkPages } from '@/lib/ai/research/pageChecks';
 import { POST_METHOD, postMethod } from '@/lib/ai/research/standard';
-import { gatherPostFacts, postReviewPrompt, readPostReview, type OpenFn, type ResearchedFact, type SearchFn } from './postResearch';
+import { applyReviewEdits, gatherPostFacts, postReviewPrompt, readPostReview, type OpenFn, type ResearchedFact, type SearchFn } from './postResearch';
 import type { CostLevel } from '@/lib/ai/engine/select';
 import { buildDealKey, formatDealLine } from '@/lib/watches/dealFormat';
 import { adminSessionFor } from '@/lib/companies/adminAccount';
@@ -36,7 +36,7 @@ import { nextScheduledAt } from '@/lib/jobs/schedule';
 import { MANUAL_ONLY, PLATFORM_LABEL, SOCIAL_PLATFORMS, cadenceLabel, publishingConfigSchema, type AdminTarget, type PublishChannel, type PublishPlatform, type PublishingConfig } from './config';
 import { addRecord, fillValues, valueLines, type AdminBrowser, type AdminSession } from './admin';
 import { workerAdminBrowser } from './adminBrowser';
-import { PLATFORM_RULES, composePost, describeResearchedFacts, draftLength, fallbackSocialDraft, followEditsPrompt, parseDraft, relabelNewItemTitle, type Draft, type Writer } from './compose';
+import { PLATFORM_RULES, charCount, composePost, describeResearchedFacts, draftLength, fallbackSocialDraft, followEditsPrompt, parseDraft, relabelNewItemTitle, type Draft, type Writer } from './compose';
 import type { FetchLike } from './fetchPublic';
 import { readPageFacts, type PageFacts } from './pageFacts';
 import { listSitePages } from './siteSource';
@@ -311,7 +311,7 @@ interface Prepared {
   researched?: ResearchedFact[];
 }
 
-type DraftContext = { companyName: string; persona: string | null; subreddit: string | null; strategy?: string; /** Why model calls gave no answer, for card messages. */ failures?: string[] };
+type DraftContext = { previousDraft?: Draft; companyName: string; persona: string | null; subreddit: string | null; strategy?: string; /** Why model calls gave no answer, for card messages. */ failures?: string[] };
 
 async function prepareAdmin(target: AdminTarget, config: PublishingConfig, facts: ItemFacts, context: DraftContext, write: Writer, failures?: string[]): Promise<Prepared> {
   const before = failures?.length ?? 0;
@@ -366,6 +366,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     }
     const composeInput = {
         launch: facts.launch,
+        previousDraft: context.previousDraft,
         platform: channel.platform,
         companyName: context.companyName,
         persona: context.persona ?? '',
@@ -417,23 +418,35 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
       const lengthIssue = (candidate: Draft) => facts.launch ? launchLengthIssue(composeInput.platform, candidate.body) : null;
       const short = lengthIssue(draft);
       if (short) {
-        const expanded = await composePost({ ...composeInput, correction: short + '\nPrevious draft for revision (not evidence):\n' + draft.body }, revise).catch(() => null);
+        const expanded = await composePost({ ...composeInput, correction: short, previousDraft: draft }, revise).catch(() => null);
         if (expanded && (!lengthIssue(expanded) || expanded.body.length > draft.body.length)) draft = expanded;
       }
-      let tooShort = lengthIssue(draft);
+      const tooShort = lengthIssue(draft);
+      let prose: Draft = draft;
       draft=finalize(draft);
       let verdict = tooShort ? null : await review(draft);
-      for (let rewrite = 0; verdict && !verdict.pass && rewrite < POST_METHOD.maxRewrites; rewrite += 1) {
-        const revised = await composePost({ ...composeInput, correction: verdict.problems.join('\n') }, revise).catch(() => null);
-        if (!revised) break;
-        tooShort = lengthIssue(revised);
-        if (tooShort) break;
-        draft = finalize(revised);
+      const seen = new Set([draft.body]);
+      const corrections = new Set<string>();
+      const attempts = facts.launch ? 2 : POST_METHOD.maxRewrites;
+      for (let attempt = 0; verdict && !verdict.pass && attempt < attempts; attempt++) {
+        for (const issue of verdict.problems) corrections.add(issue);
+        const patch = facts.launch && verdict.edits && applyReviewEdits(prose.body, verdict.edits);
+        let revised: Draft | null = patch ? { ...prose, body: patch } : null;
+        if (!revised || lengthIssue(revised) || charCount(revised.body) > PLATFORM_RULES[composeInput.platform].maxChars) {
+          const correction = [...corrections, ...(verdict.edits ?? []).map(edit => JSON.stringify(edit))].join('\n');
+          revised = await composePost({ ...composeInput, previousDraft: prose, correction }, revise).catch(() => null);
+        }
+        if (!revised || lengthIssue(revised)) break;
+        const next = finalize(revised);
+        if (seen.has(next.body) && next.title === draft.title) break;
+        seen.add(next.body);
+        prose = revised;
+        draft = next;
         verdict = await review(draft);
       }
       if (tooShort && !verdict) reviewProblem = tooShort + ' Automatic posting is on hold.';
       else if (!verdict) reviewProblem = `Brand voice and factual review did not complete. ${failures.slice(-2).join(' ')} The draft was not posted.`;
-      else if (!verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
+      else if (!verdict.pass) reviewProblem = `Review still needs attention. ${verdict.problems.join(' • ') || 'The suggested changes could not be verified.'}`.slice(0, 1000);
     }
     const launchIssue = facts.launch?.incomplete ? 'Check the game page and editions before posting. Nucleas could not verify the full release details.'
       : facts.launch && !facts.launch.additions.length ? 'No PlayBound additions were verified. Check the game page before posting.' : '';
@@ -1453,11 +1466,12 @@ export async function rebuildLaunchDraft(job: JobLike, deliveryId: string, deps:
     publishedGame: { description: item.facts?.description ?? '', text: item.facts?.text ?? '' } }, deps);
   const failures: string[] = [];
   const drafts = await draftAll(job, { ...config, channels: [channel] }, facts, {
+    previousDraft: { title: delivery.title ?? null, body: delivery.body },
     companyName: profile.name, persona, subreddit: profile.subreddit ?? null, failures,
     strategy: await upstreamContext(job.organizationId, job.companyId).catch(() => ''),
   }, deps.write ?? engineWriter(job, failures, true), deps);
   const prepared = drafts.get(channel.platform);
-  if (!prepared?.written) return { ok: false, status: 409, error: prepared?.problem || 'No reviewed replacement was available. Your draft is unchanged.' };
+  if (!prepared?.written) return { ok: false, status: 409, error: 'Your saved draft is unchanged. The replacement did not pass review. ' + (prepared?.problem ?? 'No replacement was available.') };
   const saved = await PublishDelivery.updateOne({ ...filter, status: 'ready', updatedAt: delivery.updatedAt }, {
     $set: { body: prepared.draft.body, ...(prepared.draft.title ? { title: prepared.draft.title } : {}), researched: prepared.researched ?? [] },
     $unset: { error: '' },

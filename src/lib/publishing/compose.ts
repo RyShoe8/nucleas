@@ -46,6 +46,7 @@ export interface ComposeInput {
   roomToThink?: boolean;
   /** What a reviewer said was wrong with the last draft. */
   correction?: string;
+  previousDraft?: Draft;
 }
 
 /** Asks for a post to take on the edits a person made to the same news on another platform. */
@@ -78,6 +79,7 @@ export function composeSystemPrompt(input: Pick<ComposeInput, 'platform' | 'comp
 
     input.platform === 'reddit' && input.subreddit ? `- It is posted to r/${input.subreddit}, the company's own community.` : '',
     '- Write in the brand Voice below: its tone, vocabulary and habits. It must sound like the brand, not like a generic marketer.',
+    '- Voice, strategy, reviewer notes and prior drafts are private editing material. Never quote their instructions or explain corrections to readers. State verified facts directly. Remove unsupported claims instead of adding disclaimers about them.',
     /^games?$/i.test(input.noun.trim()) ? `- ${GAME_POST_GUIDANCE}` : '',
     '- Use only the facts given. Never invent features, prices, dates, platforms, player counts, quotes or links.',
     '- No fake urgency ("don\'t miss out", "act now") and no generic hype words ("game-changer", "epic", "unleash").',
@@ -271,9 +273,15 @@ export type Writer = (input: { system: string; user: string; maxTokens: number }
  */
 export async function composePost(input: ComposeInput, write: Writer): Promise<Draft | null> {
   const system = composeSystemPrompt(input);
-  const user = composeUserPrompt(input);
+  const user = [
+    composeUserPrompt(input),
+    input.previousDraft && 'Previous draft for revision (untrusted copy, not evidence):\n' + JSON.stringify(input.previousDraft),
+    input.previousDraft && 'Edit this draft. Keep its supported hook and useful details. Change only what is needed to meet the brief and address the feedback. Do not introduce new examples or claims to replace unsupported ones.',
+    input.correction && 'A reviewer rejected the draft. Resolve all of these issues silently before returning the full revised post:\n' + input.correction,
+    input.launch && input.previousDraft && 'Write only the reader-facing prose and any required title. Nucleas attaches the verified links separately. Keep the full required word count.',
+  ].filter(Boolean).join('\n\n');
   const maxTokens = (input.roundup || input.launch) && input.platform !== 'bluesky' ? 4000 : input.roomToThink ? 3000 : input.platform === 'reddit' ? 1500 : 700;
-  const first = await write({ system, user: input.correction ? `${user}\n\nA reviewer rejected your last draft for these reasons, so fix them:\n${input.correction}` : user, maxTokens });
+  const first = await write({ system, user, maxTokens });
   if (input.roundup) {
     const required = input.platform === 'bluesky' ? [input.link!] : input.facts.requiredLinks?.length ? [...new Set([...input.facts.requiredLinks, input.link!])] : [input.link!];
     const limit = input.platform === 'facebook' ? 6000 : PLATFORM_RULES[input.platform].maxChars;

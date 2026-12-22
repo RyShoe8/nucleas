@@ -147,16 +147,23 @@ describe('publishing jobs', () => {
       expect(fb.error).toContain('250–400');
       expect(cards.find(card => card.platform === 'reddit')?.error).toContain('350–550');
       const rewrite = vi.fn(async ({ user }: { user: string }) => JSON.stringify({
-        body: user.includes('Previous draft for revision') ? 'Brake before the turn. '.repeat(70) : 'Short hook.',
+        body: user.includes('Previous draft for revision') ? 'Private writing direction. ' + 'Brake before the turn. '.repeat(70) : 'Short hook.',
       }));
       const retry = { ...deps(), write: rewrite };
       const failed = await rebuildLaunchDraft(current, String(fb._id), { ...retry, review: async () => 'bad format' });
       expect(failed).toMatchObject({ ok: false, error: expect.stringContaining('invalid verdict') });
       expect((await PublishDelivery.findById(fb._id))?.body).toBe(fb.body);
-      expect(await rebuildLaunchDraft(current, String(fb._id), retry)).toEqual({ ok: true });
+      expect(rewrite.mock.calls.some(([input]) => input.user.includes('A new game is here.'))).toBe(true);
+      const review = vi.fn(async ({ user }: { user: string }) => user.includes('Private writing direction.')
+        ? JSON.stringify({ verdict: 'fail', problems: ['Remove internal notes'], edits: [{ before: 'Private writing direction.', after: '' }] })
+        : JSON.stringify({ verdict: 'pass' }));
+      expect(await rebuildLaunchDraft(current, String(fb._id), { ...retry, review })).toEqual({ ok: true });
+      expect(review).toHaveBeenCalledTimes(2);
       const revised = await PublishDelivery.findById(fb._id);
       expect(revised?.status).toBe('ready');
       expect(revised?.body).toContain('Brake before the turn.');
+      expect(revised?.body).not.toContain('Private writing direction.');
+      expect(review.mock.calls[1][0].user).toContain(revised!.body);
       expect(revised?.body).toContain(url + '/editions/remix');
       expect(revised?.error).toBeUndefined();
       expect((await PublishDelivery.findById(cards.find(c => c.platform === 'reddit')!._id))?.body).toContain('Reddit body');
@@ -290,7 +297,7 @@ describe('publishing jobs', () => {
         seen.push(user);
         return post(user.includes('A reviewer rejected') ? 'Specific rewrite' : 'Generic post');
       }, { ...research(), review: async ({user}) => user.includes('Generic post') ? '{"verdict":"fail","problems":["Could be any game"]}' : '{"verdict":"pass"}' });
-      expect(seen.some((user) => user.includes('Could be any game'))).toBe(true);
+      expect(seen.some((user) => user.includes('Could be any game') && user.includes('Generic post'))).toBe(true);
       expect(deliveries.map((d) => d.body)).toEqual(['Specific rewrite', 'Specific rewrite', 'Specific rewrite']);
       expect(deliveries.map((d) => d.heldFor ?? null)).toEqual(['reddit', 'reddit', null]);
     });

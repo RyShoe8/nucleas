@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PageCheck } from '@/lib/ai/research/pageChecks';
-import { checkedFacts, gatherPostFacts, itemName, pagesWorthOpening, readPostReview } from './postResearch';
+import { applyReviewEdits, checkedFacts, gatherPostFacts, itemName, pagesWorthOpening, readPostReview } from './postResearch';
 
 const pageText = 'Factorio is a game about building and maintaining automated factories on an alien planet, where you mine resources and research new technology while defending against native creatures.';
 const page = { url: 'https://www.pcgamer.com/factorio-review', text: pageText };
@@ -103,6 +103,18 @@ describe('gathering facts for a post', () => {
 });
 
 describe('reading a post review', () => {
+  it('keeps the full correction and never treats conflicting feedback as approval', () => {
+    const issue = 'Quoted text. '.repeat(20) + 'Open on a Mech target instead.';
+    expect(readPostReview(JSON.stringify({ verdict: 'pass', problems: [issue] }))).toMatchObject({ pass: false, problems: [issue] });
+    expect(readPostReview('{"verdict":"fail"}')).toBeNull();
+  });
+  it('applies exact edits together and rejects ambiguous, overlapping or link-changing edits', () => {
+    const body = 'Pick a turret. Private note. Pick a leg.';
+    expect(applyReviewEdits(body, [{ before: 'turret', after: 'Mech' }, { before: ' Private note.', after: '' }])).toBe('Pick a Mech. Pick a leg.');
+    expect(applyReviewEdits(body, [{ before: 'Pick', after: 'Aim at' }])).toBeNull();
+    expect(applyReviewEdits(body, [{ before: 'Private note.', after: '' }, { before: 'note', after: 'tip' }])).toBeNull();
+    expect(applyReviewEdits(body, [{ before: 'turret', after: 'https://example.org' }])).toBeNull();
+  });
   it('reads a pass and a fail, and treats no answer as no review', () => {
     expect(readPostReview('{"verdict":"pass"}')).toEqual({ pass: true, problems: [] });
     expect(readPostReview('{"verdict":"fail","problems":["Sounds generic"]}')).toEqual({ pass: false, problems: ['Sounds generic'] });

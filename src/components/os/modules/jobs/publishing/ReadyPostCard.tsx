@@ -270,7 +270,8 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 <button type="button" className="ui-button" disabled={busy !== null || marking} ref={editButton} onClick={startEdit}>Edit</button>
             </header>
             {(delivery.error || error || delivery.status === 'failed') && <TalkItThrough jobId={jobId} deliveryId={delivery.id} error={error || delivery.error || undefined} />}
-            {delivery.error ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
+            {error ? <p role="alert" className="text-sm text-red-400">{error}</p>
+                : delivery.error && busy !== 'rebuild' ? <PlainFailure jobId={jobId} deliveryId={delivery.id} raw={delivery.error} /> : null}
 
                 <div
                     className={`space-y-1 rounded ${marking ? '' : 'cursor-text hover:bg-background-elevated/50'}`}
@@ -333,7 +334,6 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
             ) : null}
             {isReddit && !subreddit ? <p className="text-[11px] text-text-secondary">No subreddit is set for this company. Add it in the Company window.</p> : null}
             {copied === 'failed' ? <p className="text-[11px] text-red-400">Could not copy. Select the text and copy it by hand.</p> : null}
-            {error ? <p role="alert" className="text-xs text-red-400">{error}</p> : null}
         </article>
     );
 }
