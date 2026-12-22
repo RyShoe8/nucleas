@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import connectDB from '@/lib/db/mongodb';
 import User, { isAdminEmail } from '@/lib/models/User';
-import Employee from '@/lib/models/Employee';
+import { ensureEmployee } from '@/lib/auth/createAccount';
 import { createSession } from '@/lib/auth/session';
 import { isValidEmail, sanitizeString } from '@/lib/utils/security';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
@@ -133,18 +133,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create admin employee record if it doesn't exist
-    const existingEmployee = await Employee.findOne({ userId: user._id });
-    if (!existingEmployee) {
-      await Employee.create({
-        name: user.name || user.email.split('@')[0],
-        role: 'Administrator',
-        weeklyHours: 0,
-        employeeType: 'full-time',
-        userId: user._id,
-        organizationId: user.organizationId,
-      });
-    }
+    await ensureEmployee(user);
 
     // Create session
     await createSession(user._id.toString(), user.email);

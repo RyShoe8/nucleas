@@ -35,7 +35,7 @@ export function OrganizationPeople() {
   useEffect(() => { let live = true; fetch('/api/employees', { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject()).then((d: Person[]) => { if (live) setPeople(d); }).catch(() => { if (live) setError('Could not load people.'); }); return () => { live = false; }; }, [tick]);
   const invite = async () => {
     setBusy(true); setError(''); setNote('');
-    try { await send('/api/employees', 'POST', { name: name.trim(), email: email.trim(), role, weeklyHours: 40, employeeType: 'full-time' }); setNote(`Invitation sent to ${email.trim()}.`); setName(''); setEmail(''); setTick(n => n + 1); }
+    try { await send('/api/employees', 'POST', { name: name.trim(), email: email.trim(), role, employeeType: 'full-time' }); setNote(`Invitation sent to ${email.trim()}.`); setName(''); setEmail(''); setTick(n => n + 1); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not invite.'); } finally { setBusy(false); }
   };
   return <div className="p-4 sm:p-6 space-y-6 max-w-2xl">

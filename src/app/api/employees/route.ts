@@ -45,18 +45,17 @@ export async function POST(request: NextRequest) {
     if (session instanceof NextResponse) return session;
 
     const body = await request.json();
-    const { name, role, jobTitle, team, weeklyHours, employeeType, email } = body;
+    const { name, role, jobTitle, team, employeeType, email } = body;
 
-    if (!name || !role || weeklyHours === undefined || weeklyHours === null || isNaN(parseFloat(weeklyHours))) {
-      return NextResponse.json({ 
-        error: 'Name, role, and weeklyHours are required. WeeklyHours must be a valid number.',
-        received: { name, role, weeklyHours }
-      }, { status: 400 });
+    if (!name || !role) {
+      return NextResponse.json({ error: 'Name and role are required.' }, { status: 400 });
     }
 
     if (role !== 'Administrator' && role !== 'Manager' && role !== 'User') {
       return NextResponse.json({ error: 'Role must be Administrator, Manager, or User' }, { status: 400 });
     }
+
+    const position = { role, jobTitle: jobTitle || undefined, team: team || undefined, employeeType: employeeType || 'full-time' };
 
     await connectDB();
 
@@ -104,109 +103,23 @@ export async function POST(request: NextRequest) {
         expiresAt: { $gt: new Date() },
       });
 
-      let employee;
-      let invitation;
-
-      if (existingInvitation) {
-        // If invitation exists, check if employee exists
-        if (existingInvitation.employeeId) {
-          employee = await Employee.findById(existingInvitation.employeeId);
-          if (employee) {
-            // Update existing employee
-            employee.name = name;
-            employee.role = role;
-            employee.jobTitle = jobTitle || undefined;
-            employee.team = team || undefined;
-            employee.weeklyHours = parseFloat(weeklyHours);
-            employee.employeeType = employeeType || 'full-time';
-            await employee.save();
-            
-            // Update existing invitation with new token and reset expiration
-            invitation = existingInvitation;
-            invitation.token = randomToken(); // Generate new token
-            invitation.role = role;
-            invitation.jobTitle = jobTitle || undefined;
-            invitation.weeklyHours = parseFloat(weeklyHours);
-            invitation.employeeType = employeeType || 'full-time';
-            invitation.team = team || undefined;
-            invitation.expiresAt = new Date();
-            invitation.expiresAt.setDate(invitation.expiresAt.getDate() + 7);
-            await invitation.save();
-          }
-        }
-        
-        // If employee doesn't exist, create it
-        if (!employee) {
-          employee = await Employee.create({
-            name,
-            role,
-            jobTitle: jobTitle || undefined,
-            team: team || undefined,
-            weeklyHours: parseFloat(weeklyHours),
-            employeeType: employeeType || 'full-time',
-            email: email.toLowerCase(),
-            organizationId: user.organizationId,
-          });
-          
-          // Update invitation with new employee ID and new token
-          invitation = existingInvitation;
-          invitation.employeeId = employee._id;
-          invitation.token = randomToken(); // Generate new token
-          invitation.role = role;
-          invitation.jobTitle = jobTitle || undefined;
-          invitation.weeklyHours = parseFloat(weeklyHours);
-          invitation.employeeType = employeeType || 'full-time';
-          invitation.team = team || undefined;
-          invitation.expiresAt = new Date();
-          invitation.expiresAt.setDate(invitation.expiresAt.getDate() + 7);
-          await invitation.save();
-        }
+      const invitedEmail = email.toLowerCase();
+      let employee = existingInvitation?.employeeId ? await Employee.findById(existingInvitation.employeeId) : null;
+      if (employee) {
+        employee.set({ name, ...position });
+        await employee.save();
       } else {
-        // No existing invitation, create new employee and invitation
-        employee = await Employee.create({
-          name,
-          role,
-          jobTitle: jobTitle || undefined,
-          team: team || undefined,
-          weeklyHours: parseFloat(weeklyHours),
-          employeeType: employeeType || 'full-time',
-          email: email.toLowerCase(),
-          organizationId: user.organizationId,
-        });
-
-        // Create invitation
-        const token = randomToken();
-        const expiresAt = new Date();
-        expiresAt.setDate(expiresAt.getDate() + 7);
-
-        invitation = await Invitation.create({
-          email: email.toLowerCase(),
-          token,
-          organizationId: user.organizationId,
-          employeeId: employee._id,
-          role,
-          jobTitle: jobTitle || undefined,
-          team: team || undefined,
-          weeklyHours: parseFloat(weeklyHours),
-          employeeType: employeeType || 'full-time',
-          expiresAt,
-          status: 'pending',
-          invitedBy: session.userId,
-        });
+        employee = await Employee.create({ name, ...position, email: invitedEmail, organizationId: user.organizationId });
       }
 
-      let emailSent = false;
-      let emailError: string | undefined;
+      // Inviting someone again renews their pending invitation with a new link.
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 7);
+      const invitation = existingInvitation ?? new Invitation({ email: invitedEmail, organizationId: user.organizationId, status: 'pending', invitedBy: session.userId });
+      invitation.set({ ...position, employeeId: employee._id, token: randomToken(), expiresAt });
+      await invitation.save();
 
-      if (invitation && invitation.token && employee) {
-        const emailResult = await sendEmployeeInvitationEmail({
-          invitation,
-          employee,
-          inviterUser: user,
-        });
-        emailSent = emailResult.emailSent;
-        emailError = emailResult.emailError;
-      }
+      const { emailSent, emailError } = await sendEmployeeInvitationEmail({ invitation, employee, inviterUser: user });
 
       // Add contact to Brevo (includes organization name when available)
       syncUserToBrevoInBackground({
@@ -232,11 +145,7 @@ export async function POST(request: NextRequest) {
     // If no email, create employee without invitation
     const employee = await Employee.create({
       name,
-      role,
-      jobTitle: jobTitle || undefined,
-      team: team || undefined,
-      weeklyHours: parseFloat(weeklyHours),
-      employeeType: employeeType || 'full-time',
+      ...position,
       organizationId: user.organizationId,
     });
 

@@ -15,12 +15,12 @@ export async function GET(request:NextRequest){
   const people=await Employee.find(officeRosterFilter(String(viewer.organizationId))).select('name jobTitle role userId').sort({name:1}).lean();
   return noStoreJson({canManage,employees:people.map(p=>({id:String(p._id),name:p.name,jobTitle:p.jobTitle,role:p.role,canRemove:canManage&&String(p.userId)!==String(viewer.organizationId)&&String(p.userId)!==viewer.userId&&String(p._id)!==viewer.employeeId}))});
 }
-const addSchema=z.object({name:z.string().trim().min(1).max(120),jobTitle:z.string().trim().max(120).optional(),email:z.union([z.literal(''),z.string().trim().email().max(254)]).optional(),role:z.enum(['Administrator','Manager','User']),weeklyHours:z.number().min(0).max(168),employeeType:z.enum(['full-time','part-time','contractor'])}).strict();
+const addSchema=z.object({name:z.string().trim().min(1).max(120),jobTitle:z.string().trim().max(120).optional(),email:z.union([z.literal(''),z.string().trim().email().max(254)]).optional(),role:z.enum(['Administrator','Manager','User']),employeeType:z.enum(['full-time','part-time','contractor'])});
 export async function POST(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
   if(viewer.role!=='Administrator')return NextResponse.json({error:'Only administrators can add employees.'},{status:403});
   const body=addSchema.safeParse(await request.clone().json().catch(()=>null));
-  if(!body.success)return NextResponse.json({error:'Enter a name, valid role and weekly hours between 0 and 168.'},{status:400});
+  if(!body.success)return NextResponse.json({error:'Enter a name and choose a valid role.'},{status:400});
   // Reuse canonical roster creation, invitation delivery and subscription-seat checks.
   const response=await createEmployee(new NextRequest(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(body.data)}));
   if(!response.ok)return response;
