@@ -7,6 +7,7 @@ import ProviderBalances from './ProviderBalances';
 import OperatorVisionSettings from './OperatorVisionSettings';
 import WorkReliabilityReport from './WorkReliabilityReport';
 import BudgetReservations from './BudgetReservations';
+import { formatMicros } from '@/lib/utils/format';
 
 const DEFAULT_ITEM_CAP_MICROS = 2_000_000;
 type View = {
@@ -17,7 +18,6 @@ type View = {
     effectiveLimitMicros: number;
     usage: { period: string; spentMicros: number; reservedMicros: number; remainingMicros: number };
 };
-const usd = (micros: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(micros / 1_000_000);
 
 /** An organization's two spending limits: its monthly budget, and the cap on any single piece of work. */
 export default function AiBudgetsModule() {
@@ -58,7 +58,7 @@ export default function AiBudgetsModule() {
             if (limitMicros > view.ceilingMicros) {
                 const current = await fetch('/api/admin/ai', { cache: 'no-store' });
                 const platform = (await current.json().catch(() => ({}))) as { settings?: { revision: number; value: Record<string, unknown> }; error?: string };
-                if (!current.ok || !platform.settings) throw new Error(`Your organization is limited to ${usd(view.ceilingMicros)} a month. A platform administrator can raise that.`);
+                if (!current.ok || !platform.settings) throw new Error(`Your organization is limited to ${formatMicros(view.ceilingMicros)} a month. A platform administrator can raise that.`);
                 const raised = await fetch('/api/admin/ai', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: platform.settings.revision, value: { ...platform.settings.value, organizationLimitMicros: limitMicros, projectLimitMicros: limitMicros } }) });
                 if (!raised.ok) throw new Error(((await raised.json().catch(() => ({}))) as { error?: string }).error ?? `Could not raise the monthly limit (${raised.status}).`);
             }
@@ -79,9 +79,9 @@ export default function AiBudgetsModule() {
         {view ? <>
             <div className="budget-summary rounded-2xl border border-border p-5">
                 <p className="text-xs text-text-secondary">Spent in {view.usage.period}</p>
-                <p className="text-xl font-semibold tabular-nums">{usd(view.usage.spentMicros)} <span className="text-sm font-normal text-text-secondary">of {usd(view.effectiveLimitMicros)}</span></p>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${usd(view.usage.spentMicros)} of ${usd(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
-                <p className="mt-1 text-xs text-text-secondary">{usd(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${usd(view.usage.reservedMicros)} reserved or awaiting cost confirmation` : ''}</p>
+                <p className="text-xl font-semibold tabular-nums">{formatMicros(view.usage.spentMicros)} <span className="text-sm font-normal text-text-secondary">of {formatMicros(view.effectiveLimitMicros)}</span></p>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-background-elevated" role="img" aria-label={`${formatMicros(view.usage.spentMicros)} of ${formatMicros(view.effectiveLimitMicros)} spent`}><div className={`h-full ${view.usage.remainingMicros <= 0 ? 'bg-red-400' : 'bg-primary'}`} style={{ width: `${Math.min(100, view.effectiveLimitMicros ? (view.usage.spentMicros / view.effectiveLimitMicros) * 100 : 0)}%` }} /></div>
+                <p className="mt-1 text-xs text-text-secondary">{formatMicros(view.usage.remainingMicros)} left{view.usage.reservedMicros ? ` · ${formatMicros(view.usage.reservedMicros)} reserved or awaiting cost confirmation` : ''}</p>
             </div>
             <WorkReliabilityReport />
             <OperatorVisionSettings />

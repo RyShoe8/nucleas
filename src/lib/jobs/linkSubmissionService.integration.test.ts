@@ -11,7 +11,7 @@ const profile = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: ask }));
 vi.mock('./linkSubmissionSupport', () => ({ linkSubmissionSupport: support }));
 vi.mock('@/lib/ai/tools/browserClient', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/ai/tools/browserClient')>(), browserWorkerCall: worker }));
-vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
+vi.mock('@/lib/ai/tools/browserWorker', () => ({ isBrowserWorkerConfigured: () => true }));
 vi.mock('@/lib/companies/companyProfile', () => ({ loadCompanyViewer: actor, isCompanyManager: (v: { role: string }) => ['Administrator', 'Manager'].includes(v.role), getCompanyProfile: profile }));
 import { Job, JobRun } from '@/lib/models/Job';
 import { WatchMailbox } from '@/lib/models/Watch';

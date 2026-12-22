@@ -1,10 +1,11 @@
 import type {Seat} from './meeting';
 import {teamRoleFor} from '../companies/teamRoles';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export function mentions(text: string, name: string): boolean {
   const first = name.trim().split(/\s+/)[0];
   if (!first) return false;
-  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escape = (s: string) => escapeRegExp(s);
   return new RegExp(`(^|[^\\p{L}])@?${escape(first)}([^\\p{L}]|$)`, 'iu').test(text);
 }
 
@@ -15,7 +16,7 @@ export function chooseSpeakers(text:string,seats:Seat[],raw:string,spoken:boolea
         const first=p.name.trim().split(/\s+/)[0];
         const name=seats.filter(s=>s.name.split(/\s+/)[0].toLowerCase()===first.toLowerCase()).length===1?first:p.name;
         if(name===first)return mentions(text,p.name);
-        return name&&new RegExp('(?:^|\\s)@?'+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[\\s,.?!:])','i').test(text);
+        return name&&new RegExp('(?:^|\\s)@?'+escapeRegExp(name)+'(?=$|[\\s,.?!:])','i').test(text);
     });
     const draft=/\b(?:draft|create|write|update|revise|make|build|prepare|put together)\b.{0,60}\bplan\b/i.test(text);
     let result:{speakers?:unknown;intent?:unknown;value?:unknown}|undefined;

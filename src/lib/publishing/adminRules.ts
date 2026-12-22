@@ -1,5 +1,6 @@
 import { slugifyTitle } from '@/lib/blog/slugify';
 import type { FormField, PublishingConfig } from './config';
+import { pad2 } from '@/lib/utils/format';
 
 export function applyAdminFieldRules(config: Pick<PublishingConfig, 'adminFieldRules' | 'adminValueField' | 'adminLinkField'>, values: Record<string, string | boolean>, valuePct?: number, sourceLink?: string | null, shareable = true): Record<string, string | boolean> {
   const result = { ...values };
@@ -29,7 +30,6 @@ const END_WORDS = /\b(?:end|ends|ending|expires?|expiry|expiration|until|through
 const START_WORDS = /\b(?:start|starts|starting|begin|begins|from)\b/i;
 const isDateField = (field: FormField) => field.type === 'date' || field.type === 'datetime-local';
 const fieldWords = (field: FormField) => `${field.label ?? ''} ${field.key}`.replace(/[_-]+/g, ' ');
-const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The amounts of the one deal a record is about. */
 export interface DealAmounts { pay?: number; credit?: number }
@@ -108,6 +108,6 @@ export function withDefaultEndDate(fields: FormField[], values: Record<string, s
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(String(values[start.key]));
   if (!match) return values;
   const next = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days, 12));
-  const day = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
+  const day = `${next.getUTCFullYear()}-${pad2(next.getUTCMonth() + 1)}-${pad2(next.getUTCDate())}`;
   return { ...values, [end.key]: end.type === 'date' ? day : `${day}T${match[4] ?? '23:59'}` };
 }

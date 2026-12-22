@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   companyChat: vi.fn(),
   repoDig: vi.fn(),
   selectModel: vi.fn(),
-  findObjectives: vi.fn(),
   findRuns: vi.fn(),
   readSettings: vi.fn(),
   execute: vi.fn(),
@@ -29,9 +28,6 @@ vi.mock('@/lib/ai/engine/select', () => ({
 vi.mock('@/lib/models/AiControl', () => ({
   AiBudget: {},
   AiDispatchLock: {},
-  AiObjective: {
-    find: (...args: unknown[]) => mocks.findObjectives(...args),
-  },
   AiRun: {
     find: (...args: unknown[]) => mocks.findRuns(...args),
   },
@@ -42,7 +38,6 @@ vi.mock('@/lib/ai/control/settings', () => ({
   platformSettingsId: () => 'platform',
 }));
 vi.mock('@/lib/ai/control/config', () => ({
-  getChatInferencePolicy: vi.fn(),
   getPipelineInferencePolicy: vi.fn().mockResolvedValue({
     reservationMicros: 1000,
     organizationLimitMicros: 100000,
@@ -134,7 +129,6 @@ describe('attemptOrchestratedIdeReply full orchestra', () => {
     mocks.readSettings.mockResolvedValue({ value: readySettings });
     mocks.execute.mockResolvedValue(null);
     mocks.listModels.mockResolvedValue([]);
-    mocks.findObjectives.mockReturnValue(leanChain([]));
     mocks.findRuns.mockReturnValue(leanChain([]));
     // The engine picks: planner for plan, reviewer for review, worker for the work itself.
     mocks.selectModel.mockImplementation(async (_org: string, need: string) => ({
@@ -570,7 +564,6 @@ describe('plans are checked against the repository', () => {
     mocks.readSettings.mockResolvedValue({ value: readySettings });
     mocks.execute.mockResolvedValue(null);
     mocks.listModels.mockResolvedValue([]);
-    mocks.findObjectives.mockReturnValue(leanChain([]));
     mocks.findRuns.mockReturnValue(leanChain([]));
     mocks.selectModel.mockImplementation(async (_o: string, need: string) => ({
       primary: need === 'plan' ? { profileId: 'a'.repeat(24), model: 'gemma', free: true, label: 'R' } : need === 'review' ? { profileId: 'c'.repeat(24), model: 'critic', free: true, label: 'R' } : { profileId: 'b'.repeat(24), model: 'qwen', free: true, label: 'R' },

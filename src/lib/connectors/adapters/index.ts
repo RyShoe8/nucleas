@@ -1,15 +1,15 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { siteSchema } from '../../roundups/sources';
 import { websiteConnectorConfigSchema, ListInputSchema, PublishInputSchema, ListResultSchema, PublicationReceiptSchema,
   MissingReceiptSchema, ConnectorError, type WebsiteConnectorConfig, type ListInput, type PublishInput, type ListResult, type PublicationReceipt, type ReadResult } from '../contracts';
 import { connectorTransport, type ConnectorDependencies } from '../transport';
+import { sha256Hex } from '@/lib/security/sha256';
 
 /** Canonical optional receipt hash: sorted object keys, array order preserved. */
 export function publicationPayloadHash(input: PublishInput): string {
   const stable = (value: unknown): string => Array.isArray(value) ? `[${value.map(stable).join(',')}]` : value && typeof value === 'object' ? `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`).join(',')}}` : JSON.stringify(value);
-  return createHash('sha256').update(stable(input)).digest('hex');
+  return sha256Hex(stable(input));
 }
 
 export function websiteAdapter(config: WebsiteConnectorConfig, dependencies: ConnectorDependencies = {}) {

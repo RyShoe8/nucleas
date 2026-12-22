@@ -4,6 +4,7 @@ import {enabled,features,timings,type Feature} from '@/lib/voice/desktopActions'
 import {speechMode} from '@/lib/voice/localSpeech';
 import WorkReliabilityReport from './WorkReliabilityReport';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
+import { formatMicros } from '@/lib/utils/format';
 
 async function check<T>(path:string):Promise<T|null>{
     try{const r=await fetch('/api/'+path,{cache:'no-store',signal:AbortSignal.timeout(15000)});return r.ok?await r.json():null;}catch{return null;}
@@ -32,7 +33,6 @@ export function DeviceTimings(){
         })}
     </details>
 }
-const usd=(micros:number)=>'$'+(micros/1e6).toFixed(2);
 export default function SystemHealth(){
     const wm=useWindowManager();
     const [data,setData]=useState<Awaited<ReturnType<typeof inspect>>>(),[tick,setTick]=useState(0),[error,setError]=useState('');
@@ -48,7 +48,7 @@ export default function SystemHealth(){
             <p>Hosted speech sends audio to the transcription service. Commands may send text to the AI engine.</p></div>
             <DeviceTimings/>
             <div className="ui-card p-4 space-y-2"><strong>AI engine</strong>
-            <p>{data.budget?.usage?(data.budget.settings?.value?.paused?'Paused · ':'')+usd(data.budget.usage.remainingMicros)+' available · '+usd(data.budget.usage.reservedMicros)+' reserved':'Budget unavailable'}</p>
+            <p>{data.budget?.usage?(data.budget.settings?.value?.paused?'Paused · ':'')+formatMicros(data.budget.usage.remainingMicros)+' available · '+formatMicros(data.budget.usage.reservedMicros)+' reserved':'Budget unavailable'}</p>
             {!data.engine?.health?<p>Provider status unavailable</p>:data.engine.health.length?data.engine.health.map((h,i)=><p key={i}>{h.profileLabel} · {h.category||h.httpStatus||'Unavailable'} · check again {new Date(h.until).toLocaleTimeString()}</p>):<p>No active provider blocks reported</p>}</div>
             <div className="ui-card p-4 space-y-2"><strong>Execution</strong><p>Browser worker · {data.browser?.available?'Ready':data.browser?.message||'Unavailable'}</p>
             <p>Windows control · {window.nucleasDesktop?.operator?'Desktop bridge installed':'Unavailable'}</p>

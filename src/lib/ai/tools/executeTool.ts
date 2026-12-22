@@ -4,7 +4,7 @@ import { GatewayError, generateImage } from '@nucleas/ai-core/gateway';
 import { Types } from 'mongoose';
 import Asset from '@/lib/models/Asset';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
-import { chooseBrowseTool, isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
+import { chooseBrowseTool } from '@/lib/ai/tools/browseRouter';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { mapSite } from '@/lib/ai/tools/siteMap';
 
@@ -17,6 +17,7 @@ import { getRepoSnapshot, listSnapshotDir, searchSnapshot } from '@/lib/ai/repo/
 import type { LoadedSnapshot, SearchResult } from '@/lib/ai/repo/snapshot';
 import { commitWithDiff, recentCommits } from '@/lib/ai/repo/history';
 import { repositoryEvidenceReceipt, type RepositoryEvidenceReceipt } from '@/lib/ai/evidenceReceipts';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 export type ToolArtifact = {
   kind: 'image';

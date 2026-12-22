@@ -53,6 +53,7 @@ import { launchProposal, refreshLaunchGuidance } from '@/lib/publishing/gameLaun
 import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, refillAdminDelivery, startLaunchRewrite, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
+import { historyEvent } from '@/lib/work/historyEvent';
 
 /**
  * Jobs: Nucleas designs them, a manager approves them (choosing review or automatic completion),
@@ -293,10 +294,6 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
   };
 }
 
-function event(viewer: CompanyViewer | null, action: string, note?: string) {
-  return { at: new Date(), userId: viewer ? new Types.ObjectId(viewer.userId) : undefined, action, ...(note ? { note: note.slice(0, 500) } : {}) };
-}
-
 // ---------- Reading ----------
 
 export async function listJobs(viewer: CompanyViewer, options: { includeClosed?: boolean; companyId?: string } = {}): Promise<JobView[]> {
@@ -391,7 +388,7 @@ export async function createJob(
     ...(input.understanding ? { understanding: input.understanding } : {}),
     ...(input.approve && isCompanyManager(viewer) ? { approvedUpFront: { userId: new Types.ObjectId(viewer.userId), at: new Date(), completion: input.approve } } : {}),
     level,
-    events: [event(viewer, 'requested')],
+    events: [historyEvent(viewer, 'requested')],
   });
   // In the background the route hands runDesign to after(), so the response can return at once.
   if (!input.background) await runDesign(viewer, String(doc._id), { signal: input.signal, onProgress: input.onProgress });
@@ -447,7 +444,7 @@ export async function createTemplateJob(
     design,
     level,
     designCostMicros: 0,
-    events: [event(viewer, 'skill_configured', input.template)],
+    events: [historyEvent(viewer, 'skill_configured', input.template)],
     ...(submissionContact ? { submissionContact } : {}),
   });
   const view = await getJob(viewer, String(doc._id));
@@ -526,11 +523,11 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
       const requiredMicros = Math.round(Number(refusal[1]) * 1e6);
       await Job.updateOne({ _id: job._id, status: 'designing' }, {
         $set: { planningBudgetWait: { requiredMicros, checkAt: new Date(Date.now() + 10 * 60_000) }, error: null },
-        $push: { events: event(null, 'design_waiting_budget', result.error) },
+        $push: { events: historyEvent(null, 'design_waiting_budget', result.error) },
       });
       return;
     }
-    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: result.error }, $push: { events: event(null, 'design_failed', result.error) } });
+    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: result.error }, $push: { events: historyEvent(null, 'design_failed', result.error) } });
     return;
   }
   if (job.workAgreement) {
@@ -541,7 +538,7 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
   const finalDesign = jobDesignSchema.safeParse(result.design);
   if (!finalDesign.success) {
     const reason = finalDesign.error.issues.map(issue => issue.path.join('.') + ' (' + issue.message + ')').join('; ').slice(0, 450);
-    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: 'The final approach needs revision: ' + reason }, $push: { events: event(null, 'design_failed', reason) } });
+    await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: 'The final approach needs revision: ' + reason }, $push: { events: historyEvent(null, 'design_failed', reason) } });
     return;
   }
   const status: JobStatus = finalDesign.data.questions.length ? 'needs_answers' : 'proposed';
@@ -549,7 +546,7 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
     { _id: job._id, status: 'designing' },
     {
       $set: { status, design: finalDesign.data, error: null },
-      $push: { events: event(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
+      $push: { events: historyEvent(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
     }
   );
 }
@@ -571,7 +568,7 @@ export async function resumeBudgetWaitingPlan(now = new Date()) {
   const scopes = await AiBudget.find({ organizationId: String(waiting.organizationId), period: now.toISOString().slice(0, 7),
     scopeKey: { $in: ['organization', 'project:' + String(project)] } }).select('limitMicros spentMicros reservedMicros').lean();
   if (scopes.some(b => b.limitMicros - b.spentMicros - b.reservedMicros < waiting.planningBudgetWait!.requiredMicros)) return;
-  const resumed = await Job.updateOne(claim, { $unset: { planningBudgetWait: '' }, $push: { events: event(null, 'design_resumed') } });
+  const resumed = await Job.updateOne(claim, { $unset: { planningBudgetWait: '' }, $push: { events: historyEvent(null, 'design_resumed') } });
   if (resumed.modifiedCount) await runDesign(viewer, String(waiting._id));
 }
 
@@ -600,7 +597,7 @@ async function closedTargetBudget(viewer: CompanyViewer, id: string): Promise<Ac
 
 /** Moves a job only from the expected states, so double clicks and races do nothing. */
 async function transition(viewer: CompanyViewer, job: JobLean, from: JobStatus[], set: Record<string, unknown>, action: string, note?: string): Promise<ActionResult> {
-  const updated = await Job.findOneAndUpdate({ _id: job._id, status: { $in: from } }, { $set: set, $push: { events: event(viewer, action, note) } }, { new: true });
+  const updated = await Job.findOneAndUpdate({ _id: job._id, status: { $in: from } }, { $set: set, $push: { events: historyEvent(viewer, action, note) } }, { new: true });
   if (!updated) return { ok: false, status: 409, error: `This job is ${job.status.replace('_', ' ')}; it cannot be ${action.replace('_', ' ')} now.` };
   return done(viewer, String(job._id));
 }
@@ -650,7 +647,7 @@ export async function approveJob(viewer: CompanyViewer, id: string, input: { com
   const approved = await aiTransaction(async (session) => {
     const changed = await Job.updateOne(
       { _id: found.job._id, organizationId: viewer.organizationId, status: 'proposed' },
-      { $unset: { approvedUpFront: 1 }, $set: { status: 'testing', completion, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
+      { $unset: { approvedUpFront: 1 }, $set: { status: 'testing', completion, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: historyEvent(viewer, 'approved', completion) } },
       { session }
     );
     if (!changed.modifiedCount) return false;
@@ -686,7 +683,7 @@ export async function runNow(viewer: CompanyViewer, id: string): Promise<ActionR
   const claimed = await aiTransaction(async session => {
     if (await JobRun.exists({ jobId: found.job._id, status: 'running' }).session(session)) return false;
     const claim = await Job.updateOne({ _id: found.job._id, status: { $in: ['ready', 'active'] } },
-      { $set: { lastRunAt: startedAt }, $push: { events: event(viewer, 'run_started') } }, { session });
+      { $set: { lastRunAt: startedAt }, $push: { events: historyEvent(viewer, 'run_started') } }, { session });
     if (!claim.modifiedCount) return false;
     await JobRun.create([{ _id: runId, organizationId: found.job.organizationId, jobId: found.job._id, companyId: found.job.companyId,
       dryRun: false, trigger: 'manual', status: 'running', startedAt, ...initialRunLease(undefined, startedAt),
@@ -747,7 +744,7 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
     // Saving a one-off artifact completes generation; approving the saved artifact is the next distinct decision.
     await Job.updateOne({ _id: found.job._id, status: { $in: ['proposed', 'testing', 'ready', 'active', 'failed'] } }, {
       $set: { status: 'done', completedAt: new Date() }, $unset: { nextRunAt: '', error: '' },
-      $push: { events: event(viewer, 'run_accepted', note) },
+      $push: { events: historyEvent(viewer, 'run_accepted', note) },
     });
   } else if (run.dryRun) {
     // The sample was right: the job is ready. A one-off job whose results stay in Nucleas is done.
@@ -763,7 +760,7 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
       {
         $set: { status: next, ...(activateLaunch ? { 'publishing.baselineAt': new Date() } : {}), ...(next === 'done' ? { completedAt: new Date() } : {}), ...(nextRunAt ? { nextRunAt } : {}) },
         ...(!nextRunAt ? { $unset: { nextRunAt: '' } } : {}),
-        $push: { events: event(viewer, decision === 'accept' ? 'dry_run_accepted' : 'dry_run_rejected', note) },
+        $push: { events: historyEvent(viewer, decision === 'accept' ? 'dry_run_accepted' : 'dry_run_rejected', note) },
       }
     );
     // Switching a publishing job on records what already exists, so only later items are posted.
@@ -772,7 +769,7 @@ export async function decideRun(viewer: CompanyViewer, jobId: string, runId: str
       await takeBaseline(found.job).catch((error: unknown) => console.error('[jobs/publishing] baseline failed', error instanceof Error ? error.message : 'unknown'));
     }
   } else {
-    await Job.updateOne({ _id: found.job._id }, { $push: { events: event(viewer, decision === 'accept' ? 'run_accepted' : 'run_rejected', note) } });
+    await Job.updateOne({ _id: found.job._id }, { $push: { events: historyEvent(viewer, decision === 'accept' ? 'run_accepted' : 'run_rejected', note) } });
   }
   return done(viewer, jobId, runId);
 }
@@ -784,7 +781,7 @@ export async function renameJob(viewer: CompanyViewer, id: string, title: unknow
   const name = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
   if (name.length < 3 || name.length > 120) return { ok: false, status: 400, error: 'Give the job a name of 3 to 120 characters.' };
   if (!found.job.design) return { ok: false, status: 409, error: 'This job has no design yet, so it has no name to change.' };
-  await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId }, { $set: { 'design.title': name }, $push: { events: event(viewer, 'renamed', name) } });
+  await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId }, { $set: { 'design.title': name }, $push: { events: historyEvent(viewer, 'renamed', name) } });
   return done(viewer, id);
 }
 
@@ -795,7 +792,7 @@ export async function setJobSchedule(viewer: CompanyViewer, id: string, input: u
   if (manualArtifact(design.data.skill) || design.data.skill === 'social_publish') return { ok:false,status:409,error:'This work uses its own one-time or publishing schedule.' };
   if (['archived','rejected','designing','testing'].includes(found.job.status)) return {ok:false,status:409,error:'Finish setup before changing the schedule.'};
   const nextRunAt = nextScheduledAt(parsed.data,new Date());
-  const saved = await Job.updateOne({_id:found.job._id,organizationId:viewer.organizationId,updatedAt:found.job.updatedAt},{$set:{'design.schedule':parsed.data,...(found.job.status==='done'&&parsed.data.kind!=='once'?{status:'active'}:{}),...(parsed.data.kind==='goal'?{'design.recordsPerRun':1}:{}),nextRunAt},$push:{events:event(viewer,'schedule_updated',parsed.data.kind==='goal'?`Goal: ${parsed.data.goal!.quantity} per ${parsed.data.goal!.period}.`:'Fixed schedule updated.')}});
+  const saved = await Job.updateOne({_id:found.job._id,organizationId:viewer.organizationId,updatedAt:found.job.updatedAt},{$set:{'design.schedule':parsed.data,...(found.job.status==='done'&&parsed.data.kind!=='once'?{status:'active'}:{}),...(parsed.data.kind==='goal'?{'design.recordsPerRun':1}:{}),nextRunAt},$push:{events:historyEvent(viewer,'schedule_updated',parsed.data.kind==='goal'?`Goal: ${parsed.data.goal!.quantity} per ${parsed.data.goal!.period}.`:'Fixed schedule updated.')}});
   return saved.modifiedCount ? done(viewer,id) : {ok:false,status:409,error:'Work changed. Refresh and try again.'};
 }
 
@@ -818,7 +815,7 @@ export async function setLinkBuildingSettings(viewer: CompanyViewer, id: string,
   const enabledAt = next.submission === 'automatic' ? found.job.linkBuilding?.enabledAt ?? new Date() : undefined;
   const saved = await Job.updateOne({ _id: found.job._id, updatedAt: found.job.updatedAt }, {
     $set: { linkBuilding: { submission: next.submission, listings: next.listings, review: next.review, ...(enabledAt ? { enabledAt } : {}) },...(submissionContact?{submissionContact}:{}) },
-    $push: { events: event(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}; human review: ${next.review === 'before_submit' ? 'before each send' : 'only when needed'}.${submissionContact?` Submission email: ${submissionContact.email}.`:''} Payments remain manual.`) },
+    $push: { events: historyEvent(viewer, 'link_building_settings', `Submission: ${next.submission}; listings: ${next.listings}; human review: ${next.review === 'before_submit' ? 'before each send' : 'only when needed'}.${submissionContact?` Submission email: ${submissionContact.email}.`:''} Payments remain manual.`) },
   });
   if (!saved.modifiedCount) return { ok: false, status: 409, error: 'This responsibility changed. Refresh and try again.' };
   return done(viewer, id);
@@ -832,7 +829,7 @@ export async function setJobCompletion(viewer: CompanyViewer, id: string, comple
   const skill = (found.job.design as { skill?: JobDesign['skill'] } | undefined)?.skill;
   if (manualArtifact(skill) || skill === 'social_publish') return { ok: false, status: 409, error: 'This job sets how results finish elsewhere.' };
   if (!['ready', 'active', 'paused'].includes(found.job.status)) return { ok: false, status: 409, error: 'Approve the job first.' };
-  await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId }, { $set: { completion }, $push: { events: event(viewer, 'completion', completion) } });
+  await Job.updateOne({ _id: found.job._id, organizationId: viewer.organizationId }, { $set: { completion }, $push: { events: historyEvent(viewer, 'completion', completion) } });
   return done(viewer, id);
 }
 
@@ -861,7 +858,7 @@ export async function editResponsibility(viewer: CompanyViewer, id: string, inpu
     const update = await Job.updateOne({ _id: current._id, updatedAt: found.job.updatedAt }, {
       $set: { design: changed.data, status: 'proposed', ...(current.workAgreement && !current.responsibilityId ? { 'workAgreement.schedule': changed.data.schedule, 'workAgreement.mode': changed.data.schedule.kind === 'once' ? 'once' : 'repeating' } : {}) },
       $unset: { nextRunAt: '', completion: '', completedAt: '', error: '', teamAdvice: '' },
-      $push: { events: event(viewer, 'responsibility_edited', 'Brief edited. New approval and dry run required; historical results retained.') },
+      $push: { events: historyEvent(viewer, 'responsibility_edited', 'Brief edited. New approval and dry run required; historical results retained.') },
     }, { session });
     return update.modifiedCount === 1;
   });
@@ -936,7 +933,7 @@ async function completePostedSpotlight(viewer: CompanyViewer, job: JobLean, deli
   if (!design.success || design.data.schedule.kind === 'once') return true;
   const nextRunAt = nextScheduledAt(design.data.schedule, new Date());
   await Job.updateOne({ _id: job._id, status: 'testing' },
-    { $set: { status: 'ready', nextRunAt }, $push: { events: event(viewer, 'dry_run_accepted', 'Signature sample posted; recurring schedule enabled.') } });
+    { $set: { status: 'ready', nextRunAt }, $push: { events: historyEvent(viewer, 'dry_run_accepted', 'Signature sample posted; recurring schedule enabled.') } });
   return true;
 }
 
@@ -1009,7 +1006,7 @@ export async function claimDueJobRuns(now = new Date(), limit = 2, jobId?: Types
     const waitUntil = jobId ? null : await waitForLead(job, design.data, now);
     if (waitUntil) {
       await Job.updateOne({ _id: job._id, nextRunAt: job.nextRunAt }, { $set: { nextRunAt: waitUntil, 'leadStock.waitingSince': job.leadStock?.waitingSince ?? now },
-        ...(job.leadStock?.waitingSince ? {} : { $push: { events: event(null, 'waiting_for_lead', 'No checked lead is ready yet. Nucleas is checking more in the background and starts this run when one passes, or within a day.') } }) }, { timestamps: false });
+        ...(job.leadStock?.waitingSince ? {} : { $push: { events: historyEvent(null, 'waiting_for_lead', 'No checked lead is ready yet. Nucleas is checking more in the background and starts this run when one passes, or within a day.') } }) }, { timestamps: false });
       continue;
     }
     const runId = new Types.ObjectId();
@@ -1018,7 +1015,7 @@ export async function claimDueJobRuns(now = new Date(), limit = 2, jobId?: Types
       if (await JobRun.exists({ jobId: job._id, status: 'running' }).session(session)) return false;
       const changed = await Job.updateOne(
         { _id: job._id, status: { $in: ['ready', 'active'] }, nextRunAt: job.nextRunAt },
-        { $set: { status: 'active', lastRunAt: now, ...(nextRunAt ? { nextRunAt } : {}) }, $unset: { 'leadStock.waitingSince': '' }, $push: { events: event(null, 'scheduled_run_started') } },
+        { $set: { status: 'active', lastRunAt: now, ...(nextRunAt ? { nextRunAt } : {}) }, $unset: { 'leadStock.waitingSince': '' }, $push: { events: historyEvent(null, 'scheduled_run_started') } },
         { session }
       );
       if (!changed.modifiedCount) return false;

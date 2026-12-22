@@ -1,7 +1,7 @@
-import type { ThreadSummary } from '../mail/types';
+import type { ThreadSummary } from '@/lib/mail/messages';
 
 export { api, post, shortDate } from '../mail/types';
-export type { Account as MailAccount, ThreadSummary } from '../mail/types';
+export type { Account as MailAccount } from '../mail/types';
 
 export interface Person { id: string; handle: string; displayName: string; avatar: string }
 export interface Embed {

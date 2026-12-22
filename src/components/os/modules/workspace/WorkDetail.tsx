@@ -6,9 +6,9 @@ import dynamic from 'next/dynamic';
 import {executionRoute} from '@/lib/operator/routing';
 import { jobIsBusy, workHeading } from '../jobs/JobPrimitives';
 import { useVoiceWorkspace } from '../../voice/VoiceWorkspace';
-import type { JobView } from '@/components/os/modules/workspace/workTypes';
 import { markChanged } from '@/hooks/os/useRecentChanges';
 import { visibleInterval } from '@/lib/os/visibleInterval';
+import type { JobView } from '@/lib/jobs/jobs';
 const DesktopOperator=dynamic(()=>import('../DesktopOperator'),{ssr:false});
 /** Shared result view; native IDs and historical review targets stay intact. */
 export default function WorkDetail({ jobId, runId, deliveryId, opportunityId }: { jobId: string; runId?: string; deliveryId?: string; opportunityId?: string }) {

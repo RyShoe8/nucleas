@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {fixErrorPrompt,needsErrorHelp,genericErrorPrompt} from './fixError';
-import type {JobView,JobRunView} from '@/components/os/modules/jobs/JobPrimitives';
+import type { JobView, JobRunView } from '@/lib/jobs/jobs';
 const run = {id:'run-1',status:'failed',error:'Provider timeout',progress:['Researching'],issues:[],modelPath:[{stage:'work',model:'worker',error:'Timeout'}],output:null} as unknown as JobRunView;
 const job = {id:'job-1',companyId:'company-1',companyName:'Example',request:'Find opportunities',runs:[run],opportunities:[],publishing:null} as unknown as JobView;
 describe('Fix Error diagnostic handoff',()=>{

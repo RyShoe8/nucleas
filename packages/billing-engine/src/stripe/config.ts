@@ -21,5 +21,3 @@ export function getStripePriceIds(): { basic: string; pro: string } {
   };
 }
 
-/** Host apps may use this for product-specific entitlements (e.g. template caps). */
-export const MAX_TEMPLATES_BASIC = 4;

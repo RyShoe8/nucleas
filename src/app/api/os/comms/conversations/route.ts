@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listQueue, type QueueFilter } from '@/lib/comms/conversations';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,5 +22,5 @@ export async function GET(request: NextRequest) {
     before: p.get('before') ?? undefined,
     limit: Number(p.get('limit')) || 50,
   };
-  return NextResponse.json({ items: await listQueue(viewer, filter) }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ items: await listQueue(viewer, filter) });
 }

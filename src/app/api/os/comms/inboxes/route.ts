@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { createInbox, listInboxes } from '@/lib/comms/inboxes';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  return NextResponse.json(await listInboxes(viewer), { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(await listInboxes(viewer));
 }
 
 /** Create a Personal inbox (anyone) or a Team inbox (administrators). */

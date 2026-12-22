@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { failedRunSummary, requestedRunNotice } from './runPresentation';
-import type { JobRunView } from './JobPrimitives';
+import type { JobRunView } from '@/lib/jobs/jobs';
 
 it('uses the failed evidence check and recorded steps for the Browse research retry', () => {
     const run = {

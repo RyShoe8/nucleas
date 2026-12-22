@@ -1,10 +1,7 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /** An AI provider credential (API key and endpoint). The AI engine lists and picks its models. */
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 const profileSchema = new Schema(
   {

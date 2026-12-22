@@ -9,5 +9,7 @@ export type {
   PublicPricingYearlyOffer,
 } from './types/publicPricing';
 
+export type { BillingInterval } from './billing/planPricing';
+
 export * from './billing/trialMarketing';
 export * from './billing/pricingPlanDisplay';

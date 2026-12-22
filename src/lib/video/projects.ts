@@ -6,16 +6,17 @@ import Asset from '@/lib/models/Asset';
 import { VideoFile,VideoProject,VideoRender } from '@/lib/models/VideoStudio';
 import { getCompanyProfile,type CompanyViewer } from '@/lib/companies/companyProfile';
 import { ensureTeamAssignment } from '@/lib/companies/teamAssignments';
-import { editorSchema,titleSchema,objectId,videoExtension,MAX_VIDEO_BYTES,validateVideoEdits,VIDEO_COMMANDS,reviewSchema } from './contracts';
+import { editorSchema, titleSchema, videoExtension, MAX_VIDEO_BYTES, validateVideoEdits, VIDEO_COMMANDS, reviewSchema } from './contracts';
 import { videoStorage,videoUrl,verifyVideoObject } from './storage';
 import {videoStorageLease} from './storageLease';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 const VIDEO_TAG='nucleas:video';
 export async function videoScope(viewer:CompanyViewer,companyId:string){
   if(!(await getCompanyProfile(viewer,companyId)))throw Error('Company not found.');
   return {organizationId:viewer.organizationId,companyId:new Types.ObjectId(companyId)};
 }
 export async function getVideoProject(viewer:CompanyViewer,companyId:string,id:string){
-  const scope=await videoScope(viewer,companyId);objectId.parse(id);
+  const scope=await videoScope(viewer,companyId);objectIdSchema.parse(id);
   const project=await VideoProject.findOne({...scope,_id:id}).select('-storageLease -storageLeaseUntil').lean();if(!project)throw Error('Video project not found.');return project;
 }
 export async function listStudioProjects(viewer:CompanyViewer,companyId:string,studio:'audio'|'video'){
@@ -34,7 +35,7 @@ export async function createVideoProject(viewer:CompanyViewer,companyId:string,i
   await ensureTeamAssignment(viewer.organizationId,companyId,'video',viewer.userId);
   return {id:String(id)};
 }
-const startSchema=z.object({projectId:objectId,name:z.string().min(1).max(180),kind:z.enum(['media','source','render']),size:z.number().int().min(1).max(MAX_VIDEO_BYTES),sha256:z.string().regex(/^[a-f0-9]{64}$/),revision:z.number().int().min(0)}).strict();
+const startSchema=z.object({projectId:objectIdSchema,name:z.string().min(1).max(180),kind:z.enum(['media','source','render']),size:z.number().int().min(1).max(MAX_VIDEO_BYTES),sha256:z.string().regex(/^[a-f0-9]{64}$/),revision:z.number().int().min(0)}).strict();
 export async function startVideoUpload(viewer:CompanyViewer,companyId:string,input:unknown){
   const data=startSchema.parse(input),project=await getVideoProject(viewer,companyId,data.projectId),extension=videoExtension(data.name);
   if(project.revision!==data.revision)throw Error('This project has a newer version. Reopen it before saving.');
@@ -51,7 +52,7 @@ export async function startVideoUpload(viewer:CompanyViewer,companyId:string,inp
   }finally{client.destroy();}
 }
 export async function completeVideoUpload(viewer:CompanyViewer,companyId:string,id:string,beforeCommit?:()=>Promise<unknown>){
-  const scope={...await videoScope(viewer,companyId),_id:objectId.parse(id),userId:viewer.userId};
+  const scope={...await videoScope(viewer,companyId),_id:objectIdSchema.parse(id),userId:viewer.userId};
   const completed=await VideoFile.findOne({...scope,state:'complete'}).lean();if(completed)return {id,revision:completed.revision};
   const lease=randomUUID();
   const row=await VideoFile.findOneAndUpdate({...scope,expiresAt:{$gt:new Date()},$or:[{state:'pending'},{state:'verifying',updatedAt:{$lt:new Date(Date.now()-300000)}}]},{$set:{state:'verifying',lease}},{new:true}).lean();
@@ -89,7 +90,7 @@ export async function completeVideoUpload(viewer:CompanyViewer,companyId:string,
 }
 export async function getVideoFileUrl(viewer:CompanyViewer,companyId:string,id:string){
   const scope=await videoScope(viewer,companyId);
-  const row=await VideoFile.findOne({...scope,_id:objectId.parse(id),state:'complete'}).lean();if(!row)throw Error('Video file not found.');
+  const row=await VideoFile.findOne({...scope,_id:objectIdSchema.parse(id),state:'complete'}).lean();if(!row)throw Error('Video file not found.');
   const client=await videoStorage(viewer.organizationId);try{return {url:await videoUrl(client,companyId,id,row.extension),name:row.name,virtualName:`${id}.${row.extension}`,size:row.size,sha256:row.sha256};}finally{client.destroy();}
 }
 export async function inspectVideoProject(viewer:CompanyViewer,companyId:string,id:string){
@@ -109,7 +110,7 @@ export async function proposeVideoEdits(viewer:CompanyViewer,companyId:string,id
 }
 export async function approveVideoRender(viewer:CompanyViewer,companyId:string,id:string,input:unknown){
   const scope=await videoScope(viewer,companyId),checks=reviewSchema.parse(input);
-  const file=await VideoFile.findOne({...scope,_id:objectId.parse(id),kind:'render',state:'complete'}).lean();if(!file)throw Error('Rendered preview not found.');
+  const file=await VideoFile.findOne({...scope,_id:objectIdSchema.parse(id),kind:'render',state:'complete'}).lean();if(!file)throw Error('Rendered preview not found.');
   const project=await getVideoProject(viewer,companyId,String(file.projectId));
   if(String(project.sourceId)!==String(file.sourceId))throw Error('This preview belongs to an older edit. Export and review the current version.');
   const updated=await VideoFile.updateOne({...scope,_id:id,state:'complete'},{$set:{checks,approvedBy:viewer.userId,approvedAt:new Date()}});

@@ -4,12 +4,7 @@ import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { googleIntegrationRedirectUri, verifyGoogleIntegrationState } from '@/lib/integrations/google/googleOAuth';
 import { completeGoogleConnection } from '@/lib/integrations/google/connectGoogle';
-
-function backToOs(request: NextRequest, params: Record<string, string>) {
-  const url = new URL('/', request.url);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return NextResponse.redirect(url);
-}
+import { backToOs } from '@/lib/integrations/oauth';
 
 /** Google OAuth callback: requires a valid signed state issued to the same signed-in user. */
 export async function GET(request: NextRequest) {

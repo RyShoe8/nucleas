@@ -58,4 +58,3 @@ export const executionWorkerResponseSchema = z.object({
 export const EXECUTION_WORKER_FEATURES = ['inference', 'definition_of_done'] as const;
 
 export type ExecutionWorkerRequest = z.infer<typeof executionWorkerRequestSchema>;
-export type ExecutionWorkerResponse = z.infer<typeof executionWorkerResponseSchema>;

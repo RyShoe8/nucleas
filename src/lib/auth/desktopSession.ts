@@ -1,8 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import mongoose, { Schema } from 'mongoose';
 import connectDB from '@/lib/db/mongodb';
 import User from '@/lib/models/User';
 import { effectiveRegistrationApproval } from './registrationApproval';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export const DESKTOP_REFRESH_COOKIE = 'nucleas-desktop-refresh';
 export const DESKTOP_REFRESH_PATH = '/api/auth/desktop';
@@ -14,8 +15,7 @@ const schema = new Schema({
     expiresAt: { type: Date, required: true, expires: 0 },
 }, { timestamps: true });
 const Device = mongoose.models.DesktopSession || mongoose.model('DesktopSession', schema);
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const fingerprint = (user: { password?: string; googleId?: string }) => hash(`${user.password ?? ''}:${user.googleId ?? ''}`);
+const fingerprint = (user: { password?: string; googleId?: string }) => sha256Hex(`${user.password ?? ''}:${user.googleId ?? ''}`);
 const expiry = () => new Date(Date.now() + DESKTOP_IDLE_DAYS * 86400_000);
 
 export async function createDesktopSession(userId: string) {
@@ -23,7 +23,7 @@ export async function createDesktopSession(userId: string) {
     const user = await User.findById(userId);
     if (!user || effectiveRegistrationApproval(user.registrationApproval) !== 'approved') return null;
     const token = randomBytes(32).toString('hex'), expiresAt = expiry();
-    const record = await Device.create({ tokenHash: hash(token), userId: user._id, credentialsHash: fingerprint(user), expiresAt });
+    const record = await Device.create({ tokenHash: sha256Hex(token), userId: user._id, credentialsHash: fingerprint(user), expiresAt });
     return { id: String(record._id), token, expiresAt, user };
 }
 
@@ -31,7 +31,7 @@ export async function createDesktopSession(userId: string) {
 export async function renewDesktopSession(token: string) {
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
     await connectDB();
-    const record = await Device.findOne({ tokenHash: hash(token), expiresAt: { $gt: new Date() } });
+    const record = await Device.findOne({ tokenHash: sha256Hex(token), expiresAt: { $gt: new Date() } });
     if (!record) return null;
     const user = await User.findById(record.userId);
     if (!user || effectiveRegistrationApproval(user.registrationApproval) !== 'approved' || record.credentialsHash !== fingerprint(user)) {
@@ -39,7 +39,7 @@ export async function renewDesktopSession(token: string) {
     }
     const expiresAt = expiry();
     // Do not recreate a device concurrently revoked by sign-out.
-    const changed = await Device.updateOne({ _id: record._id, tokenHash: hash(token) }, { $set: { expiresAt } });
+    const changed = await Device.updateOne({ _id: record._id, tokenHash: sha256Hex(token) }, { $set: { expiresAt } });
     return changed.matchedCount ? { id: String(record._id), token, expiresAt, user } : null;
 }
 

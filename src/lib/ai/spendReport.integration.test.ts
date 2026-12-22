@@ -1,4 +1,4 @@
-import { pendingHolds, reconcileHold } from './pendingHolds';
+import { reconcileHold } from './pendingHolds';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
@@ -210,7 +210,7 @@ describe('organization AI spend', () => {
 });
 
 describe('pending hold reconciliation', () => {
-  it('lists organization holds once and settles both scopes with an audit event', async () => {
+  it('settles both scopes of a hold with an audit event', async () => {
     const projectId = new Types.ObjectId();
     const inserted = await run({ projectId, user: ryan, createdAt: '2026-10-18T12:00:00Z', status: 'blocked' });
     const budgetIds = [];
@@ -219,12 +219,9 @@ describe('pending hold reconciliation', () => {
       budgetIds.push(budget._id);
       await AiBudgetReservation.create({ organizationId: org, runId: inserted.insertedId, budgetId: budget._id, amountMicros: 1000000 });
     }
-    expect(await pendingHolds(org, '2026-10')).toHaveLength(1);
-    expect(await pendingHolds('different-org', '2026-10')).toHaveLength(0);
     await expect(reconcileHold('different-org', String(inserted.insertedId), String(ryan), 40000, 'Verified provider usage record')).rejects.toThrow();
     await reconcileHold(org, String(inserted.insertedId), String(ryan), 40000, 'Verified provider usage record');
     for (const budget of await AiBudget.find({ _id: { $in: budgetIds } }).lean()) expect(budget).toMatchObject({ reservedMicros: 0, spentMicros: 40000 });
-    expect(await pendingHolds(org, '2026-10')).toHaveLength(0);
     expect(await AiRun.findById(inserted.insertedId).lean()).toMatchObject({ costMicros: 40000 });
     expect(await AiRunEvent.findOne({ runId: inserted.insertedId, type: 'budget.reconciled' }).lean()).toMatchObject({ summary: expect.stringContaining('Verified provider usage record') });
     await expect(reconcileHold(org, String(inserted.insertedId), String(ryan), 0, 'Try to release the same hold twice')).rejects.toThrow('already been reconciled');

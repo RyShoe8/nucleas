@@ -10,6 +10,7 @@ import { spendSeries } from '@/lib/ai/spendSeries';
 import type { EventCostMetric } from '@/lib/ai/eventCosts';
 import type { OrgAiSpend } from '@/lib/ai/spendReport';
 import { useEffect, useMemo, useState } from 'react';
+import { formatMicros } from '@/lib/utils/format';
 
 interface Row {
     key: string;
@@ -37,11 +38,6 @@ interface Spend {
     search: { braveQueries: number; googleQueries: number; estimatedMicros: number };
 }
 
-function usd(micros: number): string {
-    const dollars = micros / 1_000_000;
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: dollars !== 0 && Math.abs(dollars) < .01 ? 6 : 2 }).format(dollars);
-}
-
 const nf = new Intl.NumberFormat('en-US');
 
 function recentMonths(count: number): string[] {
@@ -65,7 +61,7 @@ function Tile({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 function DailyBars({ days, period }: { days: Spend['byDay']; period: string }) {
-    return <TimeSeriesChart points={spendSeries(days, period)} label="Daily AI spend" format={usd} height={220} />;
+    return <TimeSeriesChart points={spendSeries(days, period)} label="Daily AI spend" format={formatMicros} height={220} />;
 }
 
 function EventCosts({ rows }: { rows: EventCostMetric[] }) {
@@ -77,8 +73,8 @@ function EventCosts({ rows }: { rows: EventCostMetric[] }) {
             {rows.map(row => <div key={row.kind} className="spend-tile">
                 <h4 className="text-sm font-medium">{names[row.kind]}</h4>
                 <dl className="mt-3 space-y-3">
-                    <div><dt className="text-xs text-text-secondary">Average cost</dt><dd className="text-2xl font-semibold tabular-nums">{row.averageCostMicros === null ? row.events ? 'Unavailable' : '—' : usd(row.averageCostMicros)}</dd></div>
-                    {row.successful !== null && <div className="border-t border-border pt-3"><dt className="text-xs text-text-secondary">Cost per successful {row.kind === 'job' ? 'run' : 'plan'}</dt><dd className="text-lg font-semibold tabular-nums">{row.costPerSuccessMicros === null ? row.unknownCostEvents ? 'Unavailable' : '—' : usd(row.costPerSuccessMicros)}</dd></div>}
+                    <div><dt className="text-xs text-text-secondary">Average cost</dt><dd className="text-2xl font-semibold tabular-nums">{row.averageCostMicros === null ? row.events ? 'Unavailable' : '—' : formatMicros(row.averageCostMicros)}</dd></div>
+                    {row.successful !== null && <div className="border-t border-border pt-3"><dt className="text-xs text-text-secondary">Cost per successful {row.kind === 'job' ? 'run' : 'plan'}</dt><dd className="text-lg font-semibold tabular-nums">{row.costPerSuccessMicros === null ? row.unknownCostEvents ? 'Unavailable' : '—' : formatMicros(row.costPerSuccessMicros)}</dd></div>}
                 </dl>
                 <p className="text-xs text-text-secondary mt-3">{nf.format(row.events)} events{row.successful !== null ? ` · ${nf.format(row.successful)} successful` : ''}</p>
                 {row.unknownCostEvents > 0 && <p className="text-xs text-amber-300 mt-1">{nf.format(row.unknownCostEvents)} with incomplete cost data</p>}
@@ -112,7 +108,7 @@ function Breakdown({ title, rows, total, noTokens = false }: { title: string; ro
                             </td>
                             <td className="py-1.5 px-2 text-right tabular-nums text-text-secondary text-xs">{nf.format(r.runs)} runs</td>
                             <td className="py-1.5 px-2 text-right tabular-nums text-text-secondary text-xs whitespace-nowrap" title={noTokens ? undefined : tokenDetail(r)}>{noTokens ? '' : tokenLabel(r)}</td>
-                            <td className="py-1.5 px-2 text-right tabular-nums">{usd(r.costMicros)}</td>
+                            <td className="py-1.5 px-2 text-right tabular-nums">{formatMicros(r.costMicros)}</td>
                             <td className="py-1.5 pl-2 w-20">
                                 <div className="h-1.5 rounded bg-background-card overflow-hidden">
                                     <div className="h-full bg-primary" style={{ width: `${total > 0 ? Math.round((r.costMicros / total) * 100) : 0}%` }} />
@@ -181,16 +177,16 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
             {data ? (
                 <>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        <Tile label="AI spend" value={usd(data.totals.costMicros)} hint={`${nf.format(data.totals.runs)} runs`} />
+                        <Tile label="AI spend" value={formatMicros(data.totals.costMicros)} hint={`${nf.format(data.totals.runs)} runs`} />
                         <Tile
                             label="Budget ledger"
-                            value={usd(data.budget.spentMicros)}
-                            hint={data.budget.limitMicros ? `limit ${usd(data.budget.limitMicros)}` : 'no limit set'}
+                            value={formatMicros(data.budget.spentMicros)}
+                            hint={data.budget.limitMicros ? `limit ${formatMicros(data.budget.limitMicros)}` : 'no limit set'}
                         />
                         <Tile label="Tokens" value={nf.format(data.totals.inputTokens + data.totals.outputTokens)} hint={`${nf.format(data.totals.inputTokens)} in · ${nf.format(data.totals.outputTokens)} out`} />
                         <Tile
                             label="Web search (est.)"
-                            value={usd(data.search.estimatedMicros)}
+                            value={formatMicros(data.search.estimatedMicros)}
                             hint={`${nf.format(data.search.braveQueries + data.search.googleQueries)} queries, after free tiers`}
                         />
                     </div>
@@ -240,7 +236,7 @@ export default function AiSpendModule({ embedded = false }: { embedded?: boolean
                                             </li>)}</ul>
                                         </details>}
                                 </td><td className="p-2 whitespace-nowrap">{call.inputTokens === null ? '—' : nf.format(call.inputTokens)} / {call.outputTokens === null ? '—' : nf.format(call.outputTokens)}</td>
-                                <td className="p-2 tabular-nums">{call.costMicros === null ? 'Unavailable' : usd(call.costMicros)}</td>
+                                <td className="p-2 tabular-nums">{call.costMicros === null ? 'Unavailable' : formatMicros(call.costMicros)}</td>
                             </tr>)}</tbody>
                         </table></div>
                     </details>}

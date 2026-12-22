@@ -10,6 +10,7 @@ import { linkBuildingDesign } from './templates/linkBuilding';
 import { socialMediaDesign } from './templates/socialMedia';
 import { aiCitationDesign } from './templates/aiCitations';
 import { readEngineSettings } from '@/lib/ai/engine/select';
+import { pages, strings } from './planFields';
 
 export interface MarketingPlanView {
   companyId: string;
@@ -45,22 +46,6 @@ type MarketingPlanLean = Omit<MarketingPlanView, 'companyId' | 'approvedAt' | 'u
   approvedAt?: Date;
   updatedAt: Date;
 };
-
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value : String(value ?? '').split(/[,\n]/)).map(String).map((item) => item.trim()).filter(Boolean).slice(0, 100);
-function pages(value: unknown): MarketingPlanView['priorityPages'] {
-  let raw = value;
-  if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { return []; } }
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((row) => {
-    if (!row || typeof row !== 'object') return [];
-    const item = row as Record<string, unknown>;
-    try {
-      const url = new URL(String(item.url ?? ''));
-      if (!['http:', 'https:'].includes(url.protocol)) return [];
-      return [{ url: url.toString(), purpose: String(item.purpose ?? '').slice(0, 500), keywords: strings(item.keywords).slice(0, 30) }];
-    } catch { return []; }
-  }).slice(0, 50);
-}
 
 function view(row: MarketingPlanLean): MarketingPlanView {
   return {

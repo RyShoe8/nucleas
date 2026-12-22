@@ -4,6 +4,7 @@ import Client from '@/lib/models/Client';
 import Project from '@/lib/models/Project';
 import { isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { normalizeProductionDomain } from '@/lib/companies/productionDomain';
+import { escapeRegExp } from '@/lib/utils/text';
 
 /**
  * Adds a company from the Companies window.
@@ -16,12 +17,11 @@ export const createCompanySchema = z.object({
   domain: z.string().trim().max(500).optional().default(''),
   relationship: z.enum(['owned', 'client']),
 });
-export type CreateCompanyInput = z.infer<typeof createCompanySchema>;
 
 const DEFAULT_COLOR = '#3b82f6';
 type Result = { ok: true; id: string; name: string } | { ok: false; status: number; error: string };
 
-const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegex = (value: string) => escapeRegExp(value);
 
 export async function createCompany(viewer: CompanyViewer, raw: unknown): Promise<Result> {
   if (!isCompanyManager(viewer)) return { ok: false, status: 403, error: 'Only managers and administrators can add companies.' };

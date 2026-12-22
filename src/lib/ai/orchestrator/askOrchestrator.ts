@@ -4,7 +4,7 @@ import { navigationContext } from '@/lib/os/navigationCatalog';
 import { SEARCH_RESEARCH_GUIDANCE } from '@/lib/seo/researchGuidance';
 import { withItemCap } from '@/lib/ai/control/itemCap';
 import { CONTENT_STANDARD, coverageSchema, coverageBrief, evaluateQuality, qualityReviewPrompt, sourcePassages, type ContentQuality } from '@/lib/ai/research/contentQuality';
-import { numericClaimWarnings, numericTokens } from '@/lib/ai/research/numericClaims';
+import { numericClaimWarnings } from '@/lib/ai/research/numericClaims';
 import 'server-only';
 import { changedMethod, planResearch, researchStrategy, scoutSources, strategyBrief, strategyInstructions } from './researchStrategy';
 import { NEWS_SLIDES_PROMPT } from '@/lib/ai/answerSlides';
@@ -33,6 +33,7 @@ import { addImage, addSource, emptyEvidence, finishEvidence, mergeEvidence, type
 import { addChecksToEvidence, checkAnswerLinks, checkPages, describeChecks, describeSizes, linksToCheck, siteSizes, sitesIn, type PageCheck } from '@/lib/ai/research/pageChecks';
 import { followUpRounds, gapCheckPrompt, gapCheckRequest, readGapCheck, RESEARCH_METHOD, WHAT_COUNTS_GUIDANCE, WORKER_RULES } from '@/lib/ai/research/standard';
 import { extractJson } from '@/lib/ai/json';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 /**
  * Cost-aware Ask pipeline:
@@ -208,17 +209,6 @@ export interface OrchestratedAnswer {
 }
 
 export { extractJson } from '@/lib/ai/json';
-
-/** Numeric screening retains small values, dates and units. It does not establish factual support. */
-export function significantNumbers(text: string): string[] {
-  return numericTokens(text);
-}
-
-/** Numbers the draft states that appear in none of the sources. Derived figures will show here too; that only triggers review. */
-export function untracedNumbers(draft: string, sources: string[]): string[] {
-  const known = new Set(sources.flatMap(significantNumbers));
-  return significantNumbers(draft).filter((n) => !known.has(n));
-}
 
 function money(cents: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(cents / 100);
@@ -1162,7 +1152,7 @@ async function runAskOrchestratorUncapped(
   let repairBuild: BuildView | undefined;
   if (workDiagnosis) {
     const inspected = fetched.find(row => row.tool === 'nucleas_work_detail')?.result;
-    const diagnostic = z.object({ work: z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) }), run: z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) }).optional() }).passthrough().safeParse(inspected?.diagnostic);
+    const diagnostic = z.object({ work: z.object({ id: objectIdSchema }), run: z.object({ id: objectIdSchema }).optional() }).passthrough().safeParse(inspected?.diagnostic);
     const own = [...repos.entries()].find(([, fullName]) => /(^|\/)nucleas$/i.test(fullName));
     if (inspected?.ok === true && inspected.requestedRunFound !== false && diagnostic.success && own) {
       const [companyId] = own;

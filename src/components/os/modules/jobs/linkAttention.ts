@@ -1,4 +1,5 @@
-import type { JobRunView, LinkOpportunityView } from './JobPrimitives';
+import type { JobRunView } from '@/lib/jobs/jobs';
+import type { LinkOpportunityView } from '@/lib/jobs/linkOpportunities';
 
 /** Submitted placements wait on the destination; saved placements were deliberately deferred. */
 export function linkNeedsAction(status: string): boolean {

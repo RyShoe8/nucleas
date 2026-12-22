@@ -31,24 +31,6 @@ export function organizationPlanForStripeStatus(status: Stripe.Subscription.Stat
 
 export function mapSubscriptionStatus(
   status: Stripe.Subscription.Status
-): OrganizationSubscriptionStatus | 'none' {
-  switch (status) {
-    case 'active':
-      return 'active';
-    case 'trialing':
-      return 'trialing';
-    case 'past_due':
-      return 'past_due';
-    case 'canceled':
-    case 'unpaid':
-      return 'canceled';
-    default:
-      return 'incomplete';
-  }
-}
-
-export function mapOrgSubStatus(
-  status: Stripe.Subscription.Status
 ): 'trialing' | 'active' | 'past_due' | 'canceled' | 'incomplete' {
   switch (status) {
     case 'active':
@@ -63,21 +45,4 @@ export function mapOrgSubStatus(
     default:
       return 'incomplete';
   }
-}
-
-export type OrganizationSubscriptionAccess = {
-  isPaid: boolean;
-  canServeSignatures: boolean;
-  canExportSignatures: boolean;
-};
-
-export function getOrganizationSubscriptionAccess(
-  org: Pick<OrganizationBillingFields, 'subscriptionStatus'> | null | undefined
-): OrganizationSubscriptionAccess {
-  const isPaid = isOrganizationPaid(org);
-  return {
-    isPaid,
-    canServeSignatures: isPaid,
-    canExportSignatures: isPaid,
-  };
 }

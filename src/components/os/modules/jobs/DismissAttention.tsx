@@ -1,9 +1,9 @@
 'use client';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useState } from 'react';
-import type { JobView } from './JobPrimitives';
 import { queueFor } from './workQueue';
 import { workState } from '@/lib/work/presentation';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export default function DismissAttention({ job, onChange }: { job: JobView; onChange: (job: JobView) => void }) {
     const [busy, setBusy] = useState(false), [error, setError] = useState('');

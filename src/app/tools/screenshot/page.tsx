@@ -5,8 +5,9 @@ import MarketingFaq from '@/components/marketing/MarketingFaq';
 import AnimateIn from '@/components/home/AnimateIn';
 import { StructuredData } from '@/components/StructuredData';
 import { SCREENSHOT_TOOL_FAQ } from '@/data/screenshotToolFaq';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
-const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+const baseUrl = getSiteBaseUrl();
 const pageUrl = `${baseUrl}/tools/screenshot`;
 const pageTitle = 'Free Screenshot Tool — Capture & Download in Your Browser';
 const pageDescription =

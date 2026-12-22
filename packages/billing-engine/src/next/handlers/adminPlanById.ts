@@ -1,100 +1,47 @@
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
-import { connectBillingDb, getBillingContext } from '../../context';
+import { connectBillingDb } from '../../context';
 import { SubscriptionPlanModel } from '../../models/SubscriptionPlan';
 import { OrganizationSubscriptionModel } from '../../models/OrganizationSubscription';
 import { archivePlanInStripe } from '../../stripe/archivePlanInStripe';
-import { validObjectId } from '../../utils/validObjectId';
+import { adminId, type IdParams, notFound, readBody } from './admin';
+import { PlanSchema } from './adminPlans';
 
-export const dynamic = 'force-dynamic';
+const PatchSchema = PlanSchema.partial();
 
-const PatchSchema = z.object({
-  name: z.string().min(1).optional(),
-  interval: z.enum(['month', 'year', 'lifetime']).optional(),
-  basePriceCents: z.number().int().nonnegative().optional(),
-  additionalUserPriceCents: z.number().int().nonnegative().optional(),
-  includedUsers: z.number().int().min(1).optional(),
-  description: z.string().optional(),
-  badge: z.string().optional(),
-  active: z.boolean().optional(),
-  paused: z.boolean().optional(),
-  maxSubscriptionSlots: z.number().int().nonnegative().optional(),
-  trialDays: z.number().int().min(0).max(365).optional(),
-  yearlyOffer: z
-    .object({
-      enabled: z.boolean(),
-      basePriceCents: z.number().int().nonnegative(),
-      additionalUserPriceCents: z.number().int().nonnegative(),
-    })
-    .optional(),
-  onboardingCallsEnabled: z.boolean().optional(),
-  archived: z.boolean().optional(),
-});
-
-type Params = { params: Promise<{ id: string }> };
-
-async function requireAdmin(): Promise<Response | null> {
-  const session = await getBillingContext().auth.getSession();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  return getBillingContext().auth.requirePlatformAdmin();
-}
-
-export async function GET(_request: Request, { params }: Params) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const { id } = await params;
-  if (!validObjectId(id)) {
-    return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
-  }
+export async function GET(_request: Request, context: IdParams) {
+  const id = await adminId(context);
+  if (id instanceof Response) return id;
   await connectBillingDb();
   const plan = await SubscriptionPlanModel.findById(id).lean();
-  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!plan) return notFound();
   return NextResponse.json({ plan });
 }
 
-export async function PATCH(request: Request, { params }: Params) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const { id } = await params;
-  if (!validObjectId(id)) {
-    return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
-  }
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-  const parsed = PatchSchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
-  if (Object.keys(parsed.data).length === 0) {
+export async function PATCH(request: Request, context: IdParams) {
+  const id = await adminId(context);
+  if (id instanceof Response) return id;
+  const data = await readBody(request, PatchSchema);
+  if (data instanceof Response) return data;
+  if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: 'No fields' }, { status: 400 });
   }
   await connectBillingDb();
-  const $set = { ...parsed.data } as Record<string, unknown>;
+  const $set = { ...data } as Record<string, unknown>;
   if ($set.archived === true) {
     $set.paused = true;
   }
   const plan = await SubscriptionPlanModel.findByIdAndUpdate(id, { $set }, { new: true });
-  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!plan) return notFound();
   return NextResponse.json({ plan });
 }
 
-export async function DELETE(_request: Request, { params }: Params) {
-  const denied = await requireAdmin();
-  if (denied) return denied;
-  const { id } = await params;
-  if (!validObjectId(id)) {
-    return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
-  }
+export async function DELETE(_request: Request, context: IdParams) {
+  const id = await adminId(context);
+  if (id instanceof Response) return id;
   await connectBillingDb();
 
   const plan = await SubscriptionPlanModel.findById(id);
-  if (!plan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!plan) return notFound();
 
   const activeSubCount = await OrganizationSubscriptionModel.countDocuments({
     subscriptionPlanId: plan._id,

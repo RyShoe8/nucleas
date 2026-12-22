@@ -1,13 +1,13 @@
 import 'server-only';
-import { createHash } from 'crypto';
 import { Types } from 'mongoose';
 import { askEngine } from '@/lib/ai/engine/ask';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { JobRun } from '@/lib/models/Job';
 import { PlainReason } from '@/lib/models/PlainReason';
 import { diagnosticJson, workErrorContext } from '@/lib/os/fixError';
-import type { JobView as ClientJobView } from '@/components/os/modules/jobs/JobPrimitives';
 import { getJob } from './jobs';
+import { sha256Hex } from '@/lib/security/sha256';
+import type { JobView as ClientJobView } from '@/lib/jobs/jobs';
 
 const RULES = [
   'You turn a failed piece of work (a run, a directory listing submission, or a social post) into a plain-English explanation for the business owner who will read it on the work page.',
@@ -40,7 +40,7 @@ export async function explainItemFailure(viewer: CompanyViewer, jobId: string, t
   const problem = target.opportunityId ? context.submission : context.delivery;
   if (!problem) return { ok: false, status: 404, error: 'This item is not available.' };
   const key = `${target.opportunityId ? 'opportunity' : 'delivery'}:${id}`;
-  const source = createHash('sha256').update(JSON.stringify(problem)).digest('hex');
+  const source = sha256Hex(JSON.stringify(problem));
   const saved = await PlainReason.findOne({ organizationId: viewer.organizationId, key, source }).lean<{ text: string }>();
   if (saved) return { ok: true, text: saved.text };
   const text = await write(viewer, diagnosticJson({ company: context.company, work: { title: context.work.title, skill: context.work.skill }, [target.opportunityId ? 'submission' : 'post']: problem }));

@@ -6,9 +6,10 @@ import {useWindowManager} from '@/hooks/os/useWindowManager';
 import {saveRequest} from '@/lib/work/delegation';
 import {TEAM,TEAM_ROLES} from '@/lib/companies/teamRoles';
 import {useOsCompanies} from './CompaniesModule';
-import {post,useTeamChat,type TeamChannelView} from './comms/TeamChat';
+import { post, useTeamChat } from './comms/TeamChat';
 import MeetingRoom from './workspace/MeetingRoom';
 import styles from './Meetings.module.css';
+import type { TeamChannelView } from '@/lib/comms/teamChat';
 
 type Intent=Record<string,string>;
 type Plan={id:string;topic:string;plan:string;createdAt:string};

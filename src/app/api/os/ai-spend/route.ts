@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import User from '@/lib/models/User';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getOrgAiSpend, isValidPeriod } from '@/lib/ai/spendReport';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   }
   const period = request.nextUrl.searchParams.get('month') ?? new Date().toISOString().slice(0, 7);
   if (!isValidPeriod(period)) return NextResponse.json({ error: 'month must be YYYY-MM' }, { status: 400 });
-  return NextResponse.json(await getOrgAiSpend(String(viewer.organizationId), period), { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(await getOrgAiSpend(String(viewer.organizationId), period));
 }
 
 /** Reconcile one finished run against confirmed provider usage; never clears all holds blindly. */

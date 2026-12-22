@@ -6,10 +6,13 @@ import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { blueskyFacets, blueskyMentions } from '@/lib/publishing/publishers';
 import { canWorkIn, inboxRole } from './access';
 import { CLAIM_MS, SEND_LOCK_MS, guardDecision, liveClaim, validIdempotencyKey } from './guard';
-import { needsYouMatch, workingInboxes, type InboxRow, type Result } from './inboxes';
-import { BlueskyError, type FetchLike } from './bluesky/client';
+import { needsYouMatch, workingInboxes, type InboxRow, type Result, accessViewer } from './inboxes';
+import { BlueskyError } from './bluesky/client';
 import { clientForSource, forgetSession, recordMessage, refreshThread, type SourceRow } from './bluesky/sync';
 import { person, type CommsEmbed, type CommsPerson } from './bluesky/parse';
+import { escapeRegExp } from '@/lib/utils/text';
+import { toObjectId } from '@/lib/utils/objectId';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * The Comms queue and what people do with an item: read it, claim it, assign it, mark it done, and reply through the
@@ -64,8 +67,6 @@ export interface PostView {
 }
 
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : '');
-const oid = (id: string) => (Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : null);
-const accessViewer = (v: CompanyViewer) => ({ userId: v.userId, role: v.role });
 const NOT_FOUND = { ok: false as const, status: 404 as const, error: 'Conversation not found.' };
 
 async function userNames(ids: unknown[]): Promise<Map<string, string>> {
@@ -109,17 +110,17 @@ export async function listQueue(viewer: CompanyViewer, filter: QueueFilter = {})
   const and: Record<string, unknown>[] = [];
   if (filter.status !== 'all') query.status = filter.status ?? 'open';
   if (filter.needs) and.push(needsYouMatch(viewer.userId));
-  const sourceIds = (filter.sourceIds ?? []).map(oid).filter((id): id is Types.ObjectId => Boolean(id));
+  const sourceIds = (filter.sourceIds ?? []).map(toObjectId).filter((id): id is Types.ObjectId => Boolean(id));
   if (filter.sourceIds?.length) query.sourceId = { $in: sourceIds };
   const q = filter.q?.trim().slice(0, 100);
   if (q) {
-    const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const pattern = new RegExp(escapeRegExp(q), 'i');
     and.push({ $or: [{ preview: pattern }, { 'contact.handle': pattern }, { 'contact.displayName': pattern }] });
   }
   if (and.length) query.$and = and;
   if (filter.assigned === 'me') query.assigneeUserId = new Types.ObjectId(viewer.userId);
   if (filter.assigned === 'unassigned') query.assigneeUserId = null;
-  if (filter.companyId && oid(filter.companyId)) query.companyId = oid(filter.companyId);
+  if (filter.companyId && toObjectId(filter.companyId)) query.companyId = toObjectId(filter.companyId);
   if (filter.kind === 'dm') query.kind = 'dm';
   if (filter.kind === 'public') query.kind = { $ne: 'dm' };
   if (filter.postUri) query.postUri = filter.postUri;
@@ -160,7 +161,7 @@ async function queueItems(viewer: CompanyViewer, rows: ConversationRow[], inboxe
 }
 
 async function loadForViewer(viewer: CompanyViewer, conversationId: string): Promise<{ conversation: ConversationRow; inbox: InboxRow } | null> {
-  const id = oid(conversationId);
+  const id = toObjectId(conversationId);
   if (!id) return null;
   const conversation = await CommsConversation.findOne({ _id: id, organizationId: viewer.organizationId }).lean<ConversationRow>();
   if (!conversation) return null;
@@ -407,7 +408,7 @@ export async function listPosts(viewer: CompanyViewer, filter: { inboxId?: strin
 
 /** One of our posts in full, with every conversation under it (each commenter is its own item). */
 export async function getPost(viewer: CompanyViewer, postId: string): Promise<Result<{ post: PostView; conversations: QueueItem[] }>> {
-  const id = oid(postId);
+  const id = toObjectId(postId);
   const post = id ? await CommsPost.findOne({ _id: id, organizationId: viewer.organizationId }).lean<PostRow>() : null;
   if (!post) return { ok: false, status: 404, error: 'Post not found.' };
   const inboxes = await workingInboxes(viewer);

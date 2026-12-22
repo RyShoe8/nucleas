@@ -1,5 +1,5 @@
 import 'server-only';
-import {createHash,randomBytes} from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {z} from 'zod';
 import {AudioGeneration} from '@/lib/models/AudioGeneration';
 import {VideoFile,VideoProject,VideoRender} from '@/lib/models/VideoStudio';
@@ -9,12 +9,12 @@ import {videoStorage,videoUrl,verifyVideoObject} from './storage';
 import {videoStorageLease} from './storageLease';
 import {audioRequestSchema,audioMetricsSchema,audioEditSchema,AUDIO_MODELS} from './audioContract';
 import {directAudio} from './audioDirector';
+import { sha256Hex } from '@/lib/security/sha256';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { browserWorker } from '@/lib/ai/tools/browserWorker';
 const active=['queued','running'];
-const hash=(token:string)=>createHash('sha256').update(token).digest('hex');
-const config=()=>{const url=process.env.NUCLEAS_BROWSER_WORKER_URL?.replace(/\/+$/,'');const secret=process.env.NUCLEAS_BROWSER_WORKER_SECRET;return url&&secret?{url,secret}:null;};
-const oid=z.string().regex(/^[a-f0-9]{24}$/);
 export async function audioCapabilities(){
-  const worker=config();if(!worker)return {available:false,engines:{},message:'The creative worker is not connected.'};
+  const worker=browserWorker();if(!worker)return {available:false,engines:{},message:'The creative worker is not connected.'};
   try{const response=await fetch(`${worker.url}/audio/health`,{headers:{Authorization:`Bearer ${worker.secret}`},redirect:'error',signal:AbortSignal.timeout(70000)});if(!response.ok)throw Error('The browser worker needs the audio-generation update.');return await response.json();}
   catch(error){return {available:false,engines:{},message:error instanceof Error?error.message:'Audio worker unavailable.'};}
 }
@@ -23,7 +23,7 @@ export async function listAudio(viewer:CompanyViewer,companyId:string,projectId:
   const scope={organizationId:viewer.organizationId,companyId,projectId};
   const runs=await AudioGeneration.find(scope).select('-tokenHash -leaseUntil').sort({createdAt:-1}).limit(30).lean();
   if(!focusId)return runs;
-  const focused=await AudioGeneration.findOne({...scope,_id:oid.parse(focusId)}).select('-tokenHash -leaseUntil').lean();
+  const focused=await AudioGeneration.findOne({...scope,_id:objectIdSchema.parse(focusId)}).select('-tokenHash -leaseUntil').lean();
   return focused?[focused,...runs.filter(r=>String(r._id)!==focusId)]:runs;
 }
 export async function enqueueAudio(viewer:CompanyViewer,companyId:string,projectId:string,input:unknown){
@@ -40,14 +40,14 @@ export async function enqueueAudio(viewer:CompanyViewer,companyId:string,project
   }finally{await unlock();}
 }
 export async function dispatchAudioGenerations(){
-  const worker=config();if(!worker)return {dispatched:false};
+  const worker=browserWorker();if(!worker)return {dispatched:false};
   const expired={status:'running',leaseUntil:{$lt:new Date()}};
   await AudioGeneration.updateMany({...expired,attempts:{$gte:2}},{$set:{status:'failed',error:'The audio worker stopped twice. Retry with a new take.'},$unset:{tokenHash:1,leaseUntil:1}});
   await AudioGeneration.updateMany({...expired,attempts:{$lt:2}},{$set:{status:'queued',progress:'Recovering interrupted audio'},$unset:{tokenHash:1,leaseUntil:1}});
   const token=randomBytes(32).toString('hex');
-  const run=await AudioGeneration.findOneAndUpdate({status:'queued'},{$set:{status:'running',tokenHash:hash(token),leaseUntil:new Date(Date.now()+10*60000),progress:'Starting the audio worker'},$inc:{attempts:1}},{sort:{createdAt:1},new:true}).lean();
+  const run=await AudioGeneration.findOneAndUpdate({status:'queued'},{$set:{status:'running',tokenHash:sha256Hex(token),leaseUntil:new Date(Date.now()+10*60000),progress:'Starting the audio worker'},$inc:{attempts:1}},{sort:{createdAt:1},new:true}).lean();
   if(!run)return {dispatched:false};
-  const scope={_id:run._id,status:'running',tokenHash:hash(token)};
+  const scope={_id:run._id,status:'running',tokenHash:sha256Hex(token)};
   try{
     const response=await fetch(`${worker.url}/audio/generate`,{method:'POST',headers:{Authorization:`Bearer ${worker.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id:String(run._id),callback:`https://nucleas.app/api/internal/audio-generations/${run._id}`,token}),redirect:'error',signal:AbortSignal.timeout(12000)});
     if(response.status===409){await AudioGeneration.updateOne(scope,{$set:{status:'queued',progress:'Waiting for the current creative render'},$inc:{attempts:-1},$unset:{tokenHash:1,leaseUntil:1}});return {dispatched:false};}
@@ -55,8 +55,8 @@ export async function dispatchAudioGenerations(){
   }catch(error){await AudioGeneration.updateOne(scope,{$set:{status:run.attempts>=2?'failed':'queued',error:(error as Error).message},$unset:{tokenHash:1,leaseUntil:1}});return {dispatched:false};}
 }
 export async function authorizeAudio(id:string,token:string){
-  oid.parse(id);if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid audio authorization.');
-  const run=await AudioGeneration.findOne({_id:id,tokenHash:hash(token),status:{$in:['running','ready']},leaseUntil:{$gt:new Date()}}).lean();
+  objectIdSchema.parse(id);if(!/^[a-f0-9]{64}$/.test(token))throw Error('Invalid audio authorization.');
+  const run=await AudioGeneration.findOne({_id:id,tokenHash:sha256Hex(token),status:{$in:['running','ready']},leaseUntil:{$gt:new Date()}}).lean();
   if(!run)throw Error('Audio generation was cancelled, expired, or replaced.');return run;
 }
 export async function audioManifest(id:string,token:string){
@@ -77,14 +77,14 @@ export async function audioCallback(id:string,token:string,raw:unknown){
   ]).parse(raw);
   if(run.status==='ready'&&input.action==='complete')return {ready:true};
   if(run.status!=='running')throw Error('Audio generation is no longer running.');
-  const scope={_id:run._id,status:'running',tokenHash:hash(token)},request=audioRequestSchema.parse(run.request);
+  const scope={_id:run._id,status:'running',tokenHash:sha256Hex(token)},request=audioRequestSchema.parse(run.request);
   if(input.action==='heartbeat'){await AudioGeneration.updateOne(scope,{$set:{progress:input.progress,leaseUntil:new Date(Date.now()+10*60000)}});return {continue:true};}
   if(input.action==='failed'){await AudioGeneration.updateOne(scope,{$set:{status:'failed',error:input.error},$unset:{tokenHash:1,leaseUntil:1}});return {failed:true};}
   if(input.action==='direct'){
     if(run.direction)return run.direction;
     const viewer=await loadCompanyViewer(String(run.userId));if(!viewer||String(viewer.organizationId)!==String(run.organizationId))throw Error('The requester no longer has access.');
     await getVideoProject(viewer,String(run.companyId),String(run.projectId));
-    return directAudio(viewer,String(run.companyId),id,hash(token),request,input.stage);
+    return directAudio(viewer,String(run.companyId),id,sha256Hex(token),request,input.stage);
   }
   if(!run.direction||input.index>=request.variants)throw Error('Audio output does not match the requested direction.');
   const unlock=await videoStorageLease(run.projectId,run.organizationId,run.companyId);
@@ -116,16 +116,16 @@ export async function audioCallback(id:string,token:string,raw:unknown){
   }finally{storage?.destroy();await unlock();}
 }
 export async function actOnAudio(viewer:CompanyViewer,companyId:string,id:string,action:'cancel'|'reject'|'accept',data?:unknown,projectId?:string){
-  const scope={...await videoScope(viewer,companyId),_id:oid.parse(id),...(projectId?{projectId:oid.parse(projectId)}:{})};
+  const scope={...await videoScope(viewer,companyId),_id:objectIdSchema.parse(id),...(projectId?{projectId:objectIdSchema.parse(projectId)}:{})};
   const run=await AudioGeneration.findOne(scope).lean();if(!run)throw Error('Audio generation not found.');
   if(action==='cancel'||action==='reject'){
     const release=await videoStorageLease(run.projectId,viewer.organizationId,companyId);
     try{
     const changed=await AudioGeneration.updateOne({...scope,status:{$in:action==='cancel'?active:['ready','failed']}},{$set:{status:action==='cancel'?'cancelled':'rejected'},$unset:{tokenHash:1,leaseUntil:1}});if(!changed.matchedCount)throw Error('This audio has already been handled.');
     }finally{await release();}
-    const worker=config();if(action==='cancel'&&worker)await fetch(`${worker.url}/audio/cancel`,{method:'POST',headers:{Authorization:`Bearer ${worker.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id}),redirect:'error',signal:AbortSignal.timeout(10000)}).catch(()=>{});return {saved:true};
+    const worker=browserWorker();if(action==='cancel'&&worker)await fetch(`${worker.url}/audio/cancel`,{method:'POST',headers:{Authorization:`Bearer ${worker.secret}`,'Content-Type':'application/json'},body:JSON.stringify({id}),redirect:'error',signal:AbortSignal.timeout(10000)}).catch(()=>{});return {saved:true};
   }
-  const input=z.object({fileId:oid,sourceFileId:oid,edit:audioEditSchema}).strict().parse(data);
+  const input=z.object({fileId:objectIdSchema,sourceFileId:objectIdSchema,edit:audioEditSchema}).strict().parse(data);
   if(run.status==='accepted'&&String(run.acceptedFileId)===input.fileId)return {saved:true};
   if(run.status!=='ready'||!run.variants.some(v=>String(v.fileId)===input.sourceFileId&&v.metrics))throw Error('Choose a completed take from this generation.');
   const unlock=await videoStorageLease(run.projectId,viewer.organizationId,companyId);

@@ -10,6 +10,5 @@ export type TeamContextSummary = {
   planningEnabled: boolean;
   unavailableReason: string | null;
   included: string[];
-  recentObjectiveCount: number;
   recentRunCount: number;
 };

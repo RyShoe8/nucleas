@@ -3,12 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { facebookRedirectUri, verifyFacebookState } from '@/lib/integrations/facebook/facebookOAuth';
 import { completeFacebookConnection } from '@/lib/integrations/facebook/connectFacebook';
-
-function backToOs(request: NextRequest, params: Record<string, string>) {
-  const url = new URL('/', request.url);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return NextResponse.redirect(url);
-}
+import { backToOs } from '@/lib/integrations/oauth';
 
 /** Facebook login callback: requires a valid signed state issued to the same signed-in user. */
 export async function GET(request: NextRequest) {

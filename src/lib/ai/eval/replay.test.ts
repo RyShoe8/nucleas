@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keywordBaseline, isSourceFile, maskPaths, mineCases, scorePlanTargets, scoreRetrieval, summarize } from './replay';
+import { keywordBaseline, isSourceFile, maskPaths, mineCases, scoreRetrieval, summarize } from './replay';
 
 describe('mineCases', () => {
   const exists = new Set(['src/a.ts', 'src/b.ts', 'src/legacy.ts']);
@@ -34,14 +34,6 @@ describe('scoring', () => {
   it('scores retrieval by recall in the first k files and the rank of the first hit', () => {
     expect(scoreRetrieval(['x', 'a', 'y', 'b'], ['a', 'b'], 3)).toEqual({ recall: 0.5, hit: true, firstRank: 2 });
     expect(scoreRetrieval(['x', 'y'], ['a'], 8)).toEqual({ recall: 0, hit: false, firstRank: 0 });
-  });
-
-  it('scores a plan\'s files by precision and recall against the real change, ignoring tests and docs', () => {
-    const s = scorePlanTargets(['src/a.ts', 'src/wrong.ts', 'src/a.test.ts', 'docs/x.md'], ['src/a.ts', 'src/b.ts']);
-    expect(s.precision).toBe(0.5);
-    expect(s.recall).toBe(0.5);
-    expect(s.f1).toBe(0.5);
-    expect(scorePlanTargets([], ['src/a.ts'])).toEqual({ precision: 0, recall: 0, f1: 0 });
   });
 
   it('summarises many cases', () => {

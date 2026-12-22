@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import type { JobView } from '../JobPrimitives';
 import { withoutConfirmedPosts } from './confirmedPosts';
+import type { JobView } from '@/lib/jobs/jobs';
 
 function snapshot() {
     return { publishing: {

@@ -1,11 +1,11 @@
-import { createHash } from 'crypto';
 import type { ToolArtifact } from '@/lib/ai/tools/executeTool';
 import type { ImageSearchHit } from '@/lib/ai/tools/webSearch';
+import { sha256Hex } from '@/lib/security/sha256';
 
 const MAX_ARTIFACTS = 6;
 
 function artifactIdForUrl(url: string): string {
-  const hash = createHash('sha256').update(url).digest('hex').slice(0, 20);
+  const hash = sha256Hex(url).slice(0, 20);
   return `imgsearch:${hash}`;
 }
 

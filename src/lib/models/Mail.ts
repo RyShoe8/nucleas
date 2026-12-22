@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /**
  * One connected mailbox (Gmail). The refresh token is sealed (AES-GCM, purpose-scoped) and never returned by
@@ -106,10 +107,6 @@ const ruleSchema = new Schema(
   { timestamps: true }
 );
 ruleSchema.index({ organizationId: 1, type: 1, value: 1 }, { unique: true });
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 export type MailAccountDoc = InferSchemaType<typeof accountSchema>;
 export type MailMessageDoc = InferSchemaType<typeof messageSchema>;

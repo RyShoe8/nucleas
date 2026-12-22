@@ -2,13 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { PublicPricingPlan } from 'billing-engine/client';
+import type { BillingInterval, PublicPricingPlan } from 'billing-engine/client';
 import { isRecommendedPlan, planHasYearlyToggle } from 'billing-engine/client';
 import { BillingIntervalToggleShell } from 'billing-engine/next/components';
 import { PricingPlanMarketingCard } from '@/components/pricing/PricingPlanMarketingCard';
 import { EnterprisePricingCard } from '@/components/pricing/EnterprisePricingCard';
-
-type BillingInterval = 'month' | 'year';
 
 type Props = {
   plans: PublicPricingPlan[];

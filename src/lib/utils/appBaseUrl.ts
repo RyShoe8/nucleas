@@ -17,3 +17,8 @@ export function getAppBaseUrl(): string {
 
   return 'https://nucleas.app';
 }
+
+/** The marketing site's own address, for canonical links, the sitemap and social cards. */
+export function getSiteBaseUrl(): string {
+  return process.env.NEXTAUTH_URL || 'https://nucleas.app';
+}

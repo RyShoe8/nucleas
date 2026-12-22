@@ -1,4 +1,5 @@
-import { fetchPublicText, type FetchLike } from './fetchPublic';
+import { fetchPublicText } from './fetchPublic';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Finds new pages on a company's site from its own sitemap or RSS/Atom feed. Nucleas works out which

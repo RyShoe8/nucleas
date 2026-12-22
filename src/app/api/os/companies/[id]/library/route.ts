@@ -9,6 +9,7 @@ import Project from '@/lib/models/Project';
 import { libraryAsset } from '@/lib/assets/library';
 import { getOrganizationUserIds } from '@/lib/utils/apiHelpers';
 import { buildAssetAccessScope, canAccessAsset, getAssetSessionContext } from '@/lib/assets/assetAccess';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 const correction = z.object({ id: z.string().min(1).max(80), fact: z.string().trim().min(5).max(1000), url: z.string().url().max(2000).refine(v => /^https?:\/\//i.test(v)), reason: z.string().trim().min(5).max(700), withdraw: z.boolean() });
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -34,5 +35,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         Asset.find({ userId: { $in: users }, $or: [{ linkedClientId: id }, { linkedProjectId: { $in: projects.map(p => p._id) } }] }).sort({ updatedAt: -1 }).limit(100).lean(),
         buildAssetAccessScope(ctx),
     ]);
-    return NextResponse.json({ board, canManage: isCompanyManager(viewer), assets: assets.filter(a => ctx.isManagerOrAdmin || canAccessAsset(ctx, a, access)).map(libraryAsset) }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ board, canManage: isCompanyManager(viewer), assets: assets.filter(a => ctx.isManagerOrAdmin || canAccessAsset(ctx, a, access)).map(libraryAsset) });
 }

@@ -12,6 +12,7 @@ import AnalyticsScripts from "@/components/analytics/AnalyticsScripts";
 import GoogleAnalytics from "@/components/analytics/GoogleAnalytics";
 import RecaptchaScript from "@/components/recaptcha/RecaptchaScript";
 import DomMutationGuard from "@/components/system/DomMutationGuard";
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -43,7 +44,7 @@ export const metadata: Metadata = {
     address: false,
     telephone: false,
   },
-  metadataBase: new URL(process.env.NEXTAUTH_URL || 'https://nucleas.app'),
+  metadataBase: new URL(getSiteBaseUrl()),
   alternates: {
     canonical: '/',
   },
@@ -100,7 +101,7 @@ export default async function RootLayout({
   const isMinimalShell = shellHeader === 'minimal';
   const isIdeShell = shellHeader === 'ide';
   const isBareShell = isOsShell || isMinimalShell;
-  const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+  const baseUrl = getSiteBaseUrl();
   return (
     <html lang="en" className={isOsShell ? undefined : 'dark'} suppressHydrationWarning>
       {/* The workspace is light by default; a saved choice of dark applies before the first paint. */}

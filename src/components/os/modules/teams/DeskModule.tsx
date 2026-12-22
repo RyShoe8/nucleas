@@ -15,10 +15,11 @@ import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading, workCadence } from '../jobs/JobPrimitives';
 import DeskChat from './DeskChat';
-import type { JobView } from '../workspace/workTypes';
-import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
+import { attentionFor, firstName, jobLine, jobsFor, nameOf, useTeamWork } from './useTeamWork';
 import { Avatar } from './TeamParts';
 import styles from './Teams.module.css';
+import { formatMicros } from '@/lib/utils/format';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** One teammate's desk: what they are doing now, their screen, a conversation with them, their queue and their receipts. */
 export default function DeskModule({ payload, windowId }: Partial<ModuleRenderContext>) {
@@ -115,7 +116,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
           <span className={styles.co}>{j.companyName}</span></div>; }) : <p className={styles.empty}>Nothing queued.</p>)}
         {foot === 'receipts' && (receipts.length ? receipts.map(({ job, run }) => <div key={run.id} className={styles.li}>
           <time>{new Date(run.finishedAt!).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>
-          <span><button type="button" onClick={() => openWork(job, { runId: run.id })}>{workHeading(job)}</button> <small className="text-text-secondary">· {run.status === 'completed' ? 'Done' : run.status === 'needs_review' ? 'Waiting for review' : run.status === 'failed' ? 'Failed' : run.status === 'rejected' ? 'Declined' : run.status}{run.review ? ` · review ${run.review.verdict === 'pass' ? 'passed' : 'flagged issues'}` : ''} · {run.costUnknown ? 'cost unknown' : money(run.costMicros)}</small></span>
+          <span><button type="button" onClick={() => openWork(job, { runId: run.id })}>{workHeading(job)}</button> <small className="text-text-secondary">· {run.status === 'completed' ? 'Done' : run.status === 'needs_review' ? 'Waiting for review' : run.status === 'failed' ? 'Failed' : run.status === 'rejected' ? 'Declined' : run.status}{run.review ? ` · review ${run.review.verdict === 'pass' ? 'passed' : 'flagged issues'}` : ''} · {run.costUnknown ? 'cost unknown' : formatMicros(run.costMicros)}</small></span>
           <span className={styles.co}>{job.companyName}</span></div>) : <p className={styles.empty}>No finished work yet.</p>)}
         {foot === 'how' && <div className="grid gap-2 py-2 text-sm"><p><strong>What {first} does:</strong> {TEAM[role].remit}</p><p><strong>How:</strong> {TEAM[role].process}</p><p className="text-text-secondary">{first} works for every company. The company is a tag on each piece of work. Each piece of work has its own review setting, schedule and budget, set when you open it.</p></div>}
       </div>

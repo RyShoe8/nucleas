@@ -12,14 +12,13 @@ import { listAdManagerNetworks, networkPinId } from '@/lib/capabilities/adapters
 import { siteKey } from '@/lib/companies/productionDomain';
 import { listAdSenseSites } from '@/lib/capabilities/adapters/adsense';
 import { CapabilityError, type CapabilityRunContext } from '@/lib/capabilities/types';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Lets a manager pin which provider resource (GA4 property, Search Console site, Ahrefs project)
  * belongs to a company when domain matching couldn't decide. Candidates come only from what a
  * connected account can actually see; a pin is validated against that list.
  */
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * shared: one resource can serve several companies (an Ad Manager network), so each company keeps its own choice of it

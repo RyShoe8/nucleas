@@ -1,6 +1,4 @@
-import type { IEmployee } from '@/lib/models/Employee';
-import type { IProject } from '@/lib/models/Project';
-import { getClientTeamEmployeeIds, type ClientTeamSource } from '@/lib/utils/clientTeam';
+import { getClientTeamEmployeeIds, type ClientTeamSource, normalizeEmployeeId } from '@/lib/utils/clientTeam';
 
 export type ProjectTeamSource = {
   assignedToEmployeeIds?: unknown[];
@@ -10,15 +8,6 @@ export type ProjectTeamSource = {
     assignedToEmployeeId?: unknown;
   }>;
 };
-
-function normalizeEmployeeId(id: unknown): string | null {
-  if (id == null || id === '') return null;
-  if (typeof id === 'string') return id;
-  if (typeof id === 'object' && id !== null && 'toString' in id) {
-    return (id as { toString(): string }).toString();
-  }
-  return String(id);
-}
 
 /** Employee IDs on the project team (assignedToEmployeeIds + legacy single field). */
 export function getProjectTeamEmployeeIds(project: ProjectTeamSource): Set<string> {
@@ -54,45 +43,6 @@ export function canUserContributeToProject(
   if (!employeeId) return false;
   if (isEmployeeOnProjectTeam(project, employeeId)) return true;
   return (project.tasks ?? []).some((task) => getTaskAssigneeEmployeeIds(task).includes(employeeId));
-}
-
-export function filterContributableProjects(
-  projects: IProject[],
-  employeeId: string | null | undefined,
-  isManagerOrAdmin: boolean
-): IProject[] {
-  return projects.filter((project) => canUserContributeToProject(project, employeeId, isManagerOrAdmin));
-}
-
-export function filterEmployeesForTaskAssignment(
-  employees: IEmployee[],
-  project: ProjectTeamSource,
-  options?: { includeEmployeeIds?: Iterable<string | unknown> }
-): IEmployee[] {
-  const teamIds = getProjectTeamEmployeeIds(project);
-  const allowed = new Set(teamIds);
-  if (options?.includeEmployeeIds) {
-    for (const id of options.includeEmployeeIds) {
-      const normalized = normalizeEmployeeId(id);
-      if (normalized) allowed.add(normalized);
-    }
-  }
-  return employees.filter((emp) => allowed.has(emp._id.toString()));
-}
-
-export function taskAssigneeSelectOptions(
-  employees: IEmployee[],
-  project: ProjectTeamSource,
-  currentAssigneeIds?: unknown | unknown[]
-): { value: string; label: string }[] {
-  const includeIds = Array.isArray(currentAssigneeIds)
-    ? currentAssigneeIds
-    : currentAssigneeIds
-      ? [currentAssigneeIds]
-      : [];
-  return filterEmployeesForTaskAssignment(employees, project, { includeEmployeeIds: includeIds }).map(
-    (emp) => ({ value: emp._id.toString(), label: emp.name })
-  );
 }
 
 /** Returns all assignee employee IDs on a task (array + legacy single field). */
@@ -147,22 +97,6 @@ export function isTaskAssignedToEmployee(
   return !!(task.assignedTo && task.assignedTo === employee.name);
 }
 
-/** True when a task is assigned to a different employee (not this one). */
-export function isTaskAssignedToOtherEmployee(
-  task: {
-    assignedTo?: string;
-    assignedToEmployeeIds?: unknown[];
-    assignedToEmployeeId?: unknown;
-  },
-  employee: { _id: { toString(): string } | string; name: string }
-): boolean {
-  const employeeId =
-    typeof employee._id === 'string' ? employee._id : employee._id.toString();
-  const ids = getTaskAssigneeEmployeeIds(task);
-  if (ids.length > 0) return !ids.includes(employeeId);
-  return !!(task.assignedTo && task.assignedTo !== employee.name);
-}
-
 export type TaskAssigneeIssue = {
   message: string;
   taskIndex: number;
@@ -208,60 +142,3 @@ export function validateTaskAssigneesOnProjectTeam(
   return findTaskAssigneeOffProjectTeam(project, tasks)?.message ?? null;
 }
 
-/** True when every assignee on the task is on the project team (or task is unassigned). */
-export function isTaskAssigneeOnProjectTeam(
-  project: ProjectTeamSource,
-  task: TaskAssigneeFields
-): boolean {
-  const ids = getTaskAssigneeEmployeeIds(task);
-  if (ids.length === 0) return true;
-  const teamIds = getProjectTeamEmployeeIds(project);
-  return ids.every((id) => teamIds.has(id));
-}
-
-/** Drop off-team assignees so PUT can succeed; returns stripped assignees for logging/UI. */
-export function sanitizeTaskAssigneesForProjectTeam<T extends TaskAssigneeFields>(
-  project: ProjectTeamSource,
-  tasks: T[]
-): {
-  tasks: T[];
-  stripped: { taskIndex: number; taskName: string; assigneeId: string }[];
-} {
-  const teamIds = getProjectTeamEmployeeIds(project);
-  const stripped: { taskIndex: number; taskName: string; assigneeId: string }[] = [];
-
-  const sanitized = tasks.map((task, taskIndex) => {
-    const ids = getTaskAssigneeEmployeeIds(task);
-    const validIds = ids.filter((id) => {
-      if (teamIds.has(id)) return true;
-      stripped.push({
-        taskIndex,
-        taskName: task.name?.trim() || 'Untitled Task',
-        assigneeId: id,
-      });
-      return false;
-    });
-
-    if (validIds.length === 0) {
-      return {
-        ...task,
-        assignedToEmployeeIds: [],
-        assignedToEmployeeId: undefined,
-        assignedTo: undefined,
-      };
-    }
-
-    if (validIds.length === ids.length) {
-      return task;
-    }
-
-    return {
-      ...task,
-      assignedToEmployeeIds: validIds,
-      assignedToEmployeeId: validIds[0],
-      assignedTo: undefined,
-    };
-  });
-
-  return { tasks: sanitized, stripped };
-}

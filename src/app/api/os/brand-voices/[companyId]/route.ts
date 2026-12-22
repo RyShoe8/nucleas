@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getBrandVoice, updateBrandVoice } from '@/lib/brandVoice/service';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  return NextResponse.json({ voice: await getBrandVoice(viewer, (await params).companyId) }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ voice: await getBrandVoice(viewer, (await params).companyId) });
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ companyId: string }> }) {

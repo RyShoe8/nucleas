@@ -1,9 +1,7 @@
 import { buildPlatformCatalogSnapshot } from '@/lib/platformCatalog/buildSnapshot';
 import type { CatalogCategoryRow, CatalogOptionRow, CatalogStackRow, PlatformCatalogSnapshot } from '@/lib/platformCatalog/types';
-import { TECH_STACK_CATALOG, TECH_STACK_CATEGORIES } from '@/lib/techStack/catalog';
-import { MARKETING_STACK_CATALOG, MARKETING_STACK_CATEGORIES } from '@/lib/marketingStack/catalog';
-import { TECH_STACK_CATEGORY_LABELS } from '@/lib/utils/techStack';
-import { MARKETING_STACK_CATEGORY_LABELS } from '@/lib/utils/marketingStack';
+import { TECH_STACK_CATALOG, TECH_STACK_CATEGORIES, TECH_STACK_CATEGORY_LABELS } from '@/lib/techStack/catalog';
+import { MARKETING_STACK_CATALOG, MARKETING_STACK_CATEGORIES, MARKETING_STACK_CATEGORY_LABELS } from '@/lib/marketingStack/catalog';
 import { SOCIAL_NETWORK_LABELS } from '@/lib/utils/socialUrls';
 import type { SocialNetwork } from '@/lib/models/platformFields';
 

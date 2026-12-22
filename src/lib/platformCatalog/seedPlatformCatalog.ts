@@ -1,9 +1,7 @@
 import PlatformCategory from '@/lib/models/PlatformCategory';
 import PlatformOption from '@/lib/models/PlatformOption';
-import { TECH_STACK_CATALOG, TECH_STACK_CATEGORIES } from '@/lib/techStack/catalog';
-import { MARKETING_STACK_CATALOG, MARKETING_STACK_CATEGORIES } from '@/lib/marketingStack/catalog';
-import { TECH_STACK_CATEGORY_LABELS } from '@/lib/utils/techStack';
-import { MARKETING_STACK_CATEGORY_LABELS } from '@/lib/utils/marketingStack';
+import { TECH_STACK_CATALOG, TECH_STACK_CATEGORIES, TECH_STACK_CATEGORY_LABELS } from '@/lib/techStack/catalog';
+import { MARKETING_STACK_CATALOG, MARKETING_STACK_CATEGORIES, MARKETING_STACK_CATEGORY_LABELS } from '@/lib/marketingStack/catalog';
 
 export async function seedPlatformCatalogIfEmpty(): Promise<void> {
   const categoryCount = await PlatformCategory.countDocuments();

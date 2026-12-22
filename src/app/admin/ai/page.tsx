@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { dollarsToMicros, microsToDollars, type PlatformAiSettings } from '@/lib/ai/settingsSchema';
 import { AiDispatchUsage } from '@/components/ai/AiDispatchUsage';
-import { AiDiagnostics } from '@/components/ai/AiDiagnostics';
 import ExecutionProbe from '@/components/ai/ExecutionProbe';
 
 const field = 'mt-1 block w-full rounded border border-border bg-background p-2 text-text-primary';
@@ -115,7 +114,7 @@ export default function AiSettingsPage() {
         </details>
 
         <details className="rounded border border-border p-4"><summary className="cursor-pointer font-semibold">Diagnostics</summary>
-          <div className="mt-4 space-y-4"><ExecutionProbe kind="chat" /><ExecutionProbe /><AiDiagnostics /></div>
+          <div className="mt-4 space-y-4"><ExecutionProbe kind="chat" /><ExecutionProbe /></div>
         </details>
 
         <button className="rounded bg-accent px-4 py-2 text-white" type="submit">{busy ? 'Saving…' : 'Save AI settings'}</button>

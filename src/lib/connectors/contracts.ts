@@ -7,7 +7,7 @@ const url = z.string().url().max(2000);
 const ids = z.array(text).max(2000);
 const key = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(100)
   .refine(v => !['__proto__', 'prototype', 'constructor'].includes(v));
-export const WebsiteConnectorConfigSchema = z.object({
+export const websiteConnectorConfigSchema = z.object({
   version: z.literal(1), adapter: z.enum(['website-v1', 'playbound-roundup-v0']),
   origin: z.string().max(2000).refine(value => {
     try { const u = assertSafePublicHttpsUrl(value); return value === u.origin; } catch { return false; }
@@ -26,8 +26,7 @@ export const WebsiteConnectorConfigSchema = z.object({
   if (new Set(mapped).size !== mapped.length) ctx.addIssue({ code: 'custom', message: 'Ambiguous field mapping' });
   if (v.adapter === 'playbound-roundup-v0' && v.fields) ctx.addIssue({ code: 'custom', message: 'Legacy mappings are fixed' });
 });
-export const websiteConnectorConfigSchema = WebsiteConnectorConfigSchema;
-export type WebsiteConnectorConfig = z.infer<typeof WebsiteConnectorConfigSchema>;
+export type WebsiteConnectorConfig = z.infer<typeof websiteConnectorConfigSchema>;
 export const ListInputSchema = z.object({ since: date, until: date, cursor: text.optional() }).strict()
   .refine(v => Date.parse(v.since) < Date.parse(v.until), 'Invalid coverage window');
 export type ListInput = z.infer<typeof ListInputSchema>;
@@ -51,3 +50,6 @@ export type ReadResult = PublicationReceipt | z.infer<typeof MissingReceiptSchem
 export class ConnectorError extends Error {
   constructor(public readonly code: 'disabled' | 'forbidden' | 'unsafe' | 'transport' | 'invalid_response' | 'publication_uncertain', message: string) { super(message); this.name = 'ConnectorError'; }
 }
+
+/** Whether companies may use the reusable website connector for roundups. */
+export const connectorRolloutEnabled = () => process.env.NUCLEAS_CONNECTOR_ROUNDUPS_ENABLED === 'true';

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { isCompanyManager } from '@/lib/companies/companyProfile';
 import { isBrandAssetKind, listBrandAssets, removeBrandAsset, saveBrandAsset } from '@/lib/brandAssets/brandAssets';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   const assets = await listBrandAssets(viewer, (await params).id);
-  return assets ? NextResponse.json({ assets, canManage: isCompanyManager(viewer) }, { headers: { 'Cache-Control': 'no-store' } }) : NextResponse.json({ error: 'Company not found.' }, { status: 404 });
+  return assets ? noStoreJson({ assets, canManage: isCompanyManager(viewer) }) : NextResponse.json({ error: 'Company not found.' }, { status: 404 });
 }
 
 /** Uploads (or replaces) the logo or the icon. */

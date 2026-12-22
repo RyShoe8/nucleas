@@ -36,6 +36,7 @@ import {
   transcodeRecordingToMp4,
   type TranscodeResult,
 } from '@/lib/transcodeRecording';
+import { formatElapsed } from '@/lib/utils/format';
 
 export type RecordingUploadStatus =
   | 'idle'
@@ -55,12 +56,6 @@ export type MicPermissionStatus = 'idle' | 'checking' | 'ready' | 'blocked';
 function defaultRecordingName(): string {
   const d = new Date();
   return `Recording ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
-}
-
-function formatElapsed(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 const VIDEO_FILE_EXTENSION = /\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i;

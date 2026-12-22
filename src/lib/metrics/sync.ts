@@ -12,8 +12,7 @@ import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { METRICS, SYNC_CAPABILITIES, type MetricPoint } from './catalog';
 import { dailyEventCounts, EVENTS_PROVIDER } from '@/lib/integrations/companyEvents';
 import { readServiceData, refreshServiceData, serviceCompanyIds } from '@/lib/companies/serviceData';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export const BACKFILL_DAYS = 90;
 export const REFRESH_DAYS = 3;

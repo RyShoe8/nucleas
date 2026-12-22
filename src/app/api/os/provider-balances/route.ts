@@ -7,11 +7,12 @@ import { AiModelProfile } from '@/lib/models/AiModelProfile';
 import { encryptModelSecret } from '@/lib/ai/modelSecrets';
 import { refreshBillingAccounts } from '@/lib/ai/billing/accounts';
 import { isLowBalance } from '@/lib/ai/billing/balanceApi';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
-const id = z.string().regex(/^[a-f\d]{24}$/i);
-const input = z.object({ id: id.optional(), name: z.string().trim().min(1).max(100), provider: z.enum(['openai','google','anthropic','openrouter','deepseek','groq','together','fireworks','orcarouter_paid','custom']), profileIds: z.array(id).max(100), currency: z.enum(['USD','CNY']), source: z.enum(['api','manual','unavailable']), manualBalance: z.number().finite().min(-1e6).max(1e9).nullable().optional(), threshold: z.number().finite().min(0).max(1e9).nullable(), managementKey: z.string().trim().min(8).max(16000).regex(/^[^\r\n]+$/).optional() }).strict();
+const input = z.object({ id: objectIdSchema.optional(), name: z.string().trim().min(1).max(100), provider: z.enum(['openai','google','anthropic','openrouter','deepseek','groq','together','fireworks','orcarouter_paid','custom']), profileIds: z.array(objectIdSchema).max(100), currency: z.enum(['USD','CNY']), source: z.enum(['api','manual','unavailable']), manualBalance: z.number().finite().min(-1e6).max(1e9).nullable().optional(), threshold: z.number().finite().min(0).max(1e9).nullable(), managementKey: z.string().trim().min(8).max(16000).regex(/^[^\r\n]+$/).optional() }).strict();
 
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
     ProviderBillingAccount.find({ organizationId: String(viewer.organizationId) }).select('-secretCiphertext').sort({ provider: 1, name: 1 }).lean(),
     AiModelProfile.find({ enabled: true, tier: 'commercial' }).select('label provider').lean(),
   ]);
-  return NextResponse.json({ accounts, profiles }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ accounts, profiles });
 }
 
 export async function POST(request: NextRequest) {

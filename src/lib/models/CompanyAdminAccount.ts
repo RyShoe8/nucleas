@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /**
  * A signed-in session on a company's own website or app, captured by a person logging in themselves in a browser window inside Nucleas.
@@ -27,10 +28,6 @@ const schema = new Schema(
 );
 
 schema.index({ organizationId: 1, companyId: 1 }, { unique: true });
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 export type CompanyAdminAccountDoc = InferSchemaType<typeof schema>;
 export const CompanyAdminAccount = modelFor<CompanyAdminAccountDoc>('CompanyAdminAccount', schema);

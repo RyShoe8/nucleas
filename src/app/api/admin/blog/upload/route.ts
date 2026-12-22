@@ -3,13 +3,13 @@ import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { put } from '@vercel/blob';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { validateImageFile } from '@/lib/utils/security';
 import { blogApiErrorResponse } from '@/lib/blog/blogApiErrorResponse';
 
 export async function POST(request: NextRequest) {
   try {
-    const auth = await requireAdminUser();
+    const auth = await requirePlatformAdmin();
     if (auth.error) return auth.error;
 
     const formData = await request.formData();

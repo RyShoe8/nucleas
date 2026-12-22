@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listItems, type ItemFilter } from '@/lib/watches/watches';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,5 +12,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const q = request.nextUrl.searchParams;
   const filter = (['flagged', 'scored', 'all'] as const).find((f) => f === q.get('filter')) as ItemFilter | undefined;
   const result = await listItems(viewer, id, { filter, before: q.get('before') ?? undefined, limit: Number(q.get('limit')) || undefined });
-  return result.ok ? NextResponse.json(result.data, { headers: { 'Cache-Control': 'no-store' } }) : NextResponse.json({ error: result.error }, { status: result.status });
+  return result.ok ? noStoreJson(result.data) : NextResponse.json({ error: result.error }, { status: result.status });
 }

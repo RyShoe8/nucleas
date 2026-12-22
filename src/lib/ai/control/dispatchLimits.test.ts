@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dispatchAllowed, dispatchUsageView } from './dispatchLimits';
 import { defaultPlatformAiSettings, platformAiSettingsSchema } from '../settingsSchema';
-import { planningRequest, buildPlanningInput } from '@nucleas/ai-core/planning';
 
 describe('shared inference limits', () => {
   const limits = { dailyRequestLimit: 48, minimumIntervalSeconds: 300 };
@@ -34,10 +33,5 @@ describe('shared inference limits', () => {
   });
   it.each([{ dailyRequestLimit: 0 }, { minimumIntervalSeconds: 0 }, { maxOutputTokens: 8193 }, { dailyRequestLimit: 1.5 }])('rejects invalid limits %j', value => {
     expect(platformAiSettingsSchema.safeParse({ ...defaultPlatformAiSettings, ...value }).success).toBe(false);
-  });
-  it('applies the output cap to the actual request and rejects out-of-range caps', () => {
-    const input = buildPlanningInput({ title: 'Test', outcome: 'Test', constraints: '', acceptanceCriteria: ['Test'] });
-    expect(planningRequest(input, 1024).maxOutputTokens).toBe(1024);
-    expect(() => planningRequest(input, 4097)).toThrow();
   });
 });

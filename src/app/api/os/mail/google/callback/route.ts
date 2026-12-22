@@ -3,16 +3,12 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { completeGmailConnection } from '@/lib/mail/accounts';
 import { gmailRedirectUri, verifyGmailState } from '@/lib/mail/gmailOAuth';
 import { completeDesktopConnection } from '@/lib/integrations/desktopConnection';
+import { backToOs } from '@/lib/integrations/oauth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-function backToMail(request: NextRequest, params: Record<string, string>, returnTo?: 'comms') {
-  const url = new URL('/', request.url);
-  url.searchParams.set('open', returnTo === 'comms' ? 'comms' : 'mail');
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  return NextResponse.redirect(url);
-}
+const backToMail = (request: NextRequest, params: Record<string, string>, returnTo?: 'comms') => backToOs(request, { open: returnTo ?? 'mail', ...params });
 
 /** Google sign-in callback: needs a valid signed state issued to the same signed-in user. */
 export async function GET(request: NextRequest) {

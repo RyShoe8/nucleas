@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { TEAM_ROLES, type TeamRole } from './teamRoles';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 /** One seat per team role. Each participant is one parallel model call per round, so cost grows with the invite list. */
 export const MAX_MEETING_PARTICIPANTS = TEAM_ROLES.length;
 
 export const meetingRequestSchema = z.object({
-  participants: z.array(z.string().regex(/^[a-f\d]{24}$/i)).min(1).max(MAX_MEETING_PARTICIPANTS)
+  participants: z.array(objectIdSchema).min(1).max(MAX_MEETING_PARTICIPANTS)
     .refine(ids => new Set(ids).size === ids.length, 'Choose each employee only once.'),
   /** One meeting from start to Finalize/Reject; its discussion is kept apart from earlier meetings. */
   sessionId: z.string().regex(/^[\w-]{8,64}$/).optional(),

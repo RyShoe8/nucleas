@@ -37,7 +37,6 @@ import { MANUAL_ONLY, PLATFORM_LABEL, SOCIAL_PLATFORMS, cadenceLabel, publishing
 import { addRecord, fillValues, valueLines, type AdminBrowser, type AdminSession } from './admin';
 import { workerAdminBrowser } from './adminBrowser';
 import { PLATFORM_RULES, charCount, composePost, describeResearchedFacts, draftLength, fallbackSocialDraft, followEditsPrompt, parseDraft, relabelNewItemTitle, type Draft, type Writer } from './compose';
-import type { FetchLike } from './fetchPublic';
 import { readPageFacts, type PageFacts } from './pageFacts';
 import { listSitePages } from './siteSource';
 import { PublishError, publishToBluesky, publishToFacebook, type PostInput } from './publishers';
@@ -62,6 +61,7 @@ import { queueLaunchPromo, launchProjectId } from '@/lib/video/launchPromo';
 import { launchEndpoint, refreshLaunchGuidance } from './gameLaunch';
 import { readLaunchPage, type LaunchDetails } from './launchPage';
 import { finishLaunch, launchEvidence, launchLengthIssue } from './compose';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export interface PublishDeps {
   publishedGames?: typeof siteRequest;

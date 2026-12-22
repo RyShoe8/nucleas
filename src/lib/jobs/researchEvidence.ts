@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { extractJson } from '@/lib/ai/json';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { webFetch } from '@/lib/ai/tools/webFetch';
 import { JobRun } from '@/lib/models/Job';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 /** Marks a fact code has seen on the page itself. */
 export const CHECKED_METHOD = 'Opened and confirmed by Nucleas';

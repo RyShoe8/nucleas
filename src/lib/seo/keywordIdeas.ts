@@ -1,10 +1,10 @@
+import type { FetchLike } from '@/lib/utils/fetchLike';
+
 /**
  * Keyword ideas from Google's autocomplete: what people actually type after a seed phrase. Free, but an unofficial
  * endpoint Google can change or rate-limit, so every request is paced, a failed one is skipped (and counted), and the
  * caller caches the whole answer for weeks. Autocomplete has no search volumes; it shows what is searched, not how much.
  */
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const ENDPOINT = 'https://suggestqueries.google.com/complete/search';
 const QUESTION_WORDS = ['how', 'what', 'why', 'which', 'where', 'when', 'who', 'is', 'can', 'does', 'best'];

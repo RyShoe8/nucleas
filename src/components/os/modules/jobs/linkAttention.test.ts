@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { linkNeedsAction, opportunityEvidence, opportunityInView } from './linkAttention';
 import { queueFor } from './workQueue';
-import type { JobView } from './JobPrimitives';
-import type { JobRunView, LinkOpportunityView } from './JobPrimitives';
+import type { JobView, JobRunView } from '@/lib/jobs/jobs';
+import type { LinkOpportunityView } from '@/lib/jobs/linkOpportunities';
 
 it('keeps recommendations and approved placements awaiting submission in human review', () => {
     expect(['recommended', 'approved'].filter(linkNeedsAction)).toEqual(['recommended', 'approved']);

@@ -1,7 +1,7 @@
 import 'server-only';
 import { browserObserve, browserWorkerCall } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import type { AdminBrowser } from './admin';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 /** The browser worker on the VPS, opening the company's admin with its captured session. */
 export const workerAdminBrowser: AdminBrowser = {

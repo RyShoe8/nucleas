@@ -1,6 +1,7 @@
 import { FACEBOOK_GRAPH } from '@/lib/integrations/facebook/facebookOAuth';
-import { fetchPublic, type FetchLike } from './fetchPublic';
+import { fetchPublic } from './fetchPublic';
 import { hasDraftWrapper } from './compose';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Posting to the platforms that have an API. Each returns the live post's address, or throws a

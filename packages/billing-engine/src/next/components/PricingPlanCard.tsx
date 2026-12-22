@@ -17,8 +17,7 @@ import {
 import { SubscriptionAvailabilityCallout } from './SubscriptionAvailabilityCallout';
 import { PricingIntervalToggle } from './PricingIntervalToggle';
 import { cn } from '../../ui/cn';
-
-type BillingInterval = 'month' | 'year';
+import type { BillingInterval } from '../../billing/planPricing';
 
 type PricingPlanCardProps = {
   plan: PublicPricingPlan;

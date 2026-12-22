@@ -7,8 +7,6 @@ import sharp from 'sharp';
  */
 
 export const MAX_FILES = 6;
-/** Vercel's request body limit is ~4.5 MB; stay under it for the whole message. */
-export const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
 /** Characters of one file's text kept for the answer. */
 export const MAX_TEXT_PER_FILE = 60_000;
 

@@ -8,14 +8,14 @@ import { DEFAULT_RUN_BUDGET_MICROS } from './budget';
 import { liveDeps } from './deps';
 import { runGameIntegration } from './pipeline';
 import { queueServerBuild } from './serverBuilds';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export class GameIntegratorError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
-const oid = z.string().regex(/^[a-f\d]{24}$/i);
 export const actionSchema = z.discriminatedUnion('action', [
-  z.object({ companyId: oid, action: z.literal('enable'), capDollars: z.number().min(0.1).max(20).optional() }),
-  z.object({ companyId: oid, action: z.literal('disable') }),
-  z.object({ companyId: oid, action: z.literal('run_now') }),
+  z.object({ companyId: objectIdSchema, action: z.literal('enable'), capDollars: z.number().min(0.1).max(20).optional() }),
+  z.object({ companyId: objectIdSchema, action: z.literal('disable') }),
+  z.object({ companyId: objectIdSchema, action: z.literal('run_now') }),
 ]);
 
 /** The site origin for a company, from its production domain. */

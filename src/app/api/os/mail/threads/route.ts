@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { canUseMail, MAIL_FORBIDDEN } from '@/lib/mail/accounts';
 import { listThreads, type MailView } from '@/lib/mail/messages';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 const VIEWS: MailView[] = ['inbox', 'unread', 'starred', 'sent', 'all', 'updates', 'promotions', 'suspicious', 'spam'];
@@ -22,5 +23,5 @@ export async function GET(request: NextRequest) {
     before: p.get('before') ?? undefined,
     limit: Number(p.get('limit')) || 50,
   });
-  return NextResponse.json({ threads }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ threads });
 }

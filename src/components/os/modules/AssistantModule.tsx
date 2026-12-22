@@ -13,10 +13,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AnswerPresentation from './assistant/AnswerPresentation';
 import PrivateConversation from './assistant/PrivateConversation';
 import { copyAskSelection } from './assistant/copyAnswer';
-import BuildCard, { type BuildView } from './building/BuildCard';
+import BuildCard from './building/BuildCard';
 import JobRow from './jobs/JobRow';
-import type { JobView } from './jobs/JobPrimitives';
-import AskComposer, { type AttachmentRef } from './assistant/AskComposer';
+import AskComposer from './assistant/AskComposer';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import {
     ChatModeSwitch,
@@ -33,6 +32,9 @@ import {
     type DirectSelection,
 } from '@/components/ai/EngineControls';
 import { getAssistantFocus, setAssistantFocus, subscribeAssistantFocus, subscribePendingAsk, takePendingAsk } from '@/lib/os/assistantFocus';
+import type { BuildView } from '@/lib/building/builds';
+import type { JobView } from '@/lib/jobs/jobs';
+import type { AttachmentRef } from '@/lib/ai/attachments/uploads';
 
 interface Turn {
     id: string;

@@ -5,7 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import AttachmentList from './AttachmentList';
 import Composer, { type ComposerInit } from './Composer';
 import MessageBody from './MessageBody';
-import { accountColor, api, displayName, post, type Account, type Bucket, type ThreadMessage, type ThreadSummary } from './types';
+import { accountColor, api, displayName, post, type Account } from './types';
+import type { Bucket } from '@/lib/mail/triage';
+import type { ThreadMessage, ThreadSummary } from '@/lib/mail/messages';
 
 export interface AiToolsContext {
     thread: ThreadSummary;

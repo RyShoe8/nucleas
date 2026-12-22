@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 const ideModes = [
   'orchestrated',
@@ -109,10 +110,5 @@ schema.index(
   { unique: true, name: 'ide_chat_request_unique' }
 );
 
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
-
 export type AiIdeChatTurnDoc = InferSchemaType<typeof schema>;
 export const AiIdeChatTurn = modelFor<AiIdeChatTurnDoc>('AiIdeChatTurn', schema);
-export const ideChatHistoryModes = ideModes;

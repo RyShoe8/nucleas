@@ -234,26 +234,6 @@ export function chooseDestinations(world:World, elapsedSeconds:number, overrides
 }
 
 export type Actor = { id:string; point:Point; destination:Destination; route:Point[]; arrived:boolean; facing:number; pending?:Destination; privateCompanyId?:string };
-export function moveActor(actor:Actor, destination:Destination, seconds:number):Actor {
-    if(actor.arrived&&actor.destination.key===destination.key&&!actor.pending) return actor.destination===destination?actor:{...actor,destination};
-    let next={...actor,point:{...actor.point},route:[...actor.route]};
-    if(destination.key===next.destination.key) next.destination=destination;
-    // Finish the current aisle safely before accepting a new target; never jump across furniture.
-    if(destination.key!==next.destination.key) {
-        if(!next.arrived) next.pending=destination;
-        else {next.route=routeBetween(next.destination,destination);next.destination=destination;next.arrived=!next.route.length;next.pending=undefined;}
-    } else next.pending=undefined;
-    let distance=Math.min(seconds,.25)*58;
-    while(distance>0 && next.route.length) {
-        const target=next.route[0],dx=target.x-next.point.x,dy=target.y-next.point.y,length=Math.hypot(dx,dy);
-        if(Math.abs(dx)>1) next.facing=dx<0?-1:1;
-        if(length<=distance) {next.point=target;next.route.shift();distance-=length;}
-        else {next.point={x:next.point.x+dx/length*distance,y:next.point.y+dy/length*distance};distance=0;}
-    }
-    next.arrived=next.route.length===0;
-    if(next.arrived && next.pending) { const pending=next.pending; next={...next,destination:pending,route:routeBetween(next.destination,pending),pending:undefined,arrived:false}; }
-    return next;
-}
 
 /** Stable per-company finishes: adding staff never changes the company's identity. */
 export function studioStyle(room:Room) {

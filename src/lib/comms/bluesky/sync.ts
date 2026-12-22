@@ -3,8 +3,9 @@ import 'server-only';
 import { Types } from 'mongoose';
 import { CommsConversation, CommsMessage, CommsPost, CommsSource, type CommsSourceDoc } from '@/lib/models/Comms';
 import { readConnectionCredential } from '@/lib/integrations/connections';
-import { BlueskyClient, BlueskyError, createSession, type FetchLike } from './client';
+import { BlueskyClient, BlueskyError, createSession } from './client';
 import { authorOfUri, chatMessage, conversationKey, flattenThread, isInbound, otherMember, person, postFields, rootOfKey, type BskyPostView, type CommsPerson, type PostFields } from './parse';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Keeps a Bluesky source's copy in Comms current: replies, mentions and quotes (from notifications), direct messages,

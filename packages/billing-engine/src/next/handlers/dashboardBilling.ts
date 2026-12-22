@@ -12,8 +12,6 @@ import type { OrganizationSubscriptionDoc } from '../../models/OrganizationSubsc
 import { OrganizationSubscriptionModel } from '../../models/OrganizationSubscription';
 import type { SubscriptionPlanDoc } from '../../models/SubscriptionPlan';
 
-export const dynamic = 'force-dynamic';
-
 export async function GET() {
   const session = await getBillingContext().auth.getSession();
   if (!session?.user) {

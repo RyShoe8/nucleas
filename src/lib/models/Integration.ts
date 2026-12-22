@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /**
  * Company integrations. `organizationId` follows the tenant convention used by User/Client:
@@ -6,7 +7,6 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
  */
 
 export const INTEGRATION_STATUSES = ['declared', 'connected', 'needs_reauth', 'error', 'disabled'] as const;
-export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
 const connectionSchema = new Schema(
   {
@@ -78,10 +78,6 @@ const externalResourceSchema = new Schema(
 );
 externalResourceSchema.index({ organizationId: 1, provider: 1, resourceType: 1, externalId: 1 }, { unique: true });
 externalResourceSchema.index({ canonicalType: 1, canonicalId: 1 });
-
-function modelFor<T>(name: string, schema: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, schema);
-}
 
 export type IntegrationConnectionDoc = InferSchemaType<typeof connectionSchema>;
 export type ExternalResourceDoc = InferSchemaType<typeof externalResourceSchema>;

@@ -1,6 +1,5 @@
 import 'server-only';
 import { getDomain } from 'tldts';
-import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
 import { webFetch } from '@/lib/ai/tools/webFetch';
@@ -14,6 +13,7 @@ import type { LinkSubmissionView, PreviousLinkSubmissionView } from './linkSetti
 import { webSearch } from '@/lib/ai/tools/webSearch';
 import { nextRecheckAt } from './directoryScore';
 import { recordDirectoryOutcome, type DirectoryOutcome } from './directoryTracking';
+import { sha256Hex } from '@/lib/security/sha256';
 
 const VERIFY_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -97,7 +97,7 @@ export function normalizeUrl(raw: unknown): string | null {
 }
 
 function fingerprint(opportunityUrl: string, targetUrl: string | null): string {
-  return createHash('sha256').update(`${opportunityUrl}\n${targetUrl ?? ''}`).digest('hex');
+  return sha256Hex(`${opportunityUrl}\n${targetUrl ?? ''}`);
 }
 
 /** A missing page is excluded across this company's jobs and target pages, not its whole domain. */

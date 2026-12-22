@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import InsightVendor from '@/lib/models/InsightVendor';
-import { requireAdminInsights } from '@/lib/insights/requireAdminInsights';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { generateUniqueVendorSlug } from '@/lib/insights/vendorSlug';
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();
@@ -54,7 +54,7 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

@@ -1,14 +1,15 @@
 import 'server-only';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
+import { browserWorker } from '@/lib/ai/tools/browserWorker';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 
 export interface LinkSubmissionSupport { available: boolean; reason?: 'not_configured' | 'update_required' | 'unreachable'; message: string }
 
 /** Read-only capability check. An old worker must not turn a Submit click into an avoidable failed attempt. */
 export async function linkSubmissionSupport(fetcher: typeof fetch = fetch): Promise<LinkSubmissionSupport> {
-    if (!isBrowserWorkerConfigured()) return { available: false, reason: 'not_configured', message: 'Automatic submission is unavailable. Use Prepare to copy the entry and open the destination.' };
+    const worker = browserWorker();
+    if (!worker) return { available: false, reason: 'not_configured', message: 'Automatic submission is unavailable. Use Prepare to copy the entry and open the destination.' };
     try {
-        const url = assertSafePublicHttpsUrl(`${process.env.NUCLEAS_BROWSER_WORKER_URL!.replace(/\/+$/, '')}/health`);
+        const url = assertSafePublicHttpsUrl(`${worker.url}/health`);
         const response = await fetcher(url, { method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000) });
         if (!response.ok) { await response.body?.cancel(); throw Error('Worker unavailable'); }
         const health = await response.json() as { ok?: boolean; features?: unknown };

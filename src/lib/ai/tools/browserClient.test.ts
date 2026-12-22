@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/ai/tools/browseRouter', () => ({
-  isBrowserWorkerConfigured: () => true,
-}));
-
 vi.mock('@/lib/ai/tools/ssrf', () => ({
   assertSafePublicHttpsUrl: (url: string) => new URL(url),
 }));

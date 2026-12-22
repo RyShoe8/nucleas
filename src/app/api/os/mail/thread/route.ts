@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { canUseMail, MAIL_FORBIDDEN } from '@/lib/mail/accounts';
 import { getThread } from '@/lib/mail/messages';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +14,5 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const messages = await getThread(viewer, p.get('accountId') ?? '', p.get('threadId') ?? '');
   if (!messages?.length) return NextResponse.json({ error: 'Conversation not found.' }, { status: 404 });
-  return NextResponse.json({ messages }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ messages });
 }

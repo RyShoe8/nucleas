@@ -1,12 +1,11 @@
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { withBrowserFallback } from './browserFallback';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Fetches a public HTTPS resource for publishing (sitemaps, pages, images). Every redirect target is
  * checked again, and bodies are capped, so a company's site cannot point Nucleas at a private address.
  */
-
-export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const MAX_REDIRECTS = 4;
 

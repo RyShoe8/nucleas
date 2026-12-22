@@ -1,8 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { post, type JobView } from './JobPrimitives';
+import { post } from './JobPrimitives';
 import ScheduleEditor from '../workspace/ScheduleEditor';
 import type { JobSchedule } from '@/lib/jobs/schema';
+import type { JobView } from '@/lib/jobs/jobs';
 export default function GoalScheduleEditor({ job, onChange }: { job: JobView; onChange: (job: JobView) => void }) {
     const [schedule,setSchedule] = useState<JobSchedule>(job.design?.schedule ?? {kind:'once'});
     const [busy,setBusy] = useState(false), [message,setMessage] = useState('');

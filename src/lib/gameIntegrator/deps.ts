@@ -5,7 +5,7 @@ import { askEngine } from '@/lib/ai/engine/ask';
 import { checkPage } from '@/lib/ai/research/pageChecks';
 import { researchSearch } from '@/lib/ai/tools/webSearch';
 import { assertSafePublicHttpsUrl, isSafePublicHost } from '@/lib/ai/tools/ssrf';
-import { signature } from '@/lib/roundups/sources';
+import { signature } from '@/lib/connectors/transport';
 import type { IntegratorDeps } from './types';
 
 export const GAMES_PATH = '/api/integrations/nucleas/games';

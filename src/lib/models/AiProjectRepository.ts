@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 const schema = new Schema(
   {
@@ -22,10 +23,6 @@ const schema = new Schema(
 );
 
 schema.index({ organizationId: 1, projectId: 1 }, { unique: true });
-
-function modelFor<T>(name: string, definition: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, definition);
-}
 
 export type AiProjectRepositoryDoc = InferSchemaType<typeof schema>;
 export const AiProjectRepository = modelFor<AiProjectRepositoryDoc>('AiProjectRepository', schema);

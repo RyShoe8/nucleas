@@ -62,23 +62,6 @@ export async function deleteRecordingsForProject(
   return deleteRecordingsByFilter({ $or: orFilters });
 }
 
-export async function cleanupCompletedTaskMedia({
-  taskId,
-  taskIndex,
-  projectId,
-}: {
-  taskId?: string;
-  taskIndex?: number;
-  projectId?: string;
-}): Promise<void> {
-  const { deleteAssetsForTask } = await import('@/lib/assets/assetCleanup');
-
-  await deleteAssetsForTask({ taskId, taskIndex, projectId });
-  if (taskId) {
-    await deleteRecordingsForTask(taskId);
-  }
-}
-
 export async function cleanupPublishedContentMedia(contentItemId: string): Promise<void> {
   const { deleteAssetsForContentItem } = await import('@/lib/assets/assetCleanup');
 

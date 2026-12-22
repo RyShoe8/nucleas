@@ -38,10 +38,3 @@ export type RoundupAction =
 /** POST returns {draft}, or {settings} for configure; failures return {error}. */
 export interface RoundupMutationResponse { draft?: RoundupDraft; settings?: RoundupResponse['settings'] }
 
-/** Site wire contract: GET must supply the last manually published blog on first use. */
-export interface RoundupSiteResponse {
-  games: { id: string; slug: string; title: string; url: string; publishedAt: string; description?: string; platform?: string | string[]; platforms?: string | string[]; free?: boolean; isFree?: boolean; gameplay?: string | string[] }[];
-  baseline?: { publishedAt: string | null; coverageEnd?: string | null; coveredIds?: string[]; slug: string; url?: string } | null;
-  lastRoundup?: { publishedAt: string | null; coverageEnd?: string | null; coveredIds?: string[]; slug: string; url?: string } | null;
-  limitations?: string[];
-}

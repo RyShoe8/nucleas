@@ -25,7 +25,6 @@ vi.mock('@/lib/models/AiControl', () => {
   };
   const runId = { toString: () => 'aaaaaaaaaaaaaaaaaaaaaaaa' };
   return {
-    AiObjective: { find: vi.fn(chain) },
     AiRun: {
       find: vi.fn(chain),
       create: vi.fn(async () => [{ _id: runId }]),
@@ -55,7 +54,6 @@ vi.mock('@/lib/ai/control/config', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/control/config')>();
   return {
     ...actual,
-    getChatInferencePolicy: vi.fn(),
     getPipelineInferencePolicy: vi.fn(),
   };
 });

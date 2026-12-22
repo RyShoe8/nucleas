@@ -15,7 +15,7 @@ import { voiceConfig, voiceToken } from './voiceToken';
 import { deskWorkSummary } from './deskChat';
 import { getJob } from '@/lib/jobs/jobs';
 import { diagnosticJson, workErrorContext, type ErrorTarget } from '@/lib/os/fixError';
-import type { JobView as ClientJobView } from '@/components/os/modules/jobs/JobPrimitives';
+import type { JobView as ClientJobView } from '@/lib/jobs/jobs';
 
 type Fail = { ok: false; status: 400 | 403 | 404 | 409 | 502 | 503; error: string };
 const ROOM_RULES = [

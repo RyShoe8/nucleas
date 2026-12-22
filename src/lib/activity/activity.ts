@@ -6,6 +6,7 @@ import { ReleaseRoundup } from '@/lib/models/ReleaseRoundup';
 import { listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { listWatches } from '@/lib/watches/watches';
 import { listBuilds } from '@/lib/building/builds';
+import { timeAgo } from '@/lib/utils/format';
 
 /**
  * Everything Nucleas is doing outside of jobs, as one list for the Jobs window: inbox watches and their
@@ -35,15 +36,6 @@ export interface ActivityItem {
 
 const RECENT_FAILURE_MS = 7 * 86_400_000;
 
-export function ago(date: Date | string | null | undefined, now = Date.now()): string {
-  if (!date) return 'never';
-  const mins = Math.round((now - new Date(date).getTime()) / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
-}
-
 function nextIn(last: string | null, intervalMinutes: number, now = Date.now()): string {
   if (!last) return 'on the next check';
   const mins = Math.round((new Date(last).getTime() + intervalMinutes * 60_000 - now) / 60_000);
@@ -57,9 +49,9 @@ async function watchItems(viewer: CompanyViewer, complete = false): Promise<Acti
     if (w.scanning) return { ...base, group: 'working', status: 'Scanning', detail: `Inbox watch · ${w.scanProgress ?? `scanning ${w.mailboxEmail}`}` };
     if (w.mailboxStatus === 'needs_reauth' || w.mailboxStatus === 'missing') return { ...base, group: 'failed', status: 'Reconnect inbox', detail: `Inbox watch · ${w.mailboxStatus === 'missing' ? 'the connected mailbox was removed' : `reconnect ${w.mailboxEmail} to resume scanning`}` };
     if (w.scanRecoveryPending) return { ...base, group: 'set', status: 'Reconnected', detail: 'Inbox watch · connection restored; scanning resumes on the next check. No action needed.' };
-    if (w.lastScanOk === false) return { ...base, group: 'failed', status: 'Scan failed', detail: `Inbox watch · last scan failed ${ago(w.lastScanAt)}: ${w.lastScanError ?? 'unknown error'}` };
+    if (w.lastScanOk === false) return { ...base, group: 'failed', status: 'Scan failed', detail: `Inbox watch · last scan failed ${timeAgo(w.lastScanAt, 'never')}: ${w.lastScanError ?? 'unknown error'}` };
     const found = w.lastScanStats ? ` · ${w.lastScanStats.fresh} new, ${w.lastScanStats.flagged} flagged` : '';
-    return { ...base, group: 'set', status: 'Watching', detail: `Inbox watch · last scan ${ago(w.lastScanAt)}${found} · next ${nextIn(w.lastScanAt, w.intervalMinutes)}${w.digest.enabled ? ` · ${w.digest.cadence} digest` : ''}` };
+    return { ...base, group: 'set', status: 'Watching', detail: `Inbox watch · last scan ${timeAgo(w.lastScanAt, 'never')}${found} · next ${nextIn(w.lastScanAt, w.intervalMinutes)}${w.digest.enabled ? ` · ${w.digest.cadence} digest` : ''}` };
   });
 }
 
@@ -95,7 +87,7 @@ async function buildItems(viewer: CompanyViewer): Promise<ActivityItem[]> {
     const repo = b.repository.fullName;
     if (b.status === 'proposed') out.push({ ...base, group: 'you', status: 'Plan ready', detail: `Building · ${repo} · review the plan to start` });
     else if (b.status === 'queued') out.push({ ...base, group: 'working', status: 'Queued', detail: `Building · ${repo} · waiting for the build worker` });
-    else if (b.status === 'building') out.push({ ...base, group: 'working', status: 'Building', detail: `Building · ${repo} · started ${ago(b.startedAt)}${b.attempts > 1 ? ` · attempt ${b.attempts}` : ''}` });
+    else if (b.status === 'building') out.push({ ...base, group: 'working', status: 'Building', detail: `Building · ${repo} · started ${timeAgo(b.startedAt, 'never')}${b.attempts > 1 ? ` · attempt ${b.attempts}` : ''}` });
     else if (b.status === 'ready') out.push({ ...base, group: 'you', status: 'Ready', detail: `Building · ${repo} · ${b.result?.changedFiles.length ?? 0} files changed, review and open the pull request` });
     else if (b.status === 'failed') out.push({ ...base, group: 'failed', status: 'Failed', detail: `Building · ${repo} · ${b.error ?? b.result?.summary ?? 'The build failed.'}` });
   }

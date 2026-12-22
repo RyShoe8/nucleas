@@ -107,12 +107,6 @@ export function failurePolicy(input: { provider?: string; httpStatus?: number; c
   return null;
 }
 
-/** Kept for callers/tests that only need the immediate permanent-refusal scope. */
-export function benchScope(httpStatus: number | undefined): 'credential' | 'model' | null {
-  const policy = failurePolicy({ httpStatus });
-  return policy?.threshold === 1 ? policy.scope : null;
-}
-
 /** Health is best-effort bookkeeping: never wait on a database that is not connected. */
 function connected(): boolean {
   return mongoose.connection.readyState === 1;

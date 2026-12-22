@@ -4,9 +4,10 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyProfile, isCompanyManager, listCompanyProfiles } from '@/lib/companies/companyProfile';
 import { readEngineSettings } from '@/lib/ai/engine/select';
 import { startCodeChange } from '@/lib/building/builds';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export const maxDuration = 300;
-const input = z.object({ companyId: z.string().regex(/^[a-f0-9]{24}$/i), brief: z.string().min(5).max(3000), missing: z.array(z.string().min(1).max(500)).min(1).max(10) });
+const input = z.object({ companyId: objectIdSchema, brief: z.string().min(5).max(3000), missing: z.array(z.string().min(1).max(500)).min(1).max(10) });
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;

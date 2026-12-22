@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {makeWorld,chooseDestinations,moveActor,routeBetween,amenityDestination,DESK_VECTOR,studioStyle,type Actor} from './officeSimulation';
+import { makeWorld, chooseDestinations, routeBetween, amenityDestination, DESK_VECTOR, studioStyle } from './officeSimulation';
 import {buildOffice} from './officeState';
 const rooms=()=>buildOffice({companies:[{id:'owned',name:'PlayBound',relationship:'owned'},{id:'client',name:'Client',relationship:'client'}],jobs:[],activity:[],today:[],assignments:['owned', 'client'].flatMap(companyId=>(['design','creative','engineering','support','operations','marketing'] as const).map(role=>({companyId,role,active:true,displayName:role})))});
 describe('connected office simulation',()=>{
@@ -14,17 +14,6 @@ describe('connected office simulation',()=>{
     expect(makeWorld(a).suites).toEqual(makeWorld(b).suites);
     const world=makeWorld(a);
     expect(world.suites[0].w).toBeGreaterThan(world.suites[1].w);
-  });
-  it('uses doorways and bounded movement without teleporting',()=>{
-    const world=makeWorld(rooms()),person=world.people[0],pool=amenityDestination('pool',0);
-    expect(routeBetween(person.home,pool)).toContainEqual(world.suites[0].door);
-    let actor:Actor={id:person.id,point:person.home.point,destination:person.home,route:[],arrived:true,facing:1};
-    for(let tick=0;tick<2000;tick++) {
-      const next=moveActor(actor,pool,.1);
-      expect(Math.hypot(next.point.x-actor.point.x,next.point.y-actor.point.y)).toBeLessThanOrEqual(5.80001);
-      actor=next;if(actor.arrived)break;
-    }
-    expect(actor.point).toEqual(pool.point);expect(actor.arrived).toBe(true);
   });
   it('keeps active work at a desk while review queues can take a break',()=>{
     const world=makeWorld(rooms());world.people[0].desk.state='working';world.people[1].desk.state='waiting';
@@ -79,12 +68,6 @@ describe('connected office simulation',()=>{
     places=chooseDestinations(world,0);
     for(const person of people)expect(places.get(person.id)?.amenity).toBe('conference');
     expect(new Set(people.map(p=>places.get(p.id)?.key)).size).toBe(3);
-  });
-  it('does not change the destination prematurely when work arrives during a walk',()=>{
-    const p=makeWorld(rooms()).people[0],pool=amenityDestination('pool',0);
-    const start:Actor={id:p.id,point:p.home.point,destination:p.home,route:[],arrived:true,facing:1};
-    const moving=moveActor(start,pool,.1),interrupted=moveActor(moving,p.home,.1);
-    expect(interrupted.destination.key).toBe(pool.key);expect(interrupted.pending?.key).toBe(p.home.key);
   });
   it('shares three distinct couch seats between gaming and relaxing, away from the TV',()=>{
     const world=makeWorld(rooms());

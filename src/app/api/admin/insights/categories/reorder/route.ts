@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import InsightCategory from '@/lib/models/InsightCategory';
-import { requireAdminInsights } from '@/lib/insights/requireAdminInsights';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

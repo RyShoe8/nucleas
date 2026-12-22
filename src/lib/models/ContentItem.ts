@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document, Model, Types } from 'mongoose';
-import type { RecurrencePreset } from '@/lib/scheduling/recurrence';
 import type { DistributionMethod } from '@/lib/constants/contentDistribution';
+
+type RecurrencePreset = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly';
 
 export type ContentChannel = 'X' | 'LinkedIn' | 'Instagram' | 'TikTok' | 'Email' | 'Article' | 'Video' | 'Reddit' | 'Bluesky' | 'Other';
 export type ContentStatus = 'idea' | 'planned' | 'in_progress' | 'ready' | 'published';

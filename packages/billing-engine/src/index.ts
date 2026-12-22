@@ -24,12 +24,11 @@ export * from './billing/trialMarketing';
 export * from './billing/planPricing';
 export * from './billing/planSubscriptionCap';
 export * from './billing/planSlug';
-export * from './billing/ensureDefaultPlans';
 export * from './billing/requireOwnerSubscription';
 export * from './billing/notifyOrganizationBilling';
 
 export * from './stripe/client';
-export { getStripePriceIds, MAX_TEMPLATES_BASIC } from './stripe/config';
+export { getStripePriceIds } from './stripe/config';
 export * from './stripe/syncPlanToStripe';
 export * from './stripe/archivePlanInStripe';
 export * from './stripe/syncAddonToStripe';

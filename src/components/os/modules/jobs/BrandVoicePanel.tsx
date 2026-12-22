@@ -3,7 +3,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { hasReviewableVoice } from '@/lib/brandVoice/readiness';
 
 import { useEffect, useState } from 'react';
-import type { JobView } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 type Voice = { persona: string; examples: string; status: 'draft' | 'approved'; revision: number; sources: string[] };
 const EMPTY: Voice = { persona: '', examples: '', status: 'draft', revision: 0, sources: [] };

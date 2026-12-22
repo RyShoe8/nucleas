@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { actionSchema, generateRoundup, listRoundups, mutateRoundup, RoundupError } from '@/lib/roundups/service';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -11,7 +12,7 @@ function failure(error: unknown) {
 export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  try { return NextResponse.json(await listRoundups(viewer, request.nextUrl.searchParams.get('companyId') ?? ''), { headers: { 'Cache-Control': 'no-store' } }); }
+  try { return noStoreJson(await listRoundups(viewer, request.nextUrl.searchParams.get('companyId') ?? '')); }
   catch (error) { return failure(error); }
 }
 export async function POST(request: NextRequest) {
@@ -26,6 +27,6 @@ export async function POST(request: NextRequest) {
       after(async () => { await generateRoundup(viewer, parsed.data.companyId, id); });
     }
     const response = 'settings' in result ? { settings: result.settings } : { draft: result.draft };
-    return NextResponse.json(response, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson(response);
   } catch (error) { return failure(error); }
 }

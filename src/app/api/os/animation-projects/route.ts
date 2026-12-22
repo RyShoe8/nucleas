@@ -5,6 +5,7 @@ import { getCompanyProfile } from '@/lib/companies/companyProfile';
 import Asset from '@/lib/models/Asset';
 import { inspectRigby, RIGBY_MAX_BYTES, RIGBY_TAG } from '@/lib/animation/rigbyProject';
 import {readAnimationBytes,saveAnimationVersion,animationDownloadUrl} from '@/lib/animation/animationStorage';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(bytes,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="animation.rigby"','Cache-Control':'private, no-store'}});
   }
   const projects = await Asset.find({linkedClientId:companyId,tags:RIGBY_TAG}).select('name description createdAt').sort({createdAt:-1}).limit(100).lean();
-  return NextResponse.json({projects},{headers:{'Cache-Control':'private, no-store'}});
+  return noStoreJson({projects});
 }
 
 export async function POST(request: NextRequest) {

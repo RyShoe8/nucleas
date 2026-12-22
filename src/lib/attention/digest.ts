@@ -6,13 +6,13 @@ import { loadCompanyViewer } from '@/lib/companies/companyProfile';
 import { attentionFor } from './service';
 import { sendEmail } from '@/lib/services/email';
 import type { AttentionItem } from './types';
-const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+import { escapeHtml } from '@/lib/utils/security';
 export function digestContent(items: AttentionItem[]) {
   const companies = [...new Set(items.map(i => i.companyName))];
   const groups = companies.map(name => ({ name, items: items.filter(i => i.companyName === name) }));
   return {
     subject: `Nucleas · ${items.length} item${items.length === 1 ? '' : 's'} need your attention`,
-    html: `<div style="font-family:Arial,sans-serif;color:#173b2e;max-width:720px"><h1>Your team needs you</h1><p>Everything currently waiting for you. Completed items are removed from your next summary.</p>${groups.map(g => `<h2>${escape(g.name)}</h2><ul>${g.items.map(i => `<li style="margin-bottom:18px"><a href="${escape(i.href)}">${escape(i.title)}</a><br><strong>${escape(i.employeeName)}</strong> · ${escape(i.detail)}</li>`).join('')}</ul>`).join('')}<p>Change email frequency in the Nucleas taskbar notification menu. <a href="https://nucleas.app/os/desktop?module=attention">Notification settings</a></p></div>`,
+    html: `<div style="font-family:Arial,sans-serif;color:#173b2e;max-width:720px"><h1>Your team needs you</h1><p>Everything currently waiting for you. Completed items are removed from your next summary.</p>${groups.map(g => `<h2>${escapeHtml(g.name)}</h2><ul>${g.items.map(i => `<li style="margin-bottom:18px"><a href="${escapeHtml(i.href)}">${escapeHtml(i.title)}</a><br><strong>${escapeHtml(i.employeeName)}</strong> · ${escapeHtml(i.detail)}</li>`).join('')}</ul>`).join('')}<p>Change email frequency in the Nucleas taskbar notification menu. <a href="https://nucleas.app/os/desktop?module=attention">Notification settings</a></p></div>`,
     text: `Your team needs you\n\n${groups.map(g => `${g.name}\n${g.items.map(i => `${i.title}\n${i.employeeName}: ${i.detail}\n${i.href}`).join('\n\n')}`).join('\n\n')}\n\nSettings: https://nucleas.app/os/desktop?module=attention`,
   };
 }

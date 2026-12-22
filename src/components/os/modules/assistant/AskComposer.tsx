@@ -3,14 +3,7 @@ import { InlineVoiceControls } from '@/components/voice/VoiceOverlay';
 
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { upload } from '@vercel/blob/client';
-
-export interface AttachmentRef {
-    pathname: string;
-    name: string;
-    mime: string;
-    size: number;
-    access: 'private' | 'public';
-}
+import type { AttachmentRef } from '@/lib/ai/attachments/uploads';
 
 type Pending = {
     id: string;

@@ -3,6 +3,7 @@ import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { articleInputSchema, createArticle, listArticles } from '@/lib/articles/articles';
 import { advanceArticle } from '@/lib/articles/pipeline';
 import { defaultArticleDeps } from '@/lib/articles/deps';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   const companyId = request.nextUrl.searchParams.get('companyId') ?? undefined;
-  return NextResponse.json({ articles: await listArticles(viewer, companyId && /^[a-f0-9]{24}$/i.test(companyId) ? companyId : undefined) }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ articles: await listArticles(viewer, companyId && /^[a-f0-9]{24}$/i.test(companyId) ? companyId : undefined) });
 }
 
 /** Starts an article. The writing runs in the background; the window polls for progress. */

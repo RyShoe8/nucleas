@@ -1,8 +1,9 @@
 import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
-import { aiError, aiResponse } from '@/lib/ai/control/http';
+import { aiError } from '@/lib/ai/control/http';
 import { readPlatformSettings } from '@/lib/ai/control/settings';
 import { discoverOpenAiCompatibleModels } from '@/lib/ai/rolePipeline/discoverModels';
 import { AiHttpError } from '@/lib/ai/control/access';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export async function GET() {
     const { value } = await readPlatformSettings();
     const result = await discoverOpenAiCompatibleModels({ endpoint: value.endpoint, bearerToken });
     if (result.error) throw new AiHttpError(502, result.error);
-    return aiResponse({ models: result.models });
+    return noStoreJson({ models: result.models });
   } catch (error) {
     return aiError(error);
   }

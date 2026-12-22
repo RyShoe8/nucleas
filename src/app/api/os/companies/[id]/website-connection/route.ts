@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { saveWebsiteConnection, testWebsiteConnection, websiteConnectionView, WebsiteConnectionError } from '@/lib/connectors/connections';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -14,7 +15,7 @@ function failure(error: unknown) {
 export async function GET(request: NextRequest, { params }: Context) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
-  try { return NextResponse.json(await websiteConnectionView(viewer, (await params).id), { headers: { 'Cache-Control': 'no-store' } }); }
+  try { return noStoreJson(await websiteConnectionView(viewer, (await params).id)); }
   catch (error) { return failure(error); }
 }
 export async function POST(request: NextRequest, { params }: Context) {

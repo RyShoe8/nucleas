@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { clearProjectRepository, getCompanyCode, setProjectRepository } from '@/lib/building/companyCode';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   if (viewer instanceof NextResponse) return viewer;
   const code = await getCompanyCode(viewer, (await params).id);
   if (!code) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json(code, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(code);
 }
 
 /** Connect a project to a repository the GitHub App can reach: { projectId, fullName: "owner/repo" }. */

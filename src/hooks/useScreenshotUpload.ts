@@ -11,8 +11,8 @@ import { cropImageFile, type ImageCropRect } from '@/lib/cropImageFile';
 import { downloadImage } from '@/lib/downloadImage';
 import {
   uploadScreenshotAsset,
-  type ScreenshotUploadTarget,
 } from '@/lib/uploadScreenshotAsset';
+import type { MediaUploadTarget } from '@/lib/mediaUploadTarget';
 
 export type ScreenshotUploadStatus =
   | 'idle'
@@ -64,7 +64,7 @@ async function prepareFileForUpload(file: File): Promise<File> {
 }
 
 export function useScreenshotUpload(
-  target: ScreenshotUploadTarget | null,
+  target: MediaUploadTarget | null,
   onUploaded?: (asset?: Awaited<ReturnType<typeof uploadScreenshotAsset>>) => void
 ) {
   const [status, setStatus] = useState<ScreenshotUploadStatus>('idle');
@@ -123,7 +123,7 @@ export function useScreenshotUpload(
   }, [clearSuccessTimer, revokePreviewUrl, revokeRegionPreviewUrl]);
 
   const uploadCompressedFiles = useCallback(
-    async (files: File[], name: string, uploadTarget?: ScreenshotUploadTarget | null) => {
+    async (files: File[], name: string, uploadTarget?: MediaUploadTarget | null) => {
       setStatus('uploading');
       setStatusMessage('Uploading screenshot...');
       setErrorMessage(null);
@@ -192,7 +192,7 @@ export function useScreenshotUpload(
   );
 
   const confirmName = useCallback(
-    async (name: string, uploadTarget?: ScreenshotUploadTarget | null) => {
+    async (name: string, uploadTarget?: MediaUploadTarget | null) => {
       const files = pendingFiles;
       if (files.length === 0) return;
       await uploadCompressedFiles(files, name.trim(), uploadTarget);

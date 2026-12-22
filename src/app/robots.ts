@@ -1,4 +1,5 @@
 import { MetadataRoute } from 'next';
+import { getSiteBaseUrl } from '@/lib/utils/appBaseUrl';
 
 /** App/authenticated areas — not marketing. Everything else is crawlable. */
 const DISALLOW_PATHS = [
@@ -12,7 +13,7 @@ const DISALLOW_PATHS = [
 ] as const;
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXTAUTH_URL || 'https://nucleas.app';
+  const baseUrl = getSiteBaseUrl();
 
   return {
     rules: [

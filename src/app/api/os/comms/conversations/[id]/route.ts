@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { actOnConversation, getConversation, type ConversationAction } from '@/lib/comms/conversations';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;
   const result = await getConversation(viewer, (await params).id, { refresh: request.nextUrl.searchParams.get('refresh') === '1' });
-  return result.ok ? NextResponse.json(result.detail, { headers: { 'Cache-Control': 'no-store' } }) : NextResponse.json({ error: result.error }, { status: result.status });
+  return result.ok ? noStoreJson(result.detail) : NextResponse.json({ error: result.error }, { status: result.status });
 }
 
 /** claim (force to take over), release, assign, done, reopen. */

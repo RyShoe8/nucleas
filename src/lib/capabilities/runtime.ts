@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import { Types } from 'mongoose';
 import { CapabilityApproval, CapabilityInvocation } from '@/lib/models/Capability';
 import { ExternalResource, IntegrationConnection } from '@/lib/models/Integration';
@@ -7,14 +7,14 @@ import { getIntegrationProvider } from '@/lib/integrations/providers';
 import { getCompanyProfile, isCompanyManager, type CompanyProfile, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { CAPABILITIES, getCapability } from './registry';
 import { CapabilityError, type CapabilityDefinition, type InvocationStatus, type ProviderAccess } from './types';
+import { sha256Hex } from '@/lib/security/sha256';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * The single path for every capability invocation (UI today, AI later):
  * validate → authorize → resolve connection + pinned resource → policy/approval → execute →
  * verify (writes) → receipt. Adapters never see the viewer; the viewer never sees credentials.
  */
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export interface InvokeOptions {
   aiRunId?: string;
@@ -70,7 +70,7 @@ function stableStringify(value: unknown): string {
 }
 
 export function inputDigest(capabilityId: string, version: number, input: unknown): string {
-  return createHash('sha256').update(stableStringify({ capabilityId, version, input })).digest('hex');
+  return sha256Hex(stableStringify({ capabilityId, version, input }));
 }
 
 type InvocationLean = {

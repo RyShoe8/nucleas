@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import connectDB from '@/lib/db/mongodb';
 import PlatformCategory from '@/lib/models/PlatformCategory';
-import { requireAdminUser } from '@/lib/blog/requireAdmin';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { invalidatePlatformCatalogCache } from '@/lib/platformCatalog/loadPlatformCatalog';
 import { slugifyCatalogName } from '@/lib/platformCatalog/slugify';
 import PlatformStack from '@/lib/models/PlatformStack';
 
 export async function POST(request: NextRequest) {
-  const auth = await requireAdminUser();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

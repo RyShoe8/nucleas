@@ -53,7 +53,7 @@ const PROMO = /(?:\b\d{1,3}% off\b|\bsale\b|limited[- ]time|\bdiscount\b|\bcoupo
 const RISKY_ATTACHMENT = /\.(?:exe|scr|js|jse|vbs|bat|cmd|com|pif|iso|img|lnk|hta|jar|msi)$/i;
 const NO_REPLY_LOCAL = /^(?:no[-_.]?reply|do[-_.]?not[-_.]?reply|notifications?|newsletter|news|mailer|updates?|alerts?|info-?noreply|bounce)/i;
 
-const domainOf = (email: string) => email.split('@')[1]?.toLowerCase() ?? '';
+export const domainOfEmail = (email: string) => email.split('@')[1]?.toLowerCase() ?? '';
 const baseDomain = (domain: string) => domain.split('.').slice(-2).join('.');
 
 /** Levenshtein distance, capped: only "1 or 2 characters away" matters. */
@@ -87,12 +87,12 @@ export function lookalikeOf(domain: string, known: Set<string>): string | null {
 function displayNameSpoof(name: string, email: string): string | null {
   const inName = /[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/.exec(name)?.[1]?.toLowerCase() ?? /\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|club|dev))\b/i.exec(name)?.[1]?.toLowerCase();
   if (!inName) return null;
-  return baseDomain(inName) === baseDomain(domainOf(email)) ? null : inName;
+  return baseDomain(inName) === baseDomain(domainOfEmail(email)) ? null : inName;
 }
 
 export function triageMessage(m: ParsedMessage, ctx: TriageContext): TriageResult {
   const email = m.from.email.toLowerCase();
-  const domain = domainOf(email);
+  const domain = domainOfEmail(email);
   const reasons: string[] = [];
   const done = (bucket: Bucket, risk: number, by: TriageResult['by'] = 'rules', uncertain = false): TriageResult => ({ bucket, risk: Math.min(100, Math.max(0, Math.round(risk))), reasons: reasons.slice(0, 6), uncertain, by });
 
@@ -129,9 +129,9 @@ export function triageMessage(m: ParsedMessage, ctx: TriageContext): TriageResul
   if (look) { risk += 40; reasons.push(`The domain ${domain} looks like ${look}.`); }
   const spoof = displayNameSpoof(m.from.name, email);
   if (spoof) { risk += 30; reasons.push(`The name shows ${spoof} but it was sent from ${domain}.`); }
-  const replyDomain = m.replyTo ? domainOf(m.replyTo) : '';
+  const replyDomain = m.replyTo ? domainOfEmail(m.replyTo) : '';
   if (replyDomain && baseDomain(replyDomain) !== baseDomain(domain) && !m.bulk) { risk += 12; reasons.push(`Replies go to a different domain (${replyDomain}).`); }
-  const returnDomain = m.returnPath ? domainOf(m.returnPath) : '';
+  const returnDomain = m.returnPath ? domainOfEmail(m.returnPath) : '';
   if (returnDomain && !m.bulk && baseDomain(returnDomain) !== baseDomain(domain) && !FREE_MAIL.has(baseDomain(domain)) && dmarc !== 'pass') { risk += 8; reasons.push('Sent through a different domain than it claims.'); }
 
   const text = `${m.subject}\n${m.bodyText.slice(0, 4000)}`;

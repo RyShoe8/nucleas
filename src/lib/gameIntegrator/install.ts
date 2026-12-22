@@ -1,3 +1,5 @@
+import { escapeRegExp } from '@/lib/utils/text';
+
 /**
  * One-click install from a GitHub release, settled in code: the latest release's
  * assets are read from the GitHub API and matched per platform. Nothing here is
@@ -14,7 +16,7 @@ const SKIP = /(source|src|symbols|debug|pdb|sha256|checksum|\.sig$|\.asc$|\.txt$
 
 /** Turn one asset name into a pattern that survives the next release: version numbers become \d+. */
 export function assetPattern(name: string): string {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegExp(name);
   return `^${escaped.replace(/\d+(?:\\\.\d+)*/g, '\\d+(?:\\.\\d+)*')}$`;
 }
 

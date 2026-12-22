@@ -20,6 +20,7 @@ import { AiRun } from '@/lib/models/AiControl';
 import { resolveCompanyRepository } from './companyCode';
 import { applyFilePatch, parsePatch, PatchError } from './applyPatch';
 import { advanceAutoMerges, autoConfirmFor } from './autoConfirm';
+import { historyEvent } from '@/lib/work/historyEvent';
 
 /**
  * Building: code changes from plan to pull request, across every company.
@@ -157,10 +158,6 @@ function toView(doc: BuildDoc, companyName: string, canManage: boolean): BuildVi
   };
 }
 
-function event(viewer: CompanyViewer | null, action: string, note?: string) {
-  return { at: new Date(), userId: viewer ? new Types.ObjectId(viewer.userId) : undefined, action, ...(note ? { note: note.slice(0, 500) } : {}) };
-}
-
 // ---------- Reading ----------
 
 export async function listBuilds(viewer: CompanyViewer, options: { includeClosed?: boolean } = {}): Promise<BuildView[]> {
@@ -237,12 +234,12 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
           $set: autoApprove
             ? { status: 'queued', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros, autoConfirm: true, approvedByUserId: new Types.ObjectId(viewer.userId), approvedAt: new Date() }
             : { status: 'proposed', ...outcome.fields, planCostMicros: priorCost + outcome.costMicros },
-          $push: { events: event(null, autoApprove ? 'auto_approved' : 'proposed') },
+          $push: { events: historyEvent(null, autoApprove ? 'auto_approved' : 'proposed') },
         });
       } else {
         await BuildRequest.updateOne({ _id: id, status: 'planning' }, {
           $set: { status: 'discarded', summary: 'Planning stopped before review passed. The draft and review findings are available below; no work was executed.', planMarkdown: outcome.message.slice(0, 40000), planCostMicros: priorCost + outcome.costMicros, error: `The plan could not be drafted: ${outcome.message.slice(-850)}`, finishedAt: new Date() },
-          $push: { events: event(null, 'planning_failed', outcome.message) },
+          $push: { events: historyEvent(null, 'planning_failed', outcome.message) },
         });
       }
     }));
@@ -256,7 +253,7 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
     if (existing.status === 'discarded' && ['planning_failed', 'planning_timed_out'].includes(lastEvent ?? '')) {
       const claimed = await BuildRequest.findOneAndUpdate({ _id: existing._id, status: 'discarded', updatedAt: existing.updatedAt }, {
         $set: { status: 'planning', summary: 'Retrying the repair plan using the saved failure and previous review findings.' },
-        $unset: { error: 1, finishedAt: 1 }, $push: { events: event(viewer, 'planning_retried') },
+        $unset: { error: 1, finishedAt: 1 }, $push: { events: historyEvent(viewer, 'planning_retried') },
       }, { new: true }).lean<BuildDoc>();
       if (claimed) queuePlanning(existing._id, existing.planMarkdown + '\n' + (existing.error ?? ''));
       const current = await getBuild(viewer, String(existing._id));
@@ -285,7 +282,7 @@ export async function startCodeChange(viewer: CompanyViewer, input: Omit<Propose
     planMarkdown: '_The plan is being drafted._',
     repository: { owner: target.repository.owner, repo: target.repository.repo, defaultBranch: target.repository.defaultBranch },
     level: input.level,
-    events: [event(viewer, 'planning')],
+    events: [historyEvent(viewer, 'planning')],
   }).catch(async error => {
     if (repairScope && (error as { code?: number }).code === 11000) return null;
     throw error;
@@ -329,7 +326,7 @@ async function proposeCodeChangeUncapped(viewer: CompanyViewer, input: ProposeIn
     ...drafted.fields,
     repository: { owner: target.repository.owner, repo: target.repository.repo, defaultBranch: target.repository.defaultBranch },
     level: input.level,
-    events: [event(viewer, 'proposed')],
+    events: [historyEvent(viewer, 'proposed')],
   });
   const profile = await getCompanyProfile(viewer, input.companyId);
   return { ok: true, costMicros: drafted.costMicros, build: toView(doc.toObject() as unknown as BuildDoc, profile?.name ?? 'Company', isCompanyManager(viewer)) };
@@ -427,7 +424,7 @@ async function transition(
   if (!found.ok) return found;
   const updated = await BuildRequest.findOneAndUpdate(
     { _id: found.doc._id, status: { $in: from } },
-    { $set: set, $push: { events: event(viewer, action, note) } },
+    { $set: set, $push: { events: historyEvent(viewer, action, note) } },
     { new: true }
   ).lean<BuildDoc>();
   if (!updated) return { ok: false, status: 409, error: `This build is ${found.doc.status.replace('_', ' ')}; it cannot be ${action} now.` };
@@ -525,14 +522,14 @@ export async function runBuild(...args: Parameters<typeof runBuildUncapped>): Re
 async function runBuildUncapped(id: string): Promise<void> {
   const doc = await BuildRequest.findOneAndUpdate(
     { _id: new Types.ObjectId(id), status: 'queued' },
-    { $set: { status: 'building', startedAt: new Date(), error: null }, $inc: { attempts: 1 }, $push: { events: event(null, 'started') } },
+    { $set: { status: 'building', startedAt: new Date(), error: null }, $inc: { attempts: 1 }, $push: { events: historyEvent(null, 'started') } },
     { new: true }
   ).lean<BuildDoc>();
   if (!doc) return;
   const fail = (message: string) =>
     BuildRequest.updateOne(
       { _id: doc._id, status: 'building' },
-      { $set: { status: 'failed', error: message.slice(0, 1000), finishedAt: new Date() }, $push: { events: event(null, 'failed', message) } }
+      { $set: { status: 'failed', error: message.slice(0, 1000), finishedAt: new Date() }, $push: { events: historyEvent(null, 'failed', message) } }
     );
   try {
     let referenceMaterial = '';
@@ -582,7 +579,7 @@ async function runBuildUncapped(id: string): Promise<void> {
             ...(costMicros !== null ? { costMicros } : {}),
           },
         },
-        $push: { events: event(null, succeeded ? 'built' : 'failed') },
+        $push: { events: historyEvent(null, succeeded ? 'built' : 'failed') },
       }
     );
     if (succeeded && doc.autoConfirm) await autoOpenPullRequest(String(doc._id));
@@ -596,7 +593,7 @@ async function autoOpenPullRequest(id: string): Promise<void> {
   const doc = await BuildRequest.findOne({ _id: new Types.ObjectId(id), status: 'ready', autoConfirm: true }).lean<BuildDoc>();
   if (!doc) return;
   const result = await createPullRequest(doc, null);
-  if (!result.ok) await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: event(null, 'auto_pr_failed', result.error) } });
+  if (!result.ok) await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: historyEvent(null, 'auto_pr_failed', result.error) } });
 }
 
 /** Cron: starts builds that are still waiting (e.g. the approving request ended early) and times out stuck ones. */
@@ -604,11 +601,11 @@ export async function sweepBuilds(options: { maxToStart?: number } = {}): Promis
   // Planning that outlived its function was cut off; say so rather than leaving it "planning" forever.
   await BuildRequest.updateMany(
     { status: 'planning', createdAt: { $lt: new Date(Date.now() - PLANNING_TIMEOUT_MS) } },
-    { $set: { status: 'discarded', error: 'The plan could not be drafted: planning was cut off before it finished. Ask again to retry.', finishedAt: new Date() }, $push: { events: event(null, 'planning_timed_out') } }
+    { $set: { status: 'discarded', error: 'The plan could not be drafted: planning was cut off before it finished. Ask again to retry.', finishedAt: new Date() }, $push: { events: historyEvent(null, 'planning_timed_out') } }
   );
   const stuck = await BuildRequest.updateMany(
     { status: 'building', startedAt: { $lt: new Date(Date.now() - BUILD_TIMEOUT_MS) } },
-    { $set: { status: 'failed', error: 'The build timed out.', finishedAt: new Date() }, $push: { events: event(null, 'timed_out') } }
+    { $set: { status: 'failed', error: 'The build timed out.', finishedAt: new Date() }, $push: { events: historyEvent(null, 'timed_out') } }
   );
   const waiting = await BuildRequest.find({ status: 'queued', updatedAt: { $lt: new Date(Date.now() - 60_000) } })
     .sort({ approvedAt: 1 })
@@ -713,14 +710,14 @@ async function createPullRequest(doc: BuildDoc, viewer: CompanyViewer | null): P
     const pr = await octokit.pulls.create({ owner, repo, head: branch, base: defaultBranch, title: doc.title, body: prBody(doc) });
     const updated = await BuildRequest.findOneAndUpdate(
       { _id: doc._id, status: 'ready' },
-      { $set: { status: 'pr_opened', pullRequest: { url: pr.data.html_url, number: pr.data.number, branch, ...(doc.autoConfirm ? { autoMerge: true } : {}) } }, $push: { events: event(viewer, viewer ? 'pr_opened' : 'auto_pr_opened', pr.data.html_url) } },
+      { $set: { status: 'pr_opened', pullRequest: { url: pr.data.html_url, number: pr.data.number, branch, ...(doc.autoConfirm ? { autoMerge: true } : {}) } }, $push: { events: historyEvent(viewer, viewer ? 'pr_opened' : 'auto_pr_opened', pr.data.html_url) } },
       { new: true }
     ).lean<BuildDoc>();
     if (!updated) return { ok: false, status: 409, error: 'This build changed while the pull request was being opened.' };
     return { ok: true };
   } catch (error) {
     const message = error instanceof PatchError ? error.message : error instanceof Error ? `GitHub: ${error.message}` : 'Could not open the pull request.';
-    await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: event(viewer, 'pr_failed', message) } });
+    await BuildRequest.updateOne({ _id: doc._id }, { $push: { events: historyEvent(viewer, 'pr_failed', message) } });
     return { ok: false, status: 502, error: message };
   }
 }

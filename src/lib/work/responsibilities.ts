@@ -1,5 +1,5 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 import { WorkResponsibility, WorkAssessment, WorkAgreementVersion } from '@/lib/models/WorkResponsibility';
 import { Job, JobRun } from '@/lib/models/Job';
@@ -13,6 +13,7 @@ import { getCompanyProfile, isCompanyManager, loadCompanyViewer, listCompanyProf
 import { approveJob, executeJobRun, runDesign } from '@/lib/jobs/jobs';
 import { agreementBrief, workAgreementSchema, type WorkAgreement } from './agreements';
 import { targetRecheckTime } from './maintenance';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export async function listResponsibilities(viewer: CompanyViewer, companyId?: string, includeClosed = false, responsibilityId?: string) {
     const profiles = companyId ? [await getCompanyProfile(viewer, companyId)].filter(Boolean) : await listCompanyProfiles(viewer);
@@ -28,7 +29,7 @@ export async function createResponsibility(viewer: CompanyViewer, companyId: str
     const urls = [...new Set(agreement.targets.map(raw => { const url = new URL(raw); url.hash = ''; return url.href; }))];
     if (urls.some(raw => !allowed.has(new URL(raw).hostname.replace(/^www\./, '')))) throw Error('Target pages must belong to this company’s configured websites.');
     const row = await WorkResponsibility.create({ organizationId: viewer.organizationId, companyId, createdByUserId: viewer.userId, agreement, sourceTurnId,
-        targets: urls.map(url => ({ key: createHash('sha256').update(url).digest('hex'), url })) });
+        targets: urls.map(url => ({ key: sha256Hex(url), url })) });
     return { id: String(row._id) };
 }
 export async function updateResponsibility(viewer: CompanyViewer, id: string, input: { revision: number; action: 'activate' | 'pause' | 'archive' | 'assess' | 'reopen' | 'revise'; agreement?: WorkAgreement; monthlyBudgetMicros?: number; unitBudgetMicros?: number; targetKey?: string; score?: number; evidence?: string; gatesPassed?: string[] }) {
@@ -64,7 +65,7 @@ export async function updateResponsibility(viewer: CompanyViewer, id: string, in
             if (passes) {
                 const page = await webFetch(row.targets[index].url);
                 if (page.thin) throw Error('The target page could not be verified. Keep it open until readable evidence is available.');
-                set[`targets.${index}.pageRevision`] = createHash('sha256').update(page.text).digest('hex');
+                set[`targets.${index}.pageRevision`] = sha256Hex(page.text);
                 set[`targets.${index}.lastObservedAt`] = new Date();
                 set[`targets.${index}.observationError`] = null;
             }

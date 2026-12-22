@@ -1,3 +1,5 @@
+import { clip } from '@/lib/utils/text';
+
 /**
  * The object a line of code belongs to, worked out from the brackets around it. A small model that sees
  * `slug: "openhv"` will invent the structure around it (a nested `editions` array that does not exist);
@@ -7,7 +9,6 @@
 
 const STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 const blank = (line: string) => line.replace(STRING, '""').replace(/\/\/.*$/, '');
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 export interface EntryFacts {
   start: number;

@@ -20,11 +20,12 @@ import { readExamplePost } from './examples';
 import { discoverSiteSource, nounFromRequest, type PickPrefix } from './siteSource';
 import { facebookTokenCanPost } from './publishers';
 import { keepOrgPeople, listOrgPeople } from './notify';
-import type { FetchLike } from './fetchPublic';
 import { learnAdminForm, type AdminBrowser, type PickLink } from './admin';
 import { adminBrowserReady, workerAdminBrowser } from './adminBrowser';
 import { adminSessionFor } from '@/lib/companies/adminAccount';
 import { adminPublishDesign } from '@/lib/jobs/templates/socialPublish';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Setting up a publishing job from one sentence. Nucleas recognizes what kind of job the request is,
@@ -258,10 +259,10 @@ export async function planRequest(viewer: CompanyViewer, input: { companyId: str
 }
 
 const createSchema = z.object({
-  companyId: z.string().regex(/^[a-f0-9]{24}$/i),
+  companyId: objectIdSchema,
   request: z.string().trim().min(10).max(2000),
   source: publishSourceSchema,
-  imageId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
+  imageId: objectIdSchema.optional(),
   adminFieldRules: adminFieldRulesSchema.optional(),
   adminTimezone: publishingConfigSchema.shape.adminTimezone,
   adminDefaultEndDays: publishingConfigSchema.shape.adminDefaultEndDays,
@@ -389,7 +390,7 @@ export async function createPublishingJob(viewer: CompanyViewer, raw: unknown, d
 }
 
 const settingsSchema = z.object({
-  imageId: z.string().regex(/^[a-f0-9]{24}$/i).nullable().optional(),
+  imageId: objectIdSchema.nullable().optional(),
   adminFieldRules: adminFieldRulesSchema.optional(),
   adminTimezone: publishingConfigSchema.shape.adminTimezone,
   adminDefaultEndDays: publishingConfigSchema.shape.adminDefaultEndDays,

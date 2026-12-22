@@ -10,10 +10,6 @@ export type ResolvedPlanPrices = {
   billingInterval: BillingInterval;
 };
 
-export function planHasYearlyOffer(plan: Pick<SubscriptionPlanDoc, 'interval' | 'yearlyOffer'>): boolean {
-  return plan.interval === 'month' && Boolean(plan.yearlyOffer?.enabled);
-}
-
 export function resolvePlanStripePrices(
   plan: SubscriptionPlanDoc,
   billingInterval: BillingInterval = 'month'

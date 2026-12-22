@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '@nucleas/ai-contracts';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 export type IdeToolProfile = 'full' | 'repo' | 'none';
 

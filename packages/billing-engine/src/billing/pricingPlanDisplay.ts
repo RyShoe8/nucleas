@@ -43,23 +43,6 @@ export function planHasYearlyToggle(plan: PublicPricingPlan): boolean {
   return plan.interval === 'month' && Boolean(plan.yearlyOffer?.enabled);
 }
 
-export function seatPolicyLine(
-  plan: PublicPricingPlan,
-  billingInterval: 'month' | 'year' = 'month'
-): string | null {
-  if (plan.interval === 'lifetime') return null;
-  const perSeat =
-    billingInterval === 'year' && plan.yearlyOffer?.enabled
-      ? plan.yearlyOffer.additionalUserPriceCents
-      : plan.additionalUserPriceCents;
-  const suffix =
-    billingInterval === 'year' && plan.yearlyOffer?.enabled ? '/yr' : intervalSuffix(plan.interval);
-  if (perSeat > 0) {
-    return `Add more users anytime for ${formatUsd(perSeat)} per user${suffix}`;
-  }
-  return 'No additional seats available on this plan';
-}
-
 export function includedUsersSummary(plan: PublicPricingPlan): string {
   const n = Math.max(1, plan.includedUsers);
   return `${n} user${n === 1 ? '' : 's'} included`;

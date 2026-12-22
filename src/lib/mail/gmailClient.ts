@@ -1,4 +1,5 @@
 import type { GmailMessage } from './gmailParse';
+import { googleTokenRequest } from '@/lib/google/oauth';
 
 type FetchLike = typeof fetch;
 
@@ -14,12 +15,7 @@ const TIMEOUT_MS = 20_000;
 
 /** A refresh token → a short-lived access token. `invalid_grant` means the person revoked access or it expired. */
 export async function refreshAccessToken(refreshToken: string, credentials: { clientId: string; clientSecret: string }, fetchImpl: FetchLike = fetch): Promise<{ accessToken: string; expiresInSeconds: number; refreshToken?: string }> {
-  const res = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: credentials.clientId, client_secret: credentials.clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await googleTokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken }, credentials, fetchImpl);
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; error_description?: string };
     const detail = body.error_description ? ` (${body.error_description.slice(0, 160)})` : '';

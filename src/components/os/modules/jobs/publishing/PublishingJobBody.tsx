@@ -7,13 +7,14 @@ import PublishingImagePicker, { type SocialImage } from './PublishingImagePicker
 import { charCount } from '@/lib/publishing/compose';
 import { useEffect, useMemo, useState } from 'react';
 import { MANUAL_ONLY, PLATFORM_LABEL, platformsFor, sourceLabel, type PublishPlatform } from '@/lib/publishing/config';
-import type { JobRunView, JobView } from '../JobPrimitives';
 import ReadyPostCard from './ReadyPostCard';
 import RemoveWorkResult from '../RemoveWorkResult';
 import { postJobAction as post } from '../jobApi';
 import RotationEditor from './RotationEditor';
 import { manualPostText } from '@/lib/publishing/compose';
 import { ChannelPicker, NotifyPicker, type ChannelChoice } from './Pickers';
+import { timeAgo } from '@/lib/utils/format';
+import type { JobRunView, JobView } from '@/lib/jobs/jobs';
 
 
 let peopleCache: Promise<{ userId: string; name: string }[]> | null = null;
@@ -27,15 +28,6 @@ export function loadPeople() {
         });
     return peopleCache;
 }
-
-const ago = (iso: string | null) => {
-    if (!iso) return 'not yet';
-    const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-    if (minutes < 1) return 'just now';
-    if (minutes < 60) return `${minutes} min ago`;
-    const hours = Math.round(minutes / 60);
-    return hours < 24 ? `${hours} h ago` : new Date(iso).toLocaleDateString();
-};
 
 function SampleArtwork({ savedUrl, target, gameLaunch, alt }: { savedUrl: unknown; target: unknown; gameLaunch: boolean; alt: string }) {
     // Older saved launch samples have the canonical page but no stored cover.
@@ -210,7 +202,7 @@ export default function PublishingJobBody({ job, onChange, readyShownAbove = fal
                 {sourceLabel(view.source)}
                 {view.admin ? <> · adds to <a href={view.admin.formUrl} target="_blank" rel="noreferrer" className="underline">{new URL(view.admin.formUrl).host}{new URL(view.admin.formUrl).pathname}</a></> : null}
                 {view.minimumSocialValuePct !== undefined ? ` · social value must be over ${view.minimumSocialValuePct}%` : ''}
-                {on ? ` · last checked ${ago(job.lastRunAt)}` : ''}
+                {on ? ` · last checked ${timeAgo(job.lastRunAt, 'not yet')}` : ''}
                 {on && view.source.type === 'site' && view.source.rotation && job.nextRunAt ? ` · next scheduled ${new Date(job.nextRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}
                 {on && view.postedThisWeek ? ` · ${view.postedThisWeek} social posts delivered this week` : ''}
             </p>

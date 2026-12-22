@@ -1,10 +1,10 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { listCompanyProfiles } from '@/lib/companies/companyProfile';
 import { IntegrationConnection } from '@/lib/models/Integration';
 import { readConnectionCredential } from '@/lib/integrations/connections';
 import { secretFor, siteRequest } from '@/lib/roundups/sources';
+import { sha256Hex } from '@/lib/security/sha256';
 
 export const CREATIVE_ENDPOINT = 'https://s3.rogly.net';
 export const CREATIVE_BUCKET = 'playbound';
@@ -75,7 +75,7 @@ export async function readCreativeObject(client: CreativeStorageClient, key: str
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   if (expectedSize !== undefined && size !== expectedSize) throw Error('Animation upload is incomplete.');
   const bytes = Buffer.concat(chunks);
-  return { bytes, etag: response.headers.get('etag'), sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { bytes, etag: response.headers.get('etag'), sha256: sha256Hex(bytes) };
 }
 export async function promoteCreativeSource(client: CreativeStorageClient, staging: string, source: string, etag: string) {
   const from = keyScope(client, staging), to = keyScope(client, source);
@@ -90,7 +90,7 @@ export async function putCreativeSource(client: CreativeStorageClient, key: stri
   const response = await fetch(url,{method:'PUT',headers:{'Content-Type':'application/octet-stream'},body:new Uint8Array(bytes),redirect:'error',signal:AbortSignal.timeout(90000)});
   if (!response.ok) throw Error('Could not store animation source.');
   const verified = await readCreativeObject(client,staging,bytes.length);
-  if (!verified.etag || verified.sha256 !== createHash('sha256').update(bytes).digest('hex')) throw Error('Animation integrity check failed.');
+  if (!verified.etag || verified.sha256 !== sha256Hex(bytes)) throw Error('Animation integrity check failed.');
   await promoteCreativeSource(client,staging,key,verified.etag);
   await removeCreativeStaging(client,staging).catch(()=>{});
 }

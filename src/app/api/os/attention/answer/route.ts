@@ -5,18 +5,18 @@ import { attentionResponseError, type AttentionResponse } from '@/lib/attention/
 import { answerQuestions, executeJobRun, runDesign, runNow } from '@/lib/jobs/jobs';
 import { decideApproval } from '@/lib/capabilities/runtime';
 import { signalChange } from '@/lib/redis/changes';
-const headers = { 'Cache-Control': 'private, no-store' };
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 /** Answers one Needs You request in place: the same actions its screen offers, checked against the request as it
  *  stands now for this person. Used by the Needs You list, the desktop bar and phone notifications. */
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const body = await request.json().catch(() => null) as { itemId?: unknown; response?: unknown } | null;
-  if (typeof body?.itemId !== 'string' || body.itemId.length > 300) return NextResponse.json({ error: 'Choose a request to answer.' }, { status: 400, headers });
+  if (typeof body?.itemId !== 'string' || body.itemId.length > 300) return noStoreJson({ error: 'Choose a request to answer.' }, 400);
   const item = (await attentionFor(viewer)).find(i => i.id === body.itemId);
-  if (!item) return NextResponse.json({ error: 'This request is no longer waiting for you.' }, { status: 404, headers });
+  if (!item) return noStoreJson({ error: 'This request is no longer waiting for you.' }, 404);
   const invalid = attentionResponseError(item.answer, body.response);
-  if (invalid) return NextResponse.json({ error: invalid }, { status: 400, headers });
+  if (invalid) return noStoreJson({ error: invalid }, 400);
   const response = body.response as AttentionResponse, jobId = item.payload.jobId;
   let result: { ok: boolean; status?: number; error?: string; runId?: string };
   if (response.kind === 'questions') {
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     result = await runNow(viewer, jobId);
     if (result.ok && result.runId) { const runId = result.runId; after(() => executeJobRun(runId)); }
   }
-  if (!result.ok) return NextResponse.json({ error: result.error || 'Could not answer this request.' }, { status: result.status || 400, headers });
+  if (!result.ok) return noStoreJson({ error: result.error || 'Could not answer this request.' }, result.status || 400);
   await signalChange(String(viewer.organizationId));
-  return NextResponse.json({ ok: true }, { headers });
+  return noStoreJson({ ok: true });
 }

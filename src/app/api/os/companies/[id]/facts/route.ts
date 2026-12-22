@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { getCompanyFacts, saveCompanyFacts } from '@/lib/companies/companyFacts';
 import { recordActivity } from '@/lib/companies/activityLog';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (viewer instanceof NextResponse) return viewer;
   const view = await getCompanyFacts(viewer, (await params).id);
   if (!view) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json(view, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(view);
 }
 
 const LABEL: Record<string, string> = { description: 'what it does', audience: 'who it is for', keywords: 'topics', competitors: 'competitors', keyFacts: 'key facts' };

@@ -10,6 +10,8 @@ import {
   syncUserToBrevoInBackground,
 } from '@/lib/services/brevoContactSync';
 import { effectiveRegistrationApproval, registrationApprovalForSignup } from '@/lib/auth/registrationApproval';
+import { escapeRegExp } from '@/lib/utils/text';
+import { googleTokenRequest } from '@/lib/google/oauth';
 
 /**
  * Handle Google OAuth callback
@@ -50,19 +52,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Exchange code for tokens
-    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
-    });
+    const tokenResponse = await googleTokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri }, { clientId, clientSecret });
 
     if (!tokenResponse.ok) {
       // Token exchange error
@@ -186,7 +176,7 @@ export async function GET(request: NextRequest) {
         // If still not found, try case-insensitive email search as fallback
         if (!employee) {
           employee = await Employee.findOne({
-            email: { $regex: new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+            email: { $regex: new RegExp(`^${escapeRegExp(email)}$`, 'i') },
             organizationId: organizationId,
             userId: { $exists: false },
           });

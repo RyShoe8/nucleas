@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { connectBillingDb, getBillingContext } from '../../context';
+import { connectBillingDb } from '../../context';
 import { SubscriptionPlanModel, type SubscriptionPlanDoc } from '../../models/SubscriptionPlan';
 import { getPlanSubscriptionCapUsage } from '../../billing/planSubscriptionCap';
 import { uniquePlanSlugForName } from '../../billing/planSlug';
+import { readBody, requireAdmin } from './admin';
 
-export const dynamic = 'force-dynamic';
-
-const CreateSchema = z.object({
+export const PlanSchema = z.object({
   name: z.string().min(1),
   interval: z.enum(['month', 'year', 'lifetime']),
   basePriceCents: z.number().int().nonnegative(),
@@ -44,14 +43,6 @@ async function enrichPlans(plans: SubscriptionPlanDoc[]) {
   );
 }
 
-async function requireAdmin(): Promise<Response | null> {
-  const session = await getBillingContext().auth.getSession();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  return getBillingContext().auth.requirePlatformAdmin();
-}
-
 export async function GET(request: Request) {
   const denied = await requireAdmin();
   if (denied) return denied;
@@ -71,31 +62,23 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const denied = await requireAdmin();
   if (denied) return denied;
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-  const parsed = CreateSchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  const data = await readBody(request, PlanSchema);
+  if (data instanceof Response) return data;
   await connectBillingDb();
-  const slug = await uniquePlanSlugForName(parsed.data.name);
+  const slug = await uniquePlanSlugForName(data.name);
   try {
     const plan = await SubscriptionPlanModel.create({
-      ...parsed.data,
+      ...data,
       slug,
       version: 1,
-      additionalUserPriceCents: parsed.data.additionalUserPriceCents ?? 0,
-      includedUsers: parsed.data.includedUsers ?? 1,
-      description: parsed.data.description ?? '',
-      badge: parsed.data.badge ?? '',
-      active: parsed.data.active ?? true,
-      paused: parsed.data.paused ?? false,
-      maxSubscriptionSlots: parsed.data.maxSubscriptionSlots ?? 0,
-      archived: parsed.data.archived ?? false,
+      additionalUserPriceCents: data.additionalUserPriceCents ?? 0,
+      includedUsers: data.includedUsers ?? 1,
+      description: data.description ?? '',
+      badge: data.badge ?? '',
+      active: data.active ?? true,
+      paused: data.paused ?? false,
+      maxSubscriptionSlots: data.maxSubscriptionSlots ?? 0,
+      archived: data.archived ?? false,
     });
     return NextResponse.json({ plan });
   } catch (e) {

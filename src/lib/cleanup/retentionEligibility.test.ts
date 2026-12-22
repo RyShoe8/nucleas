@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { findRemovedTasks } from '@/lib/cleanup/entityCleanup';
 import {
   isContentEligibleForPurge,
   isLegacyRetentionCandidate,
@@ -42,16 +41,5 @@ describe('retentionEligibility', () => {
     expect(
       isLegacyRetentionCandidate('task', { status: 'completed', completedAt: oldDate })
     ).toBe(false);
-  });
-});
-
-describe('findRemovedTasks', () => {
-  it('detects tasks removed by id from project updates', () => {
-    const previous = [
-      { _id: { toString: () => 'aaa' } },
-      { _id: { toString: () => 'bbb' } },
-    ];
-    const next = [{ _id: { toString: () => 'bbb' } }];
-    expect(findRemovedTasks(previous, next)).toEqual([{ taskId: 'aaa', taskIndex: 0 }]);
   });
 });

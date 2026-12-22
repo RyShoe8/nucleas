@@ -30,11 +30,13 @@ import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
 import { NotifyPicker } from './publishing/Pickers';
 import SubmittedSites from './SubmittedSites';
-import { ownerOf, Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading, usd, type JobRunView, type JobView } from './JobPrimitives';
+import { ownerOf, Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
 import { useReviewPresence } from '../office/useReviewPresence';
 import { requestedRunNotice } from './runPresentation';
+import { formatMicros } from '@/lib/utils/format';
+import type { JobRunView, JobView } from '@/lib/jobs/jobs';
 
 /**
  * One job, the same wherever it is opened: a sentence on where it stands, the next step, the result, a conversation
@@ -217,7 +219,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                         {employees.map(m => <option key={m.id} value={m.id}>{m.name} · {TEAM[m.role].name}</option>)}
                     </select>
                 </SettingRow>
-                <SettingRow label="AI spending" hint={`${usd(job.spentThisMonthMicros)} recorded this month. Only the organization's monthly AI budget limits new runs.`}>
+                <SettingRow label="AI spending" hint={`${formatMicros(job.spentThisMonthMicros)} recorded this month. Only the organization's monthly AI budget limits new runs.`}>
                     {can && <button className="ui-button" onClick={() => wm.open('settings', { payload: { section: 'budgets' } })}>Manage AI budgets</button>}
                 </SettingRow>
                 {view ? (
@@ -258,7 +260,7 @@ function HistoryTab({ job, onViewRun, onChange }: { job: JobView; onViewRun: (ru
                 {[job.lastRunAt ? `Last run ${new Date(job.lastRunAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Not run yet',
                     job.status === 'active' && job.nextRunAt ? `next ${new Date(job.nextRunAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : null,
                     job.publishing?.postedThisWeek ? `${job.publishing.postedThisWeek} posted this week` : null,
-                    `${usd(job.spentThisMonthMicros)} spent this month`].filter(Boolean).join(' · ')}
+                    `${formatMicros(job.spentThisMonthMicros)} spent this month`].filter(Boolean).join(' · ')}
             </p>
             {recent.length ? (
                 <ul className="divide-y divide-border rounded-lg border border-border">

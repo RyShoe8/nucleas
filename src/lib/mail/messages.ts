@@ -3,12 +3,13 @@ import { mailFilterFor } from './visibility';
 import 'server-only';
 import { Types, type PipelineStage } from 'mongoose';
 import { MailAccount, MailMessage, PersonalMailRule } from '@/lib/models/Mail';
-import { MAIN_BUCKETS, type Bucket } from './triage';
+import { MAIN_BUCKETS, type Bucket, domainOfEmail } from './triage';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { apiForAccount, canUseMail, MAIL_FORBIDDEN } from './accounts';
 import { buildRawMessage, replySubject } from './gmailMime';
 import { parseAddressList, parseGmailMessage, embeddedAttachment, type MailAddress } from './gmailParse';
 import { mailStoreFor } from './accounts';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export type MailView = 'inbox' | 'unread' | 'starred' | 'sent' | 'all' | 'updates' | 'promotions' | 'suspicious' | 'spam';
 export interface ThreadQuery {
@@ -246,8 +247,6 @@ export async function mailCounts(viewer: CompanyViewer): Promise<Record<'inbox' 
   return { inbox: MAIN_BUCKETS.reduce((n, b) => n + (by.get(b) ?? 0), 0), updates: by.get('updates') ?? 0, promotions: by.get('promotions') ?? 0, suspicious: by.get('suspicious') ?? 0 };
 }
 
-const domainOfEmail = (email: string) => email.split('@')[1]?.toLowerCase() ?? '';
-
 /**
  * Teach the filter. "spam": Gmail files the conversation as spam (so it stops arriving everywhere) and the sender,
  * or their whole domain, is blocked here. "not_spam": the conversation and everything else from that sender
@@ -294,7 +293,7 @@ export async function teachFilter(
     await MailMessage.updateMany({ _id: { $in: ids } }, { $pull: { labels: 'SPAM' }, $set: { inInbox: true } });
     await MailMessage.updateMany({ _id: { $in: ids } }, { $addToSet: { labels: 'INBOX' } });
     // Everything already here from this sender (or domain) that triage filed away comes back.
-    const from = scope === 'domain' ? { 'from.email': { $regex: `@${rule.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } } : { 'from.email': sender };
+    const from = scope === 'domain' ? { 'from.email': { $regex: `@${escapeRegExp(rule.value)}$`, $options: 'i' } } : { 'from.email': sender };
     await MailMessage.updateMany({ organizationId: viewer.organizationId, accountId: account._id, ...from, 'triage.bucket': { $nin: MAIN_BUCKETS } }, { $set: { 'triage.bucket': 'normal', 'triage.by': 'user', 'triage.uncertain': false, 'triage.reasons': [`You allowed ${rule.value}.`] } });
   }
   await PersonalMailRule.updateOne({ ...ownedMailFilter(viewer), type: rule.type, value: rule.value }, { $set: { kind, createdByUserId: new Types.ObjectId(viewer.userId) } }, { upsert: true });

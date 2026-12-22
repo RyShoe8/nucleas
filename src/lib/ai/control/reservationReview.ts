@@ -1,6 +1,6 @@
 import 'server-only';
 import { Types } from 'mongoose';
-import { AiBudget, AiBudgetReservation, AiPlanningJob, AiDispatchLock, AiRun, AiRunEvent } from '@/lib/models/AiControl';
+import { AiBudget, AiBudgetReservation, AiDispatchLock, AiRun, AiRunEvent } from '@/lib/models/AiControl';
 import { aiTransaction } from './transaction';
 import { releaseRunBudgetWithoutCost, settleRunBudget } from './budgets';
 import { AiHttpError } from './access';
@@ -166,7 +166,6 @@ export async function expireUnknownHold(organizationId: string, runId: Types.Obj
     if (interrupted) {
       const lastSeen = run.reservationHeartbeatAt ?? (options?.legacyInterrupted ? run.updatedAt : undefined);
       if (!run.modelProfileId || !lastSeen || lastSeen > cutoff) return false;
-      if (await AiPlanningJob.exists({ organizationId, runId, active: true }).session(session)) return false;
       if (await AiDispatchLock.exists({ runId, expiresAt: { $gt: new Date() } }).session(session)) return false;
     } else if (!FINISHED_RUN_STATUSES.includes(run.status) || run.updatedAt > (options?.reviewedAt ?? cutoff)) return false;
 

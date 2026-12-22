@@ -4,7 +4,8 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import { beginDesktopConnection, useConnectionFinished } from '@/lib/os/desktopConnectionFlow';
 import { submissionContactSchema, type SubmissionContact, type SubmissionInbox } from '@/lib/submissions/contact';
-import { post, type JobView } from './JobPrimitives';
+import { post } from './JobPrimitives';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export const EMPTY_SUBMISSION_CONTACT: SubmissionContact = { email: '', inboxKind: 'watch', inboxId: '' };
 

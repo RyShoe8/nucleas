@@ -1,15 +1,16 @@
 import 'server-only';
-import { createHmac } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { createInstallationOctokit } from '@/lib/ai/githubAppClient';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { signature } from '@/lib/connectors/transport';
 
 export const sourceSchema = z.object({ id: z.string().max(300), title: z.string().max(300), url: z.string().url().max(2000), description: z.string().max(8000) });
 export type Source = z.infer<typeof sourceSchema>;
 const baseline = z.object({ publishedAt: z.string().datetime({ offset: true }).nullable(), coverageEnd: z.string().datetime({ offset: true }).nullish(), coveredIds: z.array(z.string()).default([]), slug: z.string().min(1), url: z.string().url().optional() });
 const fact = z.union([z.string().max(1000), z.array(z.string().max(300)).max(20)]);
-export const siteSchema = z.object({ games: z.array(z.object({ id: z.string().regex(/^[a-f\d]{24}$/i), slug: z.string(), title: z.string().trim().min(1).max(300), url: z.string().url(), publishedAt: z.string().datetime({ offset: true }), description: z.string().max(8000).optional(), longDescription: z.string().max(16000).nullish(), tagline: z.string().max(1000).optional(), features: z.array(z.string().max(1000)).max(50).optional(), genres: z.array(z.string().max(300)).max(30).optional(), maxPlayers: z.number().nullish(), browserPlayable: z.boolean().optional(), priceType: z.enum(['FREE','PAID','PAID_BASE_GAME_REQUIRED']).optional(), access: z.object({ priceType: z.enum(['FREE','PAID','PAID_BASE_GAME_REQUIRED']).optional(), priceCents: z.number().nullish(), currency: z.string().max(10).nullish(), requiresPurchase: z.boolean().optional(), requiresBaseGame: z.boolean().optional(), baseGameSlug: z.string().max(300).nullish(), externalGameName: z.string().max(300).nullish() }).nullish(), platform: fact.optional(), platforms: fact.optional(), free: z.boolean().optional(), isFree: z.boolean().optional(), gameplay: fact.optional() })).max(2000), baseline: baseline.nullish(), lastRoundup: baseline.nullish(), previousRoundup: baseline.nullish(), limitations: z.array(z.string().max(2000)).max(30).default([]) });
+export const siteSchema = z.object({ games: z.array(z.object({ id: objectIdSchema, slug: z.string(), title: z.string().trim().min(1).max(300), url: z.string().url(), publishedAt: z.string().datetime({ offset: true }), description: z.string().max(8000).optional(), longDescription: z.string().max(16000).nullish(), tagline: z.string().max(1000).optional(), features: z.array(z.string().max(1000)).max(50).optional(), genres: z.array(z.string().max(300)).max(30).optional(), maxPlayers: z.number().nullish(), browserPlayable: z.boolean().optional(), priceType: z.enum(['FREE','PAID','PAID_BASE_GAME_REQUIRED']).optional(), access: z.object({ priceType: z.enum(['FREE','PAID','PAID_BASE_GAME_REQUIRED']).optional(), priceCents: z.number().nullish(), currency: z.string().max(10).nullish(), requiresPurchase: z.boolean().optional(), requiresBaseGame: z.boolean().optional(), baseGameSlug: z.string().max(300).nullish(), externalGameName: z.string().max(300).nullish() }).nullish(), platform: fact.optional(), platforms: fact.optional(), free: z.boolean().optional(), isFree: z.boolean().optional(), gameplay: fact.optional() })).max(2000), baseline: baseline.nullish(), lastRoundup: baseline.nullish(), previousRoundup: baseline.nullish(), limitations: z.array(z.string().max(2000)).max(30).default([]) });
 
 export function endpointFor(domain?: string): string | null {
   if (!domain) return null;
@@ -22,10 +23,6 @@ export function endpointFor(domain?: string): string | null {
 export function secretFor(companyId: string, endpoint: string | null): string | undefined {
   return process.env[`NUCLEAS_ROUNDUP_SECRET_${companyId.toUpperCase()}`]?.trim()
     || (endpoint && ['playbound.club', 'www.playbound.club', 'playbound.com', 'www.playbound.com'].includes(new URL(endpoint).hostname) ? process.env.NUCLEAS_ROUNDUP_SECRET?.trim() : undefined);
-}
-export function signature(secret: string, timestamp: string, method: string, endpoint: string, rawBody: string): string {
-  const u = new URL(endpoint);
-  return createHmac('sha256', secret).update(`${timestamp}.${method}.${u.pathname}${u.search}.${rawBody}`).digest('hex');
 }
 function publicAddress(address: string): boolean {
   if (isIP(address) !== 4) return false; // Fail closed for IPv6, including mapped private IPv4.

@@ -3,9 +3,9 @@ import { useState, type ReactNode } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import type { AttentionItem } from '@/lib/attention/types';
 import { Avatar } from '../teams/TeamParts';
-import { ago } from '../teams/useTeamWork';
 import AttentionAnswer from './AttentionAnswer';
 import SnoozeAttention from './SnoozeAttention';
+import { timeAgo } from '@/lib/utils/format';
 
 /**
  * The one card for something that needs a person, used by the Needs you list, team spaces, desks and Marketing, on the
@@ -19,7 +19,7 @@ export function NeedsYouCard({ title, who, company, since, detail, role, openLab
     return <article className="review-request">
         <Avatar name={who || company || 'Nucleas'} role={role} />
         <div className="min-w-0 flex-1 basis-56 space-y-1">
-            <p className="text-xs text-text-secondary">{[who, company, ago(since)].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-text-secondary">{[who, company, timeAgo(since)].filter(Boolean).join(' · ')}</p>
             <h3 className="break-words text-base font-semibold">{title}</h3>
             {detail && <p className="whitespace-pre-line break-words text-sm">{detail}</p>}
         </div>

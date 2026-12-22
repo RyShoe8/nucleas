@@ -9,6 +9,7 @@ import { plannedFiles } from '@/lib/ide/planStructure';
 import { contextAround, describeEntry, enclosingEntry } from './entryFacts';
 import { usageLine } from './evidencePack';
 import { connectingLine, findReferences } from './references';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export { contextAround };
 
@@ -50,7 +51,7 @@ export function occurrencesOf(content: string, fragment: string, ignoreCase = fa
   const tokens = fragment.trim().split(/\s+/).filter(Boolean);
   if (!tokens.length) return [];
   const pattern = tokens
-    .map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['"`\u2018\u2019\u201C\u201D]/g, `['"\`\u2018\u2019\u201C\u201D]`))
+    .map((token) => escapeRegExp(token).replace(/['"`\u2018\u2019\u201C\u201D]/g, `['"\`\u2018\u2019\u201C\u201D]`))
     .join('\\s+');
   const lines: number[] = [];
   for (const m of content.matchAll(new RegExp(pattern, ignoreCase ? 'gi' : 'g'))) {
@@ -252,7 +253,7 @@ export function generatorIssues(files: Map<string, string>, plan: { steps: strin
     const base = (target.split('/').pop() ?? target).replace(/\.[^.]+$/, '');
     for (const [path, content] of files) {
       if (path === target || !/(?:^|\/)(?:scripts?|tools|bin|tasks?)\/[^/]+\.(?:[cm]?[jt]sx?|py|rb|sh)$/i.test(path)) continue;
-      if (!new RegExp(`(?<![\\w-])${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(content)) continue;
+      if (!new RegExp(`(?<![\\w-])${escapeRegExp(base)}(?![\\w-])`).test(content)) continue;
       const writes = [...content.matchAll(/(?:writeFileSync|writeFile|write_text|open\()\s*\(?[^,)]*?['"`]([^'"`]+\.(?:[cm]?[jt]sx?|json|ya?ml|md))['"`]/g)].map((m) => m[1]);
       const scriptName = (path.split('/').pop() ?? path).toLowerCase();
       if (!writes.length || said.includes(scriptName.replace(/\.[^.]+$/, ''))) continue;

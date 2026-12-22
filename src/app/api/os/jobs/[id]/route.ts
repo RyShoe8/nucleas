@@ -27,6 +27,7 @@ import {
 import { removeLinkOpportunity, updateLinkOpportunity, verifyLinkOpportunity, viewerOwnsOpportunity } from '@/lib/jobs/linkOpportunities';
 import { editWorkResult } from '@/lib/jobs/resultEdits';
 import { allowLinkSubmissionRetry, executeLinkSubmission, requestLinkSubmission } from '@/lib/jobs/linkSubmissionService';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 // Runs and redesigns continue after the response.
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const query=request.nextUrl.searchParams;
   const job = await getJob(viewer, (await params).id, query.get('runId') ?? undefined, {deliveryId:query.get('deliveryId')??undefined,opportunityId:query.get('opportunityId')??undefined});
   if (!job) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
-  return NextResponse.json({ job }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ job });
 }
 
 /**

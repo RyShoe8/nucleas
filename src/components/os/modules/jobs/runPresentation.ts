@@ -1,4 +1,4 @@
-import type { JobRunView } from './JobPrimitives';
+import type { JobRunView } from '@/lib/jobs/jobs';
 
 /** The whole reason, tidied: never cut short, so people see everything that went wrong. */
 function brief(text: string) {

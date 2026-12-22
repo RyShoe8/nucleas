@@ -1,13 +1,7 @@
 import type { IAsset } from '@/lib/models/Asset';
+import type { MediaUploadTarget } from '@/lib/mediaUploadTarget';
 
-export type ScreenshotUploadTarget = {
-  entityType: 'project' | 'projectTask' | 'contentItem' | 'client';
-  entityId: string;
-  taskId?: string;
-  taskIndex?: number;
-};
-
-function appendTargetToFormData(formData: FormData, target: ScreenshotUploadTarget): void {
+function appendTargetToFormData(formData: FormData, target: MediaUploadTarget): void {
   if (target.entityType === 'project' || target.entityType === 'projectTask') {
     formData.append('linkedProjectId', target.entityId);
     if (target.entityType === 'projectTask') {
@@ -27,7 +21,7 @@ function appendTargetToFormData(formData: FormData, target: ScreenshotUploadTarg
 
 export async function uploadScreenshotAsset(
   file: File,
-  target: ScreenshotUploadTarget | null,
+  target: MediaUploadTarget | null,
   options?: { name?: string }
 ): Promise<IAsset> {
   const formData = new FormData();

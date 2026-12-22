@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ workerConfigured: true, row: null as null | Re
 
 vi.mock('server-only', () => ({}));
 vi.stubEnv('NEXTAUTH_SECRET', 'test-secret-'.repeat(4));
-vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => state.workerConfigured }));
+vi.mock('@/lib/ai/tools/browserWorker', () => ({ isBrowserWorkerConfigured: () => state.workerConfigured }));
 vi.mock('@/lib/ai/tools/ssrf', () => ({ assertSafePublicHttpsUrl: (u: string) => new URL(u) }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserObserve: async () => ({ url: 'https://playbound.club/x', title: 'T', loggedIn: true, text: 'OpenHV', note: '' }), browserWorkerCall: vi.fn() }));
 vi.mock('@/lib/companies/companyProfile', () => ({ getCompanyProfile: async () => ({ id: 'c', domain: state.domain }), isCompanyManager: () => true }));

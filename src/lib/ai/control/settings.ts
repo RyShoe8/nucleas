@@ -3,7 +3,7 @@ import type { ClientSession } from 'mongoose';
 import connectDB from '@/lib/db/mongodb';
 import { AiSettings, AiSettingsAudit } from '@/lib/models/AiSettings';
 import { aiBudgetSettingsSchema, defaultPlatformAiSettings, platformAiSettingsSchema } from '@/lib/ai/settingsSchema';
-import { digestValue } from '@nucleas/ai-core/planning';
+import { digestValue } from '@nucleas/ai-core/digest';
 import { aiTransaction } from './transaction';
 
 export const platformSettingsId = 'platform-v1';

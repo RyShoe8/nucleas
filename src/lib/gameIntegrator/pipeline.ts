@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { extractJson } from '@/lib/ai/json';
-import { RunBudget, formatDollars } from './budget';
+import { RunBudget } from './budget';
 import { FACT_VALUES, factValue, factValues, rawFactSchema, settleFacts, type Fact } from './facts';
 import { githubRecipe, parseGithubRepo } from './install';
 import { wireGame } from './wiring';
@@ -8,6 +8,7 @@ import {
   REVIEWER_SYSTEM, editorialIssues, editorialSchema, reviewSchema, reviewerRequest, writerRequest, writerSystem, type Editorial,
 } from './editorial';
 import type { ClaimedRun, GameContext, IntegrationSystem, IntegratorDeps, IntegratorNeed, IntegratorPage, RunResult, StepEntry } from './types';
+import { formatMicros } from '@/lib/utils/format';
 
 /**
  * One Game integrator run, end to end:
@@ -73,7 +74,7 @@ export async function runGameIntegration(deps: IntegratorDeps, options: RunOptio
     deps.site('POST', 'heartbeat', undefined, { leaseId, message: message.slice(0, 1000), costMicros: Math.round(budget.spentMicros) }).catch(() => undefined);
 
   const ask = async (need: IntegratorNeed, system: string, user: string, maxTokens: number): Promise<string> => {
-    if (!budget.canSpend()) throw new BudgetExhausted(`Budget reached (${formatDollars(budget.spentMicros)} of ${formatDollars(budget.capMicros)})`);
+    if (!budget.canSpend()) throw new BudgetExhausted(`Budget reached (${formatMicros(budget.spentMicros)} of ${formatMicros(budget.capMicros)})`);
     const answer = await deps.ask({ need, system, user, maxTokens });
     if (!answer) throw new Error(`No model answered the ${need} step`);
     budget.charge(answer.costMicros);
@@ -289,6 +290,6 @@ function summarize(title: string, steps: Partial<Record<IntegrationSystem, StepE
     `${title}: ${live.length} systems wired${live.length ? ` (${live.join(', ')})` : ''}.`,
     todo.length ? `Still to do: ${todo.join(', ')}.` : '',
     leads ? `${leads} research leads were not confirmed on their pages and were left out.` : '',
-    `Model spend ${formatDollars(budget.spentMicros)} of ${formatDollars(budget.capMicros)}.`,
+    `Model spend ${formatMicros(budget.spentMicros)} of ${formatMicros(budget.capMicros)}.`,
   ].filter(Boolean).join(' ');
 }

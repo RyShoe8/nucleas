@@ -1,4 +1,4 @@
-import type { JobView, JobRunView } from '@/components/os/modules/jobs/JobPrimitives';
+import type { JobView, JobRunView } from '@/lib/jobs/jobs';
 export type ErrorTarget = { runId?: string; deliveryId?: string; opportunityId?: string; error?: string };
 export function needsErrorHelp(run: JobRunView, skill?: string): boolean {
  if (run.status === 'completed' && run.outcomeKind === 'research_progress' && !run.error && !run.issues.length) return false;

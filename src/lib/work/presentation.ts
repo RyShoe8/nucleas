@@ -1,6 +1,6 @@
-import type { JobView } from '@/components/os/modules/jobs/JobPrimitives';
 import { failureRequest } from './failure';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
+import type { JobView } from '@/lib/jobs/jobs';
 
 type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & Partial<Pick<JobView, 'nextRunAt'>> & {
     design?: { skill?: string; schedule?: { kind: string; goal?: { period: string } } } | null;

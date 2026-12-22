@@ -46,10 +46,6 @@ export function joinBatchTaskTitles(titles: string[]): string {
     return titles.map((t) => t.split(BATCH_TASK_TITLES_DELIM).join('')).join(BATCH_TASK_TITLES_DELIM);
 }
 
-export function splitBatchTaskTitles(joined: string): string[] {
-    return joined.split(BATCH_TASK_TITLES_DELIM).map((t) => t.trim()).filter(Boolean);
-}
-
 interface PatternRule {
     type: IntentType;
     patterns: RegExp[];

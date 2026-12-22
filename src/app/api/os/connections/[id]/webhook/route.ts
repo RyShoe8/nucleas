@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { setUpCompanyEvents } from '@/lib/integrations/companyEvents';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 /** Generate (or rotate) a company's signed event endpoint. The secret is returned once. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -9,5 +10,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const result = await setUpCompanyEvents(viewer, id, request.nextUrl.origin);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-  return NextResponse.json({ url: result.url, secret: result.secret }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ url: result.url, secret: result.secret });
 }

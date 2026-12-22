@@ -1,3 +1,4 @@
+
 /**
  * The per-run model budget. A run stops calling models once what it has spent,
  * plus a reserve for the call it is about to make, would pass the cap. Calls
@@ -31,4 +32,3 @@ export class RunBudget {
   }
 }
 
-export const formatDollars = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;

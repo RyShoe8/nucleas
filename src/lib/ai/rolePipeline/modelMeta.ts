@@ -100,23 +100,6 @@ export function buildModelMetaView(input: {
   };
 }
 
-export function enrichCatalogModelsForApi(
-  models: CatalogModel[],
-  opts: { free: boolean }
-): ModelMetaView[] {
-  return models.map((model) =>
-    buildModelMetaView({
-      id: model.id,
-      label: model.label,
-      bestAt: model.bestAt,
-      strengths: model.strengths,
-      contextTokens: model.contextTokens,
-      flagship: model.flagship,
-      free: opts.free,
-    })
-  );
-}
-
 /** Score local/discovered model ids so the strongest host model can be flagged. */
 export function localModelPowerScore(modelId: string): number {
   const id = modelId.toLowerCase();

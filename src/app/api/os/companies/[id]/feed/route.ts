@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { companyActivityFeed } from '@/lib/companies/activityFeed';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,5 +13,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (![7, 14, 30, 90].includes(days)) return NextResponse.json({ error: 'Choose 7, 14, 30 or 90 days.' }, { status: 400 });
   const items = await companyActivityFeed(viewer, (await params).id, { days });
   if (!items) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json({ items }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ items });
 }

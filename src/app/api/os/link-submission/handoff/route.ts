@@ -9,9 +9,12 @@ import { interactWithRetainedBrowser } from '@/lib/work/retainedBrowser';
 import { humanInputSchema } from '@/lib/submissions/humanInput';
 import { executeLinkSubmission } from '@/lib/jobs/linkSubmissionService';
 import { enforceRateLimit, rateLimitKey } from '@/lib/security/rateLimit';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { objectIdSchema } from '@nucleas/ai-contracts';
+import { browserWorker } from '@/lib/ai/tools/browserWorker';
 
 export const maxDuration = 800;
-const schema = z.object({ opportunityId: z.string().regex(/^[a-f0-9]{24}$/i), action: z.enum(['frame','input','stream','resume','close','observe','take_control']), correction: z.string().trim().max(360).optional(), input: humanInputSchema.optional() }).strict();
+const schema = z.object({ opportunityId: objectIdSchema, action: z.enum(['frame','input','stream','resume','close','observe','take_control']), correction: z.string().trim().max(360).optional(), input: humanInputSchema.optional() }).strict();
 export async function POST(request: NextRequest) {
     const limited = enforceRateLimit({ key: rateLimitKey(request, 'submission-handoff'), limit: 120, windowMs: 60_000 });
     if (limited) return limited;
@@ -28,11 +31,11 @@ export async function POST(request: NextRequest) {
     if (body.data.action === 'observe' || body.data.action === 'take_control') {
         const id = row.submission?.observerSession;
         // Tell a watching page when the attempt is over (e.g. it stopped at a CAPTCHA), so it can switch to the takeover view.
-        if (row.submission?.state !== 'submitting') return NextResponse.json({ready:false, finished:row.submission?.state !== 'queued', state:row.submission?.state ?? null}, {headers:{'Cache-Control':'private, no-store'}});
-        if (!id) return NextResponse.json({ready:false}, {headers:{'Cache-Control':'private, no-store'}});
+        if (row.submission?.state !== 'submitting') return noStoreJson({ready:false, finished:row.submission?.state !== 'queued', state:row.submission?.state ?? null});
+        if (!id) return noStoreJson({ready:false});
         try {
             const result = await browserWorkerCall('/submissions/listing', {mode:body.data.action === 'observe' ? 'observe_submission' : 'request_control', sessionId:id}, {timeoutMs:10000});
-            return NextResponse.json(result, {headers:{'Cache-Control':'private, no-store'}});
+            return noStoreJson(result);
         } catch { return NextResponse.json({error:'The browser preview is unavailable.'}, {status:503}); }
     }
     if (!handoff || !['manual','needs_human','uncertain'].includes(row.submission?.state ?? '') || new Date(handoff.expiresAt).getTime() <= Date.now()) return NextResponse.json({ error: 'The retained browser expired or has already resumed. Check the latest receipt before retrying.' }, { status: 409 });
@@ -53,12 +56,12 @@ export async function POST(request: NextRequest) {
         if (body.data.action === 'stream') {
             // A single-use ticket for the worker's live view; asking again also keeps the browser alive while in use.
             const live = await browserWorkerCall<{ ticket: string; expiresAt: string }>('/submissions/listing', { mode: 'human_stream', sessionId: handoff.sessionId, revision: handoff.revision }, { timeoutMs: 15000 });
-            const base = new URL(process.env.NUCLEAS_BROWSER_WORKER_URL!.replace(/\/+$/, ''));
+            const base = new URL(browserWorker()!.url);
             base.protocol = 'wss:'; base.pathname = `${base.pathname.replace(/\/+$/, '')}/human/stream`; base.search = new URLSearchParams({ ticket: live.ticket }).toString();
             await LinkOpportunity.updateOne(filter, { $set: { 'submission.receipt.handoff.expiresAt': live.expiresAt } });
-            return NextResponse.json({ url: base.href, expiresAt: live.expiresAt }, { headers: { 'Cache-Control': 'no-store' } });
+            return noStoreJson({ url: base.href, expiresAt: live.expiresAt });
         }
         const frame = await interactWithRetainedBrowser(session, body.data.action === 'input' ? { action: 'input', input: body.data.input } : { action: 'frame' });
-        return NextResponse.json(frame, { headers: { 'Cache-Control': 'no-store' } });
+        return noStoreJson(frame);
     } catch { return NextResponse.json({ error: 'The retained browser is unavailable. It may have expired or the worker restarted. No fresh submission was started.' }, { status: 409 }); }
 }

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { requireAiProject, AiHttpError } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import {
   connectionStatus,
   githubAppConfigured,
@@ -8,6 +8,7 @@ import {
 } from '@/lib/ai/githubPublish';
 import { verifyInstallationRepositoryAccess } from '@/lib/ai/githubAppClient';
 import { AiProjectRepository } from '@/lib/models/AiProjectRepository';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest, context: Context) {
       .lean();
 
     if (!row) {
-      return aiResponse({
+      return noStoreJson({
         repository: null,
         connectionStatus: connectionStatus({ hasBinding: false }),
         githubAppConfigured: githubAppConfigured(),
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest, context: Context) {
       });
     }
 
-    return aiResponse({
+    return noStoreJson({
       repository: {
         host: row.host,
         owner: row.owner,
@@ -109,7 +110,7 @@ export async function PUT(request: NextRequest, context: Context) {
 
     if (!row) throw new AiHttpError(503, 'Unable to save repository binding.');
 
-    return aiResponse({
+    return noStoreJson({
       repository: {
         host: row.host,
         owner: row.owner,

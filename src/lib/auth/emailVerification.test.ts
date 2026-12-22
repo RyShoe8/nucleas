@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  generateEmailVerificationToken,
   hashEmailVerificationToken,
   getEmailVerificationLink,
   isEmailVerificationPending,
-  isLegacyVerifiedUser,
 } from '@/lib/auth/emailVerification';
+import { randomToken } from '@/lib/security/randomToken';
 
 describe('emailVerification', () => {
   it('generates unique tokens and stable hashes', () => {
-    const a = generateEmailVerificationToken();
-    const b = generateEmailVerificationToken();
+    const a = randomToken();
+    const b = randomToken();
     expect(a).not.toBe(b);
     expect(a).toHaveLength(64);
     expect(hashEmailVerificationToken(a)).toHaveLength(64);
@@ -30,13 +29,5 @@ describe('emailVerification', () => {
       false
     );
     expect(isEmailVerificationPending({ emailVerified: false, emailVerificationTokenHash: null })).toBe(false);
-  });
-
-  it('treats legacy users without token hash as verified', () => {
-    expect(isLegacyVerifiedUser({ emailVerified: false, emailVerificationTokenHash: undefined })).toBe(
-      true
-    );
-    expect(isLegacyVerifiedUser({ emailVerified: true, emailVerificationTokenHash: 'x' })).toBe(true);
-    expect(isLegacyVerifiedUser({ emailVerified: false, emailVerificationTokenHash: 'x' })).toBe(false);
   });
 });

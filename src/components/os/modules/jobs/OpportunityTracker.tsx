@@ -2,7 +2,7 @@
 import TalkItThrough from './TalkItThrough';
 import PlainFailure from './PlainFailure';
 import { useEffect, useState } from 'react';
-import { ownerOf, post, Results, ModelPath, type JobView, type LinkOpportunityView } from './JobPrimitives';
+import { ownerOf, post, Results, ModelPath } from './JobPrimitives';
 import type { LinkOpportunityStatus } from '@/lib/models/LinkOpportunity';
 import type { LinkSubmissionSupport } from '@/lib/jobs/linkSubmissionSupport';
 import { linkSubmissionPacket, manualSubmissionPage } from '@/lib/jobs/linkSubmission';
@@ -13,6 +13,8 @@ import SubmissionBrowser, { SubmissionMonitor } from './SubmissionBrowser';
 import { linkRelevance } from '@/lib/jobs/linkRelevance';
 import SubmissionContactEditor from './SubmissionContactEditor';
 import { isSubmissionInboxError } from '@/lib/submissions/contact';
+import type { JobView } from '@/lib/jobs/jobs';
+import type { LinkOpportunityView } from '@/lib/jobs/linkOpportunities';
 
 const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to review', saved: 'Saved for later', approved: 'Ready to submit', rejected: 'Rejected', submitted: 'Submitted', live: 'Approved · live', submission_rejected: 'Declined by site', removed: 'Link removed', expired: 'Expired', nonexistent: 'Unavailable' };
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];

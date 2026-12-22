@@ -3,6 +3,7 @@ import type { ParsedMessage } from '@/lib/mail/gmailParse';
 import { dealStrengthPct } from './dealMetrics';
 import { MAX_DISCOUNT_PCT } from './settings';
 import type { DealMetrics } from './types';
+import { escapeRegExp } from '@/lib/utils/text';
 
 /** The parts of a watch that decide which emails are looked at. Pure logic: no database, no network. */
 export interface WatchRule {
@@ -112,7 +113,7 @@ function keywordDensity(text: string, keywords: string[]): number {
   let hits = 0;
   for (const k of keywords) {
     if (!k) continue;
-    hits += lower.match(new RegExp(k.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))?.length ?? 0;
+    hits += lower.match(new RegExp(escapeRegExp(k.toLowerCase()), 'g'))?.length ?? 0;
   }
   return Math.min(hits / words, 1) * 0.5;
 }
@@ -140,6 +141,3 @@ export function dealScore(deal: DealMetrics | null | undefined): number {
   return deal ? Math.min(MAX_DISCOUNT_PCT, Math.max(0, Math.round(dealStrengthPct(deal) * 100))) : 0;
 }
 
-export function isFlagged(score: number, threshold: number): boolean {
-  return score >= threshold;
-}

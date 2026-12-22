@@ -1,3 +1,5 @@
+import type { FetchLike } from '@/lib/utils/fetchLike';
+
 /**
  * Verifies an API credential against its provider before it is stored. Deterministic code only;
  * never logs or returns the credential. `fetchImpl` is injectable for tests.
@@ -6,8 +8,6 @@
 export type VerifyOutcome =
   | { ok: true; accountLabel?: string; planLabel?: string; planLimited?: boolean }
   | { ok: false; reason: 'invalid_credential' | 'wrong_key_type' | 'plan_limited' | 'unreachable' | 'unsupported'; message: string };
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 const TIMEOUT_MS = 10_000;
 

@@ -4,14 +4,14 @@ import {requireCompanyViewer} from '@/lib/companies/osRouteContext';
 import {getVideoProject} from '@/lib/video/projects';
 import {actOnAudio,audioCapabilities,dispatchCreativeWork,enqueueAudio,listAudio} from '@/lib/video/audioGeneration';
 import {draftNarration} from '@/lib/video/audioDirector';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=300;
 export const dynamic='force-dynamic';
-const headers={'Cache-Control':'private, no-store'};
 export async function GET(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
   const companyId=request.nextUrl.searchParams.get('companyId')??'',projectId=request.nextUrl.searchParams.get('projectId')??'';
-  try{await getVideoProject(viewer,companyId,projectId);return NextResponse.json(request.nextUrl.searchParams.has('health')?await audioCapabilities():{runs:await listAudio(viewer,companyId,projectId,request.nextUrl.searchParams.get('runId')??undefined)},{headers});}
-  catch{return NextResponse.json({error:'Audio project not found.'},{status:404,headers});}
+  try{await getVideoProject(viewer,companyId,projectId);return noStoreJson(request.nextUrl.searchParams.has('health')?await audioCapabilities():{runs:await listAudio(viewer,companyId,projectId,request.nextUrl.searchParams.get('runId')??undefined)});}
+  catch{return noStoreJson({error:'Audio project not found.'}, 404);}
 }
 export async function POST(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
@@ -24,6 +24,6 @@ export async function POST(request:NextRequest){
     if(input.action==='generate'){result=await enqueueAudio(viewer,companyId,projectId,input.request);after(()=>dispatchCreativeWork());}
     else if(input.action==='draft-script'){const data=z.object({brief:z.string().trim().min(3).max(2400),duration:z.number().min(5).max(120)}).parse(input);result=await draftNarration(viewer,companyId,data.brief,data.duration);}
     else if(['accept','reject','cancel'].includes(input.action)){result=await actOnAudio(viewer,companyId,input.id,input.action,input.data,projectId);after(()=>dispatchCreativeWork());}
-    else throw Error('Unknown audio action.');return NextResponse.json(result,{headers});
-  }catch(error){return NextResponse.json({error:error instanceof z.ZodError?error.issues.map(i=>i.message).join(' '):error instanceof Error?error.message:'Audio request failed.'},{status:422,headers});}
+    else throw Error('Unknown audio action.');return noStoreJson(result);
+  }catch(error){return noStoreJson({error:error instanceof z.ZodError?error.issues.map(i=>i.message).join(' '):error instanceof Error?error.message:'Audio request failed.'}, 422);}
 }

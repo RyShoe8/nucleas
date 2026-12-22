@@ -2,12 +2,11 @@
 
 import { askConfirm } from '@/lib/os/askConfirm';
 import {
-    createContext,
-    useCallback,
-    useContext,
-    useRef,
-    useState,
-    type ReactNode,
+  createContext,
+  useCallback,
+  useRef,
+  useState,
+  type ReactNode,
 } from 'react';
 import { usePwaInstall } from '@/hooks/os/usePwaInstall';
 import {
@@ -29,14 +28,6 @@ interface OsInstallContextValue {
 }
 
 const OsInstallContext = createContext<OsInstallContextValue | null>(null);
-
-export function useOsInstall(): OsInstallContextValue {
-    const ctx = useContext(OsInstallContext);
-    if (!ctx) {
-        throw new Error('useOsInstall must be used within OsInstallProvider');
-    }
-    return ctx;
-}
 
 export function OsInstallProvider({ children }: { children: ReactNode }) {
     const {

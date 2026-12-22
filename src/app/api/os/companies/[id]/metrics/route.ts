@@ -3,6 +3,7 @@ import { getCompanyMetrics } from '@/lib/metrics/query';
 import { isCompanyManager } from '@/lib/companies/companyProfile';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { reportWindow } from '@/lib/metrics/reportWindow';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 /** Stored daily metrics for a company. Sensitive metrics (cash) only for managers who ask for them. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -19,5 +20,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 400 }); }
   const view = await getCompanyMetrics(viewer, id, { days: Number.isFinite(days) ? days : 28, includeSensitive, periodDays: period, site, ...range });
   if (!view) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-  return NextResponse.json(view, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson(view);
 }

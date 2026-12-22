@@ -9,7 +9,6 @@ import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { TEAM, TEAM_ROLES, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
 import { workHeading, workCadence } from './jobs/JobPrimitives';
-import type { JobView } from './workspace/workTypes';
 import { queueFor } from './jobs/workQueue';
 import { stateLine, workState } from '@/lib/work/presentation';
 import { useActivity } from './jobs/ActivityList';
@@ -24,6 +23,7 @@ import ResponsibilityDetail, { useResponsibilities, responsibilityNeedsYou } fro
 import type { WorkDraft } from '@/lib/work/drafts';
 import { useVoiceWorkspace } from '../voice/VoiceWorkspace';
 import { roleMatches } from '@/lib/os/shellNav';
+import type { JobView } from '@/lib/jobs/jobs';
 
 /** The Work window lists every company. A link to one responsibility opens it there, so Back returns to all work to a list narrowed to that item's company. Company windows embed Work with their own scope. */
 function workWindowPayload(payload: Record<string, string> | undefined) {

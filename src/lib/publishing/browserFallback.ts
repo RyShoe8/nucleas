@@ -1,6 +1,6 @@
 import { browserFetch, type BrowserFetchResult } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
-import type { FetchLike } from './fetchPublic';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * Some sites answer requests from cloud-provider addresses (where Nucleas's servers run) with 403 or a challenge,

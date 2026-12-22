@@ -1,13 +1,14 @@
 import { NextRequest } from 'next/server';
 import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { AiHttpError } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import { encryptModelSecret, secretLast4 } from '@/lib/ai/modelSecrets';
 import { modelProfileCreateSchema } from '@/lib/ai/rolePipeline/schemas';
 import { mapModelProfilePublic, normalizeLegacyCredentialLabels } from '@/lib/ai/rolePipeline/profiles';
 import { getModelProvider, slugifyModelKey } from '@/lib/ai/rolePipeline/providerCatalog';
 import { AiModelProfile } from '@/lib/models/AiModelProfile';
 import connectDB from '@/lib/db/mongodb';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 let indexes: Promise<unknown> | undefined;
@@ -26,7 +27,7 @@ export async function GET() {
       .maxTimeMS(3000)
       .lean();
     await normalizeLegacyCredentialLabels(rows);
-    return aiResponse({ profiles: rows.map(mapModelProfilePublic) });
+    return noStoreJson({ profiles: rows.map(mapModelProfilePublic) });
   } catch (error) {
     return aiError(error);
   }
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
       enabled: input.enabled,
       updatedByUserId: auth.user!._id,
     });
-    return aiResponse({ profile: mapModelProfilePublic(row) }, 201);
+    return noStoreJson({ profile: mapModelProfilePublic(row) }, 201);
   } catch (error) {
     return aiError(error);
   }

@@ -1,14 +1,10 @@
-import crypto from 'crypto';
-import { getAppBaseUrl } from '@/lib/utils/invitation';
+import { getAppBaseUrl } from '@/lib/utils/appBaseUrl';
+import { sha256Hex } from '@/lib/security/sha256';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 
-export function generateEmailVerificationToken(): string {
-  return crypto.randomBytes(32).toString('hex');
-}
-
 export function hashEmailVerificationToken(token: string): string {
-  return crypto.createHash('sha256').update(token).digest('hex');
+  return sha256Hex(token);
 }
 
 export function getEmailVerificationExpiresAt(from = new Date()): Date {
@@ -18,14 +14,6 @@ export function getEmailVerificationExpiresAt(from = new Date()): Date {
 export function getEmailVerificationLink(token: string, baseUrl?: string): string {
   const url = (baseUrl ?? getAppBaseUrl()).replace(/\/$/, '');
   return `${url}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
-}
-
-/** Legacy accounts without a verification token are treated as verified. */
-export function isLegacyVerifiedUser(user: {
-  emailVerified?: boolean;
-  emailVerificationTokenHash?: string | null;
-}): boolean {
-  return user.emailVerified === true || !user.emailVerificationTokenHash;
 }
 
 export function isEmailVerificationPending(user: {

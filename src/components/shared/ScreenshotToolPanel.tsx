@@ -2,18 +2,18 @@
 
 import { useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
-import ScreenshotNameDialog from '@/components/shared/ScreenshotNameDialog';
-import ScreenshotSaveDialog from '@/components/shared/ScreenshotSaveDialog';
+import MediaNameDialog from '@/components/shared/MediaNameDialog';
+import MediaSaveDialog from '@/components/shared/MediaSaveDialog';
 import ScreenshotRegionSelector from '@/components/shared/ScreenshotRegionSelector';
 import ImagePreviewModal from '@/components/shared/ImagePreviewModal';
-import { isScreenshotCaptureSupported } from '@/lib/captureScreenshot';
+import { hasScreenCaptureApi } from '@/lib/capture/mobileCapture';
 import { getScreenshotCaptureMode } from '@/lib/capture/mobileCapture';
 import { useScreenshotUpload } from '@/hooks/useScreenshotUpload';
 import type { IProject } from '@/lib/models/Project';
-import type { ScreenshotUploadTarget } from '@/lib/uploadScreenshotAsset';
+import type { MediaUploadTarget } from '@/lib/mediaUploadTarget';
 
 interface ScreenshotToolPanelProps {
-  target?: ScreenshotUploadTarget | null;
+  target?: MediaUploadTarget | null;
   projects?: IProject[];
   allowAssignment?: boolean;
   uploadOnly?: boolean;
@@ -41,7 +41,7 @@ export default function ScreenshotToolPanel({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const captureMode = getScreenshotCaptureMode();
   const uploadOnly = uploadOnlyProp || captureMode === 'upload-only';
-  const screenCaptureSupported = isScreenshotCaptureSupported();
+  const screenCaptureSupported = hasScreenCaptureApi();
   const cameraCaptureSupported = captureMode === 'camera';
   const useSaveDialog = allowAssignment && !target && !downloadOnly;
   const showFileUpload = !downloadOnly;
@@ -253,7 +253,8 @@ export default function ScreenshotToolPanel({
         />
       )}
       {useSaveDialog ? (
-        <ScreenshotSaveDialog
+        <MediaSaveDialog
+          kind="screenshot"
           isOpen={screenshotNaming}
           defaultName={screenshotSuggestedName}
           previewUrl={screenshotPreviewUrl}
@@ -264,7 +265,8 @@ export default function ScreenshotToolPanel({
           onCancel={screenshotCancelNaming}
         />
       ) : (
-        <ScreenshotNameDialog
+        <MediaNameDialog
+          kind="screenshot"
           isOpen={screenshotNaming}
           defaultName={screenshotSuggestedName}
           submitLabel={downloadOnly ? 'Download' : 'Upload'}

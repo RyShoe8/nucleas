@@ -5,13 +5,12 @@ import { IntegrationConnection, IntegrationSecret } from '@/lib/models/Integrati
 import { ReleaseRoundup } from '@/lib/models/ReleaseRoundup';
 import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { openSecret, sealSecret, secretHint } from '@/lib/security/secretBox';
-import { websiteConnectorConfigSchema, type WebsiteConnectorConfig } from './contracts';
+import { connectorRolloutEnabled, websiteConnectorConfigSchema, type WebsiteConnectorConfig } from './contracts';
 import { websiteAdapter } from './adapters';
 
 export class WebsiteConnectionError extends Error {
   constructor(message: string, public readonly status = 400) { super(message); }
 }
-export const connectorRolloutEnabled = () => process.env.NUCLEAS_CONNECTOR_ROUNDUPS_ENABLED === 'true';
 export interface WebsiteConnection {
   connectionId: string; revision: number; config: WebsiteConnectorConfig; credential: string;
 }

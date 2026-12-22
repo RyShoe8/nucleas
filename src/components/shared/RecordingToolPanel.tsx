@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
-import RecordingSaveDialog from '@/components/shared/RecordingSaveDialog';
-import RecordingNameDialog from '@/components/shared/RecordingNameDialog';
+import MediaSaveDialog from '@/components/shared/MediaSaveDialog';
+import MediaNameDialog from '@/components/shared/MediaNameDialog';
 import RecordingOverlay from '@/components/shared/RecordingOverlay';
 import {
   isRecordingCaptureSupported,
@@ -282,26 +282,43 @@ function RecordingToolPanelInner({
 
       {!hideSaveDialog &&
         (useSaveDialog ? (
-          <RecordingSaveDialog
+          <MediaSaveDialog
+            kind="recording"
             isOpen={isNaming}
             defaultName={suggestedName}
             previewUrl={previewUrl}
             projects={projects}
-            micWarning={micWarning}
-            transcodeDebug={transcodeDebug}
             saving={status === 'uploading'}
             processing={status === 'processing'}
-            statusMessage={statusMessage}
             onSave={(name, uploadTarget) => void confirmSave(name, uploadTarget)}
             onDownload={downloadByName}
             onCancel={cancelNaming}
-          />
+          >
+            {micWarning && (
+              <p className="text-xs text-warning">{micWarning}</p>
+            )}
+            {transcodeDebug && process.env.NODE_ENV === 'development' && (
+              <button
+                type="button"
+                className="text-xs text-text-muted underline hover:text-text-secondary"
+                onClick={() => {
+                  void navigator.clipboard.writeText(transcodeDebug);
+                }}
+              >
+                Copy transcode debug info
+              </button>
+            )}
+            {statusMessage && (status === 'uploading' || status === 'processing') && (
+              <p className="text-xs text-text-muted">{statusMessage}</p>
+            )}
+          </MediaSaveDialog>
         ) : (
-          <RecordingNameDialog
+          <MediaNameDialog
+            kind="recording"
             isOpen={isNaming}
             defaultName={suggestedName}
-            saving={status === 'uploading'}
-            processing={status === 'processing'}
+            busy={status === 'uploading' || status === 'processing'}
+            submitLabel={status === 'processing' ? 'Processing…' : status === 'uploading' ? 'Uploading…' : 'Save'}
             onConfirm={(name) => void confirmSave(name)}
             onCancel={cancelNaming}
           />

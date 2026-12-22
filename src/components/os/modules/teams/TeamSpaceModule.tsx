@@ -11,11 +11,12 @@ import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading } from '../jobs/JobPrimitives';
 import TeamChatView, { post, useTeamChat } from '../comms/TeamChat';
-import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
+import { attentionFor, firstName, jobLine, jobsFor, nameOf, useTeamWork } from './useTeamWork';
 import { Avatar } from './TeamParts';
 import RetainedSection from '../workspace/RetainedSection';
 import AttentionCard from '../workspace/NeedsYouCard';
 import styles from './Teams.module.css';
+import { formatMicros } from '@/lib/utils/format';
 
 const MarketingSetup = dynamic(() => import('../MarketingSetup'));
 const ContentModule = dynamic(() => import('../ContentModule'));
@@ -80,7 +81,7 @@ function TeamSpace({ id, initialTab, payload }: { id: TeamSpaceId; initialTab: T
       <div className={styles.stats}>
         <div className={`${styles.card} ${styles.stat}`}><b>{jobs ? work.length : '…'}</b><span>pieces of work across {companies.length} {companies.length === 1 ? 'company' : 'companies'}</span></div>
         <div className={`${styles.card} ${styles.stat}`}><b>{waiting.length}</b><span>waiting on you</span></div>
-        <div className={`${styles.card} ${styles.stat}`}><b>{money(spent)}</b><span>AI spend this month</span></div>
+        <div className={`${styles.card} ${styles.stat}`}><b>{formatMicros(spent)}</b><span>AI spend this month</span></div>
       </div>
       <div className={styles.cols}>
         <section><h2 className={styles.colHead}>In progress</h2>

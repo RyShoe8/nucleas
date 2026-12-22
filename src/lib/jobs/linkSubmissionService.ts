@@ -4,9 +4,8 @@ import {findListingImages} from './listingScreenshot';
 import { insideWorkWindow } from './schedule';
 import { jobScheduleSchema } from './schema';
 import { Types } from 'mongoose';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { BrowserWorkerError } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { isSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { getCompanyProfile, loadCompanyViewer, isCompanyManager, type CompanyViewer } from '@/lib/companies/companyProfile';
 import { Job, JobRun } from '@/lib/models/Job';
@@ -23,6 +22,8 @@ import { validateSubmissionContact } from '@/lib/submissions/inboxes';
 import { submissionContactSchema } from '@/lib/submissions/contact';
 import { directoryHold, recordDirectoryOutcome } from './directoryTracking';
 import { isChallengeStop } from './directoryScore';
+import { sha256Hex } from '@/lib/security/sha256';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 /** Extra questions (logo, social profiles, about) come from the company record, never invented. Prepared fields win. */
 export function withCompanyFacts(fields: { label: string; value: string }[], company: { description?: string; logo?: string; socialLinks?: { network: string; url: string }[] }): { label: string; value: string }[] {
@@ -97,7 +98,7 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
     const page = linkSubmissionPacket('', { opportunityUrl: row.opportunityUrl, targetUrl: row.targetUrl ?? null, values: row.values, sources: row.sources }).page;
     if (!page) return { ok: false, status: 400, error: 'No verified submission destination is available.' };
     const destination = new URL(page);
-    const key = createHash('sha256').update(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`).digest('hex');
+    const key = sha256Hex(`${destination.origin}${destination.pathname.replace(/\/+$/, '')}`);
     try {
         const changed = await LinkOpportunity.updateOne({ _id: row._id, status: row.status, updatedAt: row.updatedAt, 'submission.state': { $in: [null, 'manual', 'needs_human'] } }, {
             $set: { status: 'approved', submission: { state: 'queued', attemptId: randomUUID(), key, automatic, contact:identity.contact, requestedAt: new Date(), message: hold?.reason ?? 'Waiting to inspect the destination form.', ...(hold?.until ? { notBefore: hold.until } : {}), ...(userId ? { requestedBy: new Types.ObjectId(userId) } : {}) } },

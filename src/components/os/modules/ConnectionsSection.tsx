@@ -2,17 +2,12 @@
 import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
-import { useCallback, useEffect, useState, type FormEvent, type MouseEvent } from 'react';
-import { useWindowManager } from '@/hooks/os/useWindowManager';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
-import type { ModuleRenderContext } from '@/lib/os/types';
-import { DOMAIN_LABEL, RELATIONSHIP_LABEL, type OsCompanyDetail, type OsConnection } from './companyTypes';
-import { useOsCompanies } from './CompaniesModule';
+import { DOMAIN_LABEL, type OsConnection } from './companyTypes';
 import ResourcePicker from './ResourcePicker';
 import WebhookSetup from './WebhookSetup';
 import CodeRepositories from './CodeRepositories';
-import AdminAccount from './AdminAccount';
-import ServiceDataPanel from './ServiceDataPanel';
 
 const PINNABLE_PROVIDERS: Record<string, string> = { googleads: 'Choose Ads account', ga4: 'Choose properties', gsc: 'Choose site', ahrefs: 'Choose project', adsense: 'Choose site', admanager: 'Choose network' };
 

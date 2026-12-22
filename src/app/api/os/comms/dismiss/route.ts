@@ -7,11 +7,11 @@ import { CommsConversation } from '@/lib/models/Comms';
 import { MailAccount, MailMessage } from '@/lib/models/Mail';
 import { mailFilterFor } from '@/lib/mail/visibility';
 import { canUseMail } from '@/lib/mail/accounts';
+import { objectIdSchema } from '@nucleas/ai-contracts';
 
-const id = z.string().regex(/^[a-f0-9]{24}$/i);
 const bodySchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('social'), id, through: z.string().datetime() }),
-  z.object({ type: z.literal('email'), accountId: id, threadId: z.string().min(1).max(200), through: z.string().datetime() }),
+  z.object({ type: z.literal('social'), id: objectIdSchema, through: z.string().datetime() }),
+  z.object({ type: z.literal('email'), accountId: objectIdSchema, threadId: z.string().min(1).max(200), through: z.string().datetime() }),
 ]);
 
 /** Personal acknowledgement only: never marks a shared conversation answered or email read. */

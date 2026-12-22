@@ -7,12 +7,7 @@ import type { MailboxView, WatchView } from '@/lib/watches/types-client';
 import WatchForm from './WatchForm';
 import { beginDesktopConnection, useConnectionFinished, type ConnectionResult } from '@/lib/os/desktopConnectionFlow';
 import WatchFeed from './WatchFeed';
-
-const ago = (iso: string | null) => {
-    if (!iso) return 'never scanned';
-    const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-    return minutes < 60 ? `scanned ${minutes} min ago` : minutes < 1440 ? `scanned ${Math.round(minutes / 60)} h ago` : `scanned ${Math.round(minutes / 1440)} d ago`;
-};
+import { timeAgo } from '@/lib/utils/format';
 
 /** Watches: pick a mailbox, say what to flag, and see the emails that qualify. */
 export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief }: { initialWatchId?: string; companyId?: string; /** Open a new rule already filled with this request. */ newWatchBrief?: string } = {}) {
@@ -134,7 +129,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
                                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSelected(selected === w.id ? null : w.id)}>
                                     <span className="block break-words text-sm font-medium">{w.name}{!w.active ? <span className="ml-2 text-[11px] text-text-secondary">paused</span> : null}</span>
                                     <span className="block break-words text-[11px] text-text-secondary">{w.mailboxEmail} · {w.rank === 'discount' ? `offers ≥ ${w.minDiscountPct}%` : `fit ≥ ${w.threshold}`}{w.fields.length ? ` · ${w.fields.length} field${w.fields.length === 1 ? '' : 's'}` : ''}{w.companyName ? ` · for ${w.companyName}` : ''}{w.digest.enabled ? ` · ${w.digest.cadence} digest` : ''}</span>
-                                    <span className="block text-[11px] text-text-secondary">{ago(w.lastScanAt)} · {w.flaggedCount} flagged of {w.scannedCount}</span>
+                                    <span className="block text-[11px] text-text-secondary">{w.lastScanAt ? `scanned ${timeAgo(w.lastScanAt)}` : 'never scanned'} · {w.flaggedCount} flagged of {w.scannedCount}</span>
                                 </button>
                                 <div className="flex shrink-0 gap-1 text-[11px]">
                                     <button type="button" className="touch-link" onClick={() => { setEditing(w); setSelected(w.id); }}>Change</button>

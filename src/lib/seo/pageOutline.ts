@@ -1,6 +1,7 @@
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { browserFetch, browserNavigate } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * The SEO shape of one page: title, description, headings, length, structured data and links. Used to see how a
@@ -8,8 +9,6 @@ import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
  * whenever it is configured, so sites that refuse Nucleas's servers or build their content in JavaScript still read
  * correctly; a page that cannot be read is reported as such, never as an empty outline.
  */
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type PageOutline = {
   url: string;

@@ -1,34 +1,14 @@
 import { NextRequest } from 'next/server';
 import { requireAiProject, AiHttpError } from '@/lib/ai/control/access';
-import { aiError, aiResponse, readAiBody } from '@/lib/ai/control/http';
+import { aiError, readAiBody } from '@/lib/ai/control/http';
 import { ideTaskRuleCreateSchema } from '@/lib/ide/taskRuleSchema';
 import { AiProjectTaskRule } from '@/lib/models/AiProjectTaskRule';
+import { noStoreJson } from '@/lib/api/noStoreJson';
+import { mapRule } from '@/lib/ide/taskRuleView';
 
 export const dynamic = 'force-dynamic';
 type Context = { params: Promise<{ id: string }> };
 let indexes: Promise<unknown> | undefined;
-
-function mapRule(row: {
-  _id: { toString(): string };
-  mode: string;
-  title: string;
-  body: string;
-  enabled: boolean;
-  sortOrder: number;
-  updatedAt?: Date;
-  createdAt?: Date;
-}) {
-  return {
-    id: String(row._id),
-    mode: row.mode,
-    title: row.title,
-    body: row.body,
-    enabled: row.enabled,
-    sortOrder: row.sortOrder,
-    updatedAt: row.updatedAt?.toISOString?.() ?? null,
-    createdAt: row.createdAt?.toISOString?.() ?? null,
-  };
-}
 
 export async function GET(request: NextRequest, context: Context) {
   try {
@@ -42,7 +22,7 @@ export async function GET(request: NextRequest, context: Context) {
       .limit(100)
       .maxTimeMS(3000)
       .lean();
-    return aiResponse({ rules: rows.map(mapRule), canManage: access.canManage });
+    return noStoreJson({ rules: rows.map(mapRule), canManage: access.canManage });
   } catch (error) {
     return aiError(error);
   }
@@ -72,7 +52,7 @@ export async function POST(request: NextRequest, context: Context) {
       sortOrder: input.sortOrder,
       updatedByUserId: access.userId,
     });
-    return aiResponse({ rule: mapRule(row) }, 201);
+    return noStoreJson({ rule: mapRule(row) }, 201);
   } catch (error) {
     return aiError(error);
   }

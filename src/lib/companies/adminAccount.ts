@@ -6,8 +6,9 @@ import { getCompanyProfile, isCompanyManager, type CompanyViewer } from '@/lib/c
 import { openSecret, sealSecret } from '@/lib/security/secretBox';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { browserObserve, browserWorkerCall } from '@/lib/ai/tools/browserClient';
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browseRouter';
 import { sanitizeSessionCookies, type SessionCookie } from '@/lib/companies/sessionCookies';
+import { escapeRegExp } from '@/lib/utils/text';
+import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 
 /**
  * A company's admin account session: a person logs in to the company's own site themselves and the session
@@ -267,7 +268,7 @@ export async function checkAdminAccount(viewer: CompanyViewer, companyId: string
 /** A page address in the request text that belongs to the account's site. */
 export function pageInRequest(text: string, baseUrl: string): string | null {
   const host = new URL(baseUrl).host.toLowerCase().replace(/^www\./, '');
-  const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegExp(host);
   const match = new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?${escaped}(\\/[^\\s"'<>)\\]]*)?`, 'i').exec(text);
   if (!match) return null;
   const path = (match[1] ?? '/').replace(/[.,;:!?]+$/, '') || '/';

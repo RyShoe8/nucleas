@@ -1,6 +1,5 @@
 import { FACEBOOK_GRAPH } from '@/lib/integrations/facebook/facebookOAuth';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export interface FacebookPage {
   id: string;

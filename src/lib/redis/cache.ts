@@ -1,13 +1,14 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { redisClient, redisPrefix } from './client';
+import { sha256Hex } from '@/lib/security/sha256';
 
 // Fixed slots bound cache payloads to 16 MiB, irrespective of tenant count or key cardinality.
 // A collision is a cache miss, never another tenant's value.
 export const CACHE_SLOTS = 512;
 export const CACHE_VALUE_BYTES = 32 * 1024;
 export function cacheIdentity(scope: string, key: string) {
-  const digest = createHash('sha256').update(JSON.stringify([scope, key])).digest('hex');
+  const digest = sha256Hex(JSON.stringify([scope, key]));
   return { digest, slot: parseInt(digest.slice(0, 8), 16) % CACHE_SLOTS };
 }
 export async function cachedRead<T>(scope: string, key: string, compute: () => Promise<T>, ttlSeconds = 60): Promise<T> {

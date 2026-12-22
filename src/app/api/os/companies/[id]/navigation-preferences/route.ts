@@ -4,11 +4,12 @@ import { getCompanyProfile } from '@/lib/companies/companyProfile';
 import { listNavigationPreferences, saveNavigationPreference, navigationPreferenceInput } from '@/lib/os/navigationLearning';
 import { NavigationPreference } from '@/lib/models/NavigationPreference';
 import { Types } from 'mongoose';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
     const { id } = await params; if (!await getCompanyProfile(viewer, id)) return NextResponse.json({ error: 'Company not found' }, { status: 404 });
-    return NextResponse.json({ preferences: await listNavigationPreferences(viewer, id) }, { headers: { 'Cache-Control': 'no-store' } });
+    return noStoreJson({ preferences: await listNavigationPreferences(viewer, id) });
 }
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;

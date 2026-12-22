@@ -10,7 +10,6 @@ import {
   resolveAssistSearchQuery,
   userTextWithBrowseContext,
   userTextWithRepoContext,
-  wantsLookupScreenshots,
 } from '@/lib/ai/tools/serverBrowseAssist';
 
 describe('looksLikeWebLookupQuery', () => {
@@ -54,17 +53,6 @@ describe('resolveAssistSearchQuery', () => {
     ]);
     expect(resolved).toMatch(/Castlevania Revamped/i);
     expect(resolved).toMatch(/fan remake/i);
-  });
-});
-
-describe('wantsLookupScreenshots', () => {
-  it('detects screenshot / image asks on web digs', () => {
-    expect(
-      wantsLookupScreenshots(
-        'find me as much information as possible about the game Castlevania Revamped, including screenshots'
-      )
-    ).toBe(true);
-    expect(wantsLookupScreenshots('who scored most for Arsenal?')).toBe(false);
   });
 });
 

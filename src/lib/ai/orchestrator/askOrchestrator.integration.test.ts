@@ -47,7 +47,7 @@ const ROGLY_MODELS = {
   vision: 'Qwen/Qwen3-VL-8B-Thinking-FP8',
 };
 const PAID_MODELS = ['o4-mini', 'anthropic/claude-sonnet-5', 'gpt-6-astra'];
-import { factSheet, recoverWorkDiagnosis, runAskOrchestrator, untracedNumbers } from './askOrchestrator';
+import { factSheet, recoverWorkDiagnosis, runAskOrchestrator } from './askOrchestrator';
 import { buildAssistantTools } from '@/lib/ai/company/companyTools';
 
 let replica: MongoMemoryReplSet;
@@ -237,12 +237,6 @@ describe('number check and facts', () => {
   it('converts money from cents so written figures match', () => {
     const sheet = factSheet([{ company: 'FG', tool: 'company_metrics', result: { ok: true, metrics: [{ label: 'Net revenue', unit: 'USD cents', kind: 'daily', last7OrCurrent: 123456, previous: 100000, changePct: 23.5 }] } }]);
     expect(sheet).toContain('Net revenue: $1,234.56 (previous $1,000.00, +23.5%)');
-  });
-
-  it('flags numbers that appear in no source', () => {
-    expect(untracedNumbers('Sessions were 2,100, up from 1,400.', ['Sessions: 2,100 (previous 1,400)'])).toEqual([]);
-    expect(untracedNumbers('Sessions were 9,999.', ['Sessions: 2,100'])).toEqual(['9999']);
-    expect(untracedNumbers('As of September 2026, the offer is 120,000 coins.', ['120,000 Gold Coins'])).toEqual(['2026']);
   });
 });
 

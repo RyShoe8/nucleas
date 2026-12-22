@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/ai/tools/browseRouter', () => ({
+vi.mock('@/lib/ai/tools/browserWorker', () => ({
   isBrowserWorkerConfigured: () => false,
 }));
 

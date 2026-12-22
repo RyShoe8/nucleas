@@ -5,6 +5,7 @@ import { getCompanyProfile, isCompanyManager } from '@/lib/companies/companyProf
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { processPropertyOverviewQueue } from '@/lib/propertyOverview/crawler';
 import { createPropertyOverviewJob } from '@/lib/propertyOverview/job';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .lean(),
     PropertyPage.countDocuments(pageFilter),
   ]);
-  return NextResponse.json({ overview: view(overview), pageTotal, pages: pages.map((page) => ({ ...page, id: String(page._id), _id: undefined, overviewId: undefined })) }, { headers: { 'Cache-Control': 'no-store' } });
+  return noStoreJson({ overview: view(overview), pageTotal, pages: pages.map((page) => ({ ...page, id: String(page._id), _id: undefined, overviewId: undefined })) });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

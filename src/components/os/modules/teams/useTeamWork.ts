@@ -5,8 +5,8 @@ import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { TEAM, teamRoleFor, type TeamRole } from '@/lib/companies/teamRoles';
 import { goalLabel, jobState, stateLine, workState } from '@/lib/work/presentation';
 import { queueFor } from '../jobs/workQueue';
-import type { JobView } from '../workspace/workTypes';
 import type { AttentionItem } from '@/lib/attention/types';
+import type { JobView } from '@/lib/jobs/jobs';
 
 export interface Mate { role: TeamRole; name: string; look?: Record<string, string> | null }
 
@@ -56,18 +56,5 @@ export function jobsFor(jobs: JobView[] | null, roles: readonly string[]) {
 export function attentionFor(items: AttentionItem[], jobs: JobView[], names: string[]) {
   const ids = new Set(jobs.map(j => j.id));
   return items.filter(i => (i.payload.jobId && ids.has(i.payload.jobId)) || (!i.payload.jobId && names.includes(i.employeeName)));
-}
-
-export function money(micros: number) {
-  return `$${(micros / 1_000_000).toFixed(micros >= 100_000_000 ? 0 : 2)}`;
-}
-
-export function ago(iso: string | null | undefined) {
-  if (!iso) return '';
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const h = Math.round(mins / 60);
-  return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
 }
 

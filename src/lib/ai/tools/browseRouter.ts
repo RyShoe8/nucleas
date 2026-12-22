@@ -32,9 +32,3 @@ export function chooseBrowseTool(input: {
   }
   return { tool: 'web_search', reason: 'Fallback to search.' };
 }
-
-export function isBrowserWorkerConfigured(): boolean {
-  const url = process.env.NUCLEAS_BROWSER_WORKER_URL?.trim() ?? '';
-  const secret = process.env.NUCLEAS_BROWSER_WORKER_SECRET?.trim() ?? '';
-  return Boolean(url.startsWith('https://') && secret.length >= 16);
-}

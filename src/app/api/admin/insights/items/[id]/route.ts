@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import connectDB from '@/lib/db/mongodb';
 import InsightItem from '@/lib/models/InsightItem';
 import InsightVendor from '@/lib/models/InsightVendor';
-import { requireAdminInsights } from '@/lib/insights/requireAdminInsights';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { generateUniqueVendorSlug } from '@/lib/insights/vendorSlug';
 
 type VendorInput = {
@@ -21,7 +21,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();
@@ -124,7 +124,7 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

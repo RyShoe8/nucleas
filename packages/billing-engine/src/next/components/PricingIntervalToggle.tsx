@@ -1,15 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import type { PublicPricingPlan } from '../../types/publicPricing';
-import {
-  planHasYearlyToggle,
-  primaryPriceLine,
-  trialLine,
-} from '../../billing/pricingPlanDisplay';
+import { planHasYearlyToggle } from '../../billing/pricingPlanDisplay';
 import { cn } from '../../ui/cn';
-
-type BillingInterval = 'month' | 'year';
+import type { BillingInterval } from '../../billing/planPricing';
 
 type BillingIntervalToggleShellProps = {
   value: BillingInterval;
@@ -84,17 +78,3 @@ export function PricingIntervalToggle({
   );
 }
 
-export function usePricingInterval(plan: PublicPricingPlan): {
-  billingInterval: BillingInterval;
-  setBillingInterval: (interval: BillingInterval) => void;
-  priceLine: string;
-  trial: string | null;
-} {
-  const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
-  return {
-    billingInterval,
-    setBillingInterval,
-    priceLine: primaryPriceLine(plan, billingInterval),
-    trial: trialLine(plan),
-  };
-}

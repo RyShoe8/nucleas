@@ -5,7 +5,7 @@ const worker = vi.hoisted(() => ({ calls: [] as { path: string; body: Record<str
 
 vi.mock('server-only', () => ({}));
 vi.stubEnv('NEXTAUTH_SECRET', 'test-secret-'.repeat(4));
-vi.mock('@/lib/ai/tools/browseRouter', () => ({ isBrowserWorkerConfigured: () => true }));
+vi.mock('@/lib/ai/tools/browserWorker', () => ({ isBrowserWorkerConfigured: () => true }));
 vi.mock('@/lib/ai/tools/ssrf', () => ({ assertSafePublicHttpsUrl: (u: string) => new URL(u) }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({
   browserObserve: vi.fn(),

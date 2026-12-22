@@ -2,20 +2,15 @@ import { siteKey } from '@/lib/companies/productionDomain';
 import { CapabilityError, type CapabilityRunContext } from '../types';
 import { providerJson } from './http';
 import { socialPlatform } from '@/lib/metrics/social';
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+import { googleTokenRequest } from '@/lib/google/oauth';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /** Exchanges a Google refresh token for a short-lived access token. */
 export async function refreshGoogleAccessToken(refreshToken: string, fetchImpl: FetchLike): Promise<string> {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) throw new CapabilityError('failed', 'Google sign-in is not configured.');
-  const res = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token' }),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await googleTokenRequest({ grant_type: 'refresh_token', refresh_token: refreshToken }, { clientId, clientSecret }, fetchImpl);
   const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string };
   if (body.error === 'invalid_grant') throw new CapabilityError('needs_reauth', 'Google access was revoked or expired. Sign in with Google again.');
   if (!res.ok || !body.access_token) throw new CapabilityError('failed', 'Could not refresh Google access.');
@@ -213,7 +208,7 @@ export interface SearchOutput {
   siteDays?: { date: string; site: string; clicks: number; impressions: number }[];
 }
 
-type GscRows = { rows?: { keys: string[]; clicks: number; impressions: number; ctr: number; position: number }[] };
+export type GscRows = { rows?: { keys: string[]; clicks: number; impressions: number; ctr: number; position: number }[] };
 
 export async function gscPerformance(ctx: CapabilityRunContext, range: { startDate: string; endDate: string }): Promise<SearchOutput> {
   const siteUrl = ctx.access.resource!.externalId;

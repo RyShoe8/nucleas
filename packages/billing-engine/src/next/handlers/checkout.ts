@@ -5,6 +5,7 @@ import {
   checkoutErrorToResponse,
   createCheckoutSessionForOrganization,
 } from '../../billing/createCheckoutSession';
+import { readBody } from './admin';
 
 const BodySchema = z
   .object({
@@ -26,16 +27,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Create an organization first' }, { status: 400 });
   }
 
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  }
-  const parsed = BodySchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  }
+  const data = await readBody(request, BodySchema);
+  if (data instanceof Response) return data;
 
   try {
     await connectBillingDb();
@@ -48,9 +41,9 @@ export async function POST(request: Request) {
     const { url } = await createCheckoutSessionForOrganization({
       org,
       userEmail: user.email,
-      subscriptionPlanId: parsed.data.subscriptionPlanId,
-      planSlug: parsed.data.plan,
-      billingInterval: parsed.data.billingInterval,
+      subscriptionPlanId: data.subscriptionPlanId,
+      planSlug: data.plan,
+      billingInterval: data.billingInterval,
     });
 
     return NextResponse.json({ url });

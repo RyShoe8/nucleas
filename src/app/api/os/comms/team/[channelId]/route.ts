@@ -1,15 +1,15 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import { listTeamMessages, postTeamMessage } from '@/lib/comms/teamChat';
+import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration=300;
-const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const result = await listTeamMessages(viewer, (await params).channelId, request.nextUrl.searchParams.get('before') ?? undefined);
-  return result.ok ? NextResponse.json({ messages: result.messages, more: result.more }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
+  return result.ok ? noStoreJson({ messages: result.messages, more: result.more }) : noStoreJson({ error: result.error }, result.status);
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {
@@ -21,5 +21,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const {respond}=await import('@/lib/comms/meetingResponse');
     await respond(viewer,channelId,result.id);
   });
-  return result.ok ? NextResponse.json({ id: result.id }, { headers }) : NextResponse.json({ error: result.error }, { status: result.status, headers });
+  return result.ok ? noStoreJson({ id: result.id }) : noStoreJson({ error: result.error }, result.status);
 }

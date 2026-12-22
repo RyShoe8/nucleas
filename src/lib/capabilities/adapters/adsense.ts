@@ -2,6 +2,7 @@ import type { CapabilityRunContext } from '../types';
 import { providerJson } from './http';
 import { googleAccessToken } from './google';
 import { siteKey } from '@/lib/companies/productionDomain';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 /**
  * AdSense Management API v2. Same approach The Ad Shop uses in production: daily
@@ -18,8 +19,6 @@ export interface AdSenseSite {
   domain: string;
   state?: string;
 }
-
-type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
 async function getJson<T>(fetchImpl: FetchLike, url: string, accessToken: string): Promise<T> {
   const res = await fetchImpl(url, { headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });

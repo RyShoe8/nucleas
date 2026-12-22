@@ -3,12 +3,12 @@ import connectDB from '@/lib/db/mongodb';
 import InsightCategory from '@/lib/models/InsightCategory';
 import InsightItem from '@/lib/models/InsightItem';
 import InsightVendor from '@/lib/models/InsightVendor';
-import { requireAdminInsights } from '@/lib/insights/requireAdminInsights';
+import { requirePlatformAdmin } from '@/lib/auth/requirePlatformAdmin';
 import { seedInsightCategoriesIfEmpty } from '@/lib/insights/seedInsightCategories';
 import { loadPlatformCatalog } from '@/lib/platformCatalog/loadPlatformCatalog';
 
 export async function GET() {
-  const auth = await requireAdminInsights();
+  const auth = await requirePlatformAdmin();
   if (auth.error) return auth.error;
 
   await connectDB();

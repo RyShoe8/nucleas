@@ -3,8 +3,9 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { visibleInterval } from '@/lib/os/visibleInterval';
-import BuildCard, { type BuildView } from './BuildCard';
+import BuildCard from './BuildCard';
 import WorkDetail from '../workspace/WorkDetail';
+import type { BuildView } from '@/lib/building/builds';
 
 /** A code change, by id. Older notifications used the same kind of link for jobs, so an id that is not a code change opens as a job. */
 export default function BuildOrJob({ companyId, companyName, id, focusRunId, focusDeliveryId, focusOpportunityId }: { companyId: string; companyName: string; id: string; focusRunId?: string; focusDeliveryId?: string; focusOpportunityId?: string }) {

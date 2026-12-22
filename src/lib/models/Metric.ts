@@ -1,4 +1,5 @@
-import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { Schema, type InferSchemaType } from 'mongoose';
+import { modelFor } from '@/lib/models/modelFor';
 
 /** One value per company, metric and UTC day. Daily metrics are re-written while providers revise recent days. */
 const snapshotSchema = new Schema(
@@ -57,10 +58,6 @@ const syncStateSchema = new Schema(
   },
   { timestamps: true }
 );
-
-function modelFor<T>(name: string, schema: Schema<T>): Model<T> {
-  return (mongoose.models[name] as Model<T> | undefined) ?? mongoose.model<T>(name, schema);
-}
 
 export type MetricSnapshotDoc = InferSchemaType<typeof snapshotSchema>;
 export const MetricSnapshot = modelFor<MetricSnapshotDoc>('MetricSnapshot', snapshotSchema);

@@ -1,5 +1,4 @@
 import 'server-only';
-import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { VideoFile, VideoProject, VideoRender } from '@/lib/models/VideoStudio';
 import { loadCompanyViewer, type CompanyViewer } from '@/lib/companies/companyProfile';
@@ -8,10 +7,11 @@ import { launchVideoBrief } from '@/lib/publishing/gameLaunch';
 import { startVideoUpload, completeVideoUpload } from './projects';
 import { importVideoRender } from './imports';
 import { enqueueVideoRender } from './background';
+import { sha256Hex } from '@/lib/security/sha256';
 
 type Job = { _id: Types.ObjectId; organizationId: Types.ObjectId; companyId: Types.ObjectId; createdByUserId: Types.ObjectId };
 export function launchProjectId(jobId: string, gameUrl: string) {
-  return createHash('sha256').update(jobId + '\n' + gameUrl).digest('hex').slice(0,24);
+  return sha256Hex(jobId + '\n' + gameUrl).slice(0,24);
 }
 
 export async function queueLaunchPromo(job: Job, title: string, gameUrl: string) {
@@ -64,7 +64,7 @@ async function importPublicClip(viewer:CompanyViewer, company:string, projectId:
   }});
   const ext=contentType==='video/webm'?'webm':contentType==='video/mp4'?'mp4':null;
   if(!ext)throw Error('Source did not return an MP4 or WebM video.');
-  const digest=createHash('sha256').update(bytes).digest('hex');
+  const digest=sha256Hex(bytes);
   if(await VideoFile.exists({projectId,companyId:company,organizationId:viewer.organizationId,sha256:digest,state:'complete'}))return;
   const upload=await startVideoUpload(viewer,company,{projectId,revision:0,kind:'media',name:'release-footage.'+ext,size:bytes.length,sha256:digest});
   const saved=await fetch(upload.url,{method:'PUT',redirect:'error',body:Buffer.from(bytes),headers:{'Content-Type':'application/octet-stream'},signal:AbortSignal.timeout(60000)});

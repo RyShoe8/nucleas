@@ -3,6 +3,7 @@ import { browserFetch, browserNavigate } from '@/lib/ai/tools/browserClient';
 import { fetchPublicText } from '@/lib/publishing/fetchPublic';
 import { assertSafePublicHttpsUrl } from '@/lib/ai/tools/ssrf';
 import { fillBrandColors } from './brandColors';
+import { escapeRegExp } from '@/lib/utils/text';
 
 export const prospectQualification = z.object({
     team_size: z.number().int().min(1).max(25),
@@ -70,7 +71,7 @@ const TITLE = /\b(?:co-?founder(?:\s*(?:&|and)\s*(?:CEO|CTO|COO|president))?|fou
 export function settledRole(pageText: string, firstName: string, lastName: string, role: string): string {
     if (role.trim() && quoteOnPage(pageText, role)) return role.trim();
     const text = pageText.replace(/\s+/g, ' ');
-    const name = `${firstName} ${lastName}`.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+    const name = escapeRegExp(`${firstName} ${lastName}`.trim()).replace(/ /g, '\\s+');
     if (!firstName.trim() || !lastName.trim()) return '';
     for (const match of text.matchAll(new RegExp(name, 'gi'))) {
         const start = match.index ?? 0;

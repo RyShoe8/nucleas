@@ -1,6 +1,7 @@
 import { DomUtils, parseDocument } from 'htmlparser2';
-import { fetchPublicText, type FetchLike } from './fetchPublic';
+import { fetchPublicText } from './fetchPublic';
 import { extractPageFacts } from './pageFacts';
+import type { FetchLike } from '@/lib/utils/fetchLike';
 
 export interface LaunchDetails {
   additions: { name: string; qualifier: string; detail: string }[];

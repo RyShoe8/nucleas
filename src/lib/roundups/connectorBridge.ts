@@ -1,26 +1,25 @@
 import 'server-only';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
 import { getWebsiteConnection, getPinnedWebsiteConnection } from '@/lib/connectors/connections';
-import { ListResultSchema, PublicationReceiptSchema, type PublishInput } from '@/lib/connectors/contracts';
+import { connectorRolloutEnabled, ListResultSchema, PublicationReceiptSchema, type PublishInput } from '@/lib/connectors/contracts';
 import { websiteCapabilities } from '@/lib/connectors/capabilities';
 import { CAPABILITIES } from '@/lib/capabilities/registry';
 import { invokeCapability } from '@/lib/capabilities/runtime';
 
 export type TransportBinding = { kind: 'legacy' | 'connector'; connectionId?: string | null; revision?: number | null; origin?: string | null };
-export const connectorRoundupsEnabled = () => process.env.NUCLEAS_CONNECTOR_ROUNDUPS_ENABLED === 'true';
 // Namespace site coverage to prevent arbitrary site IDs colliding with repository release IDs.
 export const connectorCoverageId = (id: string) => `website:${encodeURIComponent(id)}`;
 export const connectorPublishIds = (ids: readonly string[]) => ids.filter(id => id.startsWith('website:')).map(id => decodeURIComponent(id.slice(8)));
 
 export async function selectRoundupTransport(viewer: CompanyViewer, companyId: string): Promise<TransportBinding> {
-  if (!connectorRoundupsEnabled()) return { kind: 'legacy' };
+  if (!connectorRolloutEnabled()) return { kind: 'legacy' };
   const connection = await getWebsiteConnection(viewer, companyId);
   if (!connection) return { kind: 'legacy' };
   return { kind: 'connector', connectionId: connection.connectionId, revision: connection.revision, origin: connection.config.origin };
 }
 
 export async function assertRoundupConnection(viewer: CompanyViewer, companyId: string, binding: TransportBinding) {
-  if (!connectorRoundupsEnabled()) throw new Error('Connector roundups are disabled. This draft cannot change transport.');
+  if (!connectorRolloutEnabled()) throw new Error('Connector roundups are disabled. This draft cannot change transport.');
   if (binding.kind !== 'connector' || !binding.connectionId || binding.revision == null || !binding.origin) throw new Error('Missing frozen connector binding.');
   return getPinnedWebsiteConnection(viewer, companyId, { connectionId: binding.connectionId, revision: binding.revision, origin: binding.origin });
 }
