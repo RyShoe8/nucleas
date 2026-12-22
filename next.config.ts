@@ -31,7 +31,6 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
           {
             key: 'Content-Security-Policy',
@@ -40,6 +39,16 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        // Only the two documents that host Meetings may request a camera.
+        // Keep policies disjoint so a second camera=() cannot veto the prompt.
+        source: '/:path((?!os(?:/desktop)?/?$).*)',
+        headers: [{ key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=()' }],
+      },
+      ...['/os', '/os/desktop'].map(source => ({
+        source,
+        headers: [{ key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' }],
+      })),
       {
         source: '/three-d/:path*',
         headers: [

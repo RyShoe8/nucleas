@@ -1,15 +1,23 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import mongoose, { Types } from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server-core';
 import { LinkProspect } from '@/lib/models/LinkProspect';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
-import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
+import { dueProspects, readyProspects, linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
 import seeds from './directoryLeads.json';
 let replica: MongoMemoryReplSet;
 const scope = { organizationId: new Types.ObjectId(), companyId: new Types.ObjectId() };
 beforeAll(async () => { replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } }); await mongoose.connect(replica.getUri()); await LinkProspect.init(); }, 120000);
 afterAll(async () => { await mongoose.disconnect(); await replica?.stop(); });
 beforeEach(async () => { await Promise.all([LinkProspect.deleteMany({}), LinkOpportunity.deleteMany({})]); });
+it('prioritizes standard platforms in existing queues while keeping fallback leads and exclusions', async () => {
+  const now = new Date();
+  await LinkProspect.insertMany(['niche.test', 'webwiki.com', 'unita.co'].map((domain, priority) =>
+    ({ ...scope, domain, priority, status: domain === 'unita.co' ? 'used' : 'new' })));
+  expect((await dueProspects(scope, 2, now)).map(p => p.domain)).toEqual(['webwiki.com', 'niche.test']);
+  await LinkProspect.updateMany({ ...scope, status: 'new' }, { $set: { status: 'checked', 'ready.at': now, nextCheckAt: new Date(+now + 60000) } });
+  expect((await readyProspects(scope, now)).map(p => p.domain)).toEqual(['webwiki.com', 'niche.test']);
+});
 it('imports source provenance and advances past checked leads instead of starting over', async () => {
   const visited: string[] = [];
   const read = async (url: string) => { visited.push(url); return { ok: false as const, status: 403, reason: 'Blocked' }; };
@@ -68,6 +76,21 @@ it('retires a lead that stays unreachable instead of rechecking it every day', a
   }
   await LinkProspect.updateOne({ _id: kept!._id }, { $set: { nextCheckAt: new Date(0) } });
   const visited: string[] = [];
-  await linkProspectContext(job, async (url: string) => { visited.push(url); return down(); });
+  const search = vi.fn().mockResolvedValue({ hits: [] });
+  const context = await linkProspectContext(job, async (url: string) => { visited.push(url); return down(); }, search);
+  expect(search).toHaveBeenCalledTimes(2);
+  expect(context).toContain('Continue with fresh web searches');
   expect(visited).toEqual([]);
+});
+
+it('refills an empty queue without resetting cooldowns or exclusions', async () => {
+  const until = new Date(Date.now() + 86400000);
+  await LinkProspect.insertMany(seeds.map(seed => ({ ...scope, domain: new URL(seed.url).hostname.replace(/^www\./,''), status: 'unavailable', nextCheckAt: until })));
+  await rememberProspectOutcome(scope, 'https://excluded.org/', 'Not eligible', 'ineligible');
+  const search = vi.fn().mockResolvedValue({ hits: ['webwiki.com','excluded.org','newdirectory.org','newdirectory.org'].map(domain =>
+    ({ title: 'Submit a site', url: 'https://' + domain + '/submit' })) });
+  const visited: string[] = [];
+  await linkProspectContext(scope, async url => { visited.push(url); return { ok: false, status: 404, reason: 'Unavailable' }; }, search);
+  expect(visited).toEqual(['https://newdirectory.org/submit']);
+  expect(await LinkProspect.findOne({ ...scope, domain: 'webwiki.com' }).lean()).toMatchObject({ nextCheckAt: until });
 });

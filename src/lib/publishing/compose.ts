@@ -1,4 +1,5 @@
 import type { ResearchedFact } from './postResearch';
+import type { LaunchDetails } from './launchPage';
 import { z } from 'zod';
 import { extractJson } from '@/lib/ai/json';
 import { PLATFORM_LABEL, type SocialPlatform } from './config';
@@ -15,7 +16,7 @@ export const PLATFORM_RULES: Record<SocialPlatform, { maxChars: number; title: b
     rules: 'Hard limit 300 characters including spaces and emoji. The link is attached as a preview card, so do not paste the URL into the text unless the example does. Hashtags only if the example uses them.',
   },
   facebook: {
-    maxChars: 1500,
+    maxChars: 6000,
     title: false,
     rules: 'A short Page post, usually 1–4 short paragraphs. The link is attached as a preview, so do not paste the URL into the text unless the example does.',
   },
@@ -40,6 +41,7 @@ export interface ComposeInput {
   /** The company's overview and approved marketing plan (upstream context): what to stress and what to avoid. */
   strategy?: string;
   roundup?: boolean;
+  launch?: LaunchDetails;
   /** A stronger writer, which reasons before it answers and needs more room. */
   roomToThink?: boolean;
   /** What a reviewer said was wrong with the last draft. */
@@ -63,14 +65,14 @@ export function describeResearchedFacts(facts: ResearchedFact[]): string[] {
 
 export const GAME_POST_GUIDANCE = 'Write like someone at the brand recommending this specific game to its community: use the approved Voice’s point of view, rhythm, vocabulary and humor naturally, rather than repeating a stock launch announcement. Lead with a concrete gameplay hook. Explain what the player actually does and what makes the experience interesting, using only details supported by the supplied facts: genre, core actions, setting, objectives, mechanics, pace or supported play modes. Make it specific enough that it could only be about this game. Facebook should usually include three concrete gameplay details when the facts have them; Reddit can add three to five details and who might enjoy it; Bluesky should keep one distinctive gameplay hook alongside the game name and link within 300 characters. When source details are sparse, say less rather than inventing mechanics. Do not claim personal playtime, memories, endorsements or firsthand experience unless explicitly supplied as a verified fact. Keep setup/install information secondary unless it is the game’s main verified selling point. Avoid repeating the same opening, catchphrases, rhetorical question or call to action across games.';
 
-export function composeSystemPrompt(input: Pick<ComposeInput, 'platform' | 'companyName' | 'persona' | 'example' | 'brief' | 'noun' | 'subreddit' | 'strategy' | 'roundup'>): string {
+export function composeSystemPrompt(input: Pick<ComposeInput, 'platform' | 'companyName' | 'persona' | 'example' | 'brief' | 'noun' | 'subreddit' | 'strategy' | 'roundup' | 'launch'>): string {
   const rules = PLATFORM_RULES[input.platform];
   return [
     `You write one ${PLATFORM_LABEL[input.platform]} post for ${input.companyName} ${input.roundup ? 'inviting people to this week’s scheduled events' : `announcing a new ${input.noun}`}.`,
     input.brief ? `What the team asked for: ${input.brief}` : '',
     '',
     'Rules:',
-    `- ${rules.rules}`,
+    `- ${input.launch ? launchRules(input.platform) : rules.rules}`,
     input.roundup ? '- This is Game Nights This Week, a weekly invitation, not a new-page announcement. Preserve the supplied event dates and timezones. Include the heading Game Nights This Week. Never invent events or links.' : '',
     input.roundup ? (input.platform === 'bluesky' ? '- Summarize the week with ONLY the full schedule Link in the body. No individual event or installer URLs. Stay within 300 characters including the URL.' : '- Include the schedule Link and list every supplied event with its date/time and every Required link verbatim in the body, paired with the correct event. These instructions override the usual preview-card link rule. Do not replace the required individual links with the schedule link.') : '',
 
@@ -144,7 +146,7 @@ export function fitToLimit(text: string, max: number): string {
 /** Manual copy must include the separate link-card URL, reserving room in Bluesky's text limit. */
 export function manualPostText(platform: string, body: string, link: string | null): string {
   if (!link || body.includes(link)) return body;
-  const limit = platform.toLowerCase() === 'bluesky' ? 300 : platform.toLowerCase() === 'facebook' ? 1500 : 10000;
+  const limit = platform.toLowerCase() === 'bluesky' ? 300 : platform.toLowerCase() === 'facebook' ? PLATFORM_RULES.facebook.maxChars : 10000;
   const room = Math.max(0, limit - charCount(link) - 2);
   const text = room ? fitToLimit(body, room) : '';
   return [text, link].filter(Boolean).join('\n\n');
@@ -153,6 +155,68 @@ export function manualPostText(platform: string, body: string, link: string | nu
 export interface Draft {
   title: string | null;
   body: string;
+}
+
+const launchWords = { facebook: [250, 400], reddit: [350, 550] } as const;
+
+export function launchLengthIssue(platform: SocialPlatform, body: string): string | null {
+  if (platform === 'bluesky') return null;
+  const [min, max] = launchWords[platform];
+  const words = body.replace(/https?:\/\/\S+/g, '').match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+  return words < min ? `${PLATFORM_LABEL[platform]} draft has ${words} words before links. Expand to ${min}–${max} words with specific gameplay decisions, practical advice, verified launcher features and edition differences. Never invent facts or add filler.` : null;
+}
+
+function launchRules(platform: SocialPlatform): string {
+  if (platform === 'bluesky') return 'Write a tight gameplay hook with the game name in 90–130 characters. The verified PlayBound addition and edition links are appended separately. Leave those and all URLs out of the hook.';
+  const [min, max] = launchWords[platform];
+  return [
+    `Required body length: ${min}–${max} words before links. Aim for the middle of this range. This overrides shorter examples.`,
+    platform === 'facebook' ? 'Use short paragraphs. Open with a gameplay moment and close with a player question.' :
+      'Write a specific Reddit title under 300 characters. Include a practical tip and discussion question.',
+    'Give concrete examples when supported. Never pad thin material. Explain how the listed PlayBound additions help, keeping all platform and edition restrictions. Never attribute native features to PlayBound. If no additions are supplied, omit launcher claims.',
+    'Name every listed edition and explain its differences or intended players where known. The game and edition links are appended automatically. Do not write URLs.',
+  ].join(' ');
+}
+
+export function launchEvidence(details: LaunchDetails): string[] {
+  return [
+    ...details.additions.map(a => `PlayBound adds: ${a.name} ${a.qualifier} — ${a.detail}`),
+    ...details.editions.map(e => `Edition: ${e.name} — ${e.detail} ${e.url}`),
+  ];
+}
+
+/** Reserve space for verified links even on fallback drafts and reviewer rewrites. */
+export function finishLaunch(platform: SocialPlatform, draft: Draft, game: string, details: LaunchDetails): Draft {
+  const short = platform === 'bluesky';
+  const limit = PLATFORM_RULES[platform].maxChars;
+  const body = draft.body.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').trim();
+  const shown = body.toLowerCase();
+  const additions = details.additions.map(a => a.name + (a.qualifier ? ` (${a.qualifier})` : ''));
+  const missing = additions.filter((_, i) => !shown.includes('playbound') || !shown.includes(details.additions[i].name.toLowerCase()));
+  const benefit = missing.length ? `On PlayBound: ${missing.join(' · ')}` : '';
+  const count = details.editions.length;
+  const label = count === 1 ? 'Edition' : 'Editions';
+  const footer = (describe: boolean, intro: string) => {
+    const links = details.editions.map(e => {
+      const explain = describe && e.detail && !shown.includes(e.name.toLowerCase());
+      return explain ? `${e.name} — ${e.detail}\n${e.url}` : `${e.name} — ${e.url}`;
+    });
+    return [intro, game, count ? [label, ...links].join('\n') : ''].filter(Boolean).join('\n\n');
+  };
+  let tail = footer(!short, benefit);
+  // Preserve direct links ahead of extra synopsis text or secondary enhancements.
+  const minimumHook = Math.min(65, charCount(body));
+  const fits = (value: string) => charCount(value) + minimumHook + 2 <= limit;
+  const concise = short && missing.length ? `On PlayBound: ${missing[0]}` : benefit;
+  if (!fits(tail)) tail = footer(false, concise);
+  if (count && !fits(tail)) {
+    const names = details.editions.map(e => e.name).join(', ');
+    const chooser = `${game}?tab=editions`;
+    const named = [concise, `${label}: ${names}\n${chooser}`].filter(Boolean).join('\n');
+    tail = fits(named) ? named : [concise, `${count} ${label.toLowerCase()} on PlayBound ${chooser}`].filter(Boolean).join('\n');
+  }
+  const room = limit - charCount(tail) - 2;
+  return { ...draft, body: [room > 1 ? fitToLimit(body, room) : '', tail].filter(Boolean).join('\n\n') };
 }
 
 export function fallbackSocialDraft(platform: SocialPlatform, facts: { title: string; description: string; editorialText?: string; link: string | null }, noun: string): Draft {
@@ -208,7 +272,7 @@ export type Writer = (input: { system: string; user: string; maxTokens: number }
 export async function composePost(input: ComposeInput, write: Writer): Promise<Draft | null> {
   const system = composeSystemPrompt(input);
   const user = composeUserPrompt(input);
-  const maxTokens = input.roundup && input.platform !== 'bluesky' ? 4000 : input.roomToThink ? 3000 : input.platform === 'reddit' ? 1500 : 700;
+  const maxTokens = (input.roundup || input.launch) && input.platform !== 'bluesky' ? 4000 : input.roomToThink ? 3000 : input.platform === 'reddit' ? 1500 : 700;
   const first = await write({ system, user: input.correction ? `${user}\n\nA reviewer rejected your last draft for these reasons, so fix them:\n${input.correction}` : user, maxTokens });
   if (input.roundup) {
     const required = input.platform === 'bluesky' ? [input.link!] : input.facts.requiredLinks?.length ? [...new Set([...input.facts.requiredLinks, input.link!])] : [input.link!];
@@ -227,13 +291,13 @@ export async function composePost(input: ComposeInput, write: Writer): Promise<D
     if (valid) return valid;
     return validate(await write({ system, user: `${user}\nInclude each of these exact URLs in the body: ${required.join(', ')}. No other URLs except the schedule URL. Stay within ${limit} characters. Never truncate a date or URL.`, maxTokens }));
   }
-  const limit = PLATFORM_RULES[input.platform].maxChars;
+  const limit = input.platform === 'facebook' && !input.launch ? 1500 : PLATFORM_RULES[input.platform].maxChars;
   if (first && !parseDraft(input.platform, first)) {
     return parseDraft(input.platform, await write({ system, user: `${user}\n\nThe previous reply was not a usable post. Return valid JSON with a string body${input.platform === 'reddit' ? ' and a string title' : ''}. Put only the finished post inside body, without field labels or nested JSON. Escape paragraph breaks as JSON newlines.`, maxTokens }));
   }
   const raw = first ? (draftSchema.safeParse(extractJson(first)).data?.body ?? first) : '';
   if (first && charCount(cleanCopy(raw, input.platform === 'reddit')) > limit) {
-    const shorter = await write({ system, user: `${user}\n\nYour last draft was too long. Keep it under ${limit} characters.`, maxTokens: input.roomToThink ? 3000 : 700 });
+    const shorter = await write({ system, user: `${user}\n\nYour last draft was too long. Keep it under ${limit} characters.`, maxTokens });
     const draft = parseDraft(input.platform, shorter);
     if (draft) return draft;
   }

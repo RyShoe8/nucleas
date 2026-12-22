@@ -60,6 +60,8 @@ export const MAX_NEW_PER_RUN = 5;
 import { siteRequest, secretFor, siteSchema } from '@/lib/roundups/sources';
 import { queueLaunchPromo, launchProjectId } from '@/lib/video/launchPromo';
 import { launchEndpoint, refreshLaunchGuidance } from './gameLaunch';
+import { readLaunchPage, type LaunchDetails } from './launchPage';
+import { finishLaunch, launchEvidence, launchLengthIssue } from './compose';
 
 export interface PublishDeps {
   publishedGames?: typeof siteRequest;
@@ -96,6 +98,7 @@ interface SourceEntry {
 }
 
 interface ItemFacts {
+  launch?: LaunchDetails;
   requiredLinks?: string[];
   editorialText?: string;
   dealValuePct?: number;
@@ -210,8 +213,9 @@ async function factsFor(job: JobLike, config: PublishingConfig, entry: SourceEnt
   if(config.source.type==='video')throw Error('Video publications use their approved studio result.');
   if (config.source.type === 'site') {
     if (entry.publishedGame) {
-      const image = config.image?.url ?? (entry.url ? await readPageFacts(entry.url, deps.fetcher).then(page => page.image).catch(() => null) : null);
-      return { ...entry.publishedGame, title: entry.title, link: entry.url, extra: [], image, images: [], video: null };
+      const page = entry.url ? await readLaunchPage(entry.url, deps.fetcher).catch(() => null) : null;
+      const launch: LaunchDetails = page?.launch ?? { additions: [], editions: [], incomplete: true };
+      return { ...entry.publishedGame, title: entry.title, link: entry.url, launch, extra: launchEvidence(launch), image: config.image?.url ?? page?.image ?? null, images: [], video: null };
     }
     if (entry.roundup && config.source.roundup?.imageRequired && !config.image) throw new Error('Upload the required image before running this roundup.');
     if (entry.roundup) return { title: entry.title, ...entry.roundup, extra: [], link: entry.url, image: config.image?.url ?? null, images: [], video: null };
@@ -279,6 +283,10 @@ function engineWriter(job: JobLike, failures?: string[], interactive = false, ch
   return async ({ system, user, maxTokens }) =>
     (await askEngine({
       organizationId: String(job.organizationId), userId: String(job.createdByUserId), need: choice.need ?? 'write', level: choice.level ?? job.level ?? undefined, system, user, maxTokens, attemptTimeoutMs: choice.timeoutMs ?? 45_000, interactive,
+      ...(choice.need === 'review' ? {
+        maxAttempts: 3,
+        validate: (text: string) => readPostReview(text) ? null : 'The reviewer did not return a valid pass or fail verdict.',
+      } : {}),
       onFailure: (f) => {
         console.error(`[publishing] job ${job._id} model gave no answer: ${f.model}: ${f.reason}`);
         failures?.push(`${f.model}: ${f.reason}`.slice(0, 300));
@@ -357,6 +365,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
       continue;
     }
     const composeInput = {
+        launch: facts.launch,
         platform: channel.platform,
         companyName: context.companyName,
         persona: context.persona ?? '',
@@ -375,6 +384,7 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     draft ??= await composePost({ ...composeInput, roomToThink: false }, write).catch(() => null);
     // Always review the exact draft handed to delivery, including rewritten links.
     const finalize=(draft:Draft)=>{
+      if (facts.launch && facts.link) return finishLaunch(composeInput.platform, draft, facts.link, facts.launch);
       if (draft && !(config.source.type === 'site' && config.source.roundup) && config.socialLinkTemplate && facts.link && channel.platform === 'reddit') {
         draft.body = draft.body.replace(/https?:\/\/[^\s<>\)\]]+/g, facts.link);
         if (!draft.body.includes(facts.link)) draft.body = `${draft.body}\n\n${facts.link}`;
@@ -385,28 +395,56 @@ async function draftAll(job: JobLike, config: PublishingConfig, facts: ItemFacts
     };
     let reviewProblem: string | undefined;
     if (draft) {
-      const reviewWriter = deps.review ?? engineWriter(job, context.failures, false, { need: 'review' });
+      const failures: string[] = [];
+      const reviewWriter = deps.review ?? engineWriter(job, failures, false, { need: 'review', timeoutMs: 90_000 });
       const revise = strong ?? write;
-      const facts_ = [`Name: ${facts.title}`, facts.description, facts.text.slice(0, 4000), ...describeResearchedFacts(researched)].filter(Boolean).join('\n');
-      const review = async (candidate: Draft) => readPostReview(await reviewWriter({
-        system: postReviewPrompt({ companyName: context.companyName, persona: context.persona ?? '', noun: config.source.noun, platform: PLATFORM_LABEL[channel.platform] }),
-        user: `# Facts\n${facts_}\n\n# Post\n${candidate.title ? `${candidate.title}\n` : ''}${candidate.body}`,
-        maxTokens: 1500,
-      }).catch(() => null));
+      const facts_ = [`Name: ${facts.title}`, facts.description, facts.text.slice(0, 4000), ...(facts.launch ? [facts.link, ...facts.extra, facts.launch.editions.length ? facts.link + '?tab=editions' : ''] : []), ...describeResearchedFacts(researched)].filter(Boolean).join('\n');
+      const review = async (candidate: Draft) => {
+        failures.length = 0;
+        const input = {
+          system: postReviewPrompt({ companyName: context.companyName, persona: context.persona ?? '', noun: config.source.noun, platform: PLATFORM_LABEL[channel.platform] }),
+          user: `# Facts\n${facts_}\n\n# Post\n${candidate.title ? `${candidate.title}\n` : ''}${candidate.body}`,
+          maxTokens: 4000,
+        };
+        const reply = await reviewWriter(input).catch(() => {
+          failures.push('The review request failed before returning a verdict.');
+          return null;
+        });
+        const verdict = readPostReview(reply);
+        if (!verdict && !failures.length) failures.push(reply ? 'The reviewer returned an invalid verdict.' : 'The reviewer returned no answer.');
+        return verdict;
+      };
+      const lengthIssue = (candidate: Draft) => facts.launch ? launchLengthIssue(composeInput.platform, candidate.body) : null;
+      const short = lengthIssue(draft);
+      if (short) {
+        const expanded = await composePost({ ...composeInput, correction: short + '\nPrevious draft for revision (not evidence):\n' + draft.body }, revise).catch(() => null);
+        if (expanded && (!lengthIssue(expanded) || expanded.body.length > draft.body.length)) draft = expanded;
+      }
+      let tooShort = lengthIssue(draft);
       draft=finalize(draft);
-      let verdict = await review(draft);
+      let verdict = tooShort ? null : await review(draft);
       for (let rewrite = 0; verdict && !verdict.pass && rewrite < POST_METHOD.maxRewrites; rewrite += 1) {
         const revised = await composePost({ ...composeInput, correction: verdict.problems.join('\n') }, revise).catch(() => null);
         if (!revised) break;
+        tooShort = lengthIssue(revised);
+        if (tooShort) break;
         draft = finalize(revised);
         verdict = await review(draft);
       }
-      if (!verdict) reviewProblem = 'Brand voice and factual review did not complete. The draft is saved for human review and was not posted automatically.';
+      if (tooShort && !verdict) reviewProblem = tooShort + ' Automatic posting is on hold.';
+      else if (!verdict) reviewProblem = `Brand voice and factual review did not complete. ${failures.slice(-2).join(' ')} The draft was not posted.`;
       else if (!verdict.pass) reviewProblem = `The reviewer had a concern, so this was not posted automatically. Check it before posting: ${verdict.problems.join(' ')}`.slice(0, 1000);
     }
-    out.set(channel.platform, draft
-      ? { draft, written: !reviewProblem, ...(reviewProblem ? { problem: reviewProblem } : {}), ...(researched.length ? { researched } : {}) }
-      : { draft: fallbackDraft(channel.platform, facts, config.source.noun), written: false });
+    const launchIssue = facts.launch?.incomplete ? 'Check the game page and editions before posting. Nucleas could not verify the full release details.'
+      : facts.launch && !facts.launch.additions.length ? 'No PlayBound additions were verified. Check the game page before posting.' : '';
+    const problem = [launchIssue, reviewProblem].filter(Boolean).join(' ');
+    const fallback = () => fallbackDraft(channel.platform, facts, config.source.noun);
+    out.set(channel.platform, {
+      draft: draft ?? (facts.launch ? finalize(fallback()) : fallback()),
+      written: Boolean(draft) && !problem,
+      ...(problem ? { problem } : {}),
+      ...(researched.length ? { researched } : {}),
+    });
   }
   return out;
 }
@@ -1388,6 +1426,43 @@ async function queueAdminOffer(job: JobLike, config: PublishingConfig, companyNa
   await PublishItem.updateOne({ _id: stored._id }, { $set: { status: 'processed', facts: { title: facts.title, description: facts.description }, title: facts.title } });
   await PublishDelivery.updateOne({ itemId: stored._id, platform: 'admin' }, { $setOnInsert: { organizationId: job.organizationId, companyId: job.companyId, jobId: job._id, itemId: stored._id, platform: 'admin', mode: 'manual', status: 'ready', body: prepared.draft.body, values: prepared.values ?? {}, ...(facts.link ? { link: facts.link } : {}), ...(prepared.problem ? { error: prepared.problem } : {}) } }, { upsert: true });
   return { jobId: String(job._id), status: 'ready' };
+}
+
+/** Rebuild one saved launch draft. Never publish or replace a concurrent edit. */
+export async function rebuildLaunchDraft(job: JobLike, deliveryId: string, deps: PublishDeps = {}): Promise<DeliveryResult> {
+  const filter = deliveryFilter(job, deliveryId);
+  const config = readConfig(job);
+  if (!filter || config?.source.type !== 'site' || !config.source.publishedGames) {
+    return { ok: false, status: 400, error: 'Select a saved game launch draft.' };
+  }
+  const delivery = await PublishDelivery.findOne({ ...filter, status: 'ready' }).lean();
+  const channel = config.channels.find(c => c.platform === delivery?.platform && c.platform !== 'admin');
+  if (!delivery || !channel) return { ok: false, status: 409, error: 'This draft is no longer waiting for review.' };
+  const item = await PublishItem.findOne({ _id: delivery.itemId, jobId: job._id, organizationId: job.organizationId }).lean();
+  if (!item?.url || !/^https:\/\/(?:www\.)?playbound\.club\/games\/[\w-]+$/i.test(item.url) || !item.title) {
+    return { ok: false, status: 400, error: 'The saved game address is missing or invalid.' };
+  }
+  const viewer = await loadCompanyViewer(String(job.createdByUserId));
+  const profile = viewer && await getCompanyProfile(viewer, String(job.companyId));
+  if (!profile || !/^(?:https?:\/\/)?(?:www\.)?playbound\.club\/?$/i.test(profile.domain ?? '')) {
+    return { ok: false, status: 404, error: 'The PlayBound property is unavailable.' };
+  }
+  const persona = await approvedPersona(job);
+  if (!persona) return { ok: false, status: 409, error: 'Approve the brand voice before rebuilding the draft.' };
+  const facts = await factsFor(job, config, { key: item.key, title: item.title, url: item.url, date: null,
+    publishedGame: { description: item.facts?.description ?? '', text: item.facts?.text ?? '' } }, deps);
+  const failures: string[] = [];
+  const drafts = await draftAll(job, { ...config, channels: [channel] }, facts, {
+    companyName: profile.name, persona, subreddit: profile.subreddit ?? null, failures,
+    strategy: await upstreamContext(job.organizationId, job.companyId).catch(() => ''),
+  }, deps.write ?? engineWriter(job, failures, true), deps);
+  const prepared = drafts.get(channel.platform);
+  if (!prepared?.written) return { ok: false, status: 409, error: prepared?.problem || 'No reviewed replacement was available. Your draft is unchanged.' };
+  const saved = await PublishDelivery.updateOne({ ...filter, status: 'ready', updatedAt: delivery.updatedAt }, {
+    $set: { body: prepared.draft.body, ...(prepared.draft.title ? { title: prepared.draft.title } : {}), researched: prepared.researched ?? [] },
+    $unset: { error: '' },
+  });
+  return saved.matchedCount ? { ok: true } : { ok: false, status: 409, error: 'The draft changed during review. Your newer version was kept.' };
 }
 
 /**

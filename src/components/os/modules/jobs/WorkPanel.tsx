@@ -29,6 +29,7 @@ import RotationEditor from './publishing/RotationEditor';
 import PublishingImagePicker from './publishing/PublishingImagePicker';
 import PublishingJobBody, { loadPeople } from './publishing/PublishingJobBody';
 import { NotifyPicker } from './publishing/Pickers';
+import SubmittedSites from './SubmittedSites';
 import { ownerOf, Approve, DesignSummary, OpportunityTracker, Questions, Results, RunBlock, SeoBriefEditor, csv, jobIsBusy, post, scheduleLabel, workCadence, workHeading, usd, type JobRunView, type JobView } from './JobPrimitives';
 import { memberName, memberOf, queueFor, type QueueItem } from './workQueue';
 import { fetchJob } from './jobApi';
@@ -91,6 +92,7 @@ function TodoTab({ job, focus, onChange, onViewRun, clearedPost }: { job: JobVie
             {job.waitingForPlanBudget ? <p className="text-sm">Planning will resume from the saved request when budget is available.</p> : job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
             {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
+            {d?.skill === 'link_building' && <SubmittedSites sites={job.submittedSites} />}
             {publishing ? <DeliveryStepper key={focus?.kind === 'delivery' ? focus.id : 'first'} job={job} focusId={focus?.kind === 'delivery' ? focus.id : undefined} onChange={onChange} /> : null}
             {linkReview && reviewRun && (reviewRun.status === 'running' || reviewRun.status === 'failed' && focus?.kind === 'run') ? <RunBlock job={job} run={reviewRun} onChange={onChange} onView={onViewRun} inlineResult /> : null}
             {linkReview ? <OpportunityTracker job={job} onChange={onChange} focusId={focus?.kind === 'opportunity' ? focus.id : undefined} runId={focus?.kind === 'run' ? focus.id : undefined} /> : publishing && reviewRun?.status === 'completed' && (clearedPost || (reviewRun === job.runs[0] && reviewRun.output?.records.some(r => r.values.status !== 'Posted' && hasPostedReceipt(job, r.values)))) ? (

@@ -3,6 +3,21 @@ import { jobDesignSchema } from '../schema';
 import { LINK_DISCOVERY_FOCUS, LINK_SUBMISSION_BRIEF, linkBuildingConfigSchema, linkBuildingDesign, withLinkDiscoveryFocus } from './linkBuilding';
 
 describe('link-building skill', () => {
+  it('replaces legacy niche-first directions without removing property restrictions', () => {
+    const design = linkBuildingDesign(linkBuildingConfigSchema.parse({ projectId: 'project-1', schedule: {} }));
+    const exclusions = 'Property-specific exclusions: Exclude sports betting and unrelated gambling directories.';
+    const upgraded = withLinkDiscoveryFocus({ ...design, instructions: [
+      'Prioritize one usable directory listing or helpful forum contribution consistent with the approved plan.',
+      exclusions,
+      'DIRECTORY AND FORUM FOCUS. Start discovery with niche directories and relevant forums. Keep all existing verification, deduplication and review safeguards.',
+      'DIRECTORY QUEUE POLICY v4. Niche directories and genuinely relevant forum contributions remain preferred when available.',
+    ].join('\n\n') });
+    expect(upgraded.instructions.startsWith(LINK_DISCOVERY_FOCUS)).toBe(true);
+    expect(upgraded.instructions).toContain(exclusions);
+    expect(upgraded.instructions).not.toMatch(/start discovery with niche|remain preferred|helpful forum contribution/i);
+    expect(withLinkDiscoveryFocus(upgraded)).toBe(upgraded);
+    expect(withLinkDiscoveryFocus(design)).toBe(design);
+  });
   it('creates a recommendation-only recurring design with browser fallback', () => {
     const config = linkBuildingConfigSchema.parse({
       projectId: 'project-1',

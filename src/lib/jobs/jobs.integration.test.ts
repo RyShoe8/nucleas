@@ -1416,6 +1416,7 @@ describe('approving and the dry run', () => {
     expect(moved).toEqual({ ok: true });
     expect(await LinkOpportunity.findById(view!.opportunities[0].id).lean()).toMatchObject({ status: 'submitted', note: 'Good fit', liveLinkUrl: 'https://directory.example.org/listing/playbound' });
     expect(await verifyLinkOpportunity(view!.opportunities[0].id)).toBe('found');
+    expect((await getJob(admin, created.job.id))?.submittedSites).toMatchObject([{ state: 'Active', url: 'https://directory.example.org/listing/playbound' }]);
     expect(await LinkOpportunity.findById(view!.opportunities[0].id).lean()).toMatchObject({ status: 'live', verificationMessage: expect.stringContaining('found') });
   });
 

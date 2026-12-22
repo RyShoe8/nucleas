@@ -30,7 +30,7 @@ export function ruledOutReason(problems: string[], unverifiedBefore: boolean): s
 /** Tells the next attempt which candidates this run already ruled out, so it searches elsewhere. */
 export function ruledOutBrief(ruledOut: { url: string; reason: string }[]): string {
   if (!ruledOut.length) return '';
-  return `\nRuled out in this run and added to this company's do-not-use list. Never return these sites or other pages on them; work through the next directory-queue lead or search for a different directory or forum:\n${ruledOut.map(({ url, reason }) => `- ${url}: ${reason.slice(0, 240)}`).join('\n')}`;
+  return `\nRuled out in this run and added to this company's do-not-use list. Never return these sites or other pages on them; check the next directory-queue lead or search for another standard listing platform first:\n${ruledOut.map(({ url, reason }) => `- ${url}: ${reason.slice(0, 240)}`).join('\n')}`;
 }
 
 /** Missing record fields and evidence formatting failures do not establish that a placement is unsuitable. */

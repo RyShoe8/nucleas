@@ -50,6 +50,9 @@ const sitemap = () => `<urlset>${pages.map((p) => `<url><loc>https://playbound.c
 const fetcher = async (url: string) => {
   if (url === 'https://playbound.club/sitemap.xml') return new Response(sitemap(), { status: 200 });
   const slug = /\/games\/([a-z0-9-]+)$/.exec(url)?.[1];
+  if (slug === 'original-slug') return new Response(`<meta property="og:image" content="https://playbound.club/original-slug.jpg">
+    <section id="playbound-enhancements"><ul><li><h3>Cloud saves</h3><p>Windows only</p><p>Restore progress.</p></li></ul></section>
+    <a href="/games/original-slug/editions/remix">Remix</a>`);
   if (slug && pages.includes(slug)) return new Response(`<meta property="og:title" content="Game ${slug}"><meta property="og:description" content="About ${slug}"><meta property="og:image" content="https://playbound.club/${slug}.jpg"><main>Text</main>`, { status: 200 });
   return new Response('missing', { status: 404 });
 };
@@ -133,6 +136,30 @@ describe('publishing jobs', () => {
       expect(cards.map(card => card.platform).sort()).toEqual(['bluesky','facebook','reddit']);
       expect(cards.every(card => card.assets?.[0]?.url === 'https://playbound.club/original-slug.jpg')).toBe(true);
       expect(cards.every(card => card.link === url && card.status === 'ready')).toBe(true);
+      for (const card of cards) {
+        expect(card.body).toContain('Cloud saves (Windows only)');
+        expect(card.body).toContain('Remix');
+        expect(card.body).toContain(url + '/editions/remix');
+      }
+      const { rebuildLaunchDraft } = await import('./engine');
+      const current = (await Job.findById(job._id).lean())!;
+      const fb = cards.find(card => card.platform === 'facebook')!;
+      expect(fb.error).toContain('250–400');
+      expect(cards.find(card => card.platform === 'reddit')?.error).toContain('350–550');
+      const rewrite = vi.fn(async ({ user }: { user: string }) => JSON.stringify({
+        body: user.includes('Previous draft for revision') ? 'Brake before the turn. '.repeat(70) : 'Short hook.',
+      }));
+      const retry = { ...deps(), write: rewrite };
+      const failed = await rebuildLaunchDraft(current, String(fb._id), { ...retry, review: async () => 'bad format' });
+      expect(failed).toMatchObject({ ok: false, error: expect.stringContaining('invalid verdict') });
+      expect((await PublishDelivery.findById(fb._id))?.body).toBe(fb.body);
+      expect(await rebuildLaunchDraft(current, String(fb._id), retry)).toEqual({ ok: true });
+      const revised = await PublishDelivery.findById(fb._id);
+      expect(revised?.status).toBe('ready');
+      expect(revised?.body).toContain('Brake before the turn.');
+      expect(revised?.body).toContain(url + '/editions/remix');
+      expect(revised?.error).toBeUndefined();
+      expect((await PublishDelivery.findById(cards.find(c => c.platform === 'reddit')!._id))?.body).toContain('Reddit body');
       expect(published).toHaveLength(0);
     } finally { vi.unstubAllEnvs(); }
   });
@@ -309,6 +336,8 @@ describe('publishing jobs', () => {
         const paid = calls.filter((input) => !input.system.startsWith('You pull facts'));
         expect(paid.length).toBeGreaterThan(0);
         expect(paid.every((input) => input.need === 'review')).toBe(true);
+        expect(paid[0].validate?.('bad format')).toContain('verdict');
+        expect(paid[0].validate?.('{"verdict":"pass"}')).toBeNull();
         expect(paid.some((input) => input.system.startsWith('You check a') && input.system.includes('Warm and nerdy') && input.system.includes('Content and Marketing'))).toBe(true);
       } finally {
         ask.mockReset();

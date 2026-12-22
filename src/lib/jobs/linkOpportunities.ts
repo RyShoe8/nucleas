@@ -1,4 +1,5 @@
 import 'server-only';
+import { getDomain } from 'tldts';
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
 import { browserNavigate } from '@/lib/ai/tools/browserClient';
@@ -202,6 +203,34 @@ export async function listLinkOpportunities(jobId: Types.ObjectId, focusId?: str
   return rows.map(row => ({ ...view(row), runStartedAt: starts.get(String(row.runId))?.toISOString() }));
 }
 
+export type SubmittedSite = {
+  id: string; url: string; submittedAt: string | null; checkedAt: string | null;
+  state: 'Active' | 'Pending' | 'Not found' | 'Unverified' | 'Removed' | 'Declined' | 'Expired';
+};
+
+/** Independent of the review queue's 200-card limit. Never send form data or receipts here. */
+export async function submittedSites(jobId: Types.ObjectId): Promise<SubmittedSite[]> {
+  const rows = await LinkOpportunity.aggregate<{
+    _id: Types.ObjectId; status: LinkOpportunityStatus; opportunityUrl: string; liveLinkUrl?: string;
+    submittedAt?: Date; lastVerifiedAt?: Date; last?: { at: Date; verification?: string };
+  }>([
+    { $match: { jobId, dismissedAt: { $exists: false }, $or: [
+      { submittedAt: { $type: 'date' } }, { status: { $in: ['submitted', 'live', 'removed', 'submission_rejected'] } },
+    ] } },
+    { $project: { status: 1, opportunityUrl: 1, liveLinkUrl: 1, submittedAt: 1, lastVerifiedAt: 1, last: { $arrayElemAt: ['$history', -1] } } },
+    { $sort: { submittedAt: -1, _id: -1 } },
+  ]);
+  return rows.map(row => {
+    const result = row.last?.verification;
+    const state = row.status === 'submission_rejected' ? 'Declined' : row.status === 'expired' ? 'Expired'
+      : result === 'unavailable' ? 'Unverified' : row.status === 'removed' ? 'Removed'
+      : result === 'not_found' ? 'Not found' : row.status === 'live' && result === 'found' ? 'Active'
+      : row.status === 'submitted' ? 'Pending' : 'Unverified';
+    return { id: String(row._id), url: row.liveLinkUrl || row.opportunityUrl, state,
+      submittedAt: row.submittedAt?.toISOString() ?? null, checkedAt: row.lastVerifiedAt?.toISOString() ?? null };
+  });
+}
+
 /** Compact strategy memory for the next recommendation run. */
 export async function linkOpportunityMemory(jobId: Types.ObjectId, limit = 80): Promise<string> {
   const job = await Job.findById(jobId).select('organizationId companyId').lean<{ organizationId: Types.ObjectId; companyId: Types.ObjectId }>();
@@ -286,7 +315,7 @@ export async function updateLinkOpportunity(
   row.status = status;
   if (note) row.note = note;
   if (liveLinkUrl) row.liveLinkUrl = liveLinkUrl;
-  if (status === 'submitted') row.submittedAt = now;
+  if (status === 'submitted' && previousStatus !== 'submitted') row.submittedAt = now;
   if ((status === 'submitted' || status === 'live') && row.liveLinkUrl) row.nextVerificationAt = now;
   else row.nextVerificationAt = undefined;
   row.history.push({ at: now, status, userId: new Types.ObjectId(viewer.userId), ...(note ? { note } : {}) });
@@ -328,40 +357,67 @@ export async function settleLinkRunReview(organizationId: Types.ObjectId, jobId:
   }
 }
 
-function targetMatches(links: string[], targetUrl: string): boolean {
-  const target = normalizeUrl(targetUrl);
-  if (!target) return false;
-  return links.some((link) => normalizeUrl(link) === target);
+function domain(url: string) {
+  if (!URL.canParse(url)) return null;
+  const parsed = new URL(url);
+  if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+  return getDomain(parsed.hostname, { allowPrivateDomains: true });
+}
+
+/** Either URL may move. Require an actual outgoing link between the two distinct sites. */
+export function linksToSite(page: { url: string; links: string[] }, opportunity: string, target: string) {
+  const sourceDomain = domain(opportunity), targetDomain = domain(target);
+  return Boolean(sourceDomain && targetDomain && sourceDomain !== targetDomain && domain(page.url) === sourceDomain
+    && page.links.some(link => domain(link) === targetDomain));
 }
 
 export async function verifyLinkOpportunity(opportunityId: string, now = new Date()): Promise<'found' | 'not_found' | 'unavailable'> {
   if (!Types.ObjectId.isValid(opportunityId)) return 'unavailable';
   const row = await LinkOpportunity.findById(opportunityId);
-  if (!row?.liveLinkUrl || !row.targetUrl || !['submitted', 'live', 'removed'].includes(row.status)) return 'unavailable';
-  let links: string[] = [];
+  if (!row?.targetUrl || !['submitted', 'live', 'removed'].includes(row.status)) return 'unavailable';
+  const directory = domain(row.opportunityUrl), target = domain(row.targetUrl);
+  if (!directory || !target || directory === target) return 'unavailable';
+  const saved = row.liveLinkUrl;
+  let found = false;
   let unavailable = false;
-  try {
-    const page = await browserNavigate(row.liveLinkUrl);
-    links = page.links;
-  } catch {
-    try {
-      const page = await webFetch(row.liveLinkUrl);
-      links = page.links;
-    } catch {
-      unavailable = true;
+  if (saved && domain(saved) === directory) {
+    const page = await browserNavigate(saved).catch(() => webFetch(saved).catch(() => null));
+    found = !!page && linksToSite(page, row.opportunityUrl, row.targetUrl);
+    if (found && page) row.liveLinkUrl = page.url;
+    unavailable = !page || domain(page.url) !== directory || ('thin' in page && page.thin && !found);
+  }
+  if (!found) {
+    const result = await webSearch('site:' + directory + ' "' + target + '"', {
+      depth: 'lite', limit: 8, organizationId: String(row.organizationId), signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    const pages = [...new Set(result?.hits.map(hit => hit.url))].filter(url =>
+      domain(url) === directory && isSafePublicHttpsUrl(url) && url !== saved);
+    for (const url of pages.slice(0, 2)) {
+      const page = await webFetch(url).catch(() => null);
+      if (!page || !linksToSite(page, row.opportunityUrl, row.targetUrl)) continue;
+      row.liveLinkUrl = page.url;
+      row.indexedAt = now;
+      found = true;
+      break;
+    }
+    if (!found && !saved) {
+      await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: {
+        nextVerificationAt: nextRecheckAt(row.submittedAt, now),
+        verificationMessage: 'Waiting for a public listing with the target link.',
+      } });
+      return 'unavailable';
     }
   }
-  const found = targetMatches(links, row.targetUrl);
-  const verification = unavailable ? 'unavailable' : found ? 'found' : 'not_found';
+  const verification = found ? 'found' : unavailable ? 'unavailable' : 'not_found';
   const previous = row.status as LinkOpportunityStatus;
-  const next: LinkOpportunityStatus = found ? 'live' : previous === 'live' ? 'removed' : previous;
+  const next: LinkOpportunityStatus = found ? 'live' : !unavailable && previous === 'live' ? 'removed' : previous;
   row.status = next;
   row.lastVerifiedAt = now;
   // Re-check approval and indexing 7 and 30 days after submission, then monthly.
   row.nextVerificationAt = row.submittedAt ? nextRecheckAt(row.submittedAt, now) : new Date(now.getTime() + VERIFY_AGAIN_MS);
-  if (found && !row.indexedAt && await listingIndexed(row.liveLinkUrl)) row.indexedAt = now;
+  if (found && row.liveLinkUrl && !row.indexedAt && await listingIndexed(row.liveLinkUrl)) row.indexedAt = now;
   if (found && previous !== 'live') await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'approved', row.values?.relevance_score);
-  row.verificationMessage = unavailable ? 'The page could not be checked.' : found ? 'The target link was found on the submitted page.' : 'The target link was not found on the submitted page.';
+  row.verificationMessage = found ? 'A link to the target domain was found.' : unavailable ? 'The page could not be checked.' : 'No link to the target domain was found on the pages checked.';
   row.history.push({ at: now, status: next, verification, note: row.verificationMessage });
   await row.save();
   return verification;
@@ -377,11 +433,19 @@ async function listingIndexed(url: string): Promise<boolean> {
 }
 
 export async function verifyDueLinkOpportunities(now = new Date(), limit = 10): Promise<number> {
-  const rows = await LinkOpportunity.find({ status: { $in: ['submitted', 'live', 'removed'] }, nextVerificationAt: { $lte: now } })
+  const rows = await LinkOpportunity.find({ status: { $in: ['submitted', 'live', 'removed'] }, liveLinkUrl: { $type: 'string' }, nextVerificationAt: { $lte: now } })
     .sort({ nextVerificationAt: 1 })
     .limit(Math.max(1, Math.min(limit, 25)))
     .select('_id')
     .lean<{ _id: Types.ObjectId }[]>();
+  // Include legacy receipts without a listing address. Bound discovery to one site per pass.
+  if (rows.length < limit) {
+    const pending = await LinkOpportunity.findOne({ status: 'submitted', liveLinkUrl: null, dismissedAt: null,
+      targetUrl: { $type: 'string' }, submittedAt: { $lte: new Date(now.getTime() - 86400000) },
+      $or: [{ nextVerificationAt: null }, { nextVerificationAt: { $lte: now } }],
+    }).sort({ nextVerificationAt: 1, submittedAt: 1 }).select('_id').lean<{ _id: Types.ObjectId }>();
+    if (pending) rows.push(pending);
+  }
   // Keep browser usage deliberately small on the shared VPS.
   for (let i = 0; i < rows.length; i += 2) {
     await Promise.all(rows.slice(i, i + 2).map((row) => verifyLinkOpportunity(String(row._id), now)));

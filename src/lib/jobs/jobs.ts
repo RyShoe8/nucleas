@@ -44,13 +44,13 @@ import { approvedSeoBrief, saveGeneratedSeoBrief } from './seoBriefs';
 import { marketingPlanConfigSchema, marketingPlanDesign } from './templates/marketingPlan';
 import { approvedMarketingPlan, saveGeneratedMarketingPlan } from './marketingPlans';
 import Project from '@/lib/models/Project';
-import { bulkDecideRunOpportunities, listLinkOpportunities, type LinkOpportunityView } from './linkOpportunities';
+import { bulkDecideRunOpportunities, listLinkOpportunities, submittedSites, type SubmittedSite, type LinkOpportunityView } from './linkOpportunities';
 import { PropertyOverview, PropertyPage } from '@/lib/models/PropertyOverview';
 import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
 import { launchProposal, refreshLaunchGuidance } from '@/lib/publishing/gameLaunch';
-import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
+import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, rebuildLaunchDraft, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
 
@@ -130,6 +130,7 @@ export interface JobView {
   runs: JobRunView[];
   canManage: boolean;
   opportunities: LinkOpportunityView[];
+  submittedSites?: SubmittedSite[] | null;
   /** Publishing jobs: channels, notify list and the posts waiting for a person. */
   publishing: PublishingView | null;
 }
@@ -286,6 +287,7 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
     // One job's extras failing to load must not take the whole Work list down with it.
+    ...(design?.skill === 'link_building' ? { submittedSites: await submittedSites(job._id).catch(() => null) } : {}),
     opportunities: design?.skill === 'link_building' ? await listLinkOpportunities(job._id, focus?.opportunityId, runs).catch((error: unknown) => { console.error('[jobs] link opportunities unavailable', { jobId: String(job._id), error }); return []; }) : [],
     publishing: design?.skill === 'social_publish' || design?.skill === 'casino_discovery' || design?.skill === 'signature_outreach' ? await publishingView(job,focus?.deliveryId).catch((error: unknown) => { console.error('[jobs] publishing view unavailable', { jobId: String(job._id), error }); return null; }) : null,
   };
@@ -911,7 +913,7 @@ export async function createPublishing(viewer: CompanyViewer, raw: unknown): Pro
   return approveJob(viewer, created.jobId, { completion: 'automatic' });
 }
 
-export type PublishingAction = 'publishing_settings' | 'mark_posted' | 'skip_post' | 'remove_post' | 'edit_post' | 'post_now' | 'refill_post';
+export type PublishingAction = 'publishing_settings' | 'mark_posted' | 'skip_post' | 'remove_post' | 'edit_post' | 'post_now' | 'refill_post' | 'rebuild_launch';
 
 /**
  * Settings are for managers. Anyone who can see the job may handle its ready-to-post cards: they are the
@@ -961,6 +963,7 @@ export async function publishingAction(viewer: CompanyViewer, id: string, action
     : action === 'mark_posted' ? await markPosted(found.job, deliveryId, viewer.userId, typeof body.postedUrl === 'string' ? body.postedUrl : undefined)
     : action === 'skip_post' ? await skipDelivery(found.job, deliveryId, viewer.userId)
     : action === 'remove_post' ? await removeSkippedDelivery(found.job, deliveryId, viewer.userId)
+    : action === 'rebuild_launch' ? await rebuildLaunchDraft(found.job, deliveryId)
     : action === 'refill_post' ? await refillAdminDelivery(found.job, deliveryId)
       : action === 'edit_post' ? await editDelivery(found.job, deliveryId, { title: typeof body.title === 'string' ? body.title : undefined, body: typeof body.body === 'string' ? body.body : undefined, values: body.values })
     : await postDeliveryNow(found.job, deliveryId, viewer.userId);

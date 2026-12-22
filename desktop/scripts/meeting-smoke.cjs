@@ -6,7 +6,6 @@ const root=path.resolve(__dirname,'../..'),tmp=path.join(root,'tmp','meeting-smo
 fs.mkdirSync(tmp,{recursive:true});
 app.setPath('userData',path.join(tmp,'profile'));
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
-app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const check=async(win,expr)=>{
@@ -15,6 +14,28 @@ const check=async(win,expr)=>{
 };
 (async()=>{
   await app.whenReady();
+  setTimeout(()=>{console.error('Meeting check timed out');app.exit(1)},60000).unref();
+  // Exercise the actual Electron permission callbacks and the same document
+  // policy as production. Only the devices and the user's answer are simulated.
+  const profile=require('electron').session.fromPartition('meeting-test');
+  const {installPermissions}=require('../permissions.cjs');
+  let grants=0,deny=true;
+  installPermissions({profile,preferences:{},save(){},parentFor:()=>null,
+    prompt:async()=>{if(!deny)grants++;return {response:deny?0:1,checkboxChecked:false}}});
+  const {match}=require('next/dist/compiled/path-to-regexp');
+  await build({entryPoints:[path.join(root,'next.config.ts')],outfile:path.join(tmp,'config.cjs'),format:'cjs',platform:'node'});
+  const nextConfig=require(path.join(tmp,'config.cjs')).default;
+  const url='https://nucleas.app/os/desktop?module=meeting';
+  const policy=async url=>(await nextConfig.headers()).filter(rule=>match(rule.source)(new URL(url).pathname))
+    .flatMap(rule=>rule.headers).filter(h=>h.key==='Permissions-Policy').map(h=>h.value).join(', ');
+  const header=await policy(url);
+  assert.match(await policy('https://nucleas.app/login'),/camera=\(\)/);
+  profile.protocol.handle('https',request=>{
+    const name=new URL(request.url).pathname;
+    if(name==='/os/desktop')return new Response(fs.readFileSync(html),{headers:{'Content-Type':'text/html','Permissions-Policy':header}});
+    if(name==='/os/bundle.js'||name==='/os/bundle.css')return new Response(fs.readFileSync(path.join(tmp,path.basename(name))),{headers:{'Content-Type':name.endsWith('.js')?'application/javascript':'text/css'}});
+    return new Response(null,{status:404});
+  });
   await build({stdin:{contents:`
 import {createRoot} from 'react-dom/client';
 import Meeting from './src/components/os/modules/workspace/MeetingRoom';
@@ -52,11 +73,13 @@ createRoot(document.getElementById('root')).render(<Meeting id="one" title="Laun
   const html=path.join(tmp,'index.html');
   fs.writeFileSync(html,'<link rel="stylesheet" href="bundle.css"><div id="root" style="height:600px"></div><script src="bundle.js"></script>');
   const open=async()=>{
-    const win=new BrowserWindow({show:false,width:1000,height:720,webPreferences:{backgroundThrottling:false}});
+    const win=new BrowserWindow({show:false,width:1000,height:720,webPreferences:{session:profile,backgroundThrottling:false}});
     win.webContents.setAudioMuted(true);
-    await win.loadFile(html);await check(win,"document.body.innerText.includes('Voice')");return win;
+    await win.loadURL(url);await check(win,"document.body.innerText.includes('Voice')");return win;
   };
   const a=await open(),b=await open();
+  assert.equal(await a.webContents.executeJavaScript("document.featurePolicy.allowsFeature('camera')"),true,header);
+  assert.match(await policy('https://nucleas.app/os'),/camera=\(self\)/);
   const run=expr=>a.webContents.executeJavaScript(expr);
   await run("localStorage.clear();clickText('People')");
   await check(a,"document.body.innerText.includes('Alex')");
@@ -72,6 +95,9 @@ createRoot(document.getElementById('root')).render(<Meeting id="one" title="Laun
   await run("clickText('Approve plan')");
   await check(a,"document.body.innerText.includes('Approved')");
   assert.equal(await run("document.querySelector('[aria-label=\"Meeting plan\"]').value"),'Plan A');
+  await run("clickText('Video')");
+  await check(a,"document.body.innerText.includes('Allow camera and microphone access')");
+  deny=false;
   await run("clickText('Voice')");
   await b.webContents.executeJavaScript("clickText('Video')");
   for(const win of [a,b])await check(win,"[...document.querySelectorAll('video')].some(v=>!v.muted&&v.srcObject?.getAudioTracks().some(t=>!t.muted))");
@@ -85,5 +111,6 @@ createRoot(document.getElementById('root')).render(<Meeting id="one" title="Laun
     await check(win,"tracks.every(t=>t.readyState==='ended')");
     win.destroy();
   }
-  console.log('Meeting invite, edit conflict, approval, audio, two-way video, mute and disconnect passed.');app.quit();
+  assert.ok(grants>=2,'Expected separate microphone and camera requests');
+  console.log('Meeting permissions, invite, edit conflict, approval, audio, two-way video, mute and disconnect passed.');app.quit();
 })().catch(e=>{console.error(e);app.exit(1)});

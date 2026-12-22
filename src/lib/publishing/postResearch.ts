@@ -114,7 +114,7 @@ export function postReviewPrompt(input: { companyName: string; persona: string; 
     BRAND_VOICE_GUARD,
     'Fail it only for one of these: it states something the facts do not support; it does not sound like the brand Voice below; or it could describe almost any similar product, with no concrete detail a person would care about.',
     'Length, links and formatting are checked by code, so ignore them. Do not fail it over a matter of taste.',
-    'Reply with ONLY JSON: {"verdict":"pass"|"fail","problems":["short, specific problem"]}',
+    'Return only one JSON object. If both checks pass return {"verdict":"pass","problems":[]}. Otherwise return {"verdict":"fail","problems":["short, specific problem"]}. No analysis outside the JSON.',
     '',
     '# Brand Voice',
     input.persona,

@@ -4,6 +4,20 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/hooks/os/useWindowManager', () => ({ useWindowManager: () => ({ open: () => {} }) }));
 vi.mock('../TeamEvidence', () => ({ LiveExchange: () => null }));
 import type { JobView } from './JobPrimitives';
+import SubmittedSites from './SubmittedSites';
+
+it('summarizes submitted sites without counting pending or unavailable checks as active', () => {
+  const markup = renderToStaticMarkup(createElement(SubmittedSites, { sites: [
+    { id: '1', url: 'https://directory.org/member', state: 'Active', submittedAt: null, checkedAt: null },
+    { id: '2', url: 'https://pending.org/', state: 'Pending', submittedAt: null, checkedAt: null },
+    { id: '3', url: 'https://unavailable.org/', state: 'Unverified', submittedAt: null, checkedAt: null },
+  ] }));
+  expect(markup).toContain('Submitted sites · 3');
+  expect(markup).toContain('1 active');
+  expect(markup).toContain('href="https://directory.org/member"');
+  expect(markup).toContain('Pending');
+  expect(markup).toContain('Unverified');
+});
 import WorkBoard, { JobPanel } from './WorkBoard';
 import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
 
@@ -18,6 +32,13 @@ const delivery = (overrides: Record<string, unknown> = {}) => ({ id: id('d'), pl
 const publishing = (ready: unknown[]) => ({ channels: [{ platform: 'facebook', mode: 'auto' }, { platform: 'bluesky', mode: 'auto' }, { platform: 'reddit', mode: 'manual' }], notifyUserIds: [], examples: {}, source: { type: 'site' }, notes: {}, admin: null, ready, recent: [], postedThisWeek: 0 });
 
 describe('what a job needs from a person', () => {
+  it('offers a checked rewrite on the saved Facebook launch card', () => {
+    const current = job({ design: { ...job().design, skill: 'social_publish' }, publishing: publishing([
+      delivery({ platform: 'facebook', promoProject: { companyId: id('a'), projectId: id('b') }, error: 'Review incomplete' }),
+    ]) });
+    const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'delivery', id: id('d') }, onChange: () => {} }));
+    expect(html).toContain('Rewrite &amp; check draft');
+  });
   it('lists each waiting post, naming what follows the Reddit post', () => {
     const items = queueFor(job({ publishing: publishing([delivery({ following: [delivery({ id: id('e'), platform: 'facebook' }), delivery({ id: id('f'), platform: 'bluesky' })] })]) }));
     expect(items.map((i) => i.label)).toEqual(['Post “Factorio” to Reddit, then Facebook and Bluesky follow']);
