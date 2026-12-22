@@ -10,7 +10,7 @@ import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import { teammateNames } from '@/lib/companies/teammates';
 import { signalChange } from '@/lib/redis/changes';
 import { ROOM_OUTCOME_REQUEST, pickRoomRoles, roomRoles, roomTopic, roomTranscript, voiceRoomName } from './teamChatRules';
-import { visible } from './teamChat';
+import { canDeleteRoom, visible } from './teamChat';
 import { voiceConfig, voiceToken } from './voiceToken';
 import { deskWorkSummary } from './deskChat';
 import { getJob } from '@/lib/jobs/jobs';
@@ -154,6 +154,21 @@ export async function endRoom(viewer: CompanyViewer, roomId: string): Promise<{ 
   }
   await signalChange(String(viewer.organizationId));
   return { ok: true, outcome: said?.text ?? null };
+}
+
+/** Deletes a meeting and its conversation for everyone. Plans approved in it stay with the company. */
+export async function deleteRoom(viewer: CompanyViewer, roomId: string): Promise<{ ok: true } | Fail> {
+  const room = await liveRoom(viewer, roomId);
+  // Desk chats are rooms too, but they belong to the teammate's desk.
+  if (!room || room.dmKey) return { ok: false, status: 404, error: 'This meeting is not available.' };
+  if (!canDeleteRoom(viewer, room)) return { ok: false, status: 403, error: 'Only the meeting host or an administrator can delete it.' };
+  const scope = { organizationId: viewer.organizationId };
+  await TeamChannel.db.transaction(async session => {
+    await TeamChannel.deleteOne({ ...scope, _id: room._id }, { session });
+    await TeamMessage.deleteMany({ ...scope, channelId: room._id }, { session });
+  });
+  await signalChange(String(viewer.organizationId));
+  return { ok: true };
 }
 
 /** A token to join the room's audio, or a plain reason voice is not available. */

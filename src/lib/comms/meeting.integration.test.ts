@@ -2,10 +2,11 @@ import {afterAll,beforeAll,expect,it,vi} from 'vitest';
 import mongoose,{Types} from 'mongoose';
 import {MongoMemoryReplSet} from 'mongodb-memory-server-core';
 import type {CompanyViewer} from '@/lib/companies/companyProfile';
-import {TeamChannel} from '@/lib/models/TeamChat';
+import {TeamChannel,TeamMessage} from '@/lib/models/TeamChat';
 import {CompanyPlan} from '@/lib/models/CompanyPlan';
 import {roomChange,meetingState} from './meeting';
 import {visible,postTeamMessage} from './teamChat';
+import {deleteRoom} from './liveRoom';
 import {chooseSpeakers} from './meetingRoute';
 
 vi.mock('server-only',()=>({}));
@@ -40,6 +41,23 @@ it('protects private meetings, invites both kinds of participant and versions sh
  await roomChange(host,id,{...plan,revision:2,decision:'approve'});
  await expect(roomChange(host,id,{...plan,revision:3})).rejects.toThrow();
  expect(await CompanyPlan.countDocuments({sessionId:id})).toBe(1);
+});
+it('lets the host or an administrator delete a meeting with its messages, keeping approved plans',async()=>{
+ const make=(extra={})=>TeamChannel.create({organizationId,kind:'room',name:'Old',createdByUserId:host.userId,memberUserIds:[],...extra});
+ const [old,other,privateRoom,desk]=await Promise.all([make({endedAt:new Date()}),make(),make({memberUserIds:[host.userId]}),make({dmKey:'desk:x'})]);
+ const id=String(old._id);
+ for(const channelId of [old._id,other._id])await TeamMessage.create({organizationId,channelId,authorUserId:host.userId,text:'Hello'});
+ await CompanyPlan.create({organizationId,companyId:new Types.ObjectId(),userId:host.userId,topic:'Old',plan:'Keep me',sessionId:id});
+ expect(await deleteRoom(guest,id)).toMatchObject({ok:false,status:403});
+ expect(await deleteRoom({...host,organizationId:new Types.ObjectId()},id)).toMatchObject({ok:false,status:404});
+ expect(await deleteRoom({...guest,role:'Administrator'},String(privateRoom._id))).toMatchObject({ok:false,status:404});
+ expect(await deleteRoom(host,String(desk._id))).toMatchObject({ok:false,status:404});
+ expect(await deleteRoom(host,id)).toEqual({ok:true});
+ expect(await TeamChannel.exists({_id:id})).toBeNull();
+ expect(await TeamMessage.countDocuments({channelId:id})).toBe(0);
+ expect(await TeamMessage.countDocuments({channelId:other._id})).toBe(1);
+ expect(await CompanyPlan.countDocuments({sessionId:id})).toBe(1);
+ expect(await deleteRoom({...guest,role:'Administrator'},String(other._id))).toEqual({ok:true});
 });
 it('routes questions to complementary speakers and limits interruptions',()=>{
  const seats=[{id:'a',name:'Mia',role:'design' as const,specialty:'Design'},{id:'b',name:'Finn',role:'marketing' as const,specialty:'Marketing'}];

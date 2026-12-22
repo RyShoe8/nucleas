@@ -10,7 +10,7 @@ import { canSee, channelName, roomRoles, dmKeyFor, messageText, unreadSince } fr
 
 type Fail = { ok: false; status: 400 | 403 | 404 | 409; error: string };
 export type ChannelRow = { _id: Types.ObjectId; kind: 'channel' | 'dm' | 'room'; name: string; dmKey?: string | null; topic: string; memberUserIds: Types.ObjectId[]; reads: { userId: Types.ObjectId; at: Date }[]; lastMessageAt?: Date | null; createdByUserId: Types.ObjectId; teammateRole?: string; teammateRoles?: string[]; companyId?: Types.ObjectId; endedAt?: Date | null; outcome?: string; agenda?: string; virtualIds?:string[]; invitedIds?: Types.ObjectId[]; planText?:string; planStatus?:'draft'|'approved'|'rejected';planRevision?:number;planSuggestion?:string;lastInsight?:Date; createdAt?: Date };
-export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; teammates: { role: string; name: string }[]; companyId: string | null; endedAt: string | null; outcome: string | null }
+export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; teammates: { role: string; name: string }[]; companyId: string | null; endedAt: string | null; outcome: string | null; canDelete: boolean }
 export interface TeamChannelView { id: string; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; unread: boolean; lastMessageAt: string | null; withUserId?: string; room?: TeamRoomView }
 export interface TeamPerson { id: string; name: string }
 export interface TeamMessageView { id: string; authorUserId: string; authorName: string; text: string; at: string; mine: boolean; teammateRole?: string; voice?: boolean }
@@ -43,7 +43,7 @@ export async function listTeamChat(viewer: CompanyViewer): Promise<{ channels: T
   const channels = rows.filter(c=>!c.companyId||c.kind!=='room'||allowed?.has(String(c.companyId))).map(c => ({
     id: String(c._id), kind: c.kind, name: c.name, topic: c.topic, unread: unreadSince(c, viewer.userId), lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
     ...(c.kind === 'dm' ? { withUserId: c.memberUserIds.map(String).find(id => id !== viewer.userId) ?? viewer.userId } : {}),
-    ...(c.kind === 'room' ? { room: roomView(c, names) } : {}),
+    ...(c.kind === 'room' ? { room: roomView(c, names, viewer) } : {}),
   }));
   return { channels, people: await people(viewer), me: viewer.userId };
 }
@@ -70,9 +70,12 @@ export async function openDirectMessage(viewer: CompanyViewer, body: { userId?: 
   return { ok: true, id: String(row!._id) };
 }
 
-export function roomView(c: ChannelRow, names: Record<string, string>): TeamRoomView {
+/** The host can delete their meeting; administrators can delete any meeting they can see. */
+export const canDeleteRoom = (viewer: CompanyViewer, c: Pick<ChannelRow, 'createdByUserId'>) => String(c.createdByUserId) === viewer.userId || viewer.role === 'Administrator';
+
+export function roomView(c: ChannelRow, names: Record<string, string>, viewer: CompanyViewer): TeamRoomView {
   const teammates = roomRoles(c).map(role => ({ role, name: names[role] ?? 'Teammate' }));
-  return { teammateRole: teammates[0]?.role ?? null, teammateName: teammates[0]?.name ?? null, teammates, companyId: c.companyId ? String(c.companyId) : null, endedAt: c.endedAt ? c.endedAt.toISOString() : null, outcome: c.outcome ?? null };
+  return { teammateRole: teammates[0]?.role ?? null, teammateName: teammates[0]?.name ?? null, teammates, companyId: c.companyId ? String(c.companyId) : null, endedAt: c.endedAt ? c.endedAt.toISOString() : null, outcome: c.outcome ?? null, canDelete: canDeleteRoom(viewer, c) };
 }
 
 export async function visible(viewer: CompanyViewer, channelId: string) {
