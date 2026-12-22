@@ -24,7 +24,7 @@ const COLUMNS: { key: string; label: string; unit: OsMetric['unit'] }[] = [
 ];
 
 /** Cross-company headline view: last 7 days per business with change vs the 7 before. */
-export default function TodayModule() {
+export default function TodayModule({ onCompanies }: { onCompanies: () => void }) {
     const wm = useWindowManager();
     const [data, setData] = useState<{ rows: TodayRow[]; totals: Record<string, number> } | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -49,9 +49,9 @@ export default function TodayModule() {
         return (
             <div className="p-4 space-y-3 text-sm text-text-secondary">
                 <h2 className="font-medium text-text-primary">Get started with your companies</h2>
-                <p>Open Companies to add a company, connect its sources, and sync your first metrics.</p>
-                <button type="button" onClick={() => wm.open('companies')} className="ui-button-primary">
-                    Open Companies
+                <p>Open All companies to add a company, connect its sources, and sync your first metrics.</p>
+                <button type="button" onClick={onCompanies} className="ui-button-primary">
+                    All companies
                 </button>
             </div>
         );
@@ -60,7 +60,7 @@ export default function TodayModule() {
     const visible = COLUMNS.filter((c) => data.rows.some((r) => r.metrics[c.key]));
 
     return (
-        <div className="today-workspace h-full overflow-auto p-4 space-y-4 text-text-primary">
+        <div className="today-workspace h-full overflow-auto p-4 sm:px-8 space-y-4 text-text-primary">
             <p className="text-sm text-text-secondary">Last 7 days · Open a company to explore its metrics.</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 {visible.map((c) => (

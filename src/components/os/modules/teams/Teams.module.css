@@ -2,7 +2,7 @@
 .page { height: 100%; overflow-y: auto; padding: clamp(14px, 2.4vw, 32px); container-type: inline-size; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 16px; }
 .head h1 { font-size: clamp(26px, 3.6vw, 40px); font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
-.head p { color: var(--text-secondary); font-size: 15px; }
+.head p { flex: 1 1 180px; min-width: 0; color: var(--text-secondary); font-size: 15px; }
 .tile { width: 42px; height: 42px; flex-shrink: 0; display: grid; place-items: center; border-radius: 11px; color: #fff; }
 .spacer { flex: 1; }
 .btn { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--background-card); color: var(--text-primary); font-size: 14px; font-weight: 500; white-space: nowrap; }

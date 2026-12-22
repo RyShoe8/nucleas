@@ -26,10 +26,10 @@ function ago(iso: string | null): string {
 }
 
 /** Every company's code changes in one queue: approved plans build here and become pull requests. */
-export default function BuildingModule() {
+export default function BuildingModule({ initialCompanyId }: { initialCompanyId?: string } = {}) {
     const [builds, setBuilds] = useState<BuildView[] | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [company, setCompany] = useState('all');
+    const [company, setCompany] = useState(initialCompanyId ?? 'all');
     const [showClosed, setShowClosed] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
 
@@ -93,8 +93,8 @@ export default function BuildingModule() {
     if (!builds) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
 
     return (
-        <div className="building-workspace h-full flex flex-col text-text-primary">
-            <header className="building-toolbar flex flex-wrap items-center gap-3 px-5 py-4 border-b border-border"><div className="mr-auto"><h2 className="text-xl font-semibold">Building</h2><p className="text-xs text-text-secondary mt-1">Approve plans. Review changes. Open a pull request.</p></div>
+        <div className="building-workspace flex flex-col text-text-primary">
+            <header className="flex flex-wrap items-center gap-3 pb-4"><p className="mr-auto text-sm text-text-secondary">Approve plans. Review changes. Open a pull request.</p>
                 <select
                     value={company}
                     onChange={(e) => setCompany(e.target.value)}
@@ -125,7 +125,7 @@ export default function BuildingModule() {
                 </button>
             </header>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="space-y-5">
                 {visible.length === 0 ? (
                     <p className="text-sm text-text-secondary">
                         Nothing in the queue. Ask Nucleas for a change to a company&apos;s site or app; approved plans build here.

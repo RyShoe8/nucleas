@@ -45,7 +45,7 @@ export default function BrandVoiceModule({ payload, embedded = false }: ModuleRe
     }, [busy, reload]);
 
 
-    if (!companyId) return <div className="p-4 text-sm text-text-secondary">Open Voice from a company.</div>;
+    if (!companyId) return <div className="p-4 text-sm text-text-secondary">Open a company to see its voice.</div>;
     return (
         <div className={`${embedded ? "" : "h-full overflow-y-auto"} p-4 space-y-4 text-text-primary`}>
             <BrandVoicePanel

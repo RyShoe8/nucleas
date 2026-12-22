@@ -14,11 +14,9 @@ export function officeFocusFor(atHome: boolean, active?: { moduleId: string; pay
   const p = active.payload ?? {};
   if ((active.moduleId === 'desk' || active.moduleId === 'job') && spaceForRole(p.role)) return `mate:${p.role}`;
   if ((active.moduleId === 'work' || active.moduleId === 'team-space') && TEAM_SPACES.some(s => s.id === p.space)) return `team:${p.space}`;
-  if (active.moduleId === 'meeting' || (active.moduleId === 'team' && p.view === 'meeting')) return 'room:board';
-  if (active.moduleId === 'comms' && (p.roomTopic !== undefined || p.room)) return 'room:huddle';
-  if (active.moduleId === 'company' && ID.test(p.companyId ?? '')) return `company:${p.companyId}`;
-  if (active.moduleId === 'team' && ID.test(p.companyId ?? '')) return `company:${p.companyId}`;
-  if (active.moduleId === 'companies') return 'showcase';
+  if (active.moduleId === 'comms' && p.view === 'meetings') return 'room:board';
+  if (active.moduleId === 'comms' && p.room) return 'room:huddle';
+  if (active.moduleId === 'company') return ID.test(p.companyId ?? '') ? `company:${p.companyId}` : 'showcase';
   const tool = spaceForTool(active.moduleId, p);
   return tool ? `team:${tool.id}` : 'desk';
 }

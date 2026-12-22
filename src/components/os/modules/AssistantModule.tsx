@@ -186,6 +186,13 @@ const ACTION_TONE: Record<string, string> = {
  * Portfolio-wide AI conversation. Works out which company a question is about; an optional focus
  * (set from a company window) is a starting point, not a limit.
  */
+const SPOKEN_EXAMPLES = [
+    'Open analytics for Hearth over the last 28 days.',
+    'Show me all jobs.',
+    'Open the screen recorder.',
+    'Improve our casino reviews until they meet our quality standard.',
+];
+
 export default function AssistantModule({ payload }: { payload?: Record<string, string> }) {
     return <PrivateConversation>{userId => <PrivateAssistant key={userId} userId={userId} payload={payload} />}</PrivateConversation>;
 }
@@ -459,6 +466,13 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                                 </button>
                             ))}
                         </div>
+                        <details className="text-sm text-text-secondary">
+                            <summary className="cursor-pointer">Things you can say</summary>
+                            <ul className="mt-2 space-y-1">
+                                {SPOKEN_EXAMPLES.map(example => <li key={example}>“{example}”</li>)}
+                            </ul>
+                            <p className="mt-2">Press the microphone and speak. Questions and work requests use your Ask settings. Opening a capture tool does not start recording.</p>
+                        </details>
                     </div>
                 ) : null}
                 {turns?.map((t) => (
@@ -512,7 +526,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                                         build={t.build}
                                         compact
                                         onChange={(next) => setTurns((list) => (list ?? []).map((x) => (x.build?.id === next.id ? { ...x, build: next } : x)))}
-                                        onOpenBuilding={() => wm.open('building')}
+                                        onOpenBuilding={() => wm.open('team-space', { payload: { space: 'engineering', tab: 'setup' } })}
                                     />
                                 </div>
                             ) : null}

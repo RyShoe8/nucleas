@@ -57,10 +57,12 @@ test('repeat questions have different identities, queue is bounded, malformed in
 
 test('meetings share one native identity and restore through the bar', () => {
   const {moduleRequest}=require('./policy.cjs');
-  const catalog=[{id:'meeting'}];
+  const catalog=[{id:'meeting'},{id:'comms'}];
   const key=moduleRequest({moduleId:'meeting',payload:{companyId:'a'}},catalog).key;
   assert.equal(key,moduleRequest({moduleId:'meeting',payload:{channelId:'b'}},catalog).key);
-  const windows=new Map([[key,window('Meetings',true)]]);
+  assert.equal(key,moduleRequest({moduleId:'comms',payload:{view:'meetings',companyId:'a'}},catalog).key);
+  assert.notEqual(key,moduleRequest({moduleId:'comms'},catalog).key);
+  const windows=new Map([[key,window('Meetings',true)],['comms:{}',window('Comms',true)]]);
   assert.deepEqual(minimizedWindows(windows),[{key,title:'Meetings'}]);
   assert.equal(restoreWindow(windows,key),true);
   assert.equal(windows.get(key).focused,true);

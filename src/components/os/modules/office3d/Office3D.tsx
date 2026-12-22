@@ -4,7 +4,7 @@ import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
 import { useActivity } from '../jobs/ActivityList';
 import { useOsCompanies } from '../CompaniesModule';
-import { TEAM_SPACES, type TeamSpaceId } from '@/lib/os/shellNav';
+import { type TeamSpaceId } from '@/lib/os/shellNav';
 import { useStudio } from './useStudio';
 import { buildOfficeData, type OfficeData } from './officeData';
 import styles from './Office3D.module.css';

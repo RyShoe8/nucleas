@@ -10,6 +10,8 @@ import { IntentConfirmationProvider } from '@/components/intent/IntentConfirmati
 import CommandPalette from '@/components/workspace/CommandPalette';
 import CommandRegistry from '@/lib/commands/CommandRegistry';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
+import { NAVIGATION_CATALOG } from '@/lib/os/navigationCatalog';
+import { workspaceTarget } from '@/lib/os/workspaceRoutes';
 import type { ParsedIntent } from '@/lib/voice/IntentParser';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
@@ -100,7 +102,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
                 return await executeOsVoiceIntent(intent, {
                     companies: async () => { const response = await fetch('/api/os/companies'); if (!response.ok) throw Error('Could not read your companies. Try again.'); return (await response.json()).companies; },
                     open: (moduleId, payload) => {
-                        const mod = ModuleRegistry.get(moduleId);
+                        const mod = ModuleRegistry.get(workspaceTarget(moduleId, { payload }).moduleId);
                         if (!mod || (mod.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') || (mod.permissions === 'manager' && !auth.isManagerOrAdmin)) throw Error('Your account cannot open that workspace.');
                         if (moduleId === 'assistant') setAssistantFocus(payload?.companyId ? { companyId: payload.companyId, companyName: payload.companyName } : null);
                         current.open(moduleId, { payload });
@@ -176,14 +178,15 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
         if(local){measure('command',started,local.success);return local;}
         let model=false;
         const allowed = (id: string) => {
-            const mod = ModuleRegistry.get(id);
+            const mod = ModuleRegistry.get(workspaceTarget(id).moduleId);
             return Boolean(mod) && !(mod!.permissions === 'admin' && !auth.isAdmin && auth.role !== 'Administrator') && !(mod!.permissions === 'manager' && !auth.isManagerOrAdmin);
         };
         const response=await runVoiceCommand(text, ui, {
             fetch:(...args)=>{model=true;return fetch(...args);},
             controlWindows: text => controlWindows(text, wmRef.current),
             scope: () => getOsVoiceContext().os ?? {},
-            apps: () => ModuleRegistry.list().filter(m => m.id !== 'voice' && m.id !== 'mail' && m.id !== 'job' && allowed(m.id)).map(m => ({ id: m.id, title: m.title })),
+            // Places people ask for by name (AI spend, articles, code changes) count, wherever their window is now.
+            apps: () => NAVIGATION_CATALOG.filter(d => allowed(d.id)).map(d => ({ id: d.id, title: d.title })),
             appTitle: (id) => (id && ModuleRegistry.get(id)?.title) || 'Office',
             openApps: () => wmRef.current.windows.filter(w => w.id !== wmRef.current.activeWindowId).map(w => ModuleRegistry.get(w.moduleId)?.title ?? w.moduleId),
             execute: handleOsIntent,
@@ -227,7 +230,7 @@ export function OsIntentLayer({ children, voiceControls = true, moduleContext, b
 
     useEffect(() => {
         const cleanup = registerOsCommands({
-            openModule: (id) => wmRef.current.open(id),
+            openModule: (id, options) => wmRef.current.open(id, options),
             focusNextWindow: () => {
                 const list = wmRef.current.windows.filter((w) => !w.minimized);
                 if (list.length === 0) return;

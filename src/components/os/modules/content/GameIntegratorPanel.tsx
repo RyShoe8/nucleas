@@ -85,7 +85,7 @@ export default function GameIntegratorPanel({ initialCompanyId }: { initialCompa
             </div>
             {autoConfirm?.companyId === companyId ? <label className="ui-card flex items-start gap-3 p-4 text-sm">
                 <input type="checkbox" className="mt-1" checked={autoConfirm.on} disabled={!autoConfirm.canManage} onChange={event => void toggleAutoConfirm(event.target.checked)} />
-                <span><span className="font-medium">Auto-confirm game server builds</span><span className="block text-xs text-text-secondary">Approves the server recipe plan, opens the pull request and merges it once GitHub shows every check green. A red check or a conflict comes back to you. This is the same switch as Auto-confirm in Building.</span></span>
+                <span><span className="font-medium">Auto-confirm game server builds</span><span className="block text-xs text-text-secondary">Approves the server recipe plan, opens the pull request and merges it once GitHub shows every check green. A red check or a conflict comes back to you. This is the same switch as Auto-confirm in Engineering, under Code changes.</span></span>
             </label> : null}
             {data.runs.length ? <ul className="space-y-2">{data.runs.map(run => <li key={run.id} className="ui-card space-y-1 p-3 text-sm">
                 <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{run.slug ?? 'New game'}</span><span className="text-xs text-text-secondary">{run.outcome === 'done' ? 'Done' : 'Failed'} · {dollars(run.costMicros)} · {new Date(run.finishedAt).toLocaleString()}</span></div>

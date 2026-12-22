@@ -112,7 +112,7 @@ export async function executeOsVoiceIntent(intent: ParsedIntent, deps: {
         ...(moduleId === 'company' && (s.view === 'analytics' || s.metric) ? { view: 'analytics', ...(NAVIGATION_METRICS.some(m => m.key === s.metric) ? { metric: s.metric } : {}) } : {}),
         ...(moduleId === 'company' && ['7', '14', '28', '90'].includes(s.period) ? { period: s.period } : {}),
         ...(moduleId === 'work' && ['review', 'history'].includes(s.view) ? { view: s.view } : {}),
-        ...(moduleId === 'comms' && ['email', 'setup'].includes(s.view) ? { view: s.view } : {}),
+        ...(moduleId === 'comms' && ['email', 'setup', 'meetings'].includes(s.view) ? { view: s.view } : {}),
         ...(moduleId === 'work' && s.create === '1' ? { create: '1' } : {}),
         ...(moduleId === 'tools' && ['screenshot', 'recording', 'recent'].includes(s.tool) ? { tool: s.tool } : {}),
         ...(moduleId === 'video' && ['filmcraft', 'effectcraft'].includes(s.editor) ? { editor: s.editor } : {}),

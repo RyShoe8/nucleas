@@ -1,29 +1,39 @@
 'use client';
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import SurfaceIcon, { type SurfaceIconName } from '../../shell/SurfaceIcon';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
-import { TEAM_SPACES, teamSpacePayload, type TeamSpaceId } from '@/lib/os/shellNav';
+import { TEAM_SPACES, teamSpacePayload, type TeamSpaceId, type TeamTool } from '@/lib/os/shellNav';
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading } from '../jobs/JobPrimitives';
 import TeamChatView, { post, useTeamChat } from '../comms/TeamChat';
 import { attentionFor, firstName, jobLine, jobsFor, money, nameOf, useTeamWork } from './useTeamWork';
 import { Avatar } from './TeamParts';
+import RetainedSection from '../workspace/RetainedSection';
 import AttentionCard from '../workspace/NeedsYouCard';
 import styles from './Teams.module.css';
 
-type Tab = 'overview' | 'discussion' | 'tools' | 'manage';
+const MarketingSetup = dynamic(() => import('../MarketingSetup'));
+const ContentModule = dynamic(() => import('../ContentModule'));
+const BuildingModule = dynamic(() => import('../BuildingModule'));
 
-/** A team's home: its teammates, the work across every company, what waits on you, its chat, its tools and its settings. */
+type Tab = 'overview' | 'setup' | 'discussion' | 'tools' | 'manage';
+
+/** A team's home: its teammates, the work across every company, what waits on you, its own workspace (plans, articles, code), its chat, its tools and its settings. */
 export default function TeamSpaceModule({ payload }: Partial<ModuleRenderContext>) {
   const space = TEAM_SPACES.find(s => s.id === payload?.space) ?? TEAM_SPACES[0];
-  return <TeamSpace key={`${space.id}:${payload?.tab ?? 'overview'}`} id={space.id} initialTab={(['overview', 'discussion', 'tools', 'manage'] as const).find(t => t === payload?.tab) ?? 'overview'} />;
+  return <TeamSpace key={JSON.stringify(payload ?? {})} id={space.id} payload={payload} initialTab={tabsFor(space).find(([t]) => t === payload?.tab)?.[0] ?? 'overview'} />;
 }
 
-function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
+function tabsFor(space: typeof TEAM_SPACES[number]): [Tab, string][] {
+  return [['overview', 'Overview'], ...('setup' in space ? [['setup', space.setup] as [Tab, string]] : []), ['discussion', 'Discussion'], ['tools', 'Tools'], ['manage', 'Manage']];
+}
+
+function TeamSpace({ id, initialTab, payload }: { id: TeamSpaceId; initialTab: Tab; payload?: Record<string, string> }) {
   const space = TEAM_SPACES.find(s => s.id === id)!;
   const wm = useWindowManager(), auth = useOsAuth();
   const admin = auth.isAdmin || auth.role === 'Administrator', canManage = admin || auth.isManagerOrAdmin;
@@ -37,7 +47,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
   const companies = [...new Set(work.map(j => j.companyId))].map(cid => ({ id: cid, name: work.find(j => j.companyId === cid)!.companyName, jobs: work.filter(j => j.companyId === cid) }));
   const openDesk = (role: string) => wm.open('desk', { payload: { role } });
   const give = (role: string) => wm.open('desk', { payload: { role, create: '1' } });
-  const meet = () => wm.open('meeting', { payload: { view: 'team', roomTopic: `${space.label} team meeting`, teammateRoles: roles.join(',') } });
+  const meet = () => wm.open('comms', { payload: { view: 'meetings', roomTopic: `${space.label} team meeting`, teammateRoles: roles.join(',') } });
 
   return <div className={styles.page}>
     <header className={styles.head}>
@@ -45,6 +55,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
       <h1>{space.label}</h1><p>{space.about}</p>
       <span className={styles.spacer} />
       <button type="button" className={styles.btn} onClick={() => wm.open('office')}><SurfaceIcon name="overview" width={17} />See in office</button>
+      {canManage && <button type="button" className={styles.btn} onClick={() => give(roles[0])}><SurfaceIcon name="plus" width={17} />Give work</button>}
       <button type="button" className={`${styles.btn} ${styles.pri}`} onClick={meet}><SurfaceIcon name="recording" width={17} />Start meeting</button>
     </header>
 
@@ -61,7 +72,7 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
     </div>
 
     <div className={styles.tabs} role="tablist" aria-label={`${space.label} sections`}>
-      {(['overview', 'discussion', 'tools', 'manage'] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+      {tabsFor(space).map(([t, label]) => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>)}
     </div>
     {error && <ErrorMessage>{error}</ErrorMessage>}
 
@@ -102,10 +113,16 @@ function TeamSpace({ id, initialTab }: { id: TeamSpaceId; initialTab: Tab }) {
       </div>
     </>}
 
+    <RetainedSection active={tab === 'setup'}>
+      {id === 'marketing' ? <MarketingSetup payload={payload} />
+        : id === 'content' ? <ContentModule embedded initialTab={payload?.view} initialCompanyId={payload?.companyId} initialArticleId={payload?.articleId} />
+        : <BuildingModule initialCompanyId={payload?.companyId} />}
+    </RetainedSection>
+
     {tab === 'discussion' && <Discussion id={id} label={space.label} />}
 
     {tab === 'tools' && <div className={styles.tools}>
-      {space.tools.map(m => ModuleRegistry.get(m)).filter(m => m && (m.permissions === 'admin' ? admin : m.permissions === 'manager' ? canManage : true)).map(m => <button key={m!.id} type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open(m!.id, { payload: { space: id } })}><strong>{m!.title}</strong><span>Open {m!.title}</span></button>)}
+      {(space.tools as readonly TeamTool[]).filter(t => ModuleRegistry.get(t.moduleId)?.permissions !== 'admin' || admin).map(t => <button key={t.label} type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open(t.moduleId, { payload: { ...t.payload, space: id } })}><strong>{t.label}</strong><span>{t.about}</span></button>)}
       <button type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open('work', { payload: teamSpacePayload(id) })}><strong>All {space.label.toLowerCase()} work</strong><span>The full list, history and every setting</span></button>
       <button type="button" className={`${styles.card} ${styles.tool}`} onClick={() => wm.open('work', { payload: { view: 'review' } })}><strong>Everything that needs you</strong><span>Across every team and company</span></button>
     </div>}

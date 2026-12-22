@@ -1,5 +1,6 @@
 import CommandRegistry, { type Command } from '@/lib/commands/CommandRegistry';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
+import { PLACES } from '@/lib/os/shellNav';
 
 interface OsCommandActions {
     openModule: (moduleId: string, options?: { payload?: Record<string, string> }) => string | null;
@@ -35,6 +36,19 @@ export function registerOsCommands(actions: OsCommandActions): () => void {
                 `show ${m.title.toLowerCase()}`,
             ],
             execute: () => actions.openModule(m.id),
+        });
+    });
+
+    // Places inside those windows that people ask for by name.
+    PLACES.forEach((place) => {
+        const name = place.label.toLowerCase();
+        register({
+            id: `os.openPlace.${name.replace(/\W+/g, '-')}`,
+            label: `Open ${place.label}`,
+            category: 'open',
+            keywords: ['os', name, place.about.toLowerCase()],
+            voicePatterns: [`open ${name}`, `launch ${name}`, `show ${name}`],
+            execute: () => actions.openModule(place.moduleId, { payload: place.payload }),
         });
     });
 
