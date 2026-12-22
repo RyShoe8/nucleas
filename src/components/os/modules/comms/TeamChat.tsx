@@ -5,7 +5,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 
 import {useWindowManager} from '@/hooks/os/useWindowManager';
-import type { TeamRoomView, TeamChannelView } from '@/lib/comms/teamChat';
+import type { TeamChannelView } from '@/lib/comms/teamChat';
 function MeetingLink({id}:{id?:string}){const wm=useWindowManager();return <div className="p-3"><button className="ui-button-primary" onClick={()=>wm.open('comms',{payload:{view:'meetings',...(id?{channelId:id}:{})}})}>Open meetings</button></div>}
 export interface TeamChatData { channels: TeamChannelView[]; people: { id: string; name: string }[]; me: string }
 export interface Message { id: string; authorUserId: string; authorName: string; text: string; at: string; mine: boolean; teammateRole?: string; voice?: boolean; responseState?:string }

@@ -5,7 +5,6 @@ import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration=300;
-const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;

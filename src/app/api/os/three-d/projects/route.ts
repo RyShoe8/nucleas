@@ -4,7 +4,6 @@ import {ThreeDProject} from '@/lib/models/ThreeDProject';
 import {threeDScope,createThreeDProject,startThreeDUpload,completeThreeDUpload,readThreeDProject,reviewThreeDProject} from '@/lib/threeD/projects';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=120;
-const headers={'Cache-Control':'private, no-store'};
 export async function GET(request:NextRequest){
     const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
     const company=request.nextUrl.searchParams.get('companyId')??'',id=request.nextUrl.searchParams.get('id');

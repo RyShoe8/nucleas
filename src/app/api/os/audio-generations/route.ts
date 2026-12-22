@@ -7,7 +7,6 @@ import {draftNarration} from '@/lib/video/audioDirector';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=300;
 export const dynamic='force-dynamic';
-const headers={'Cache-Control':'private, no-store'};
 export async function GET(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
   const companyId=request.nextUrl.searchParams.get('companyId')??'',projectId=request.nextUrl.searchParams.get('projectId')??'';

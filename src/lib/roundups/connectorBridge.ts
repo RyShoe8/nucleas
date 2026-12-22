@@ -1,7 +1,7 @@
 import 'server-only';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { getWebsiteConnection, getPinnedWebsiteConnection, connectorRolloutEnabled } from '@/lib/connectors/connections';
-import { ListResultSchema, PublicationReceiptSchema, type PublishInput } from '@/lib/connectors/contracts';
+import { getWebsiteConnection, getPinnedWebsiteConnection } from '@/lib/connectors/connections';
+import { connectorRolloutEnabled, ListResultSchema, PublicationReceiptSchema, type PublishInput } from '@/lib/connectors/contracts';
 import { websiteCapabilities } from '@/lib/connectors/capabilities';
 import { CAPABILITIES } from '@/lib/capabilities/registry';
 import { invokeCapability } from '@/lib/capabilities/runtime';

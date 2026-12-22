@@ -6,7 +6,6 @@ import { signalChange } from '@/lib/redis/changes';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** Save a person's office character. People edit their own; administrators can edit or reset anyone's. */
 export async function PUT(request: NextRequest) {

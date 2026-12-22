@@ -115,6 +115,13 @@ describe('reading a post review', () => {
     expect(applyReviewEdits(body, [{ before: 'Private note.', after: '' }, { before: 'note', after: 'tip' }])).toBeNull();
     expect(applyReviewEdits(body, [{ before: 'turret', after: 'https://example.org' }])).toBeNull();
   });
+  it('reads a verdict whose problems are objects, one string or null, without ever turning a problem into a pass', () => {
+    expect(readPostReview('{"verdict":"FAIL","problems":[{"issue":"Unsupported claim","detail":"No squad size given"}]}'))
+      .toEqual({ pass: false, problems: ['Unsupported claim: No squad size given'] });
+    expect(readPostReview('{"verdict":"pass","problems":[{"severity":2}]}')).toMatchObject({ pass: false });
+    expect(readPostReview('{"verdict":"fail","problems":"Sounds generic"}')).toEqual({ pass: false, problems: ['Sounds generic'] });
+    expect(readPostReview('{"verdict":"Pass","problems":null}')).toEqual({ pass: true, problems: [] });
+  });
   it('reads a pass and a fail, and treats no answer as no review', () => {
     expect(readPostReview('{"verdict":"pass"}')).toEqual({ pass: true, problems: [] });
     expect(readPostReview('{"verdict":"fail","problems":["Sounds generic"]}')).toEqual({ pass: false, problems: ['Sounds generic'] });

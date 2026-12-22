@@ -3,7 +3,7 @@ import { askConfirm } from '@/lib/os/askConfirm';
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { CodeRepository, CodeProject, CompanyCode } from '@/lib/building/companyCode';
+import type { CodeProject, CompanyCode } from '@/lib/building/companyCode';
 
 interface AppRepository {
     fullName: string;

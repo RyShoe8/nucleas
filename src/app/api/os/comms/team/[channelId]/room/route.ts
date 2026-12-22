@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
 import {visible} from '@/lib/comms/teamChat';
 import {meetingState,roomChange} from '@/lib/comms/meeting';
-import { askRoomTeammate, endRoom } from '@/lib/comms/liveRoom';
+import { askRoomTeammate, deleteRoom, endRoom } from '@/lib/comms/liveRoom';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
-const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request:NextRequest,{params}:{params:Promise<{channelId:string}>}){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
@@ -34,4 +33,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return result.ok ? noStoreJson({ outcome: result.outcome }) : noStoreJson({ error: result.error }, result.status);
   }
   return noStoreJson({ error: 'Unknown room action.' }, 400);
+}
+
+/** Deletes the meeting and its conversation for everyone. */
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {
+  const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
+  const result = await deleteRoom(viewer, (await params).channelId);
+  return result.ok ? noStoreJson({ ok: true }) : noStoreJson({ error: result.error }, result.status);
 }

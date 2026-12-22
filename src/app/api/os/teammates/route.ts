@@ -6,7 +6,6 @@ import { signalChange } from '@/lib/redis/changes';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** The organization's AI teammates, one per role. */
 export async function GET(request: NextRequest) {

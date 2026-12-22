@@ -88,6 +88,8 @@ const deliverySchema = new Schema(
     dismissedAt: Date,
     dismissedByUserId: Schema.Types.ObjectId,
     error: { type: String, maxlength: 1000 },
+    /** A "Rewrite & check draft" that is running (startedAt), or why the last one changed nothing (error). */
+    rewrite: { type: new Schema({ startedAt: Date, error: { type: String, maxlength: 2000 } }, { _id: false }) },
     /** Waiting for the Reddit card, whose edits this post takes on before it goes out. */
     heldFor: { type: String, enum: ['reddit'] },
     /** What Nucleas wrote for a Reddit card, so a person's edits can be found and passed on. */

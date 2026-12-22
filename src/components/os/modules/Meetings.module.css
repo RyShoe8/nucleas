@@ -18,7 +18,8 @@
 .lobby h2 {margin:10px 0}
 .card,.entry,.picker,.plan,.chat {border:1px solid var(--line);border-radius:16px;min-width:0}
 .card,.entry {display:flex;flex-direction:column;padding:16px;gap:12px;margin-top:12px}
-.entry {width:100%;gap:4px;text-align:left;transition:background .18s}
+.entry {width:100%;flex-direction:row;align-items:center;gap:8px;padding:0 10px 0 0;transition:background .18s}
+.open {flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding:16px;text-align:left;overflow-wrap:anywhere}
 .entry:hover {background:var(--tint)}
 .row,.feeds,.tabs {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .split {min-height:270px;flex:1;display:grid;grid-template-columns:1.1fr 1fr;grid-template-rows:minmax(0,1fr);gap:12px}
@@ -34,7 +35,7 @@
 .feeds {overflow:auto;flex-wrap:nowrap;flex:none}
 .tile {display:flex;flex-direction:column;flex:none;font-size:12px;border-radius:10px;padding:6px 12px;background:var(--tint)}
 .tile video {height:clamp(88px,18vh,230px);max-width:70vw;border-radius:8px}
-.danger {color:#ec796b;border-radius:10px;padding:8px 12px;font-weight:600}
+.danger {min-height:44px;color:#ec796b;border-radius:10px;padding:8px 12px;font-weight:600}
 .danger:hover {background:#db33251a}
 .tabs {display:none}
 @container (max-width:740px) {

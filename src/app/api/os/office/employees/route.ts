@@ -9,7 +9,6 @@ import {getOrganizationForBillingUser} from '@/lib/billing/organizationResolve';
 import {syncStripeSubscriptionSeatsForOrganization} from 'billing-engine';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
-const headers={'Cache-Control':'private, no-store'};
 export async function GET(request:NextRequest){
   const viewer=await requireCompanyViewer(request);if(viewer instanceof NextResponse)return viewer;
   const canManage=viewer.role==='Administrator';

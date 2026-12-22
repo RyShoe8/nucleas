@@ -1,4 +1,3 @@
-import { isBrowserWorkerConfigured } from '@/lib/ai/tools/browserWorker';
 /** Cost-aware browse routing: prefer search/fetch; escalate to Playwright only when needed. */
 
 export type BrowseChoice = 'web_search' | 'web_fetch' | 'browser_navigate';

@@ -67,3 +67,10 @@ export const MARKETING_STACK_CATEGORIES: MarketingStackCategory[] = [
   'social',
   'crm',
 ];
+
+export const MARKETING_STACK_CATEGORY_LABELS: Record<string, string> = {
+  email: 'Email',
+  analytics: 'Analytics',
+  social: 'Social',
+  crm: 'CRM',
+};

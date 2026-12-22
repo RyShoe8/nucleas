@@ -32,7 +32,9 @@ export async function verifyOAuthState(purpose: string, token: string): Promise<
   try {
     const { payload } = await jwtVerify(token, stateKey(purpose));
     if (payload.purpose !== purpose || typeof payload.userId !== 'string') return null;
-    return { ...payload, userId: payload.userId, desktopFlow: desktopFlowId(payload.desktopFlow) };
+    const { desktopFlow: claimed, ...claims } = payload;
+    const desktopFlow = desktopFlowId(claimed);
+    return { ...claims, userId: payload.userId, ...(desktopFlow ? { desktopFlow } : {}) };
   } catch {
     return null;
   }

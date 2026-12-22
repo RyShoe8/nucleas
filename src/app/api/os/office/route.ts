@@ -10,7 +10,6 @@ import { noStoreJson } from '@/lib/api/noStoreJson';
 import { objectIdSchema } from '@nucleas/ai-contracts';
 
 export const dynamic='force-dynamic';
-const headers={'Cache-Control':'private, no-store'};
 const commandSchema=z.object({companyId:objectIdSchema,role:z.enum(TEAM_ROLES).refine(role=>TEAM[role].active),memberId:objectIdSchema.optional(),target:z.string().max(120).refine(v=>v==='desk'||Object.hasOwn(AMENITIES,v)||/^object:[a-f0-9]{24}:\d{1,2}$/.test(v))}).strict();
 const meetingSchema=z.object({kind:z.literal('meeting'),action:z.enum(['start','end']),id:z.string().regex(/^[a-z0-9-]{8,64}$/i),companyId:objectIdSchema,title:z.string().trim().min(1).max(160),
   participants:z.array(z.object({id:objectIdSchema,role:z.enum(TEAM_ROLES)}).strict()).max(TEAM_ROLES.length)}).strict();

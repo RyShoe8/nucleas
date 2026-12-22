@@ -6,7 +6,6 @@ import { answerQuestions, executeJobRun, runDesign, runNow } from '@/lib/jobs/jo
 import { decideApproval } from '@/lib/capabilities/runtime';
 import { signalChange } from '@/lib/redis/changes';
 import { noStoreJson } from '@/lib/api/noStoreJson';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** Answers one Needs You request in place: the same actions its screen offers, checked against the request as it
  *  stands now for this person. Used by the Needs You list, the desktop bar and phone notifications. */

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { confirmPosted, savePostCopy } from './jobApi';
+import { confirmPosted, postJobAction, savePostCopy } from './jobApi';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,6 +38,13 @@ it.each(['post', 'other'])('checks the exact delivery after timeout with history
     ]);
     if (id === 'post') expect(result.job).toEqual(job);
     else expect(result.error).toContain('Could not confirm');
+});
+
+it('does not call work that outlasted the network a failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { status: 524 })));
+    const { error } = await postJobAction('job', { action: 'refill_post' });
+    expect(error).toContain('may still finish');
+    expect(error).not.toContain('524');
 });
 
 it('shows validation errors without a second request', async () => {

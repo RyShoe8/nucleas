@@ -6,7 +6,6 @@ import ReportingAccess from '@/lib/models/ReportingAccess';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 type Context = { params: Promise<{ id: string }> };
-const headers = { 'Cache-Control': 'private, no-store' };
 async function context(request: NextRequest, params: Context['params']) {
   const viewer = await requireCompanyViewer(request);
   if (viewer instanceof NextResponse) return viewer;

@@ -21,11 +21,13 @@ export const createGmailState = (userId: string, companyId: string | null, deskt
 
 export async function verifyGmailState(token: string) {
   const state = await verifyOAuthState(PURPOSE, token);
-  return state && {
-    ...state,
+  if (!state) return null;
+  return {
+    userId: state.userId,
     companyId: typeof state.companyId === 'string' ? state.companyId : null,
-    returnTo: state.returnTo === 'comms' ? ('comms' as const) : undefined,
-    visibility: state.visibility === 'team' ? ('team' as const) : undefined,
+    ...(state.desktopFlow ? { desktopFlow: state.desktopFlow } : {}),
+    ...(state.returnTo === 'comms' ? { returnTo: 'comms' as const } : {}),
+    ...(state.visibility === 'team' ? { visibility: 'team' as const } : {}),
   };
 }
 

@@ -6,7 +6,6 @@ import { attentionSnoozeKey, DIGEST_MINUTES } from '@/lib/attention/types';
 import { AttentionSnooze } from '@/lib/models/AttentionSnooze';
 import { signalChange } from '@/lib/redis/changes';
 import { noStoreJson } from '@/lib/api/noStoreJson';
-const headers = { 'Cache-Control': 'private, no-store' };
 export async function POST(request: NextRequest) {
   const viewer = await requireCompanyViewer(request); if (viewer instanceof NextResponse) return viewer;
   const body = await request.json().catch(() => null);

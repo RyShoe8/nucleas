@@ -285,7 +285,11 @@ function engineWriter(job: JobLike, failures?: string[], interactive = false, ch
       organizationId: String(job.organizationId), userId: String(job.createdByUserId), need: choice.need ?? 'write', level: choice.level ?? job.level ?? undefined, system, user, maxTokens, attemptTimeoutMs: choice.timeoutMs ?? 45_000, interactive,
       ...(choice.need === 'review' ? {
         maxAttempts: 3,
-        validate: (text: string) => readPostReview(text) ? null : 'The reviewer did not return a valid pass or fail verdict.',
+        validate: (text: string) => {
+          if (readPostReview(text)) return null;
+          console.error(`[publishing] job ${job._id} unreadable review (${text.length} characters): ${text.slice(0, 300)} … ${text.slice(300).slice(-200)}`);
+          return 'The reviewer did not return a valid pass or fail verdict.';
+        },
       } : {}),
       onFailure: (f) => {
         console.error(`[publishing] job ${job._id} model gave no answer: ${f.model}: ${f.reason}`);
@@ -1288,6 +1292,10 @@ export interface DeliveryView {
   postedUrl: string | null;
   postedAt: string | null;
   error: string | null;
+  /** Nucleas is rewriting this draft right now. */
+  rewriting?: true;
+  /** Why the last rewrite left the saved draft as it was. */
+  rewriteError?: string;
   createdAt: string;
   /** Facts from other sites this post was written with. */
   researched?: ResearchedFact[];
@@ -1302,7 +1310,7 @@ export interface DeliveryView {
   screenshot: string | null;
 }
 
-type DeliveryLean = { videoFileId?:Types.ObjectId; organizationId: Types.ObjectId; companyId: Types.ObjectId; heldFor?: 'reddit'; holdUntil?: Date; researched?: ResearchedFact[]; _id: Types.ObjectId; itemId: Types.ObjectId; platform: string; status: DeliveryView['status']; title?: string; body: string; link?: string; assets?: { kind: 'image' | 'video'; url: string }[]; postedUrl?: string; postedAt?: Date; error?: string; createdAt: Date; values?: Record<string, string | boolean>; screenshot?: string };
+type DeliveryLean = { videoFileId?:Types.ObjectId; organizationId: Types.ObjectId; companyId: Types.ObjectId; heldFor?: 'reddit'; holdUntil?: Date; researched?: ResearchedFact[]; _id: Types.ObjectId; itemId: Types.ObjectId; platform: string; status: DeliveryView['status']; title?: string; body: string; link?: string; assets?: { kind: 'image' | 'video'; url: string }[]; postedUrl?: string; postedAt?: Date; error?: string; rewrite?: { startedAt?: Date; error?: string } | null; createdAt: Date; values?: Record<string, string | boolean>; screenshot?: string };
 
 export interface PublishingView {
   image?: PublishingConfig['image'];
@@ -1356,6 +1364,7 @@ export async function publishingView(job: { _id: Types.ObjectId; publishing?: un
     postedUrl: d.postedUrl ?? null,
     postedAt: d.postedAt?.toISOString() ?? null,
     error: d.error ?? null,
+    ...rewriteState(d.rewrite),
     createdAt: d.createdAt.toISOString(),
     ...(d.researched?.length ? { researched: d.researched } : {}),
     ...(d.heldFor ? { heldFor: d.heldFor, ...(d.holdUntil ? { holdUntil: d.holdUntil.toISOString() } : {}) } : {}),
@@ -1439,6 +1448,38 @@ async function queueAdminOffer(job: JobLike, config: PublishingConfig, companyNa
   await PublishItem.updateOne({ _id: stored._id }, { $set: { status: 'processed', facts: { title: facts.title, description: facts.description }, title: facts.title } });
   await PublishDelivery.updateOne({ itemId: stored._id, platform: 'admin' }, { $setOnInsert: { organizationId: job.organizationId, companyId: job.companyId, jobId: job._id, itemId: stored._id, platform: 'admin', mode: 'manual', status: 'ready', body: prepared.draft.body, values: prepared.values ?? {}, ...(facts.link ? { link: facts.link } : {}), ...(prepared.problem ? { error: prepared.problem } : {}) } }, { upsert: true });
   return { jobId: String(job._id), status: 'ready' };
+}
+
+/** Longer than a rewrite can run on the server (maxDuration is 800 seconds), so an older one has died. */
+const REWRITE_LIMIT_MS = 15 * 60_000;
+const REWRITE_DIED = 'The rewrite stopped before it finished. Your saved draft is unchanged. Try again.';
+
+function rewriteState(rewrite?: { startedAt?: Date; error?: string } | null): Pick<DeliveryView, 'rewriting' | 'rewriteError'> {
+  if (rewrite?.startedAt) return Date.now() - rewrite.startedAt.getTime() < REWRITE_LIMIT_MS ? { rewriting: true } : { rewriteError: REWRITE_DIED };
+  return rewrite?.error ? { rewriteError: rewrite.error } : {};
+}
+
+/**
+ * Claims a draft for rewriting and returns the work to run after the response. A rewrite takes several
+ * model calls, longer than the network in front of the app keeps a request open (it answers 524), so the
+ * card reads the outcome from the saved draft instead of from this request.
+ */
+export async function startLaunchRewrite(job: JobLike, deliveryId: string, deps: PublishDeps = {}): Promise<{ ok: true; finish: () => Promise<void> } | Extract<DeliveryResult, { ok: false }>> {
+  const filter = deliveryFilter(job, deliveryId);
+  if (!filter) return { ok: false, status: 404, error: 'Draft not found.' };
+  const startedAt = new Date();
+  const claimed = await PublishDelivery.updateOne(
+    { ...filter, status: 'ready', $or: [{ 'rewrite.startedAt': { $exists: false } }, { 'rewrite.startedAt': { $lt: new Date(startedAt.getTime() - REWRITE_LIMIT_MS) } }] },
+    { $set: { rewrite: { startedAt } } });
+  if (!claimed.matchedCount) return { ok: false, status: 409, error: 'This draft is already being rewritten, or is no longer waiting for review.' };
+  return { ok: true, finish: async () => {
+    const result = await rebuildLaunchDraft(job, deliveryId, deps).catch((error): DeliveryResult => {
+      console.error(`[publishing] job ${job._id} rewrite of ${deliveryId} failed`, error);
+      return { ok: false, status: 409, error: 'The rewrite hit a problem and stopped. Your saved draft is unchanged. Try again.' };
+    });
+    await PublishDelivery.updateOne({ ...filter, 'rewrite.startedAt': startedAt },
+      result.ok ? { $unset: { rewrite: '' } } : { $set: { rewrite: { error: result.error.slice(0, 2000) } } });
+  } };
 }
 
 /** Rebuild one saved launch draft. Never publish or replace a concurrent edit. */

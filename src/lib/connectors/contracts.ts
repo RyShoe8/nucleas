@@ -50,3 +50,6 @@ export type ReadResult = PublicationReceipt | z.infer<typeof MissingReceiptSchem
 export class ConnectorError extends Error {
   constructor(public readonly code: 'disabled' | 'forbidden' | 'unsafe' | 'transport' | 'invalid_response' | 'publication_uncertain', message: string) { super(message); this.name = 'ConnectorError'; }
 }
+
+/** Whether companies may use the reusable website connector for roundups. */
+export const connectorRolloutEnabled = () => process.env.NUCLEAS_CONNECTOR_ROUNDUPS_ENABLED === 'true';

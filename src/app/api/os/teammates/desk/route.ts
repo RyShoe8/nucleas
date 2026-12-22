@@ -6,7 +6,6 @@ import { teamRoleFor } from '@/lib/companies/teamRoles';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** Opens (or creates) this person's conversation with one teammate: { role }, or { jobId } for the teammate who owns that work. Messages use the team chat routes. */
 export async function POST(request: NextRequest) {

@@ -6,7 +6,6 @@ import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration=300;
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** Team channels and direct messages this person can see, and who they can message. */
 export async function GET(request: NextRequest) {

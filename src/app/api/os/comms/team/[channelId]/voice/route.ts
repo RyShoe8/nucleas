@@ -4,7 +4,6 @@ import { roomVoice } from '@/lib/comms/liveRoom';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** A short-lived token for the room's audio. 503 when voice (LiveKit) is not configured. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ channelId: string }> }) {

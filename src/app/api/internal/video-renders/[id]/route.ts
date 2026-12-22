@@ -5,7 +5,6 @@ import {authorizeVideoRender,videoRenderManifest,videoRenderCallback} from '@/li
 import { noStoreJson } from '@/lib/api/noStoreJson';
 export const dynamic='force-dynamic';
 export const maxDuration=300;
-const headers={'Cache-Control':'private, no-store'};
 async function access(request:NextRequest,id:string){
   await connectDB();const token=request.headers.get('authorization')?.replace(/^Bearer /,'')??'';
   await authorizeVideoRender(id,token);return token;

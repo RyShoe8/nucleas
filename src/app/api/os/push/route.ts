@@ -5,7 +5,6 @@ import { deviceCount, subscribeDevice, unsubscribeDevice, vapidKeys } from '@/li
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 
 /** The public key a browser needs to sign up for push, and how many of this person's devices are signed up. */
 export async function GET(request: NextRequest) {

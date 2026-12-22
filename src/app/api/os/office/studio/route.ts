@@ -11,7 +11,6 @@ import {FOCUS_PATTERN} from '@/lib/os/officeFocus';
 import { noStoreJson } from '@/lib/api/noStoreJson';
 
 export const dynamic = 'force-dynamic';
-const headers = { 'Cache-Control': 'private, no-store' };
 type Focus = { to: string; from: string; since: number; seen: number };
 type Shared = { _id: mongoose.Types.ObjectId; revision: number; tvOff?: boolean; pool?: { id: string; start: number }; focus?: Record<string, Focus> };
 const rooms = () => mongoose.connection.db!.collection<Shared>('office3d');

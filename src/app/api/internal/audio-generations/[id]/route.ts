@@ -4,7 +4,6 @@ import {authorizeAudio,audioManifest,audioCallback,dispatchCreativeWork} from '@
 import { noStoreJson } from '@/lib/api/noStoreJson';
 export const maxDuration=300;
 export const dynamic='force-dynamic';
-const headers={'Cache-Control':'private, no-store'};
 async function access(request:NextRequest,id:string){await connectDB();const token=request.headers.get('authorization')?.replace(/^Bearer /,'')??'';await authorizeAudio(id,token);return token;}
 export async function GET(request:NextRequest,{params}:{params:Promise<{id:string}>}){
   const{id}=await params;try{const token=await access(request,id);return noStoreJson(await audioManifest(id,token));}catch{return noStoreJson({error:'Audio authorization expired or project is unavailable.'}, 401);}
