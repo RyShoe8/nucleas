@@ -10,7 +10,6 @@ export interface IInvitation extends Document {
   role: 'Administrator' | 'Manager' | 'User'; // Role for the employee
   jobTitle?: string;
   team?: 'Development' | 'Marketing' | 'Testing';
-  weeklyHours?: number;
   employeeType?: 'full-time' | 'part-time' | 'contractor';
   expiresAt: Date;
   status: InvitationStatus;
@@ -57,11 +56,6 @@ const InvitationSchema: Schema = new Schema(
       type: String,
       enum: ['Development', 'Marketing', 'Testing'],
       trim: true,
-    },
-    weeklyHours: {
-      type: Number,
-      min: 0,
-      max: 168,
     },
     employeeType: {
       type: String,

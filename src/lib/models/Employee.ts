@@ -9,7 +9,6 @@ export interface IEmployee extends Document {
   role: EmployeeRole; // Required: Administrator or User
   jobTitle?: string; // Optional job title (e.g., "Senior Developer", "Product Manager")
   team?: EmployeeTeam; // Optional team (Development, Marketing, Testing)
-  weeklyHours: number;
   employeeType: EmployeeType;
   userId?: Types.ObjectId; // Optional - for invited employees who haven't signed up yet
   email?: string; // For invitations
@@ -40,13 +39,6 @@ const EmployeeSchema: Schema = new Schema(
       type: String,
       enum: ['Development', 'Marketing', 'Testing'],
       trim: true,
-    },
-    weeklyHours: {
-      type: Number,
-      required: true,
-      min: 0,
-      max: 168, // Max hours in a week
-      default: 40,
     },
     employeeType: {
       type: String,
