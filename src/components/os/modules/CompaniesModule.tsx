@@ -8,6 +8,7 @@ import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { formatMetric } from './CompanySnapshot';
 import type { TodayRow } from '@/lib/metrics/query';
+import TodayModule from './TodayModule';
 import AddCompanyForm from './AddCompanyForm';
 import { RELATIONSHIP_LABEL, type OsCompanySummary } from './companyTypes';
 import WorkspaceNavigation from './workspace/WorkspaceNavigation';
@@ -49,10 +50,15 @@ export function useOsCompanies() {
 
 const GROUP_ORDER: OsCompanySummary['relationship'][] = ['internal', 'owned', 'client'];
 
-export default function CompaniesModule() {
-    return <WorkspaceNavigation><CompanyList /></WorkspaceNavigation>;
+/** Every company: as cards, or this week's numbers side by side. Opened for one part of a company (such as its connections), a card goes straight there. */
+export default function CompaniesModule({ view: requested, section }: { view?: string; section?: string }) {
+    const [view, setView] = useState(requested === 'week' ? 'week' : 'list');
+    return <WorkspaceNavigation><div className="flex h-full min-h-0 flex-col">
+        <nav className="surface-segments mx-4 mt-4 self-start sm:mx-8" aria-label="Companies view">{[['list', 'All companies'], ['week', 'This week']].map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</nav>
+        <div className="min-h-0 flex-1">{view === 'week' ? <TodayModule onCompanies={() => setView('list')} /> : <CompanyList section={section} />}</div>
+    </div></WorkspaceNavigation>;
 }
-function CompanyList() {
+function CompanyList({ section }: { section?: string }) {
     const wm = useWindowManager();
     const { companies, error } = useOsCompanies();
     const auth = useOsAuth();
@@ -80,7 +86,7 @@ function CompanyList() {
 
     return (
         <div className="company-directory touch-comfort h-full overflow-y-auto p-4 sm:p-8">
-            <header className="directory-heading"><div><h2>Companies and clients</h2><p>Teammates are shared across every company. Work for a company carries its color everywhere.</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
+            <header className="directory-heading"><div><h2>Companies and clients</h2><p>{section === 'connections' ? 'Choose a company to manage its connections.' : 'Teammates are shared across every company. Work for a company carries its color everywhere.'}</p></div>{canAdd && <SurfaceMenu label="Add company or client" items={[{id:'owned',label:'Our company',detail:'A business owned by your organization',icon:'overview',onSelect:()=>setAdding('owned')},{id:'client',label:'Client',detail:'A business your team works for',icon:'people',onSelect:()=>setAdding('client')}] }><SurfaceIcon name="plus" width={16}/>Add</SurfaceMenu>}</header>
             <label className="directory-search"><SurfaceIcon name="search" width={18}/><input aria-label="Find a company" placeholder="Find a company or website…" value={search} onChange={e=>setSearch(e.target.value)}/></label>
             {metricsError && <p role="status" className="mb-3 text-sm">Performance data could not be loaded. <button className="ui-button" onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
             {adding ? (
@@ -112,7 +118,7 @@ function CompanyList() {
                                 const needs = waiting.filter(i => i.companyId === c.id).length;
                                 const observed = headlines?.get(c.id)?.preview ?? [];
                                 return (
-                                    <article key={c.id} className="company-card"><button type="button" className="grid text-left" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name } })}>
+                                    <article key={c.id} className="company-card"><button type="button" className="grid text-left" onClick={() => wm.open('company', { payload: { companyId: c.id, companyName: c.name, ...(section ? { section } : {}) } })}>
                                         <span className="company-band" style={{ background: c.color ?? '#5b6b63' }}>{c.name}</span>
                                         <span className="company-body">
                                             <span className="text-[13px] text-text-secondary">{c.domain ?? c.devUrl ?? 'No website yet'} · {RELATIONSHIP_LABEL[c.relationship]}</span>

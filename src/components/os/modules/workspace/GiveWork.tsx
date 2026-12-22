@@ -49,7 +49,7 @@ async function call<T>(url: string, body: unknown, signal?: AbortSignal): Promis
  * changed under Change details. Only a real question, an outside delivery or a code change comes back for a decision
  * before the first result.
  */
-export default function GiveWork({ companyId: initial, companyName, initialRole, initialAssignedMemberId, initialRequest, initialKind, onCancel, onCreated, onResponsibility, onInboxWatch, draft, draftTurnId }: {
+export default function GiveWork({ companyId: initial, companyName, initialRole, initialAssignedMemberId, initialRequest, initialKind, onCancel, onCreated, onResponsibility, draft, draftTurnId }: {
     companyId?: string;
     companyName?: string;
     initialRole?: TeamRole;
@@ -62,8 +62,6 @@ export default function GiveWork({ companyId: initial, companyName, initialRole,
     onCancel?: () => void;
     onCreated: (id: string, job?: JobView) => void;
     onResponsibility?: (id: string) => void;
-    /** Inbox rules are edited in Marketing's Inboxes. Marketing passes its own; everywhere else opens it. */
-    onInboxWatch?: (brief: string) => void;
 }) {
     const { companies } = useOsCompanies();
     const wm = useWindowManager();
@@ -127,7 +125,7 @@ export default function GiveWork({ companyId: initial, companyName, initialRole,
     function finish(job: JobView) { clear(); onCreated(job.id, job); }
     const openCreated = (created: NonNullable<WorkDraft['created']>) => {
         clear();
-        if (created.kind === 'build') { onCancel?.(); wm.open('team', { payload: { companyId, jobId: created.id } }); }
+        if (created.kind === 'build') { onCancel?.(); wm.open('job', { payload: { companyId, buildId: created.id } }); }
         else if (created.kind === 'responsibility') { if (onResponsibility) onResponsibility(created.id); else { onCancel?.(); wm.open('work', { payload: { companyId, responsibilityId: created.id } }); } }
         else onCreated(created.id);
     };
@@ -202,8 +200,7 @@ export default function GiveWork({ companyId: initial, companyName, initialRole,
         if (kind === 'inbox_watch' || kind === 'digest') {
             const brief = plan.brief;
             clear();
-            if (onInboxWatch) onInboxWatch(brief);
-            else wm.open('marketing', { payload: { companyId, view: 'inboxes', watchBrief: brief } });
+            wm.open('team-space', { payload: { space: 'marketing', tab: 'setup', view: 'inboxes', companyId, watchBrief: brief } });
             return;
         }
         if (kind === 'marketing_plan') return void generation.generate();
@@ -325,7 +322,7 @@ export default function GiveWork({ companyId: initial, companyName, initialRole,
                 </div>
             </div> : missing.length ? <div className="space-y-3">
                 {problems}
-                {buildTitle ? <p role="status" className="text-sm">Review “{buildTitle}” in Building. Once it ships, give this work again.</p> : null}
+                {buildTitle ? <p role="status" className="text-sm">Review “{buildTitle}” in Engineering, under Code changes. Once it ships, give this work again.</p> : null}
                 <div className="flex flex-wrap gap-2">
                     {!buildTitle && <button type="button" className="ui-button-primary" disabled={working} onClick={() => void planCapability()}>{busy || 'Plan what is missing'}</button>}
                     <button type="button" className="ui-button" disabled={working} onClick={reset}>Change the request</button>

@@ -20,6 +20,8 @@ import CompanyTimeline from './CompanyTimeline';
 import CodeRepositories from './CodeRepositories';
 import WebsiteConnectionPanel from './WebsiteConnectionPanel';
 import AdminAccount from './AdminAccount';
+import ConnectionsSection from './ConnectionsSection';
+import ServiceDataPanel from './ServiceDataPanel';
 import PropertyOverviewButton from './PropertyOverviewReport';
 import SocialIcon from '@/components/projects/SocialIcon';
 import { SOCIAL_NETWORK_LABELS } from '@/lib/utils/socialUrls';
@@ -122,7 +124,7 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
                 <div className="min-w-0"><h1>{company.name}</h1><span>{websites[0] ? `${websites[0]} · ` : ''}{RELATIONSHIP_LABEL[company.relationship]}</span></div>
                 <span className="flex-1" />
                 {!titleSlot && <span className="company-hero-switch">{switcher(true)}</span>}
-                <button type="button" className="company-hero-button" onClick={() => wm.open('comms', { payload: { view: 'team', roomTopic: `${company.name} meeting`, companyId: company.id } })}><SurfaceIcon name="recording" width={16} />Meet about {company.name}</button>
+                <button type="button" className="company-hero-button" onClick={() => wm.open('comms', { payload: { view: 'meetings', roomTopic: `${company.name} meeting`, companyId: company.id } })}><SurfaceIcon name="recording" width={16} />Meet about {company.name}</button>
             </div>
             <CompanyTabs section={section} onChange={setSection} />
             {/* The company's own details belong to Overview; every other tab gets the full height. */}
@@ -218,7 +220,8 @@ export default function CompanyModule({ payload, windowId }: ModuleRenderContext
             <CodeRepositories companyId={company.id} compact />
             <AdminAccount companyId={company.id} defaultDomain={company.domain} />
             <WebsiteConnectionPanel companyId={company.id} domain={company.domain} />
-            <IntegrationsSummary companyId={company.id} companyName={company.name} connections={connections} />
+            <ConnectionsSection companyId={company.id} websites={websites} connections={connections} onChanged={() => void load()} />
+            <ServiceDataPanel companyId={company.id} setup />
             <AccountWebsites companyId={company.id} websites={websites} connections={connections} canManage={detail.canManage} onSaved={() => void load()} />
             <div className="rounded-lg border border-border"><GameIntegratorPanel key={company.id} initialCompanyId={company.id} /></div>
             </div>
@@ -469,40 +472,6 @@ function SocialLinks({ links }: { links: { network: string; url: string }[] }) {
                 );
             })}
         </div>
-    );
-}
-
-/** One line: connection counts, problems highlighted, and a link to the Integrations window. */
-function IntegrationsSummary({ companyId, companyName, connections }: { companyId: string; companyName: string; connections: OsConnection[] }) {
-    const wm = useWindowManager();
-    const connected = connections.filter((c) => c.status === 'connected');
-    const problems = connections.filter((c) => c.status === 'needs_reauth' || c.status === 'error');
-    const notConnected = connections.filter((c) => c.status === 'declared');
-    return (
-        <section
-            className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 ${problems.length ? 'border-amber-400/50' : 'border-border'}`}
-        >
-            <p className="text-xs min-w-0 truncate">
-                <span className="text-text-secondary">Integrations: </span>
-                {problems.length ? (
-                    <span className="text-amber-400">
-                        {problems.map((p) => p.providerName).join(', ')} need{problems.length === 1 ? 's' : ''} reconnecting ·{' '}
-                    </span>
-                ) : null}
-                <span>{connected.length} connected</span>
-                {notConnected.length ? <span className="text-text-secondary"> · {notConnected.length} not connected</span> : null}
-            </p>
-            <button
-                type="button"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    wm.open('integrations', { payload: { companyId, companyName } });
-                }}
-                className="text-[11px] px-2 py-0.5 rounded border border-border hover:bg-background-card flex-shrink-0"
-            >
-                Manage
-            </button>
-        </section>
     );
 }
 

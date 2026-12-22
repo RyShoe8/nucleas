@@ -18,7 +18,7 @@ it('summarizes submitted sites without counting pending or unavailable checks as
   expect(markup).toContain('Pending');
   expect(markup).toContain('Unverified');
 });
-import WorkBoard, { JobPanel } from './WorkBoard';
+import JobPanel from './WorkPanel';
 import { jobLine, memberOf, modeLine, queueFor } from './workQueue';
 
 const id = (c: string) => c.repeat(24);
@@ -74,26 +74,7 @@ describe('a job row in a few words', () => {
   });
 });
 
-describe('the Work board', () => {
-  const render = (jobs: JobView[]) => renderToStaticMarkup(createElement(WorkBoard, { jobs, activity: [], names: new Map([[id('b'), 'PlayBound']]), selected: 'all', createdId: null }));
-
-  it('puts what needs you first, with who it is for, then the company opened to that member', () => {
-    const html = render([job({ publishing: publishing([delivery()]), design: { ...job().design, skill: 'social_publish', title: 'New game posts', schedule: { kind: 'hourly' } } }), job({ id: id('c'), design: { ...job().design, title: 'Evergreen posts' } })]);
-    expect(html.indexOf('Needs you')).toBeLessThan(html.indexOf('New game posts'));
-    expect(html).toContain('Post “Factorio” to Reddit');
-    expect(html).toContain('Marketing · PlayBound');
-    expect(html).toContain('New game posts');
-    expect(html).toContain('1 waiting');
-    expect(html).toContain('Evergreen posts');
-  });
-
-  it('says so when nothing needs you, and keeps quiet companies folded', () => {
-    const html = render([job()]);
-    expect(html).toContain('Nothing needs you right now.');
-    expect(html).toContain('PlayBound');
-    expect(html).not.toContain('Link building');
-  });
-
+describe('one job', () => {
   it('opens a publishing warning from its run notification and lets a manager resolve it', () => {
     const run = (id: string, summary: string) => ({ id, status: 'needs_review', dryRun: false, startedAt: '2026-11-20T00:00:00Z', issues: [], output: { records: [], gaps: [summary], summary } });
     const current = job({ publishing: publishing([]), design: { ...job().design, skill: 'social_publish' }, runs: [run('newer', 'A newer warning'), run('older', 'Six pages skipped after a site change')] });

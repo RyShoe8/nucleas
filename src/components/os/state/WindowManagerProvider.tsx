@@ -1,6 +1,6 @@
 'use client';
 
-import { desktopJobPayload, jobTarget } from '@/lib/os/workspaceRoutes';
+import { SINGLE_WINDOWS, currentWindows, desktopJobPayload, workspaceTarget } from '@/lib/os/workspaceRoutes';
 import { desktopPayload } from '@/lib/os/desktopWindows';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { initialLayout, windowReducer } from '@/lib/os/windowManager';
@@ -38,7 +38,7 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
         const persisted = loadOsState(userId);
         if (persisted.layout.windows.length > 0 || persisted.layout.nextZIndex > initialLayout.nextZIndex) {
             const clampedWindows = clampLayoutWindows(
-                persisted.layout.windows,
+                currentWindows(persisted.layout.windows),
                 getOsCanvasBounds()
             );
             dispatch({
@@ -103,19 +103,22 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
     }, [layout, userId]);
 
     const open = useCallback((moduleId: string, options?: OpenWindowOptions): string | null => {
-        if ((moduleId === 'team' && options?.payload?.view === 'meeting') || (moduleId === 'comms' && options?.payload?.roomTopic)) moduleId = 'meeting';
-        if (moduleId === 'meeting') {
-            if (userId && options?.payload) {
+        const target = workspaceTarget(moduleId, options);
+        moduleId = target.moduleId;
+        options = { ...options, payload: target.payload };
+        if (moduleId === 'comms' && target.payload?.view === 'meetings') {
+            // Meetings picks up which meeting was asked for on its own, so a link never cuts off a meeting in progress.
+            if (userId && Object.keys(target.payload).length > 1) {
                 const key = 'nucleas:meet:' + userId;
-                localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload: desktopPayload(options.payload) }));
+                localStorage.setItem(key, JSON.stringify({ at: Date.now(), payload: desktopPayload(target.payload) }));
                 window.dispatchEvent(new Event(key));
             }
-            options = undefined;
+            options = { ...options, payload: { view: 'meetings' } };
         }
-        const job = jobTarget(moduleId, options?.payload);
-        if (job) {
-            moduleId = window.nucleasDesktop ? 'work' : 'job';
-            options = { ...options, payload: window.nucleasDesktop ? desktopJobPayload(job.payload) : job.payload };
+        const job = moduleId === 'job' && target.payload?.jobId ? { payload: target.payload } : null;
+        if (job && window.nucleasDesktop) {
+            moduleId = 'work';
+            options = { ...options, payload: desktopJobPayload(job.payload) };
         }
         const mod = ModuleRegistry.get(moduleId);
         if (!mod) {
@@ -125,7 +128,6 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
 
         if (window.nucleasDesktop) {
             void window.nucleasDesktop.openModule(moduleId, desktopPayload(options?.payload)).catch(error => {
-                if (moduleId === 'meeting' && /unknown|unavailable|invalid module/i.test(String(error))) return window.nucleasDesktop?.openModule('comms', { view: 'meetings' });
                 console.error('[Desktop] Could not open app', error);
                 window.alert(`Nucleas could not open ${mod.title}. ${error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : ''}`.trim());
             });
@@ -133,13 +135,13 @@ export default function WindowManagerProvider({ children, userId }: WindowManage
         }
 
         const current = layoutRef.current;
-        // Work is one window for every company: opening it again (Needs you, an Office desk, a link)
-        // navigates that window instead of starting another company-scoped copy.
-        const work = moduleId === 'work' ? current.windows.find((w) => w.moduleId === 'work' && !w.poppedOut) : undefined;
-        if (work) {
-            const payload = { ...options?.payload, navigationKey: String(Date.now()) };
-            dispatch({ type: 'FOCUS', windowId: work.id, payload });
-            return work.id;
+        // Work and Comms are one window each: opening one again (Needs you, an Office desk, a link) navigates that
+        // window instead of starting another copy. Comms asked for with no place in mind stays where it was.
+        const single = SINGLE_WINDOWS.includes(moduleId) ? current.windows.find((w) => w.moduleId === moduleId && !w.poppedOut) : undefined;
+        if (single) {
+            const stay = moduleId === 'comms' && !options?.payload?.view;
+            dispatch({ type: 'FOCUS', windowId: single.id, ...(stay ? {} : { payload: { ...options?.payload, navigationKey: String(Date.now()) } }) });
+            return single.id;
         }
         // One window per job, whichever screen opened it. Opening it for another run moves the same window there.
         const sameJob = job ? current.windows.find((w) => w.moduleId === 'job' && !w.poppedOut && w.payload?.jobId === job.payload.jobId) : undefined;

@@ -138,7 +138,7 @@ export async function collectSocialVoiceSamples(
       gaps.push('Facebook posts could not be read (the Page token may need to be reconnected).');
     }
   } else if (facebook) {
-    gaps.push('Facebook: connect the Page in Integrations so its posts can be read for the voice.');
+    gaps.push('Facebook: connect the Page in Settings, under Connections, so its posts can be read for the voice.');
   }
 
   if (input.subreddit || input.socialLinks.some((link) => link.network === 'reddit')) {

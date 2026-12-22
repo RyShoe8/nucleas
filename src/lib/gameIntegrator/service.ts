@@ -92,7 +92,7 @@ export async function runForSettings(settingsId: string) {
         console.error('[game-integrator] server build not queued', error instanceof Error ? error.message : 'unknown');
         return null;
       });
-      if (buildId) result.summary += ' Dedicated server recipe queued in Building.';
+      if (buildId) result.summary += ' Dedicated server recipe queued in Code changes.';
       await GameIntegratorRun.create({
         organizationId: settings.organizationId, companyId: settings.companyId, remoteRunId: result.runId, slug: result.slug,
         outcome: result.outcome, costMicros: Math.round(result.costMicros), summary: result.summary.slice(0, 4000), error: result.error ?? null,

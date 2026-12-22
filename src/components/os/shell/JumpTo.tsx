@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import SurfaceIcon from './SurfaceIcon';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
-import { TEAM_SPACES } from '@/lib/os/shellNav';
+import { PLACES, TEAM_SPACES } from '@/lib/os/shellNav';
 import { TEAM, type TeamRole } from '@/lib/companies/teamRoles';
 import { useOsCommandPalette } from './OsCommandPaletteContext';
 import styles from './JumpTo.module.css';
@@ -42,6 +42,8 @@ export default function JumpTo({ open, home, admin, manager, compact=false }: { 
       { id: 'needs', label: 'Needs you', hint: 'Everything waiting on you', run: go(() => open('work', { view: 'review' })) },
       ...TEAM_SPACES.map(s => ({ id: 'space:' + s.id, label: s.label, hint: 'Team space', run: go(() => open('team-space', { space: s.id })) })),
       ...ModuleRegistry.list().filter(m => !m.launcherHidden && m.id !== 'office' && allowed(m.permissions)).map(m => ({ id: 'app:' + m.id, label: m.title, hint: 'App', run: go(() => open(m.id)) })),
+      ...PLACES.filter(p => admin || p.permission !== 'admin').map(p => ({ id: 'place:' + p.label, label: p.label, hint: p.about, run: go(() => open(p.moduleId, p.payload)) })),
+      ...companies.map(c => ({ id: 'company:' + c.id, label: c.name, hint: ['Company', c.domain].filter(Boolean).join(' · '), run: go(() => open('company', { companyId: c.id, companyName: c.name })) })),
       ...companies.map(c => ({ id: 'analytics:' + c.id, label: c.name + ' analytics', hint: [c.domain, 'Traffic, search, audience and revenue'].filter(Boolean).join(' · '), run: go(() => open('company', { companyId: c.id, companyName: c.name, section: 'analytics' })) })),
       ...(admin ? [{ id: 'palette', label: 'Commands', hint: 'Every command · Ctrl+Shift+K', run: go(palette.openCommandPalette) }] : []),
     ];
@@ -55,7 +57,7 @@ export default function JumpTo({ open, home, admin, manager, compact=false }: { 
     </button>
     {shown && createPortal(<div className={styles.scrim} onMouseDown={e => { if (e.target === e.currentTarget) setShown(false); }}>
       <div className={styles.box} role="dialog" aria-label="Jump to">
-        <input ref={input} value={q} placeholder="Jump to a teammate, team or app" aria-label="Jump to" onChange={e => { setQ(e.target.value); setAt(0); }}
+        <input ref={input} value={q} placeholder="Jump to a teammate, company or place" aria-label="Jump to" onChange={e => { setQ(e.target.value); setAt(0); }}
           onKeyDown={e => {
             if (e.key === 'Escape') setShown(false);
             if (e.key === 'ArrowDown') { e.preventDefault(); setAt(n => Math.min(found.length - 1, n + 1)); }

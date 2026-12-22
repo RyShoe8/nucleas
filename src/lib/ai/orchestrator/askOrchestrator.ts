@@ -687,7 +687,7 @@ async function runAskOrchestratorUncapped(
     if (!company || !repos.has(company.id)) {
       return {
         role: 'assistant',
-        text: `${company?.name ?? plan.codeChange.company} has no GitHub repository connected, so I can't plan code changes for it yet. Connect one in its Integrations window under Code repository.`,
+        text: `${company?.name ?? plan.codeChange.company} has no GitHub repository connected, so I can't plan code changes for it yet. Connect one in the company’s Settings, under Connections.`,
         stages,
         invocationIds: [],
         costMicros,
@@ -710,7 +710,7 @@ async function runAskOrchestratorUncapped(
       role: 'assistant',
       text: [
         `I'm drafting a plan for this change to **${company.name}** (${b.repository.fullName}). Reading the code takes a few minutes, so it carries on without you waiting here.`,
-        'It will appear in Building (and on the card below) ready to review. Approve it to queue the build, edit it first, or reject it. Nothing changes in the repository until you open a pull request.',
+        'It will appear in Engineering, under Code changes (and on the card below) ready to review. Approve it to queue the build, edit it first, or reject it. Nothing changes in the repository until you open a pull request.',
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -758,7 +758,7 @@ async function runAskOrchestratorUncapped(
       text: [
         `I don't have a tool for that yet: ${gap.need}.`,
         `I'd need to build one for myself: ${gap.proposal}`,
-        `I'm drafting that plan as a change to Nucleas (${b.repository.fullName}). Reading the code takes a few minutes, so it carries on in the background and appears in Building (and on the card below) ready to review.`,
+        `I'm drafting that plan as a change to Nucleas (${b.repository.fullName}). Reading the code takes a few minutes, so it carries on in the background and appears in Engineering, under Code changes (and on the card below) ready to review.`,
         'Approve it to build, edit it first, or reject it. Nothing changes until you open the pull request from Building, and once it ships, ask me again.',
       ].filter(Boolean).join('\n\n'),
       stages, invocationIds: [], costMicros, runId: planTurn.runId,

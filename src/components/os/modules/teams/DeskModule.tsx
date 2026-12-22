@@ -10,6 +10,7 @@ import AttentionCard from '../workspace/NeedsYouCard';
 import GiveWork from '../workspace/GiveWork';
 import ResponsibilityDetail from '../workspace/Responsibilities';
 import ModuleRegistry from '@/lib/os/moduleRegistry';
+import { workspaceTarget } from '@/lib/os/workspaceRoutes';
 import { TEAM, TEAM_ROLES, type TeamRole } from '@/lib/companies/teamRoles';
 import type { ModuleRenderContext } from '@/lib/os/types';
 import { workHeading, workCadence } from '../jobs/JobPrimitives';
@@ -41,7 +42,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
   const currentAsks = current ? waiting.filter(i => i.payload.jobId === current.id) : [];
   const openWork = (job: JobView, extra: Record<string, string> = {}) => wm.open('job', { payload: { jobId: job.id, jobTitle: workHeading(job), companyId: job.companyId, companyName: job.companyName, role, ...extra } });
   const openCreated = (jobId: string) => { setFocus(null); wm.open('job', { payload: { jobId, role } }); };
-  const talk = () => wm.open('meeting', { payload: { view: 'team', roomTopic: current ? workHeading(current) : `Talk with ${first}`, teammateRole: role, ...(current ? { companyId: current.companyId } : {}) } });
+  const talk = () => wm.open('comms', { payload: { view: 'meetings', roomTopic: current ? workHeading(current) : `Talk with ${first}`, teammateRole: role, ...(current ? { companyId: current.companyId } : {}) } });
   const give = () => setFocus({ create: '1' });
   const run = current?.runs[0];
   const steps = run?.status === 'running' ? run.progress.slice(-4) : [];
@@ -49,7 +50,8 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
 
   if (focus) {
     const specialist = focus.deskTool && focus.deskTool !== 'work';
-    const tool = specialist && focus.deskTool !== 'desk' ? ModuleRegistry.get(focus.deskTool) : undefined;
+    const target = workspaceTarget(focus.deskTool ?? 'desk', { payload: focus });
+    const tool = specialist && focus.deskTool !== 'desk' ? ModuleRegistry.get(target.moduleId) : undefined;
     const allowed = tool && (tool.permissions === 'admin' ? admin : tool.permissions === 'manager' ? canManage : true);
     return <section className="flex h-full min-h-0 flex-col">
       {!(windowId.startsWith('workspace-') && focus === payload) && <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2">
@@ -57,7 +59,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
         <span className="text-sm text-text-secondary">{[payload.companyName, TEAM[role].name].filter(Boolean).join(' · ')}</span>
       </header>}
       <div className="min-h-0 flex-1 overflow-auto">
-        {specialist ? allowed ? tool.render({ windowId, moduleId: tool.id, payload: focus }) : <p role="status">This tool is unavailable.</p>
+        {specialist ? allowed ? tool.render({ windowId, moduleId: tool.id, payload: target.payload }) : <p role="status">This tool is unavailable.</p>
           : focus.create && canManage ? <div className="p-4 sm:p-5"><GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} companyName={payload.companyName} onCancel={() => setFocus(null)} onCreated={openCreated} onResponsibility={responsibilityId => setFocus({ responsibilityId })} /></div>
           : focus.responsibilityId ? <ResponsibilityDetail id={focus.responsibilityId} onJob={jobId => wm.open('job', { payload: { jobId, role } })} />
           : <p role="status">This assignment is unavailable.</p>}

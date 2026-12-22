@@ -90,7 +90,7 @@ export async function withActionTools(
       const proposal = await startCodeChange(options.viewer, { companyId: company.id, request, level: options.level });
       if (!proposal.ok) return JSON.stringify({ ok: false, error: proposal.message });
       results.build = proposal.build;
-      return JSON.stringify({ ok: true, planning: proposal.build.title, next: 'The plan is being drafted in the background and will appear in Building in a few minutes for the user to approve, edit or reject. Tell them that; do not describe the plan as finished.' });
+      return JSON.stringify({ ok: true, planning: proposal.build.title, next: 'The plan is being drafted in the background and will appear in Engineering, under Code changes, in a few minutes for the user to approve, edit or reject. Tell them that; do not describe the plan as finished.' });
     }
 
     if (results.workDraft) return JSON.stringify({ ok: false, error: 'A work agreement was already proposed in this reply.' });

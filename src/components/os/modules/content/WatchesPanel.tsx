@@ -85,7 +85,7 @@ export default function WatchesPanel({ initialWatchId, companyId, newWatchBrief 
                     <a href="/api/os/content/gmail/start" onClick={beginDesktopConnection} target="_blank" rel="noopener noreferrer" title="Sign in with Google in your browser, then come back here" className="ui-button">Connect Gmail</a>
                 </div>
                 {mailboxes.length === 0 ? (
-                    <p className="text-sm text-text-secondary">Connect a Gmail address to watch. Nucleas only gets read access, and the sign-in is separate from your Mail window.</p>
+                    <p className="text-sm text-text-secondary">Connect a Gmail address to watch. Nucleas only gets read access, and the sign-in is separate from Comms.</p>
                 ) : (
                     <ul className="space-y-1">
                         {mailboxes.map((m) => (

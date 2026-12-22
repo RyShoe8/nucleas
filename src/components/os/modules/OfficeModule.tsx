@@ -17,8 +17,7 @@ export function AppsSelector({onOpen}:{onOpen?:()=>void}={}){
     const wm=useWindowManager(),auth=useOsAuth();
     const modules=useModuleRegistry();
     const admin=auth.isAdmin||auth.role==='Administrator';
-    // Company and brand voice need a company payload; those open from the Companies workspace.
-    const apps=modules.filter(m=>!m.launcherHidden&&!['office','company','brand-voice','voice'].includes(m.id)
+    const apps=modules.filter(m=>!m.launcherHidden&&m.id!=='office'
         &&(m.permissions!=='admin'||admin)&&(m.permissions!=='manager'||admin||auth.isManagerOrAdmin))
         .sort((a,b)=>a.title.localeCompare(b.title));
     return <SurfaceMenu label="Open a work area" className="office-apps-menu" items={apps.map(app=>({id:app.id,label:app.title,onSelect:()=>{onOpen?.();wm.open(app.id);}}))}><SurfaceIcon name="overview" width={16}/><span>Apps</span><SurfaceIcon name="down" width={12}/></SurfaceMenu>;
@@ -38,10 +37,10 @@ export default function OfficeModule({onNavigate,windowId='web-office'}:{onNavig
         openSpace:(space:TeamSpaceId)=>{onNavigate?.();wm.open('team-space',{payload:{space}});},
         openDesk:(role:string)=>{onNavigate?.();wm.open('desk',{payload:{role}});},
         openCompany:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('company',{payload:{companyId,companyName}});},
-        meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('meeting',{payload:{companyId,companyName}});},
+        meetAbout:(companyId:string,companyName:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'meetings',companyId,companyName}});},
         openPeople:()=>{if(!(auth.isAdmin||auth.role==='Administrator'))return;onNavigate?.();wm.open('settings');},
         openNeeds:()=>{onNavigate?.();wm.open('work',{payload:{view:'review'}});},
-        startRoom:(topic:string)=>{onNavigate?.();wm.open('meeting',{payload:{view:'team',roomTopic:topic}});},
+        startRoom:(topic:string)=>{onNavigate?.();wm.open('comms',{payload:{view:'meetings',roomTopic:topic}});},
     }),[wm,onNavigate,auth.isAdmin,auth.role]);
     const openRoom=(room:Room)=>open('company',{payload:{companyId:room.companyId,companyName:room.name}});
     const openDesk=(room:Room,desk:Desk)=>open('desk',{payload:{employeeName:desk.name,companyId:room.companyId,companyName:room.name,role:desk.role,...(desk.instanceId?{assignedMemberId:desk.instanceId,ownerKind:'additional'}:{}),...(desk.jobId?{jobId:desk.jobId}:{})}});

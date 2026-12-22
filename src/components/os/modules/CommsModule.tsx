@@ -12,12 +12,20 @@ import ConversationView from './comms/ConversationView';
 import FeedList from './comms/FeedList';
 import InboxSetup from './comms/InboxSetup';
 import PostsView from './comms/PostsView';
+import MeetingsModule from './MeetingsModule';
 import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TeamChatView, { teamLabel, useTeamChat } from './comms/TeamChat';
 import Sidebar, { samePlace, sourceLabel } from './comms/Sidebar';
 import { api, post, type FeedEntry, type InboxesResponse, type MailAccount, type Place, type QueueItem, type ThreadSummary } from './comms/types';
 
 const PAGE = 50;
+
+/** The place a link asks for. */
+function placeFor(payload?: Record<string, unknown>): Place {
+    const view = payload?.view;
+    if (view === 'team') return { kind: 'team', ...(payload?.channelId ? { channelId: String(payload.channelId) } : {}) };
+    return { kind: view === 'meetings' || view === 'setup' || view === 'email' ? view : 'needs' };
+}
 
 interface List<T> { items: T[]; more: boolean }
 
@@ -37,7 +45,7 @@ const emailEntry = (thread: ThreadSummary): FeedEntry => ({ type: 'email', key: 
 const time = (iso: string) => Date.parse(iso) || 0;
 
 /**
- * Comms: email and social in one window. Needs You holds what is waiting on you (items assigned to you, direct
+ * Comms: email, social, team chat and meetings in one window. Needs You holds what is waiting on you (items assigned to you, direct
  * messages nobody has taken, important unread email); Feed is everything together with filters; Email and Social list
  * all accounts of that kind and each one on its own. Inboxes are Personal or Team, and the reply box makes sure a
  * social item is only ever answered once.
@@ -49,7 +57,14 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [googleRedirectUri, setGoogleRedirectUri] = useState<string | null>(null);
     const [connectionNotice, setConnectionNotice] = useState<{ error: boolean; message: string } | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [place, setPlaceState] = useState<Place>(payload?.view === 'team' ? { kind: 'team', ...(payload.channelId ? { channelId: String(payload.channelId) } : {}) } : { kind: payload?.view === 'setup' ? 'setup' : payload?.view === 'email' ? 'email' : 'needs' });
+    const [place, setPlaceState] = useState<Place>(() => placeFor(payload));
+    // Meetings stays open behind the inbox once visited, so reading a message never drops a call.
+    const inMeetings = place.kind === 'meetings';
+    const [visitedMeetings, setVisitedMeetings] = useState(inMeetings);
+    if (inMeetings && !visitedMeetings) setVisitedMeetings(true);
+    // A link to another place moves this window there.
+    const route = [payload?.view, payload?.channelId, payload?.navigationKey].join(':');
+    const [previousRoute, setPreviousRoute] = useState(route);
     const team = useTeamChat();
     const wm = useWindowManager();
     const [search, setSearch] = useState('');
@@ -59,6 +74,8 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const [social, setSocial] = useState<List<QueueItem> | null>(null);
     const [email, setEmail] = useState<List<ThreadSummary> | null>(null);
     const [selected, setSelected] = useState<FeedEntry | null>(null);
+    if (previousRoute !== route) { setPreviousRoute(route); setPlaceState(placeFor(payload)); setSelected(null); }
+    useEffect(() => { if (window.nucleasDesktop) document.title = inMeetings ? 'Meetings' : 'Comms'; }, [inMeetings]);
     const [dismissing, setDismissing] = useState<string | null>(null);
     async function dismiss(entry: FeedEntry) {
         if (dismissing) return;
@@ -92,7 +109,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     }, [place.kind, refresh]);
 
     const setPlace = (p: Place) => {
-        if(p.kind==='team'&&p.channelId&&team?.channels.some(c=>c.id===p.channelId&&c.kind==='room')){wm.open('meeting',{payload:{channelId:p.channelId}});return;}
+        if(p.kind==='team'&&p.channelId&&team?.channels.some(c=>c.id===p.channelId&&c.kind==='room')){wm.open('comms',{payload:{view:'meetings',channelId:p.channelId}});return;}
         restoreSelection.current=null;listScroll.current=0;
         setPlaceState(p);
         setSelected(null);
@@ -132,7 +149,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
             setMail(accounts.ok ? accounts.data.accounts : null);
             setGoogleConfigured(accounts.ok && accounts.data.googleConfigured);
             setGoogleRedirectUri(accounts.ok ? accounts.data.googleRedirectUri : null);
-            if (!inboxes.data.inboxes.length && !(accounts.ok && accounts.data.accounts.length)) setPlaceState({ kind: 'setup' });
+            if (!inboxes.data.inboxes.length && !(accounts.ok && accounts.data.accounts.length)) setPlaceState(current => current.kind === 'meetings' ? current : { kind: 'setup' });
         })();
         return () => { cancelled = true; };
     }, [tick, payload?.view]);
@@ -141,7 +158,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
     const hasEmail = Boolean(mail?.length);
 
     const plan = useMemo<Plan | null>(() => {
-        if (!data || place.kind === 'posts' || place.kind === 'setup' || place.kind === 'team') return null;
+        if (!data || place.kind === 'posts' || place.kind === 'setup' || place.kind === 'team' || place.kind === 'meetings') return null;
         const base = (extra: Record<string, string>) => {
             const p = new URLSearchParams({ limit: String(PAGE), ...extra });
             if (q) p.set('q', q);
@@ -240,7 +257,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         if(listNode.current)listNode.current.scrollTop=listScroll.current;
     },[entries]);
     useEffect(() => {
-        if(!data || restoredUser.current!==data.me)return;
+        if(!data || restoredUser.current!==data.me || place.kind==='meetings')return;
         try {localStorage.setItem(`nucleas.comms.view:${data.me}`,JSON.stringify({place,search,unreadOnly,hidden:[...hidden],selected:selected?.key??restoreSelection.current,scroll:listScroll.current}));} catch { /* This window still retains its state. */ }
     },[data,place,search,unreadOnly,hidden,selected]);
 
@@ -281,16 +298,17 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
         return next;
     });
 
-    if (!data) return <div className="p-6 text-sm text-text-secondary">{error ? <ErrorMessage>{error}</ErrorMessage> : 'Loading…'}</div>;
+    if (!data && !visitedMeetings) return <div className="p-6 text-sm text-text-secondary">{error ? <ErrorMessage>{error}</ErrorMessage> : 'Loading…'}</div>;
 
     const mobilePlaces: { label: string; place: Place }[] = [
-        { label: `Needs You${data.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
+        { label: `Needs You${data?.needsYou ? ` (${data.needsYou})` : ''}`, place: { kind: 'needs' } },
         { label: 'Feed', place: { kind: 'feed' } },
         ...(mail ? [{ label: 'All email', place: { kind: 'email' } as Place }, ...mail.map((a) => ({ label: `  ${a.label || a.emailAddress}`, place: { kind: 'email', accountId: a.id } as Place }))] : []),
         ...(mail ?? []).flatMap(a => (['all', 'sent', 'spam'] as const).map(folder => ({label: `${{all: 'All', sent: 'Sent', spam: 'Spam'}[folder]} · ${a.label || a.emailAddress}`, place: {kind: 'email', accountId: a.id, folder} as Place}))),
         { label: 'All social', place: { kind: 'social' } },
         ...sources.map((s) => ({ label: `  ${sourceLabel(s)}`, place: { kind: 'social', sourceId: s.id } as Place })),
         { label: 'Our posts', place: { kind: 'posts' } },
+        { label: 'Meetings', place: { kind: 'meetings' } },
         { label: 'Team chat', place: { kind: 'team' } },
         ...(team?.channels ?? []).map(c => ({ label: `  ${teamLabel(c, team!)}${c.unread ? ' •' : ''}`, place: { kind: 'team', channelId: c.id } as Place })),
         { label: 'Setup', place: { kind: 'setup' } },
@@ -308,7 +326,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
 
     return (
         <div data-comms-layout className={`${styles.root} h-full flex min-h-0 text-text-primary`}>
-            <Sidebar key={data.me} team={team} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />
+            {data && <Sidebar key={data.me} team={team} data={data} mail={mail} place={place} onPlace={setPlace} syncing={syncing} onSync={() => void syncNow()} error={error} />}
 
             <div className="flex-1 min-w-0 flex flex-col min-h-0">
                 <div className={`${styles.mobileNav} sm:hidden p-2 border-b border-border`}>
@@ -317,7 +335,8 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                     </select>
                 </div>
 
-                {place.kind === 'team' ? (
+                {visitedMeetings && <div hidden={!inMeetings} className="min-h-0 flex-1 overflow-hidden"><MeetingsModule /></div>}
+                {inMeetings ? null : !data ? <div className="p-6 text-sm text-text-secondary">{error ? <ErrorMessage>{error}</ErrorMessage> : 'Loading…'}</div> : place.kind === 'team' ? (
                     <TeamChatView data={team} channelId={place.channelId} onOpen={channelId => setPlace({ kind: 'team', ...(channelId ? { channelId } : {}) })} />
                 ) : place.kind === 'setup' ? (
                     <InboxSetup data={data} mail={mail} googleConfigured={googleConfigured} googleRedirectUri={googleRedirectUri} notice={connectionNotice} onChanged={refresh} />
@@ -359,7 +378,7 @@ export default function CommsModule({ payload }: { payload?: Record<string, unkn
                         ) : selected?.type === 'email' && mail ? (
                             <Reader key={selected.key} thread={selected.thread} accounts={mail} onChanged={() => refresh()} onClose={() => setSelected(null)} aiTools={(ctx) => <MailAiTools {...ctx} />} />
                         ) : plan ? (
-                            <div className="comms-empty flex-1 hidden lg:flex items-center justify-center text-sm text-text-secondary"><strong className="text-lg font-medium text-text-primary">Room to focus</strong><span>Select a message to read, reply, or turn it into work.</span></div>
+                            <div className="comms-empty flex-1 flex items-center justify-center text-sm text-text-secondary"><strong className="text-lg font-medium text-text-primary">Room to focus</strong><span>Select a message to read, reply, or turn it into work.</span></div>
                         ) : null}
                     </div>
                 )}

@@ -218,7 +218,7 @@ export function SettingsTab({ job, onChange }: { job: JobView; onChange: (job: J
                     </select>
                 </SettingRow>
                 <SettingRow label="AI spending" hint={`${usd(job.spentThisMonthMicros)} recorded this month. Only the organization's monthly AI budget limits new runs.`}>
-                    {can && <button className="ui-button" onClick={() => wm.open('ai-budgets')}>Manage AI budgets</button>}
+                    {can && <button className="ui-button" onClick={() => wm.open('settings', { payload: { section: 'budgets' } })}>Manage AI budgets</button>}
                 </SettingRow>
                 {view ? (
                     <SettingRow label="Notify" hint="When a post or record needs a person.">

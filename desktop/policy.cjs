@@ -7,6 +7,8 @@ function appPage(raw) {
   const { pathname } = new URL(raw);
   return pathname !== '/' && pathname !== '/login' && !pathname.startsWith('/api/') && !pathname.startsWith('/desktop/');
 }
+/** Meetings are a place in Comms, but keep their own window so reading mail never disturbs a call. */
+const MEETINGS_KEY = 'comms:{"view":"meetings"}';
 function moduleRequest(value, catalog) {
   if (!value || typeof value !== 'object' || !catalog.some(m => m.id === value.moduleId)) return null;
   const payload = value.payload ?? {};
@@ -16,7 +18,7 @@ function moduleRequest(value, catalog) {
   // A job has one window, whichever screen or notification opened it.
   const job = sorted.jobId && !sorted.create && (['job', 'work'].includes(value.moduleId) || (value.moduleId === 'desk' && ['desk', 'work', undefined].includes(sorted.deskTool)));
   if (job) return { moduleId: value.moduleId, payload: sorted, key: `job:${[sorted.jobId, sorted.runId, sorted.opportunityId, sorted.deliveryId].map(id => id ?? '').join(':')}` };
-  return { moduleId: value.moduleId, payload: sorted, key: value.moduleId === "meeting" ? "meeting:{}" : `${value.moduleId}:${JSON.stringify(sorted)}` };
+  return { moduleId: value.moduleId, payload: sorted, key: value.moduleId === 'meeting' || (value.moduleId === 'comms' && sorted.view === 'meetings') ? MEETINGS_KEY : `${value.moduleId}:${JSON.stringify(sorted)}` };
 }
 /** Resolve links from messages and work receipts through the same catalog as the floating bar. */
 function desktopLink(raw, catalog) {
@@ -35,4 +37,4 @@ function visibleBounds(bounds, displays) {
   const width = Math.min(bounds?.width || 440, display.width), height = Math.min(bounds?.height || 600, display.height);
   return { width, height, x: Math.max(display.x, Math.min(bounds?.x ?? display.x + display.width - width - 32, display.x + display.width - width)), y: Math.max(display.y, Math.min(bounds?.y ?? display.y + 48, display.y + display.height - height)) };
 }
-module.exports = { ORIGIN, desktopLink, trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds };
+module.exports = { MEETINGS_KEY, ORIGIN, desktopLink, trustedRemote, externalUrl, appPage, moduleRequest, visibleBounds };

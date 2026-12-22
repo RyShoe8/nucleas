@@ -145,7 +145,7 @@ body.nucleas-os .nucleas-app-content :where(th) { color: var(--text-primary); fo
 .ask-answer { background: transparent; border: 0; border-radius: 0; padding: 12px 0 20px; }
 .ask-question { padding: 16px 20px; border-radius: 18px 18px 4px 18px; border: 1px solid var(--surface-edge); background: linear-gradient(135deg,var(--selected-bg),var(--background-card)); }
 @keyframes surface-arrive { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@container (max-width: 600px) { .tool-grid { grid-template-columns: 1fr; } .work-row { flex-wrap: wrap; gap: 10px; padding: 14px; } .work-row-state { margin-left: 46px; } .work-toolbar > .surface-segments { width: 100%; } .work-toolbar > .surface-segments button { flex: 1; } }
+@container (max-width: 600px) { .tool-grid { grid-template-columns: 1fr; } .work-row { flex-wrap: wrap; gap: 10px; padding: 14px; } .work-row-state { margin-left: 46px; flex-basis: calc(100% - 46px); } .work-toolbar > .surface-segments { width: 100%; } .work-toolbar > .surface-segments button { flex: 1; } }
 @media(max-width:640px) { body.nucleas-os :is(.ui-button, .ui-button-primary, .ui-button-danger, .surface-menu-trigger) { min-height: 44px; } .surface-menu button, .surface-segments button { min-height: 40px; } }
 @media(prefers-reduced-motion:reduce) { body.nucleas-os :is(.ui-button, .ui-button-primary, .ui-button-danger, .tool-card, .surface-menu) { animation: none; transition: none; transform: none; } }
 
@@ -258,7 +258,6 @@ body.nucleas-os [data-nucleas-dialog] .modal-actions { background: var(--backgro
 .directory-row { border-radius:12px;min-height:76px; }
 .directory-row:hover { background:var(--background-elevated); }
 .directory-row > span:last-child { white-space:normal;max-width:35%;text-align:right; }
-.building-toolbar { background:var(--background-card); }
 .build-queue-row { box-shadow:inset 0 1px color-mix(in srgb, var(--tint) 3.1%, transparent);background:var(--background-card); }
 .build-queue-row:hover { border-color:var(--primary); }
 .build-decisions { padding-block:14px;border-block:1px solid var(--border); }
@@ -297,9 +296,6 @@ body.nucleas-os [data-nucleas-dialog] .modal-actions { background: var(--backgro
 @container(max-width:800px) { .spend-breakdowns { grid-template-columns: minmax(0,1fr); } .engine-levels { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @container(max-width:400px) { .engine-levels { grid-template-columns: minmax(0,1fr); } .engine-levels button { min-height: 0; } .engine-workspace > section { padding: 12px; } }
 
-.voice-workspace { max-width: 680px; margin-inline: auto; }
-.voice-workspace > div:has(.whitespace-pre-wrap) { padding: 16px; border: 1px solid var(--surface-edge); border-radius: 16px; background: var(--background-card); }
-.voice-workspace details { padding-top: 16px; border-top: 1px solid var(--border); }
 .today-workspace td { padding-block: 14px; }
 
 /* Detailed work screens use the same action-first hierarchy as the review queue. */

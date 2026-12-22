@@ -34,7 +34,7 @@ export default function OsAccountMenu() {
     }, []);
 
     const handleAdmin = useCallback(() => {
-        wm.open('ai-budgets');
+        wm.open('settings', { payload: { section: 'budgets' } });
     }, [wm]);
 
     const initials = auth.name

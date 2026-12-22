@@ -5,7 +5,7 @@ import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { visibleInterval } from '@/lib/os/visibleInterval';
 
 import {useWindowManager} from '@/hooks/os/useWindowManager';
-function MeetingLink({id}:{id?:string}){const wm=useWindowManager();return <div className="p-3"><button className="ui-button-primary" onClick={()=>wm.open('meeting',id?{payload:{channelId:id}}:undefined)}>Open meetings</button></div>}
+function MeetingLink({id}:{id?:string}){const wm=useWindowManager();return <div className="p-3"><button className="ui-button-primary" onClick={()=>wm.open('comms',{payload:{view:'meetings',...(id?{channelId:id}:{})}})}>Open meetings</button></div>}
 export interface TeamRoomView { teammateRole: string | null; teammateName: string | null; teammates: { role: string; name: string }[]; companyId: string | null; endedAt: string | null; outcome: string | null }
 export interface TeamChannelView { id: string; kind: 'channel' | 'dm' | 'room'; name: string; topic: string; unread: boolean; lastMessageAt: string | null; withUserId?: string; room?: TeamRoomView }
 export interface TeamChatData { channels: TeamChannelView[]; people: { id: string; name: string }[]; me: string }

@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const { MEETINGS_KEY } = require('./policy.cjs');
 
 const MAX_QUESTION_LENGTH = 4000;
 function supportsTaskbar(platform, release, arch) {
@@ -11,7 +12,7 @@ const NEEDS_YOU_KEY = 'work:{"view":"review"}';
 function minimizedWindows(windows) {
   // Permanent bubbles restore these windows; keep the extra strip for other apps only.
   const permanent = new Set(['office', 'assistant', 'comms', 'tools']);
-  return [...windows].filter(([key, win]) => !permanent.has(key.split(':')[0]) && key !== NEEDS_YOU_KEY && !win.isDestroyed() && win.isMinimized())
+  return [...windows].filter(([key, win]) => (key === MEETINGS_KEY || !permanent.has(key.split(':')[0])) && key !== NEEDS_YOU_KEY && !win.isDestroyed() && win.isMinimized())
     .map(([key, win]) => ({ key, title: win.getTitle().slice(0, 160) || 'Nucleas' }));
 }
 function restoreWindow(windows, key) {

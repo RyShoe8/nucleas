@@ -19,13 +19,13 @@ export default function IntegrationNotice() {
         const companyId = params.get('company');
         const open = params.get('open');
         if (!text && !companyId && !open) return;
-        if (open === 'mail') wm.open('mail');
+        if (open === 'mail') wm.open('comms', { payload: { view: 'email' } });
         if (open === 'comms') wm.open('comms', { payload: { view: 'setup' } });
-        if (open === 'ai-budgets') wm.open('ai-budgets');
-        // From a publishing job's email: land on Marketing, where the ready-to-post cards are.
-        if (open === 'marketing') wm.open('marketing');
-        // Returning from connecting a mailbox: land on Marketing → Inboxes, where the mailbox status is.
-        if (open === 'inboxes' || open === 'content') wm.open('marketing', { payload: { view: 'inboxes' } });
+        if (open === 'ai-budgets') wm.open('settings', { payload: { section: 'budgets' } });
+        // From a publishing job's email: land on Needs you, where the ready-to-post cards are.
+        if (open === 'marketing') wm.open('work', { payload: { view: 'review' } });
+        // Returning from connecting a mailbox: land on Marketing's email monitoring, where the mailbox status is.
+        if (open === 'inboxes' || open === 'content') wm.open('team-space', { payload: { space: 'marketing', tab: 'setup', view: 'inboxes' } });
 
         if (text) setNotice({ kind: params.has('integration_error') || params.has('mail_error') ? 'error' : 'notice', text: text.slice(0, 300) });
         if (companyId && /^[a-f0-9]{24}$/i.test(companyId)) {

@@ -106,18 +106,13 @@
 }
 @media (max-width: 640px) { .officeMode .install { display: none; } .officeMode .workspaceHeader{padding:0 8px;gap:6px} .officeMode .wordmark{font-size:16px} }
 
-/* Top bar: where you are on the left; Jump to, Ask and Needs you on the right. Pages sit flush under it. */
+/* Top bar: where you are on the left; Jump to on the right. Pages sit flush under it. */
 .workspace { background: var(--background); }
 .workspaceHeader, .officeMode .workspaceHeader { position: relative; z-index: 30; min-height: 56px; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--border); background: var(--background-card); }
 .breadcrumb, .officeMode .breadcrumb { display: block; flex-shrink: 1; min-width: 0; color: var(--text-primary); font-size: 15px; font-weight: 600; letter-spacing: 0; }
 .headerActions, .officeMode .headerActions { gap: 8px; min-width: 0; }
-.askButton { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent); border-radius: 10px; background: var(--primary-light); color: var(--primary); font-size: 14px; font-weight: 600; }
-.askButton:hover { border-color: var(--primary); }
-.bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-primary); }
-.bell:hover { background: color-mix(in srgb, var(--tint) 5%, transparent); }
-.bell b { position: absolute; top: -6px; right: -6px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 99px; background: var(--need); color: #fff; font-size: 11px; line-height: 19px; text-align: center; box-shadow: 0 0 0 2px var(--background-card); }
 .openMenu { min-height: 38px; font-size: 13px; }
 .appSurface { margin: 0; border: 0; border-radius: 0; }
 .viewActions button:hover { color: var(--text-primary); }
-@media (max-width: 800px) { .breadcrumb { display: block; } .askButton span { display: none; } .askButton { padding: 0 10px; } }
-@media (max-width: 640px) { .workspaceHeader, .officeMode .workspaceHeader { min-height: 52px; padding-top: env(safe-area-inset-top); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 6px; } .openMenu { display: none; } .bell { width: 44px; height: 44px; } }
+@media (max-width: 800px) { .breadcrumb { display: block; } }
+@media (max-width: 640px) { .workspaceHeader, .officeMode .workspaceHeader { min-height: 52px; padding-top: env(safe-area-inset-top); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); gap: 6px; } .openMenu { display: none; } }

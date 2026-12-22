@@ -76,3 +76,5 @@
 .root :global(.ui-button-primary) { color: var(--nucleas-ink); }
 .root :global(.comms-empty) { display: flex; flex-direction: column; gap: 10px; text-align: center; padding: 24px; }
 @media(prefers-reduced-motion:reduce) { .sidebar button, .emailRow { transition: none; } }
+/* On a phone the list has the whole width until a message is open. */
+@media (max-width: 640px) { .root :global(.comms-empty) { display: none; } .messageList { width: 100%; flex: 1 1 100%; } }

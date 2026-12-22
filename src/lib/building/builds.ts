@@ -223,7 +223,7 @@ function inBackground(task: () => Promise<void>): void {
 export async function startCodeChange(viewer: CompanyViewer, input: Omit<ProposeInput, 'signal' | 'onProgress'>): Promise<ProposeResult> {
   const target = await resolveCompanyRepository(viewer, input.companyId);
   if (!target) {
-    return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in its Integrations window (Code repository), then ask again.' };
+    return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in the company’s Settings, under Connections, then ask again.' };
   }
   const planningTarget = target;
   function queuePlanning(id: Types.ObjectId, previousFindings = '') {
@@ -313,7 +313,7 @@ export async function proposeCodeChange(...args: Parameters<typeof proposeCodeCh
 async function proposeCodeChangeUncapped(viewer: CompanyViewer, input: ProposeInput): Promise<ProposeResult> {
   const target = await resolveCompanyRepository(viewer, input.companyId);
   if (!target) {
-    return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in its Integrations window (Code repository), then ask again.' };
+    return { ok: false, reason: 'no_repository', costMicros: 0, message: 'This company has no GitHub repository connected. Connect one in the company’s Settings, under Connections, then ask again.' };
   }
   const drafted = await draftPlan(viewer, input, target, null, 600_000);
   if (!drafted.ok) return { ok: false, reason: 'no_plan', costMicros: drafted.costMicros, message: drafted.message };

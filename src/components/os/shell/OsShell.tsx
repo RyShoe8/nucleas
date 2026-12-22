@@ -71,10 +71,8 @@ export default function OsShell({ children }: { children?: ReactNode }) {
             <div className={styles.headerActions}>{captureOwner && <button className="ui-button" onClick={() => select(captureOwner)}>● Recording</button>}
                 {allowed.length > 1 && <SurfaceMenu label="Open windows" className={styles.openMenu} selected={atHome ? undefined : active?.id} items={allowed.map(w => ({ id: w.id, label: windowLabel(w, ModuleRegistry.get(w.moduleId)) + (w.poppedOut ? ' ↗' : ''), onSelect: () => select(w.id) }))}><span>{allowed.length} open</span><SurfaceIcon name="down" width={12} /></SurfaceMenu>}
                 <JumpTo open={go.open} home={go.home} admin={admin} manager={auth.isManagerOrAdmin} />
-                <button type="button" className={styles.askButton} onClick={go.ask}><SurfaceIcon name="ask" width={17} height={17} /><span>Ask</span></button>
-                <button type="button" className={styles.bell} onClick={() => go.open('work', { view: 'review' })} aria-label={waiting ? `Needs you: ${waiting} waiting` : 'Needs you'} title="Needs you"><SurfaceIcon name="needs" width={19} height={19} />{waiting > 0 && <b>{waiting > 99 ? '99+' : waiting}</b>}</button>
                 {!atHome && active && <div className={styles.viewActions}>
-                    {definition?.canPopout && <button type="button" onClick={() => { if (!wm.popOut(active.id)) setError('Allow pop-ups for Nucleas to open this app in a separate window.'); }} aria-label="Open in a separate window" title="Open in a separate window">↗</button>}
+                    {definition?.canPopout && captureOwner !== active.id && <button type="button" onClick={() => { if (!wm.popOut(active.id)) setError('Allow pop-ups for Nucleas to open this app in a separate window.'); }} aria-label="Open in a separate window" title="Open in a separate window">↗</button>}
                     <button type="button" onClick={() => wm.close(active.id)} aria-label={'Close ' + title} title="Close">×</button>
                 </div>}
                 <span className={styles.install}><OsInstallButton /></span><OsAccountMenu />

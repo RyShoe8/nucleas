@@ -2,18 +2,12 @@
 import ErrorMessage from '@/components/os/errors/ErrorMessage';
 import { useEffect, useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
-import type { TeamRole } from '@/lib/companies/teamRoles';
 import { visibleInterval } from '@/lib/os/visibleInterval';
-import BuildCard, { type BuildView } from './building/BuildCard';
-import WorkDetail from './workspace/WorkDetail';
-import CompanyPeople from './workspace/CompanyPeople';
+import BuildCard, { type BuildView } from './BuildCard';
+import WorkDetail from '../workspace/WorkDetail';
 
-// Older notifications use a team link for both builds and jobs. Keep those links,
-// but show the same focused result as Work rather than a second team dashboard.
-export default function CompanyTeamPanel(props: { companyId: string; companyName: string; focusJobId?: string; focusRunId?: string; focusDeliveryId?: string; focusOpportunityId?: string; initialRole?: TeamRole }) {
-    return props.focusJobId ? <FocusedWork key={props.companyId + props.focusJobId} {...props} id={props.focusJobId} /> : <CompanyPeople companyId={props.companyId} companyName={props.companyName} />;
-}
-function FocusedWork({ companyId, companyName, id, focusRunId, focusDeliveryId, focusOpportunityId }: { companyId: string; companyName: string; id: string; focusRunId?: string; focusDeliveryId?: string; focusOpportunityId?: string }) {
+/** A code change, by id. Older notifications used the same kind of link for jobs, so an id that is not a code change opens as a job. */
+export default function BuildOrJob({ companyId, companyName, id, focusRunId, focusDeliveryId, focusOpportunityId }: { companyId: string; companyName: string; id: string; focusRunId?: string; focusDeliveryId?: string; focusOpportunityId?: string }) {
     const wm = useWindowManager();
     const [build, setBuild] = useState<BuildView | null>(), [error, setError] = useState(''), [revision, setRevision] = useState(0);
     const running = build && ['planning', 'queued', 'building'].includes(build.status);

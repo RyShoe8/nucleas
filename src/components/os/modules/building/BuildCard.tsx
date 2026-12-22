@@ -217,7 +217,7 @@ export default function BuildCard({
                 ) : null}
                 {compact && build.status !== 'proposed' && onOpenBuilding ? (
                     <button type="button" className={BUTTON} onClick={onOpenBuilding}>
-                        Open Building
+                        Open Code changes
                     </button>
                 ) : null}
             </div>

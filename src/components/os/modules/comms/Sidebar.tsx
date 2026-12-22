@@ -39,7 +39,7 @@ export function sourceLabel(s: Source) {
 }
 
 /**
- * The Comms sidebar, top to bottom: Needs You, Feed, Email (all, then each mailbox), Social (all, then each account,
+ * The Comms sidebar, top to bottom: Needs You, Feed, Email (all, then each mailbox), Team (meetings, then chat), Social (all, then each account,
  * then our posts), Sync now and Setup.
  */
 export default function Sidebar({
@@ -136,6 +136,7 @@ export default function Sidebar({
                 ) : null}
 
                 <Heading>Team</Heading>
+                <Row active={at({ kind: 'meetings' })} onClick={go({ kind: 'meetings' })} icon="◉" label="Meetings" />
                 <Row active={at({ kind: 'team' })} onClick={go({ kind: 'team' })} icon="+" label="Channels and people" />
                 {team?.channels.map(c => <Row key={c.id} indent active={at({ kind: 'team', channelId: c.id })} onClick={go({ kind: 'team', channelId: c.id })} label={teamLabel(c, team)} count={c.unread ? 1 : undefined} strong={c.unread} hint={c.unread ? 'New messages' : undefined} />)}
 

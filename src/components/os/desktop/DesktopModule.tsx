@@ -8,7 +8,7 @@ import { usePageVisible } from '@/hooks/os/usePageVisible';
 import { useSearchParams } from 'next/navigation';
 import JumpTo from '../shell/JumpTo';
 import { ShellRail, type Go } from '@/components/os/shell/ShellNav';
-import { jobTarget } from '@/lib/os/workspaceRoutes';
+import { workspaceTarget } from '@/lib/os/workspaceRoutes';
 import { navKeyFor } from '@/lib/os/shellNav';
 
 import { usePersonalAttention } from '@/hooks/os/usePersonalAttention';
@@ -69,11 +69,11 @@ export default function DesktopModule() {
         const parsed: unknown = JSON.parse(params.get('payload') ?? '{}');
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every(value => typeof value === 'string')) payload = parsed as Record<string, string>;
     } catch { /* Invalid context must not execute code or break the shell. */ }
-    // Links made before the job window existed still open it.
-    const job = jobTarget(moduleId, payload);
-    if (job) ({ moduleId, payload } = job);
+    // Links and installed apps can still use the name of a window that was merged into another.
+    ({ moduleId, payload } = workspaceTarget(moduleId, { payload }));
+    const inMeetings = moduleId === 'comms' && payload?.view === 'meetings';
     const definition = ModuleRegistry.get(moduleId);
-    const title = definition?.windowTitle?.(payload) || definition?.title || 'Nucleas';
+    const title = inMeetings ? 'Meetings' : definition?.windowTitle?.(payload) || definition?.title || 'Nucleas';
     useEffect(() => { document.title = title; }, [title]);
     // Only the window you are using moves your office character; the bar's hidden voice page never does.
     useOfficeFocus(moduleId === 'office', { moduleId, payload }, Boolean(auth.userId) && !(moduleId === 'assistant' && payload?.voice === 'background'), true);
@@ -91,7 +91,7 @@ export default function DesktopModule() {
     const talksHere = !hasLauncher && moduleId !== 'assistant';
     // The bar's hidden voice page is never on screen, but it must keep listening and running commands.
     const backgroundVoice = moduleId === 'assistant' && payload?.voice === 'background';
-    return <Activity mode={visible || capturing || backgroundVoice || moduleId === 'meeting' || payload?.view === 'meetings' ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} backgroundVoice={backgroundVoice} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
+    return <Activity mode={visible || capturing || backgroundVoice || inMeetings ?'visible':'hidden'}><WindowManagerProvider userId={auth.userId}><OsIntentLayer voiceControls={talksHere} backgroundVoice={backgroundVoice} moduleContext={{ moduleId, companyId: payload?.companyId, companyName: payload?.companyName, section: payload?.section }}>
         {hasLauncher && auth.userId && !auth.loading ? <VoiceFromMainWindow /> : null}
         <div className={styles.window}>
             <header className={styles.header}>

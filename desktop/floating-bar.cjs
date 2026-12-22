@@ -105,7 +105,11 @@ function createFloatingBar({ windows, preferences, save, openOffice, openAsk, op
           const y = Math.round(Math.max(0, Math.min(point.y, bounds.height)));
           Menu.buildFromTemplate([
             ...spaces.map(space => ({ label: space.label, click: () => openCreativeTool(space.module, space.payload) })),
+            { type: 'separator' },
             { label: 'Needs you', click: () => openCreativeTool('work', { view: 'review' }) },
+            { label: 'Work', click: () => openCreativeTool('work') },
+            { label: 'Meetings', click: () => openCreativeTool('comms', { view: 'meetings' }) },
+            { label: 'Companies', click: () => openCreativeTool('company') },
             { type: 'separator' },
             { label: 'Screenshot', click: () => openTool('screenshot') },
             { label: 'Google Ad Manager', click: () => openTool('gam') },

@@ -4,7 +4,7 @@ const { autoUpdater } = require('electron-updater');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { ORIGIN, trustedRemote, externalUrl, appPage, desktopLink, moduleRequest, visibleBounds } = require('./policy.cjs');
+const { MEETINGS_KEY, ORIGIN, trustedRemote, externalUrl, appPage, desktopLink, moduleRequest, visibleBounds } = require('./policy.cjs');
 const catalog = require('./renderer/catalog.json');
 const { signIn, authFor, authFile, authUrl } = require('./auth.cjs');
 const { installDisplayCapture } = require('./capture.cjs');
@@ -161,7 +161,7 @@ function configureTaskbar() {
   taskbar = createFloatingBar({
     preferences: saved.floatingBar ??= {}, save: persist,
     openComms: () => {
-      const existing = [...windows.keys()].find(key => key.startsWith('comms:'));
+      const existing = [...windows.keys()].find(key => key.startsWith('comms:') && key !== MEETINGS_KEY);
       if (existing && restoreWindow(windows, existing)) return;
       return openModule({ moduleId: 'comms' });
     },
@@ -247,7 +247,7 @@ function createLauncher() {
         fs.mkdirSync(path.join(__dirname, 'release'), { recursive: true });
         fs.writeFileSync(path.join(__dirname, 'release/launcher-preview.png'), capture.toPNG());
         openModule({ moduleId: 'work' });
-        openModule({ moduleId: 'team' });
+        openModule({ moduleId: 'company' });
         openModule({ moduleId: 'work' });
         if (windows.size !== 2) throw new Error('Native windows failed to deduplicate');
         fs.writeFileSync(path.join(__dirname, 'release/smoke-test.json'), JSON.stringify({ apps: count, nativeWindows: windows.size, duplicateFocused: true }));
