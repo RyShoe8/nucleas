@@ -39,6 +39,14 @@ describe('what a job needs from a person', () => {
     const html = renderToStaticMarkup(createElement(JobPanel, { job: current, focus: { kind: 'delivery', id: id('d') }, onChange: () => {} }));
     expect(html).toContain('Rewrite &amp; check draft');
   });
+  it('shows a rewrite still running on the server, and why one changed nothing', () => {
+    const show = (state: Record<string, unknown>) => renderToStaticMarkup(createElement(JobPanel, { job: job({ design: { ...job().design, skill: 'social_publish' }, publishing: publishing([
+      delivery({ platform: 'facebook', promoProject: { companyId: id('a'), projectId: id('b') }, ...state }),
+    ]) }), focus: { kind: 'delivery', id: id('d') }, onChange: () => {} }));
+    expect(show({ rewriting: true })).toContain('Writing and checking…');
+    expect(show({ rewriting: true })).not.toContain('Rewrite &amp; check draft');
+    expect(show({ rewriteError: 'Your saved draft is unchanged.' })).toContain('Your saved draft is unchanged.');
+  });
   it('lists each waiting post, naming what follows the Reddit post', () => {
     const items = queueFor(job({ publishing: publishing([delivery({ following: [delivery({ id: id('e'), platform: 'facebook' }), delivery({ id: id('f'), platform: 'bluesky' })] })]) }));
     expect(items.map((i) => i.label)).toEqual(['Post “Factorio” to Reddit, then Facebook and Bluesky follow']);
