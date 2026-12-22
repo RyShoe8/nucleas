@@ -1,6 +1,4 @@
 'use client';
-import ErrorMessage from '@/components/os/errors/ErrorMessage';
-
 import { visibleInterval } from '@/lib/os/visibleInterval';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOsCompanies } from './CompaniesModule';
@@ -9,165 +7,12 @@ import WorkBoard from './jobs/WorkBoard';
 import MarketingOverview, { useMarketingGeneration } from './jobs/MarketingOverview';
 import BrandAssetsPanel from './jobs/BrandAssetsPanel';
 import WatchesPanel from './content/WatchesPanel';
-import MarketingComposer from './jobs/MarketingComposer';
-import JobComposer from './jobs/JobComposer';
+import GiveWork from './workspace/GiveWork';
 import { useOpenJob } from './jobs/JobRow';
 import RunningNow, { isRunningJob } from './jobs/RunningNow';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import { activityFor, useActivity } from './jobs/ActivityList';
 import ActionMenu from '@/components/ui/ActionMenu';
-import { EMPTY_SUBMISSION_CONTACT, SubmissionContactFields } from './jobs/SubmissionContactEditor';
-
-function NewJob({ onCreated, onCancel, placeholder, initialCompanyId, initialKind, companyLocked = false, onMarketingPlan, onInboxWatch }: {
-    onCreated: (j: JobView) => void;
-    onCancel?: () => void;
-    placeholder: string;
-    initialCompanyId?: string;
-    initialKind?: string;
-    companyLocked?: boolean;
-    /** Custom requests are understood first; these handle the kinds that are set up elsewhere. */
-    onMarketingPlan?: (companyId: string) => void;
-    onInboxWatch?: (companyId: string, brief: string) => void;
-}) {
-    const { companies } = useOsCompanies();
-    const [companyId, setCompanyId] = useState(initialCompanyId ?? '');
-    const [request, setRequest] = useState('');
-    const kind: 'custom' | 'link_building' = initialKind === 'link_building' ? 'link_building' : 'custom';
-    const [projects, setProjects] = useState<{ projectId: string; projectName: string }[]>([]);
-    const [projectId, setProjectId] = useState('');
-    const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'monthly'>('daily');
-    const [time, setTime] = useState('09:00');
-    const [weekday, setWeekday] = useState(1);
-    const [dayOfMonth, setDayOfMonth] = useState(1);
-    const [recordsPerRun, setRecordsPerRun] = useState(1);
-    const [country, setCountry] = useState('United States');
-    const [language, setLanguage] = useState('English');
-    const [exclusions, setExclusions] = useState('');
-    const [submissionContact, setSubmissionContact] = useState(EMPTY_SUBMISSION_CONTACT);
-    const [contactReady, setContactReady] = useState(false);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    useEffect(() => {
-        if (!companyId || kind !== 'link_building') return;
-        let cancelled = false;
-        void fetch(`/api/os/companies/${companyId}/code`, { cache: 'no-store' }).then(async (res) => {
-            const body = (await res.json().catch(() => ({}))) as { projects?: { projectId: string; projectName: string }[] };
-            if (!cancelled) {
-                const next = body.projects ?? [];
-                setProjects(next);
-                if (next.length === 1) setProjectId(next[0].projectId);
-            }
-        });
-        return () => { cancelled = true; };
-    }, [companyId, kind]);
-    const create = async () => {
-        setBusy(true);
-        setError(null);
-        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        const payload = kind === 'link_building'
-            ? {
-                  companyId,
-                  template: 'link_building',
-                  config: {
-                      projectId,
-                      submissionContact,
-                      schedule: {
-                          kind: frequency,
-                          time,
-                          timezone,
-                          ...(frequency === 'weekly' ? { weekday } : {}),
-                          ...(frequency === 'monthly' ? { dayOfMonth } : {}),
-                      },
-                      recordsPerRun,
-                      country,
-                      language,
-                      exclusions,
-                  },
-              }
-            : { companyId, request };
-        const res = await fetch('/api/os/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-        const body = (await res.json().catch(() => ({}))) as { job?: JobView; error?: string };
-        setBusy(false);
-        if (!res.ok || !body.job) return setError(body.error ?? `Failed (${res.status})`);
-        setRequest('');
-        onCreated(body.job);
-        window.dispatchEvent(new Event('nucleas:jobs-changed'));
-    };
-    if (kind === 'custom') {
-        const name = (companies ?? []).find((c) => c.id === companyId)?.name ?? 'this company';
-        return (
-            <div className="space-y-2">
-                {!companyLocked ? (
-                    <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="ui-control" aria-label="Company">
-                        <option value="">Company…</option>
-                        {(companies ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                ) : null}
-                {companyId ? (
-                    <JobComposer
-                        key={companyId}
-                        companyId={companyId}
-                        companyName={name}
-                        placeholder={placeholder}
-                        onCreated={onCreated}
-                        onMarketingPlan={() => onMarketingPlan?.(companyId)}
-                        onInboxWatch={(brief) => onInboxWatch?.(companyId, brief)}
-                        renderLinkBuilding={(done) => <NewJob placeholder={placeholder} initialCompanyId={companyId} initialKind="link_building" companyLocked onCancel={done} onCreated={(j) => { done(); onCreated(j); }} />}
-                    />
-                ) : <p className="text-xs text-text-secondary">Choose the company this responsibility is for.</p>}
-                {onCancel ? <button type="button" onClick={onCancel} className="ui-button">Cancel</button> : null}
-            </div>
-        );
-    }
-    return (
-        <div className="ui-card p-4 space-y-4">
-            <div className="flex gap-2">
-                {!companyLocked ? <select
-                    value={companyId}
-                    onChange={(e) => { setCompanyId(e.target.value); setProjectId(''); setProjects([]); setSubmissionContact(EMPTY_SUBMISSION_CONTACT); setContactReady(false); }}
-                    className="ui-control"
-                    aria-label="Company"
-                >
-                    <option value="">Company…</option>
-                    {(companies ?? []).map((c) => (
-                        <option key={c.id} value={c.id}>
-                            {c.name}
-                        </option>
-                    ))}
-                </select> : null}
-                <span className="text-[11px] text-text-secondary self-center">
-                    {kind === 'link_building' ? 'Link building: uses the company’s approved Marketing Plan to reject irrelevant opportunities.' : 'Describe the work; Nucleas investigates, asks what it must, and designs it for your approval.'}
-                </span>
-            </div>
-            {projects.length > 1 ? <label className="block space-y-1"><span className="ui-kicker">Website or project</span><select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="ui-control w-full" aria-label="Website or project"><option value="">Choose a website or project…</option>{projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.projectName}</option>)}</select></label> : null}
-            {kind === 'link_building' ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
-                    <label className="space-y-1"><span className="text-text-secondary">Frequency</span><select value={frequency} onChange={(e) => setFrequency(e.target.value as typeof frequency)} className="ui-control block w-full"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
-                    {frequency === 'weekly' ? <label className="space-y-1"><span className="text-text-secondary">Day</span><select value={weekday} onChange={(e) => setWeekday(Number(e.target.value))} className="block w-full h-7 rounded border border-border bg-background-elevated px-1">{['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label> : null}
-                    {frequency === 'monthly' ? <label className="space-y-1"><span className="text-text-secondary">Day of month</span><input type="number" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(Number(e.target.value))} className="block w-full h-7 rounded border border-border bg-background-elevated px-1" /></label> : null}
-                    <label className="space-y-1"><span className="text-text-secondary">Local time</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="ui-control block w-full" /></label>
-                    <label className="space-y-1"><span className="text-text-secondary">Recommendations</span><input type="number" min={1} max={10} value={recordsPerRun} onChange={(e) => setRecordsPerRun(Number(e.target.value))} className="ui-control block w-full" /></label>
-                    <label className="space-y-1"><span className="text-text-secondary">Country</span><input value={country} onChange={(e) => setCountry(e.target.value)} className="ui-control block w-full" /></label>
-                    <label className="space-y-1"><span className="text-text-secondary">Language</span><input value={language} onChange={(e) => setLanguage(e.target.value)} className="ui-control block w-full" /></label>
-                    <label className="space-y-1 col-span-2 sm:col-span-3"><span className="text-text-secondary">Optional exclusions</span><input value={exclusions} onChange={(e) => setExclusions(e.target.value)} placeholder="Sites, categories, or tactics to exclude" className="ui-control block w-full" /></label>
-                </div>
-            ) : (
-                <textarea value={request} onChange={(e) => setRequest(e.target.value)} placeholder={placeholder} className="ui-control w-full h-24 resize-y" aria-label="Responsibility request" />
-            )}
-            {companyId && kind === 'link_building' ? <SubmissionContactFields key={companyId} companyId={companyId} value={submissionContact} onChange={setSubmissionContact} onReady={setContactReady} disabled={busy} /> : null}
-            {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
-            <button
-                type="button"
-                disabled={busy || !companyId || !projectId || (kind === 'link_building' && !contactReady)}
-                onClick={() => void create()}
-                className="ui-button-primary"
-            >
-                {busy ? 'Starting…' : kind === 'link_building' ? 'Configure link building' : 'Prepare a plan'}
-            </button>
-            {onCancel ? <button type="button" onClick={onCancel} className="ui-button ml-2">Cancel</button> : null}
-        </div>
-    );
-}
 
 /**
  * Jobs: non-code work Nucleas designs and runs for each company. The Marketing and Content windows
@@ -190,7 +35,7 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
     const [open, setOpen] = useState<string | null>(null);
     const marketing = title === 'Marketing';
     const [creating, setCreating] = useState(Boolean(initialCompanyId && initialKind && initialKind !== 'marketing_plan'));
-    const [linkBuilding, setLinkBuilding] = useState(marketing && initialKind === 'link_building');
+    const [linkBuilding, setLinkBuilding] = useState(initialKind === 'link_building');
     const [reloadKey, setReloadKey] = useState(0);
     const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
@@ -258,19 +103,13 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
         setCreating(false);
         openJob(j);
     };
+    const stopCreating = () => { setCreating(false); setLinkBuilding(false); };
     const companyName = companies.find(([id]) => id === company)?.[1] ?? 'this company';
     const { busy: planBusy, error: planError, generate: generatePlan } = useMarketingGeneration(company, companyName, (job) => {
         created(job); setShowOverview(false);
     });
     if (error && !jobs) return <div className="p-4 text-sm text-red-400">{error}</div>;
     if (!jobs) return <div className="p-4 text-sm text-text-secondary">Loading…</div>;
-
-    const placeholder =
-        title === 'Marketing'
-            ? 'e.g. Every day, earn one dofollow backlink to a PlayBound game page from a relevant site.'
-            : title === 'Content'
-              ? 'e.g. Each week, draft two articles for Frugal Gambler on the casino news that matters most.'
-              : 'e.g. Research Deadlock in detail — developer, release date, platforms, server requirements — and add it to the PlayBound catalog.';
 
     return (
         <div className={`touch-comfort ${embedded ? "" : "h-full min-h-0"} flex flex-col text-text-primary`}>
@@ -291,9 +130,9 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
                     { label: 'Email monitoring', onClick: () => { setShowInboxes(true); setShowOverview(false); setShowAssets(false); } },
                     { label: 'Brand assets', disabled: company === 'all', onClick: () => { setShowAssets(true); setShowOverview(false); setShowInboxes(false); } },
                 ]} /> : null}
-                <button type="button" disabled={marketing && company === 'all'} onClick={() => { setCreating((v) => !v); setShowOverview(false); setShowInboxes(false); setShowAssets(false); }} className="ui-button-primary">
-                    {creating ? 'Cancel' : 'New responsibility'}
-                </button>
+                {!creating || (marketing && company === 'all') ? <button type="button" disabled={marketing && company === 'all'} onClick={() => { setCreating(true); setShowOverview(false); setShowInboxes(false); setShowAssets(false); }} className="ui-button-primary">
+                    Give work
+                </button> : null}
             </div>
 
             {showOverview && title === 'Marketing' && company !== 'all' ? (
@@ -315,34 +154,27 @@ export default function JobsModule({ categories, title = 'Jobs', initialCompanyI
             ) : null}
 
             <div className={`${embedded ? "" : "min-h-0 flex-1 overflow-y-auto"} p-3 space-y-4 ${(showAssets && title === 'Marketing' && company !== 'all') || (showOverview && title === 'Marketing' && company !== 'all') || (showInboxes && title === 'Marketing') ? 'hidden' : ''}`}>
-                {marketing && company !== 'all' && creating ? (
-                    <div className="space-y-3" key={company}>
-                        {linkBuilding ? (
-                            <NewJob placeholder={placeholder} initialCompanyId={company} initialKind="link_building" companyLocked onCancel={() => setLinkBuilding(false)} onCreated={(j) => { setLinkBuilding(false); created(j); }} />
-                        ) : (
-                            <MarketingComposer key={company} companyId={company} companyName={companyName} onCreated={created} onMarketingPlan={() => void generatePlan()} onInboxWatch={(brief) => { setWatchBrief(brief); setShowAssets(false); setShowOverview(false); setShowInboxes(true); }} renderLinkBuilding={(done) => <NewJob placeholder={placeholder} initialCompanyId={company} initialKind="link_building" companyLocked onCancel={done} onCreated={(j) => { done(); created(j); }} />} />
-                        )}
-                    </div>
-                ) : null}
-                {marketing && company === 'all' ? <p className="text-xs text-text-secondary">Choose a company to give Marketing a responsibility.</p> : null}
-                {!marketing && creating ? (
-                    <NewJob
-                        key={`${company}-${initialKind ?? ''}`}
-                        placeholder={placeholder}
-                        initialCompanyId={company === 'all' ? initialCompanyId : company}
-                        initialKind={initialKind}
-                        companyLocked={company !== 'all'}
-                        onCreated={(j) => {
-                            setCreating(false);
-                            created(j);
+                {marketing && company === 'all' ? <p className="text-xs text-text-secondary">Choose a company to give Marketing work.</p> : null}
+                {creating && !(marketing && company === 'all') ? (
+                    <GiveWork
+                        key={`${company}-${linkBuilding}`}
+                        companyId={company === 'all' ? initialCompanyId : company}
+                        companyName={company === 'all' ? undefined : companyName}
+                        initialKind={linkBuilding ? 'link_building' : undefined}
+                        onCancel={stopCreating}
+                        onCreated={(id, job) => {
+                            stopCreating();
+                            if (job) return created(job);
+                            setOpen(id);
+                            reload();
+                            wm.open('job', { payload: { jobId: id } });
                         }}
-                        onMarketingPlan={(companyId) => wm.open('marketing', { payload: { companyId, kind: 'marketing_plan' } })}
-                        onInboxWatch={(companyId, brief) => wm.open('marketing', { payload: { companyId, view: 'inboxes', watchBrief: brief } })}
+                        onInboxWatch={marketing ? (brief) => { stopCreating(); setWatchBrief(brief); setShowAssets(false); setShowOverview(false); setShowInboxes(true); } : undefined}
                     />
                 ) : null}
                 {inView.length === 0 && !creating && !marketing && !(['you', 'working', 'set', 'failed'] as const).some((g) => activityFor(activity, g, company, categories).length) ? (
                     <p className="text-sm text-text-secondary">
-                        No {title === 'Jobs' ? '' : `${title.toLowerCase()} `}responsibilities yet. Describe an outcome with New responsibility, or ask Nucleas (&ldquo;every day, …&rdquo;, &ldquo;research … and add it to …&rdquo;).
+                        No {title === 'Jobs' ? '' : `${title.toLowerCase()} `}work yet. Press Give work and say what you want, or ask Nucleas (&ldquo;every day, …&rdquo;, &ldquo;research … and add it to …&rdquo;).
                     </p>
                 ) : null}
                 <WorkBoard

@@ -159,6 +159,44 @@ async function proposed(design: JobDesign = DESIGN) {
   return created.job;
 }
 
+describe('work approved when it was given', () => {
+  const give = async (design: JobDesign, viewer = admin) => {
+    mocks.design.mockResolvedValue({ ok: true, design, costMicros: 1000, model: 'gpt-6-sol' });
+    const created = await createJob(viewer, { companyId, request: 'Research Deadlock and add it to the PlayBound catalog', approve: 'review', background: true });
+    if (!created.ok) throw new Error(created.error);
+    await runDesign(viewer, created.job.id);
+    return (await Job.findById(created.job.id).lean())!;
+  };
+  it('starts the first result as soon as the plan is ready, and uses the approval once', async () => {
+    const job = await give(DESIGN);
+    expect(job.status).not.toBe('proposed');
+    expect(job.completion).toBe('review');
+    expect(job.approvedUpFront).toBeUndefined();
+    expect(await JobRun.countDocuments({ jobId: job._id, dryRun: true })).toBe(1);
+    expect(job.events.map((e) => e.action)).toContain('approved');
+  });
+  it('still waits when the plan would deliver outside Nucleas', async () => {
+    const job = await give({ ...DESIGN, delivery: { method: 'integration', detail: 'Adds a row to the sheet.', setupSteps: [] } });
+    expect(job.status).toBe('proposed');
+    expect(await JobRun.countDocuments({ jobId: job._id })).toBe(0);
+  });
+  it('asks first when only the person can answer, then starts from their answer', async () => {
+    const asking = await give({ ...DESIGN, questions: [{ id: 'which', question: 'Which edition?', why: '', options: [{ id: 'pc', label: 'PC', detail: '' }] }] });
+    expect(asking.status).toBe('needs_answers');
+    mocks.design.mockResolvedValue({ ok: true, design: DESIGN, costMicros: 0, model: 'gpt-6-sol' });
+    expect(await answerQuestions(admin, String(asking._id), { which: { option: 'pc' } })).toMatchObject({ ok: true });
+    await runDesign(admin, String(asking._id));
+    expect(await JobRun.countDocuments({ jobId: asking._id, dryRun: true })).toBe(1);
+  });
+  it('never lets someone who cannot approve work start it', async () => {
+    const employeeId = new Types.ObjectId();
+    await Client.updateOne({ _id: companyId }, { $set: { assignedToEmployeeIds: [employeeId] } });
+    const job = await give(DESIGN, { ...member, employeeId: String(employeeId) });
+    expect(job.status).toBe('proposed');
+    expect(job.approvedUpFront).toBeUndefined();
+  });
+});
+
 describe('ongoing job settings', () => {
   it('compares equal release periods and separates research progress from delivery', async () => {
     const job = await proposed();

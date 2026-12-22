@@ -516,7 +516,7 @@ function PrivateAssistant({ payload, userId }: { payload?: Record<string, string
                                     />
                                 </div>
                             ) : null}
-                            {t.workDraft && <div className="mt-3 rounded-xl border border-border p-4 space-y-2"><p className="font-medium">{t.workDraft.companyName} · Work agreement</p><p className="text-sm text-text-secondary">{t.workDraft.outcome}</p><p className="text-xs text-text-secondary">{t.workDraft.assetIds?.length ?? 0} reference files retained · open the agreement to see its current state</p><button className="ui-button-primary" onClick={() => wm.open('work', { payload: { companyId: t.workDraft!.companyId, companyName: t.workDraft!.companyName, create: '1', draftTurnId: t.id } })}>Review work agreement</button></div>}
+                            {t.workDraft && <div className="mt-3 rounded-xl border border-border p-4 space-y-2"><p className="font-medium">{t.workDraft.companyName} · Work ready to start</p><p className="text-sm text-text-secondary">{t.workDraft.outcome}</p><p className="text-xs text-text-secondary">{t.workDraft.assetIds?.length ?? 0} reference files kept · nothing starts until you approve it</p><button className="ui-button-primary" onClick={() => wm.open('work', { payload: { companyId: t.workDraft!.companyId, companyName: t.workDraft!.companyName, create: '1', draftTurnId: t.id } })}>See the plan</button></div>}
                             {t.job ? (
                                 <div className="mt-2">
                                     <JobRow job={t.job} />

@@ -10,6 +10,8 @@ vi.mock('@/lib/companies/upstreamContext', () => ({ upstreamContext: async () =>
 vi.mock('@/lib/companies/adminAccount', () => ({ getAdminAccount: async () => null }));
 vi.mock('@/lib/integrations/connections', () => ({ listCompanyConnections: async () => [{ provider: 'adsense', providerName: 'Google AdSense', status: 'connected' }] }));
 vi.mock('./marketingPlans', () => ({ approvedMarketingPlan: async () => null }));
+const team = vi.hoisted(() => ({ members: [] as unknown[] }));
+vi.mock('@/lib/companies/teamAssignments', () => ({ companyAssignments: async () => team.members }));
 vi.mock('@/lib/models/BrandVoice', () => ({ BrandVoice: { exists: async () => ({ _id: 'v' }) } }));
 vi.mock('@/lib/models/Watch', () => ({ ContentWatch: { find: () => ({ select: () => ({ limit: () => ({ lean: async () => [] }) }) }) } }));
 vi.mock('@/lib/ai/engine/ask', () => ({ askEngine: async () => null }));
@@ -67,6 +69,26 @@ describe('understanding a job request', () => {
     expect(await understandRequest(viewer, { companyId: company.id, request: 'Post our new games to Facebook' }, async () => null)).toMatchObject({ ok: true, understanding: { kind: 'social_publish', understood: false, confidence: 0.3 } });
     expect(await understandRequest(viewer, { companyId: company.id, request: 'Post our new games to Facebook' }, async () => 'I think you want to post things.')).toMatchObject({ ok: true, understanding: { understood: false } });
     expect(fallbackUnderstanding('Research competitors')).toMatchObject({ kind: 'custom', brief: 'Research competitors' });
+  });
+
+  it('says back who, how often and what counts as done, for one approval', async () => {
+    team.members = [{ active: true, id: 'employee', role: 'operations', displayName: 'Theo', specialty: '', remit: 'Find facts' }, { active: false, id: 'gone', role: 'content', displayName: 'Old', remit: '' }];
+    let seen = '';
+    const work = { mode: 'repeating', role: 'operations', standard: 'Every site has its revenue for the week.', gates: ['Each number names its report.'], rationale: 'A weekly report.', schedule: { kind: 'weekly', weekdays: [1], time: '08:00', timezone: 'America/Chicago' } };
+    const result = await understandRequest(viewer, { companyId: company.id, request: 'Every Monday report our ad revenue', timezone: 'America/Chicago' }, async ({ user }) => { seen = user; return reply({ work })(); });
+    if (!result.ok) throw new Error('setup');
+    expect(result.understanding).toMatchObject({ canApprove: true, work: { ...work, assignedMemberId: 'employee' } });
+    expect(seen).toContain('Theo');
+    expect(seen).not.toContain('Old');
+    expect(seen).toContain('America/Chicago');
+    team.members = [];
+  });
+
+  it('uses honest default terms when the model leaves them out, never an invented schedule', async () => {
+    const result = await understandRequest(viewer, { companyId: company.id, request: 'Every day check our listings' }, reply({ work: { mode: 'sometimes' } }));
+    if (!result.ok) throw new Error('setup');
+    expect(result.understanding.work).toMatchObject({ mode: 'repeating', fallback: true });
+    expect(result.understanding.work.schedule).toBeUndefined();
   });
 
   it('refuses unknown companies and empty requests', async () => {
