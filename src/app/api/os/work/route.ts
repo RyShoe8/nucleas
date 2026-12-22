@@ -1,5 +1,6 @@
 import {dispatchAssignment} from '@/lib/work/dispatchAssignment';
 import {workAgreementSchema} from '@/lib/work/agreements';
+import {completionChoice,confirmedUnderstanding} from '@/lib/work/given';
 import {listResponsibilities} from '@/lib/work/responsibilities';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { requireCompanyViewer } from '@/lib/companies/osRouteContext';
@@ -40,7 +41,8 @@ export async function POST(request: NextRequest) {
             if (claim.created) return NextResponse.json({ created: claim.created });
             token = claim.token;
         }
-        const created=await dispatchAssignment(viewer,body.companyId,parsed.data,sourceTurnId,branch?.context,fn=>after(async()=>{await fn()}));
+        const created=await dispatchAssignment(viewer,body.companyId,parsed.data,sourceTurnId,branch?.context,fn=>after(async()=>{await fn()}),
+            branch?{approve:'review'}:{understanding:confirmedUnderstanding(body.understanding),approve:completionChoice(body.approve)});
         if (sourceTurnId && token) await finishWorkDraft(viewer, sourceTurnId, token, created);
         return NextResponse.json({ created });
     } catch (e) {

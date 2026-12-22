@@ -25,6 +25,13 @@ describe('work agreements', () => {
     it('blocks inactive testers, non-web targets, and unbounded queues', () => {
         for (const extra of [{ role: 'tester' }, { targets: ['file:///etc/passwd'] }, { maxPending: 11 }]) expect(workAgreementSchema.safeParse({ ...base, mode: 'ongoing', ...extra }).success).toBe(false);
     });
+    it('plans an outside delivery only when the person asked for one', () => {
+        const design = jobDesignSchema.parse({ title: 'Weekly numbers', category: 'data', instructions: 'Collect the weekly numbers from the report.', schedule: { kind: 'daily' }, fields: [{ key: 'total', label: 'Total', type: 'number' }], delivery: { method: 'integration', detail: 'Add a row to the sheet.', setupSteps: ['Connect the sheet'] } });
+        expect(constrainDesign(design, workAgreementSchema.parse({ ...base, mode: 'once' })).delivery.method).toBe('nucleas');
+        const asked = constrainDesign(design, workAgreementSchema.parse({ ...base, mode: 'once', deliverOutside: true }));
+        expect(asked.delivery).toEqual(design.delivery);
+        expect(asked.schedule.kind).toBe('once');
+    });
     it('keeps every agreed check when the model supplies a long brief', () => {
         const gates = Array.from({ length: 12 }, (_, i) => `Mandatory check ${i + 1}: `.padEnd(300, 'x'));
         const agreement = workAgreementSchema.parse({ ...base, mode: 'once', standard: 'Full definition of done: '.padEnd(2000, 's'), gates });

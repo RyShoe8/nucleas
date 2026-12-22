@@ -29,7 +29,7 @@ import { readEngineSettings, type CostLevel } from '@/lib/ai/engine/select';
 import type { ProgressFn } from '@/lib/ai/progress';
 import { designJob } from './designer';
 import { executeJobRun, monthSpendMicros } from './runner';
-import { DELIVERY_LABEL, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
+import { DELIVERY_LABEL, RUNNABLE_DELIVERY, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
 import { waitForLead } from './leadStock';
 import { nextScheduledAt } from './schedule';
 import { jobScheduleSchema } from './schema';
@@ -145,6 +145,7 @@ type JobLean = {
   teamLog?: (TeamEvent & { at: Date })[];
   _id: Types.ObjectId;
   understanding?: ConfirmedUnderstanding;
+  approvedUpFront?: { userId: Types.ObjectId; at: Date; completion: 'review' | 'automatic' };
   organizationId: Types.ObjectId;
   companyId: Types.ObjectId;
   projectId?: Types.ObjectId;
@@ -367,10 +368,11 @@ export type CreateResult = { ok: true; job: JobView } | { ok: false; status: 400
 /** Creates a job from a request and designs it (Nucleas investigates, then designs or asks). */
 export async function createJob(
   viewer: CompanyViewer,
-  input: { sourceTurnId?: string; companyId: string; request: string; teamRole?: TeamRole; workAgreement?: import('@/lib/work/agreements').WorkAgreement; level?: CostLevel; signal?: AbortSignal; onProgress?: ProgressFn; background?: boolean; understanding?: ConfirmedUnderstanding }
+  input: { sourceTurnId?: string; companyId: string; request: string; teamRole?: TeamRole; workAgreement?: import('@/lib/work/agreements').WorkAgreement; /** The person approved the work as they gave it (managers only). */ approve?: 'review' | 'automatic'; level?: CostLevel; signal?: AbortSignal; onProgress?: ProgressFn; background?: boolean; understanding?: ConfirmedUnderstanding }
 ): Promise<CreateResult> {
   const request = input.request.trim();
-  if (request.length < 10 || request.length > 6000) return { ok: false, status: 400, error: 'Describe the job in 10–6000 characters.' };
+  // An agreement adds its standard and schedule to the person's own words.
+  if (request.length < 10 || request.length > (input.workAgreement ? 9000 : 6000)) return { ok: false, status: 400, error: 'Describe the job in 10–6000 characters.' };
   const profile = await getCompanyProfile(viewer, input.companyId);
   if (!profile) return { ok: false, status: 404, error: 'Company not found.' };
   const level = input.level ?? (await readEngineSettings(String(viewer.organizationId))).defaultCostLevel;
@@ -385,6 +387,7 @@ export async function createJob(
     ...(input.workAgreement?.assignedMemberId ? { assignedMemberId: input.workAgreement.assignedMemberId } : {}),
     request,
     ...(input.understanding ? { understanding: input.understanding } : {}),
+    ...(input.approve && isCompanyManager(viewer) ? { approvedUpFront: { userId: new Types.ObjectId(viewer.userId), at: new Date(), completion: input.approve } } : {}),
     level,
     events: [event(viewer, 'requested')],
   });
@@ -461,11 +464,30 @@ export function teamLogWriter(jobId: Types.ObjectId): (event: TeamEvent) => void
 /** Designs (or redesigns with the person's answers) a job that is in 'designing'. */
 /** One plan. Jobs have no per-job cap; only the organization's monthly budget stops them. */
 export async function runDesign(...args: Parameters<typeof runDesignUncapped>): ReturnType<typeof runDesignUncapped> {
-  try { return await withWorkBudget(args[1], 'plan', () => workTrace.run({workId:args[1]}, () => runDesignUncapped(...args))); }
+  try {
+    await withWorkBudget(args[1], 'plan', () => workTrace.run({workId:args[1]}, () => runDesignUncapped(...args)));
+    await startApprovedPlan(args[1]);
+  }
   catch (error) {
     if (!(error instanceof WorkBudgetUnavailable)) throw error;
     if (!error.retryLater) await Job.updateOne({ _id: args[1], status: 'designing' }, { $set: { status: 'failed', error: error.message } });
   }
+}
+
+/**
+ * Work approved when it was given starts as soon as its plan is ready. A plan that needs an answer, or that
+ * would deliver outside Nucleas, still waits for the person: they have not seen that part yet.
+ */
+async function startApprovedPlan(jobId: string): Promise<void> {
+  const job = await Job.findOne({ _id: jobId, status: 'proposed', approvedUpFront: { $exists: true } }).select('organizationId approvedUpFront design').lean();
+  if (!job?.approvedUpFront) return;
+  const design = jobDesignSchema.safeParse(job.design);
+  if (!design.success || !RUNNABLE_DELIVERY.includes(design.data.delivery.method)) return;
+  const approver = await loadCompanyViewer(String(job.approvedUpFront.userId));
+  if (!approver || String(approver.organizationId) !== String(job.organizationId)) return;
+  const approved = await approveJob(approver, jobId, { completion: job.approvedUpFront.completion });
+  if (!approved.ok) { console.error('[jobs] the approved plan did not start', { jobId, error: approved.error }); return; }
+  if (approved.dryRunId) await executeJobRun(approved.dryRunId);
 }
 
 async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: { signal?: AbortSignal; onProgress?: ProgressFn } = {}): Promise<void> {
@@ -493,7 +515,7 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
     signal: options.signal,
     onProgress: (text) => { note({ kind: 'progress', from: owner, text }); options.onProgress?.(text); },
   });
-  note({ kind: 'progress', from: owner, text: result.ok ? `${TEAM[owner].name} finished the plan. It is waiting for you.` : `${TEAM[owner].name} could not finish the plan: ${result.error}` });
+  note({ kind: 'progress', from: owner, text: result.ok ? `${TEAM[owner].name} finished the plan.${job.approvedUpFront ? '' : ' It is waiting for you.'}` : `${TEAM[owner].name} could not finish the plan: ${result.error}` });
   // A plan already in flight still costs money, but must never revive deleted work.
   await Job.updateOne({ _id: job._id }, { $inc: { designCostMicros: result.costMicros } });
   if (!result.ok) {
@@ -626,7 +648,7 @@ export async function approveJob(viewer: CompanyViewer, id: string, input: { com
   const approved = await aiTransaction(async (session) => {
     const changed = await Job.updateOne(
       { _id: found.job._id, organizationId: viewer.organizationId, status: 'proposed' },
-      { $set: { status: 'testing', completion, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
+      { $unset: { approvedUpFront: 1 }, $set: { status: 'testing', completion, ...launch, ...(manual ? { design: { ...parsedDesign.data, schedule: { kind: 'once' }, recommendedCompletion: 'review' }, nextRunAt: null } : {}) }, $push: { events: event(viewer, 'approved', completion) } },
       { session }
     );
     if (!changed.modifiedCount) return false;

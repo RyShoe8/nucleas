@@ -116,7 +116,7 @@ export async function advanceTeams(){
                     continue;
                 }
                 capacity--;
-                started.push(dispatchAssignment(viewer,batch.company,branch.agreement,branch.id,branch.context).then(()=>{}).catch(async()=>{
+                started.push(dispatchAssignment(viewer,batch.company,branch.agreement,branch.id,branch.context,undefined,{approve:'review'}).then(()=>{}).catch(async()=>{
                     await Batches.updateOne(filter,{$set:{problem:'An assignment stopped. Check saved work before retrying.'}});
                 }));
             }

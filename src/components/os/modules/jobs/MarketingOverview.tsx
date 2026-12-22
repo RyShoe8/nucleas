@@ -6,7 +6,7 @@ import type { JobView } from './JobPrimitives';
 import MarketingPlanEditor from './MarketingPlanEditor';
 
 /** Both Library and the publishing workspace use the same canonical generation flow. */
-export function useMarketingGeneration(companyId: string, companyName: string, onWork: (job: JobView) => void) {
+export function useMarketingGeneration(companyId: string, companyName: string, onWork: (job: JobView) => void, /** The approval given with the request, so the plan starts at once. */ given: { approve?: 'review'; draftTurnId?: string } = {}) {
     const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
     const pending = useRef(false);
     const generate = async () => {
@@ -21,7 +21,7 @@ export function useMarketingGeneration(companyId: string, companyName: string, o
         try {
             const existing = await findOpen();
             if (existing) { onWork(existing); return; }
-            const response = await fetch('/api/os/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ companyId, template: 'marketing_plan', config: { companyName } }) });
+            const response = await fetch('/api/os/jobs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ companyId, template: 'marketing_plan', config: { companyName }, ...given }) });
             const body = await response.json().catch(() => ({})) as { job?: JobView; error?: string };
             // Another window may have started it while we were checking.
             if (response.status === 409) { const started = await findOpen(); if (started) { onWork(started); return; } }

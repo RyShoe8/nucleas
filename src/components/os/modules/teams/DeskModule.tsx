@@ -58,7 +58,7 @@ function Desk({ role, payload, windowId }: { role: TeamRole; payload: Record<str
       </header>}
       <div className="min-h-0 flex-1 overflow-auto">
         {specialist ? allowed ? tool.render({ windowId, moduleId: tool.id, payload: focus }) : <p role="status">This tool is unavailable.</p>
-          : focus.create && canManage ? <GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} onCancel={() => setFocus(null)} onCreated={openCreated} onResponsibility={responsibilityId => setFocus({ responsibilityId })} />
+          : focus.create && canManage ? <div className="p-4 sm:p-5"><GiveWork initialRole={role} initialAssignedMemberId={payload.assignedMemberId} companyId={payload.companyId} companyName={payload.companyName} onCancel={() => setFocus(null)} onCreated={openCreated} onResponsibility={responsibilityId => setFocus({ responsibilityId })} /></div>
           : focus.responsibilityId ? <ResponsibilityDetail id={focus.responsibilityId} onJob={jobId => wm.open('job', { payload: { jobId, role } })} />
           : <p role="status">This assignment is unavailable.</p>}
       </div>

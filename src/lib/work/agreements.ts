@@ -5,7 +5,7 @@ import { jobScheduleSchema, type JobDesign } from '@/lib/jobs/schema';
 export const workAgreementSchema = z.object({
     mode: z.enum(['once', 'repeating', 'ongoing']),
     level: z.enum(['free', 'low', 'medium', 'high']).optional(),
-    outcome: z.string().trim().min(10).max(3000),
+    outcome: z.string().trim().min(10).max(6000),
     standard: z.string().trim().min(10).max(2000),
     role: z.enum(TEAM_ROLES).default('marketing'),
     assignedMemberId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
@@ -16,6 +16,8 @@ export const workAgreementSchema = z.object({
     threshold: z.number().int().min(1).max(100).default(85),
     maxPending: z.number().int().min(1).max(10).default(3),
     gates: z.array(z.string().trim().min(5).max(300)).max(12).default([]),
+    /** The person asked for the result to be put somewhere else. The plan may say where, and that plan is shown before it starts. */
+    deliverOutside: z.boolean().optional(),
 }).superRefine((value, ctx) => {
     if (value.role === 'tester') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['role'], message: 'Tester is reserved and inactive.' });
     if (value.mode === 'ongoing' && (!value.targets.length || !value.gates.length)) ctx.addIssue({ code: 'custom', path: ['targets'], message: 'Add at least one target page and one mandatory check.' });
@@ -30,7 +32,7 @@ export const workAgreementSchema = z.object({
 });
 export type WorkAgreement = z.infer<typeof workAgreementSchema>;
 export function agreementBrief(agreement: WorkAgreement) {
-    return `${agreement.outcome}\n\nDefinition of done: ${agreement.standard}\nWork mode: ${agreement.mode}.\nAuthority: research and draft preparation only. External changes require separate approval.\n${agreement.schedule ? `Agreed schedule (do not reinterpret): ${JSON.stringify(agreement.schedule)}` : 'Run once; do not invent a repeating schedule.'}`;
+    return `${agreement.outcome}\n\nDefinition of done: ${agreement.standard}\nWork mode: ${agreement.mode}.\nAuthority: ${agreement.deliverOutside ? 'prepare the result, and plan the delivery the person asked for. Nothing is delivered until they approve that plan.' : 'research and draft preparation only. External changes require separate approval.'}\n${agreement.schedule ? `Agreed schedule (do not reinterpret): ${JSON.stringify(agreement.schedule)}` : 'Run once; do not invent a repeating schedule.'}`;
 }
 export function agreementRequirements(agreement: Pick<WorkAgreement, 'standard' | 'gates'>): string {
     return `Required standard: ${agreement.standard}\n${agreement.gates.map(g => `Required check: ${g}`).join('\n')}`;
@@ -43,6 +45,7 @@ export function constrainDesign(design: JobDesign, agreement: WorkAgreement, con
     const approvedQuality = context.responsibility || agreement.mode === 'ongoing' || design.category === 'content' ? 'in_depth' : quality;
     return { ...draft, ...(approvedQuality ? { quality: approvedQuality } : {}), schedule: agreement.mode === 'repeating' ? agreement.schedule! : { kind: 'once' },
         instructions: `${requirements}\n\n${design.instructions}`,
+        ...(agreement.deliverOutside && agreement.mode !== 'ongoing' ? { safeguards: ['Deliver only where this approved plan says.', ...design.safeguards].slice(0, 10) } : {
         recommendedCompletion: 'review', delivery: { method: 'nucleas', detail: 'Save the draft and evidence for review. External application is a separate decision.', setupSteps: [] },
-        safeguards: ['Never publish or alter external systems.', 'A draft is not proof that the live target meets the standard.', ...design.safeguards].slice(0, 10) };
+        safeguards: ['Never publish or alter external systems.', 'A draft is not proof that the live target meets the standard.', ...design.safeguards].slice(0, 10) }) };
 }

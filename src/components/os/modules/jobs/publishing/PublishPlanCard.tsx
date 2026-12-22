@@ -12,7 +12,7 @@ import { ChannelPicker, NotifyPicker, type ChannelChoice } from './Pickers';
  * The confirmation Nucleas shows after reading a publishing request: what it will watch, where each
  * post goes (Auto or Manual per platform), and who is told. Confirming starts a dry run; nothing posts.
  */
-export default function PublishPlanCard({ companyId, request, plan, onCreated, onCancel, initialImage = null }: { initialImage?: SocialImage | null; companyId: string; request: string; plan: PublishPlan; onCreated: (job: JobView) => void; onCancel: () => void }) {
+export default function PublishPlanCard({ companyId, request, plan, onCreated, onCancel, initialImage = null, draftTurnId }: { draftTurnId?: string; initialImage?: SocialImage | null; companyId: string; request: string; plan: PublishPlan; onCreated: (job: JobView) => void; onCancel: () => void }) {
     const [image, setImage] = useState<SocialImage | null>(initialImage);
     const [uploading, setUploading] = useState(false);
     const [roundup, setRoundup] = useState(plan.source.type === 'site' ? plan.source.roundup : undefined);
@@ -31,6 +31,7 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
                 companyId,
+                draftTurnId,
                 template: 'social_publish',
                 config: {
                     request,
@@ -50,8 +51,12 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
         window.dispatchEvent(new Event('nucleas:jobs-changed'));
     };
 
+    // An image already added, or one the request depends on, stays in view.
+    const imageFirst = Boolean(image || roundup?.imageRequired);
+    const picker = plan.admin ? null : <PublishingImagePicker companyId={companyId} image={image} onChange={setImage} onBusy={setUploading} />;
+
     return (
-        <div className="ui-card space-y-4 p-4">
+        <div className="space-y-4">
             <div>
                 <p className="font-medium">{plan.title}</p>
                 <p className="text-xs text-text-secondary">
@@ -84,7 +89,7 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
                 </section>
             )}
 
-            {!plan.admin ? <PublishingImagePicker companyId={companyId} image={image} onChange={setImage} onBusy={setUploading} /> : null}
+            {imageFirst ? picker : null}
             {roundup ? <section className="space-y-2">
                 <h4 className="ui-kicker">Weekly schedule</h4>
                 {roundup.individualLinks || roundup.installLinks ? <p className="text-xs">Facebook and Reddit: each event link{roundup.installLinks ? ' and its game or edition page on the site' : ''}. Bluesky: events page only.</p> : null}
@@ -94,6 +99,10 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
                 {roundup.randomWindow ? <p className="text-sm">Random time between {roundup.randomWindow.startHour}:00 and {roundup.randomWindow.endHour}:00 each week.</p> : <label className="block text-xs">Time <input className="ui-control" type="time" value={roundup.time} onChange={e => setRoundup({ ...roundup, time: e.target.value })} /></label>}
                 <label className="block text-xs">Timezone <input className="ui-control" value={roundup.timezone} onChange={e => setRoundup({ ...roundup, timezone: e.target.value })} /></label>
             </section> : null}
+            <details>
+                <summary className="cursor-pointer text-sm">Change details</summary>
+                <div className="mt-3 space-y-4">
+            {imageFirst ? null : picker}
             <section className="space-y-2">
                 <h4 className="ui-kicker">Notify</h4>
                 <NotifyPicker people={plan.people} value={notify} onChange={setNotify} />
@@ -118,14 +127,16 @@ export default function PublishPlanCard({ companyId, request, plan, onCreated, o
                     </div>
                 </details>
             ) : null}
+                </div>
+            </details>
 
             {error ? <ErrorMessage className="text-xs text-red-400">{error}</ErrorMessage> : null}
             <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="ui-button-primary" disabled={busy || uploading || !selected.length || Boolean(plan.blocker)} onClick={() => void create()}>
-                    {busy ? 'Starting…' : 'Run a dry run'}
+                    {busy ? 'Starting…' : 'Approve and start'}
                 </button>
-                <button type="button" className="ui-button" onClick={onCancel}>Cancel</button>
-                <span className="text-[11px] text-text-secondary">{roundup ? 'Previews the weekly schedule and platform drafts. Posts nothing.' : plan.admin ? `Fills the form for the newest ${plan.source.noun} without saving it.` : `Writes sample posts for the newest ${plan.source.noun} and posts nothing.`}</span>
+                <button type="button" className="ui-button" onClick={onCancel}>Change the request</button>
+                <span className="text-[11px] text-text-secondary">{roundup ? 'First you see the weekly schedule and platform drafts. Nothing posts until you accept them.' : plan.admin ? `First it fills the form for the newest ${plan.source.noun} without saving it, for you to accept.` : `First you see sample posts for the newest ${plan.source.noun}. Nothing posts until you accept them.`}</span>
             </div>
         </div>
     );
