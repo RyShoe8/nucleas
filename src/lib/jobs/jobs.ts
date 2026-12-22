@@ -50,7 +50,7 @@ import { PROPERTY_OVERVIEW_QUEUE_OWNER } from '@/lib/propertyOverview/job';
 import { cancelPropertyOverviewForJob } from '@/lib/propertyOverview/crawler';
 import { initialRunLease } from './runLifecycle';
 import { launchProposal, refreshLaunchGuidance } from '@/lib/publishing/gameLaunch';
-import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, rebuildLaunchDraft, refillAdminDelivery, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
+import { editDelivery, finishMarkedPost, markPosted, markPostedOnly, postDeliveryNow, publishingView, refillAdminDelivery, startLaunchRewrite, removeSkippedDelivery, skipDelivery, takeBaseline, type PublishingView } from '@/lib/publishing/engine';
 import { createPublishingJob, updatePublishingSettings } from '@/lib/publishing/setup';
 import type { ConfirmedUnderstanding } from './designer';
 
@@ -940,7 +940,7 @@ async function completePostedSpotlight(viewer: CompanyViewer, job: JobLean, deli
   return true;
 }
 
-export async function publishingAction(viewer: CompanyViewer, id: string, action: PublishingAction, body: Record<string, unknown>): Promise<ActionResult | { ok: true; postedId: string; finish: () => Promise<void> }> {
+export async function publishingAction(viewer: CompanyViewer, id: string, action: PublishingAction, body: Record<string, unknown>): Promise<(ActionResult & { finish?: () => Promise<void> }) | { ok: true; postedId: string; finish: () => Promise<void> }> {
   const found = await retryDatabaseRead('publishing.authorize', () => managed(viewer, id, { anyMember: !['publishing_settings', 'remove_post'].includes(action) }));
   if (!found.ok) return found;
   if (!['social_publish','casino_discovery','signature_outreach'].includes(jobDesignSchema.safeParse(found.job.design).data?.skill ?? '')) return { ok: false, status: 400, error: 'This job has no publishing actions.' };
@@ -957,13 +957,21 @@ export async function publishingAction(viewer: CompanyViewer, id: string, action
       await finishMarkedPost(found.job, deliveryId, viewer.userId);
     } };
   }
+  if (action === 'rebuild_launch') {
+    const started = await startLaunchRewrite(found.job, deliveryId);
+    if (!started.ok) return started;
+    const shown = await retryDatabaseRead('publishing.refresh', () => done(viewer, id)).catch((error): ActionResult => {
+      console.error('[publishing] rewrite started but the job could not be read', error);
+      return { ok: false, status: 409, error: 'The rewrite has started. Refresh this job in a few minutes to see it.' };
+    });
+    return { ...shown, finish: started.finish };
+  }
   const result =
     // A settings save only sets values, so a dropped connection can safely be retried.
     action === 'publishing_settings' ? await retryIdempotentWrite('publishing.settings', () => updatePublishingSettings(viewer, found.job, body.settings))
     : action === 'mark_posted' ? await markPosted(found.job, deliveryId, viewer.userId, typeof body.postedUrl === 'string' ? body.postedUrl : undefined)
     : action === 'skip_post' ? await skipDelivery(found.job, deliveryId, viewer.userId)
     : action === 'remove_post' ? await removeSkippedDelivery(found.job, deliveryId, viewer.userId)
-    : action === 'rebuild_launch' ? await rebuildLaunchDraft(found.job, deliveryId)
     : action === 'refill_post' ? await refillAdminDelivery(found.job, deliveryId)
       : action === 'edit_post' ? await editDelivery(found.job, deliveryId, { title: typeof body.title === 'string' ? body.title : undefined, body: typeof body.body === 'string' ? body.body : undefined, values: body.values })
     : await postDeliveryNow(found.job, deliveryId, viewer.userId);

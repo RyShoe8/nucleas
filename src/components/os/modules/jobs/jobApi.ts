@@ -38,6 +38,8 @@ export async function postJobAction(jobId: string, body: Record<string, unknown>
         const res = await fetch(`/api/os/jobs/${jobId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
             ...(body.action === 'edit_post' && typeof body.body === 'string' ? { signal: AbortSignal.timeout(12000) } : {}) });
         const data = (await res.json().catch(() => ({}))) as { job?: JobView; runId?: string; error?: string };
+        // The network gave up waiting, not Nucleas: the work usually still finishes.
+        if (res.status === 524 || res.status === 504) return { error: 'This is taking longer than usual and may still finish. Refresh in a few minutes to see the result before you try again.' };
         return res.ok ? data : { error: data.error ?? `Failed (${res.status})` };
     } catch {
         return { error: 'Could not reach Nucleas. Check your connection and try again.' };

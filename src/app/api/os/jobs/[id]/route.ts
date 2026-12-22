@@ -201,6 +201,14 @@ async function performAction(request: NextRequest, { params }: Context) {
         });
         return NextResponse.json({ postedId: publication.postedId });
       }
+      // A rewrite outlasts the request; the card follows it on the saved draft.
+      if (publication.finish) {
+        const { finish } = publication;
+        after(async () => {
+          try { await finish(); }
+          finally { await signalChange(String(viewer.organizationId)); }
+        });
+      }
       result = publication;
       break;
     }

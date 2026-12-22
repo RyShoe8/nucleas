@@ -141,7 +141,7 @@ describe('publishing jobs', () => {
         expect(card.body).toContain('Remix');
         expect(card.body).toContain(url + '/editions/remix');
       }
-      const { rebuildLaunchDraft } = await import('./engine');
+      const { rebuildLaunchDraft, startLaunchRewrite } = await import('./engine');
       const current = (await Job.findById(job._id).lean())!;
       const fb = cards.find(card => card.platform === 'facebook')!;
       expect(fb.error).toContain('250–400');
@@ -167,6 +167,24 @@ describe('publishing jobs', () => {
       expect(revised?.body).toContain(url + '/editions/remix');
       expect(revised?.error).toBeUndefined();
       expect((await PublishDelivery.findById(cards.find(c => c.platform === 'reddit')!._id))?.body).toContain('Reddit body');
+      // From the card: claimed at once, finished after the response, and the outcome is on the saved draft.
+      const card = async () => (await publishingView(current))!.ready.find(d => d.id === String(fb._id))!;
+      const bad = await startLaunchRewrite(current, String(fb._id), { ...retry, review: async () => 'bad format' });
+      if (!bad.ok) throw new Error(bad.error);
+      expect((await card()).rewriting).toBe(true);
+      expect(await startLaunchRewrite(current, String(fb._id), retry)).toMatchObject({ ok: false, status: 409 });
+      await bad.finish();
+      expect(await card()).toMatchObject({ body: revised!.body, rewriteError: expect.stringContaining('saved draft is unchanged') });
+      expect((await card()).rewriting).toBeUndefined();
+      const good = await startLaunchRewrite(current, String(fb._id), { ...retry, review });
+      if (!good.ok) throw new Error(good.error);
+      expect((await card()).rewriteError).toBeUndefined();
+      await good.finish();
+      expect((await PublishDelivery.findById(fb._id).lean())?.rewrite).toBeUndefined();
+      // A rewrite the server dropped does not hold the card forever.
+      await PublishDelivery.updateOne({ _id: fb._id }, { $set: { rewrite: { startedAt: new Date(Date.now() - 16 * 60_000) } } });
+      expect((await card()).rewriteError).toContain('stopped before it finished');
+      expect((await startLaunchRewrite(current, String(fb._id), retry)).ok).toBe(true);
       expect(published).toHaveLength(0);
     } finally { vi.unstubAllEnvs(); }
   });

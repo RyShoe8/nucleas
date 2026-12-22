@@ -6,7 +6,7 @@ import {useWindowManager} from '@/hooks/os/useWindowManager';
 import TalkItThrough from '../TalkItThrough';
 import PlainFailure from '../PlainFailure';
 
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PostConfirmed } from './confirmedPosts';
 import { slugifyTitle } from '@/lib/blog/slugify';
 import { PLATFORM_RULES, manualPostText } from '@/lib/publishing/compose';
@@ -38,9 +38,32 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
     const wm = useWindowManager();
     const confirmInPanel = useContext(PostConfirmed);
     const [saved, setSaved] = useState(false);
-    const [busy, setBusy] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [pending, setBusy] = useState<string | null>(null);
+    // A rewrite runs on the server after the request ends, so the saved draft says when it is over.
+    const rewriting = delivery.rewriting === true;
+    const busy = pending ?? (rewriting ? 'rebuild' : null);
+    const [actionError, setError] = useState<string | null>(null);
+    const error = actionError ?? delivery.rewriteError ?? null;
     const [copied, setCopied] = useState<string | null>(null);
+    const refresh = useRef(onChange);
+    useEffect(() => { refresh.current = onChange; }, [onChange]);
+    useEffect(() => {
+        if (!rewriting) return;
+        let live = true;
+        let timer = 0;
+        const check = async () => {
+            const job = await readDelivery(jobId, delivery.id);
+            if (!live) return;
+            const publishing = job?.publishing;
+            const now = [...(publishing?.ready ?? []), ...(publishing?.recent ?? [])].find(d => d.id === delivery.id);
+            if (job && !now?.rewriting) {
+                refresh.current(job);
+                window.dispatchEvent(new Event('nucleas:jobs-changed'));
+            } else timer = window.setTimeout(check, 6000);
+        };
+        timer = window.setTimeout(check, 6000);
+        return () => { live = false; window.clearTimeout(timer); };
+    }, [rewriting, jobId, delivery.id]);
     const [editing, setEditing] = useState(false);
     const editor = useRef<HTMLTextAreaElement>(null);
     const editButton = useRef<HTMLButtonElement>(null);
@@ -74,7 +97,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
         ).catch(() => ({ error: 'Could not confirm the change. Check the saved post before retrying.', job: undefined }));
         setBusy(null);
         report(res.error||(!res.job&&label!=='posted')?{success:false,message:res.error||'Check the saved post.'}:
-            {success:true,message:label==='posted'?'Marked as posted.':label==='edit'?'Changes saved.':'Request processed. Check the delivery status.'});
+            {success:true,message:label==='posted'?'Marked as posted.':label==='edit'?'Changes saved.':label==='rebuild'?'Rewriting the draft. This takes a few minutes.':'Request processed. Check the delivery status.'});
         if (res.error || (!res.job && label !== 'posted')) return setError(res.error ?? 'Failed');
         setEditing(false);
         setMarking(false);
@@ -287,6 +310,7 @@ export default function ReadyPostCard({ jobId, companyName, delivery, subreddit,
                 onClick={() => void run('rebuild', { action: 'rebuild_launch' })}>
                 {busy === 'rebuild' ? 'Writing and checking…' : 'Rewrite & check draft'}
             </button>}
+            {busy === 'rebuild' && <p role="status" className="text-xs text-text-secondary">This takes a few minutes. You can leave this page; the new draft will be here when it is ready.</p>}
             {delivery.promoProject && <button type="button" className="ui-button" onClick={()=>wm.open('video',{payload:{...delivery.promoProject!}})}>Open launch video</button>}
             {delivery.videoDownload&&<div className="space-y-2 text-xs"><a className="ui-button" href={delivery.videoDownload} target="_blank" rel="noreferrer">Download approved video</a><p>Upload this video with the reviewed copy below. Mark it posted after the platform confirms it.</p></div>}{images.length || video ? (
                 <div className="flex flex-wrap items-end gap-2">

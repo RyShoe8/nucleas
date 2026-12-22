@@ -122,9 +122,19 @@ export function postReviewPrompt(input: { companyName: string; persona: string; 
   ].join('\n');
 }
 
+/** Reviewers answer in slightly different shapes: one string, null, or objects such as { "issue": "…" }. Every problem is kept. */
+function problemList(value: unknown): unknown {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) return [value].map(problemText);
+  return value.map(problemText);
+}
+const problemText = (value: unknown) => value && typeof value === 'object'
+  ? Object.values(value).filter((part) => typeof part === 'string' && part.trim()).join(': ') || JSON.stringify(value)
+  : value;
+
 const reviewSchema = z.object({
-  verdict: z.enum(['pass', 'fail']),
-  problems: z.array(z.string()).default([]),
+  verdict: z.preprocess((value) => typeof value === 'string' ? value.trim().toLowerCase() : value, z.enum(['pass', 'fail'])),
+  problems: z.preprocess(problemList, z.array(z.string())),
   edits: z.array(z.object({ before: z.string().min(1), after: z.string() })).max(10).catch([]),
 });
 
