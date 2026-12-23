@@ -1,3 +1,4 @@
+import type { SubscriptionNumbers } from './subscriptionContract';
 import type { AdxOutput, PrebidOutput } from '@/lib/capabilities/adapters/admanager';
 import type { TrafficOutput, SearchOutput } from '@/lib/capabilities/adapters/google';
 import { SOCIAL_PLATFORMS } from './social';
@@ -54,6 +55,27 @@ const adxSiteDays = (o: unknown) => adx(o).siteDays ?? adx(o).days.map((d) => ({
 const ads = (o: unknown) => o as AdRevenueOutput;
 const prebid = (o: unknown) => o as PrebidOutput;
 
+export const SUBSCRIPTIONS_PROVIDER = 'subscriptions';
+export interface SubscriptionMetric extends MetricDefinition {
+  /** The payment-processor metric this verified figure stands in for when a subscription source is connected. */
+  replaces?: string;
+  fromSubscriptions: (day: SubscriptionNumbers) => number;
+}
+const subscriptionMetric = (key: string, label: string, unit: MetricUnit, kind: 'daily' | 'snapshot', fromSubscriptions: SubscriptionMetric['fromSubscriptions'], extra: { replaces?: string; higherIsBetter?: boolean } = {}): SubscriptionMetric => ({
+  key, label, unit, kind, stage: 'subscriber', capabilityId: 'subscriptions.analytics.read', provider: SUBSCRIPTIONS_PROVIDER, higherIsBetter: true, extract: () => [], fromSubscriptions, ...extra,
+});
+/** Verified subscription figures (see metrics/subscriptions.ts), stored under their own keys so a payment sync cannot overwrite them. */
+export const subscriptionMetrics: SubscriptionMetric[] = [
+  subscriptionMetric('subs_net', 'Net subscription revenue', 'money', 'daily', (d) => d.collectedMinor - d.refundedMinor, { replaces: 'subscriber_revenue' }),
+  subscriptionMetric('subs_accounts', 'Paying accounts', 'count', 'snapshot', (d) => d.accounts, { replaces: 'subscribers_active' }),
+  subscriptionMetric('subs_mrr', 'Active MRR', 'money', 'snapshot', (d) => Math.round(d.annualizedMinor / 12), { replaces: 'mrr' }),
+  subscriptionMetric('subs_arr', 'ARR', 'money', 'snapshot', (d) => d.annualizedMinor, { replaces: 'yrr' }),
+  subscriptionMetric('subscriptions_active', 'Active subscriptions', 'count', 'snapshot', (d) => d.subscriptions),
+  subscriptionMetric('subscribers_new', 'New subscribers', 'count', 'daily', (d) => d.newAccounts),
+  subscriptionMetric('subscribers_lost', 'Lost subscribers', 'count', 'daily', (d) => d.lostAccounts, { higherIsBetter: false }),
+  subscriptionMetric('mrr_at_risk', 'MRR at risk', 'money', 'snapshot', (d) => Math.round(d.atRiskAnnualizedMinor / 12), { higherIsBetter: false }),
+];
+
 export const METRICS: MetricDefinition[] = [
   ...[...SOCIAL_PLATFORMS, { id: 'other', label: 'Other social' }].map(({ id, label }): MetricDefinition => ({
     key: `social_sessions_${id}`, label: `${label} sessions`, unit: 'count', kind: 'daily', capabilityId: 'analytics.traffic.read', provider: 'ga4', higherIsBetter: true,
@@ -91,6 +113,8 @@ export const METRICS: MetricDefinition[] = [
   { key: 'subscribers_active', label: 'Active subscribers', unit: 'count', kind: 'snapshot', stage: 'subscriber', capabilityId: 'payments.revenue.read', provider: 'stripe', higherIsBetter: true, extract: (o, today) => [{ date: today, value: revenue(o).activeSubscriptions }] },
   { key: 'mrr', label: 'MRR', unit: 'money', kind: 'snapshot', stage: 'subscriber', capabilityId: 'payments.revenue.read', provider: 'stripe', higherIsBetter: true, extract: (o, today) => [moneyPoint(today, revenue(o).mrr)] },
   { key: 'yrr', label: 'YRR', unit: 'money', kind: 'snapshot', stage: 'subscriber', capabilityId: 'payments.revenue.read', provider: 'stripe', higherIsBetter: true, extract: (o, today) => [moneyPoint(today, Object.fromEntries(Object.entries(revenue(o).mrr).map(([currency, amount]) => [currency, amount * 12])))] },
+  // Fed by the company's subscription source (see metrics/subscriptions.ts).
+  ...subscriptionMetrics,
   { key: 'cash_available', label: 'Cash available', unit: 'money', kind: 'snapshot', capabilityId: 'finance.cash.read', provider: 'mercury', higherIsBetter: true, sensitive: true, extract: (o, today) => [{ date: today, value: Math.round(cash(o).totalAvailable * 100) }] },
 ];
 

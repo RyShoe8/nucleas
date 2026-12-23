@@ -7,9 +7,11 @@ import { siteKey } from '@/lib/companies/productionDomain';
 
 import { getCompanyProfile, listCompanyProfiles, type CompanyViewer } from '@/lib/companies/companyProfile';
 
-import { METRICS, type MetricDefinition, type MetricUnit } from './catalog';
+import { METRICS, SUBSCRIPTIONS_PROVIDER, subscriptionMetrics, type MetricDefinition, type MetricUnit } from './catalog';
 
 import { readServiceData } from '@/lib/companies/serviceData';
+
+import { subscriptionCompanies } from './subscriptions';
 
 import { periodDates, summarizePeriod, type PeriodCoverage } from './period';
 
@@ -17,12 +19,36 @@ import type { ServiceReport } from '@/lib/companies/serviceReport';
 
 
 
+export const SUBSCRIPTION_SOURCE = 'Subscription analytics';
+
+/**
+ * One source per figure. While a subscription source is connected its verified values take the place of the ones
+ * worked out from the payment processor; otherwise they are left out and the processor's stay.
+ */
+export function withSubscriptionSource(views: MetricView[], connected: boolean): MetricView[] {
+  const own = views.filter(v => v.source === SUBSCRIPTIONS_PROVIDER);
+  const rest = views.filter(v => v.source !== SUBSCRIPTIONS_PROVIDER);
+  if (!connected || !own.length) return rest;
+  const replaces = new Map(subscriptionMetrics.map(m => [m.key, m.replaces ?? m.key]));
+  const taken = new Set(subscriptionMetrics.flatMap(m => m.replaces ?? []));
+  return [...rest.filter(v => !taken.has(v.key)), ...own.map(v => ({ ...v, key: replaces.get(v.key)!, source: SUBSCRIPTION_SOURCE }))];
+}
+
+const REVENUE_PARTS = new Set(['revenue_net', 'ad_revenue', 'gam_adsense_revenue', 'adx_revenue', 'prebid_revenue']);
+
+/** Subscription cash counts toward total revenue only when no payment account, which may already hold the same payments, is reporting. */
+function revenueParts(views: MetricView[]): MetricView[] {
+  const payments = views.some(v => v.key === 'revenue_net');
+  return views.filter(v => REVENUE_PARTS.has(v.key) || (!payments && v.key === 'subscriber_revenue' && v.source === SUBSCRIPTION_SOURCE));
+}
+
 function withServiceMetrics(views: MetricView[], report: ServiceReport | null, periodDays = 7, now = new Date(), through?: string): MetricView[] {
   if (!report) return views;
 
   const replaced = new Set(['leads_new', 'customers_new', 'contacts_total', 'subscribers_active', 'subscriber_revenue', 'mrr', 'yrr']);
 
-  const out = views.filter(v => !replaced.has(v.key));
+  // Verified subscription figures stay: the service report has nothing to put in their place.
+  const out = views.filter(v => !replaced.has(v.key) || v.source === SUBSCRIPTION_SOURCE);
 
   for (const [key, label, rows] of [
 
@@ -73,7 +99,7 @@ export interface MetricView {
 
   current: number;
 
-  /** Daily: preceding equal period, only when both are complete. Snapshot: start-of-period value if known. */
+  /** Daily: preceding equal period, only when both are complete. Snapshot: value at the close of the day before the period, if known. */
 
   previous: number | null;
 
@@ -133,7 +159,7 @@ function buildView(metric: MetricDefinition, rows: { date: string; value: number
 
   const latest = sorted.at(-1)!;
 
-  const baseline = [...sorted].reverse().find(r => r.date === dates.slice(-periodDays)[0]);
+  const baseline = [...sorted].reverse().find(r => r.date === dates.at(-periodDays - 1));
 
   return { key: metric.key, label: metric.label, unit: metric.unit, kind: metric.kind, stage: metric.stage,
 
@@ -158,7 +184,9 @@ export function withTotalRevenue(views: MetricView[]): MetricView[] {
     return views.map(v => v.key === 'gam_adsense_revenue' ? { ...v, note: 'Also reported through a direct AdSense connection. Combined revenue is withheld to avoid double-counting overlapping earnings.' } : v);
   }
 
-  const parts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'gam_adsense_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue');
+  const parts = revenueParts(views);
+  if (views.some(v => v.key === 'revenue_net')) views = views.map(v => v.key === 'subscriber_revenue' && v.source === SUBSCRIPTION_SOURCE
+    ? { ...v, note: 'Not added to total revenue, because the connected payment account may already include these payments.' } : v);
 
   if (parts.length === 0) return views;
 
@@ -234,11 +262,11 @@ export function whatChanged(views: MetricView[]): string[] {
 
   // With a single revenue source the total equals that source; report it once.
 
-  const revenueParts = views.filter((v) => v.key === 'revenue_net' || v.key === 'ad_revenue' || v.key === 'gam_adsense_revenue' || v.key === 'adx_revenue' || v.key === 'prebid_revenue').length;
+  const revenueSources = revenueParts(views).length;
 
   for (const v of views) {
 
-    if (v.key === 'revenue_total' && revenueParts < 2) continue;
+    if (v.key === 'revenue_total' && revenueSources < 2) continue;
 
     if (v.warning || (v.unit === 'money' && !v.currency)) continue;
 
@@ -248,7 +276,7 @@ export function whatChanged(views: MetricView[]): string[] {
 
     const pct = Math.round(Math.abs(v.change) * 100);
 
-    const span = v.kind === 'daily' ? v.coverage ? `${v.coverage.start}–${v.coverage.end} vs preceding ${v.coverage.days} days` : 'last 7 days vs the 7 before' : 'vs start of period';
+    const span = v.kind === 'daily' ? v.coverage ? `${v.coverage.start}–${v.coverage.end} vs preceding ${v.coverage.days} days` : 'last 7 days vs the 7 before' : 'vs the close before this period';
 
     lines.push({
 
@@ -365,10 +393,12 @@ export async function getCompanyMetrics(
 
   const rows = await loadRows([cid], defs.map((m) => m.key), since);
 
-  const views = withServiceMetrics(withTotalRevenue(
+  const connected = (await subscriptionCompanies([cid])).has(companyId);
 
-    defs.map((m) => buildView(m, rows.filter((r) => r.metricKey === m.key && (!options.through || r.date <= options.through)), now, days, periodDays)).filter((v): v is MetricView => v !== null)
-  ), await readServiceData(viewer.organizationId, companyId), periodDays, now, options.through);
+  const views = withServiceMetrics(withTotalRevenue(withSubscriptionSource(
+
+    defs.map((m) => buildView(m, rows.filter((r) => r.metricKey === m.key && (!options.through || r.date <= options.through)), now, days, periodDays)).filter((v): v is MetricView => v !== null), connected
+  )), await readServiceData(viewer.organizationId, companyId), periodDays, now, options.through);
   return { lastSyncedAt: state?.lastSuccessAt?.toISOString() ?? null, metrics: views, changes: whatChanged(views), sites, site: null, companyWideOnly: [] };
 
 }
@@ -420,6 +450,8 @@ export async function getTodayOverview(viewer: CompanyViewer, options: { now?: D
 
 
 
+  const subscribed = await subscriptionCompanies(companies.map((c) => new Types.ObjectId(c.id)));
+
   const out: TodayRow[] = [];
 
   const totals: Record<string, number> = {};
@@ -432,7 +464,7 @@ export async function getTodayOverview(viewer: CompanyViewer, options: { now?: D
 
     if (mine.length === 0 && !service) continue;
 
-    const views = withServiceMetrics(withTotalRevenue(defs.map((m) => buildView(m, mine.filter((r) => r.metricKey === m.key), now, 28)).filter((v): v is MetricView => v !== null)), service, 7, now);
+    const views = withServiceMetrics(withTotalRevenue(withSubscriptionSource(defs.map((m) => buildView(m, mine.filter((r) => r.metricKey === m.key), now, 28)).filter((v): v is MetricView => v !== null), subscribed.has(company.id))), service, 7, now);
 
     const metrics: TodayRow['metrics'] = {};
 

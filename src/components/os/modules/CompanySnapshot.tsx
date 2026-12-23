@@ -13,6 +13,7 @@ import { useOsAuth } from '@/hooks/os/useOsAuth';
 import { SOCIAL_PLATFORMS } from '@/lib/metrics/social';
 import { revenueMetricVisible, adRevenueCardVisible } from '@/lib/metrics/revenueVisibility';
 import PrebidExchanges from './PrebidExchanges';
+import SubscriptionProducts from './SubscriptionProducts';
 import type { OsConnection } from './companyTypes';
 import { useSurfaceAction,periodCommand } from '@/lib/voice/desktopActions';
 import { periodDates, type PeriodCoverage } from '@/lib/metrics/period';
@@ -97,6 +98,9 @@ interface MetricSlot {
     kind: OsMetric['kind'];
 }
 
+/** Opening one of these also shows the product and plan table. */
+const SUBSCRIPTION_METRICS = new Set(['subscriber_revenue', 'mrr', 'yrr', 'subscribers_active', 'subscriptions_active', 'subscribers_new', 'subscribers_lost', 'mrr_at_risk']);
+
 const SOURCE_REPORTS = [
     { label: 'Google Analytics', matches: (m: OsMetric) => m.source === 'ga4' },
     { label: 'Search Console', matches: (m: OsMetric) => m.source === 'gsc' },
@@ -129,7 +133,6 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
             { key: 'customers_total', label: 'Customers', unit: 'count', kind: 'snapshot' },
             { key: 'contacts_total', label: 'Email contacts', unit: 'count', kind: 'snapshot' },
             { key: 'customers_new', label: 'New customers', unit: 'count', kind: 'daily' },
-            { key: 'subscribers_active', label: 'Paying subscribers', unit: 'count', kind: 'snapshot' },
         ],
     },
     {
@@ -139,6 +142,13 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
             { key: 'revenue_net', label: 'Net revenue', unit: 'money', kind: 'daily' },
             { key: 'payments', label: 'Payments', unit: 'count', kind: 'daily' },
             { key: 'subscriber_revenue', label: 'Subscriber revenue', unit: 'money', kind: 'daily' },
+            { key: 'mrr', label: 'MRR', unit: 'money', kind: 'snapshot' },
+            { key: 'yrr', label: 'YRR', unit: 'money', kind: 'snapshot' },
+            { key: 'subscribers_active', label: 'Paying subscribers', unit: 'count', kind: 'snapshot' },
+            { key: 'subscriptions_active', label: 'Active subscriptions', unit: 'count', kind: 'snapshot' },
+            { key: 'subscribers_new', label: 'New subscribers', unit: 'count', kind: 'daily' },
+            { key: 'subscribers_lost', label: 'Lost subscribers', unit: 'count', kind: 'daily' },
+            { key: 'mrr_at_risk', label: 'MRR at risk', unit: 'money', kind: 'snapshot' },
             { key: 'ad_revenue', label: 'AdSense revenue', unit: 'money', kind: 'daily' },
             { key: 'gam_adsense_revenue', label: 'AdSense revenue (GAM)', unit: 'money', kind: 'daily' },
             { key: 'gam_adsense_impressions', label: 'AdSense impressions (GAM)', unit: 'count', kind: 'daily' },
@@ -148,15 +158,15 @@ const METRIC_GROUPS: { title: string; metrics: MetricSlot[] }[] = [
             { key: 'adx_clicks', label: 'AdX clicks', unit: 'count', kind: 'daily' },
             { key: 'prebid_revenue', label: 'Prebid revenue (est.)', unit: 'money', kind: 'daily' },
             { key: 'prebid_impressions', label: 'Prebid impressions', unit: 'count', kind: 'daily' },
-            { key: 'mrr', label: 'MRR', unit: 'money', kind: 'snapshot' },
-            { key: 'yrr', label: 'YRR', unit: 'money', kind: 'snapshot' },
         ],
     },
 ];
 
 
-function MetricCard({ m, slot, onExplore, expanded = false }: { m?: OsMetric; slot: MetricSlot; onExplore?: (key: string) => void; expanded?: boolean }) {
+function MetricCard({ m, slot: given, onExplore, expanded = false }: { m?: OsMetric; slot: MetricSlot; onExplore?: (key: string) => void; expanded?: boolean }) {
     const [open, setOpen] = useState(expanded);
+    // A verified subscription figure carries its own exact name ("Active MRR", "Paying accounts").
+    const slot = m?.source === 'Subscription analytics' ? { ...given, label: m.label } : given;
     const c = m?.coverage;
     const shown = (n: number) => m?.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(n / 100) : formatMetric(m?.unit ?? 'count', n);
     const value = !m ? '–' : m.unit === 'money' ? m.currency && !m.warning ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(m.current / 100) : '–' : formatMetric(m.unit, m.current);
@@ -257,7 +267,7 @@ export default function CompanySnapshot({
 }) {
     const auth = useOsAuth();
     const has = (provider: string) => connections.some((c) => c.provider === provider);
-    const hasPerformanceConnection = ['ga4', 'gsc', 'brevo', 'stripe', 'adsense', 'admanager', 'ahrefs', 'mercury', 'signups'].some(has);
+    const hasPerformanceConnection = ['ga4', 'gsc', 'brevo', 'stripe', 'subscriptions', 'adsense', 'admanager', 'ahrefs', 'mercury', 'signups'].some(has);
     type MetricsResponse = { lastSyncedAt: string | null; metrics: OsMetric[]; changes: string[]; sites?: string[]; site?: string | null; companyWideOnly?: string[] };
     const [result, setResult] = useState<{ key: string; data: MetricsResponse | null; error: string | null } | null>(null);
     const [exploring, setExploring] = useState(Boolean(initialMetric) || (!analyticsWorkspace && initialAnalytics)), [selectedMetric, setSelectedMetric] = useState<string | null>(initialMetric ?? null), [category, setCategory] = useState('All');
@@ -446,10 +456,11 @@ export default function CompanySnapshot({
             {exploring && selected && <div><button className="ui-button mb-2" onClick={() => setSelectedMetric(null)}>← All metrics</button><MetricCard key={`${selected.key}:${period}:${range?.end}`} m={selected} slot={selected} expanded /></div>}
             {exploring && !selectedMetric && (!activeReport || ['AdSense','AdX','Prebid'].includes(activeReport.label)) && ['All','Revenue'].includes(category) && connections.filter(c=>c.provider==='admanager' && c.status==='connected').map(c=><details key={c.id} className="rounded-xl border border-border p-4 space-y-3" aria-label="Google ad revenue reporting"><summary className="cursor-pointer text-sm text-text-secondary">Google ad reporting · connection & diagnostics</summary><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Google ad revenue</h3><button className="ui-button" disabled={syncing} onClick={syncNow}>{syncing ? 'Checking…' : 'Refresh reports'}</button></div><div className="grid gap-3 sm:grid-cols-2">{(['adsense','adx'] as const).map(channel=>{const report=c.gamDemand?.[channel];return <div key={channel} className="rounded-xl border border-border p-3 text-sm"><strong>{channel==='adsense'?'AdSense through GAM':'AdX through GAM'}</strong><p className="mt-1 text-text-secondary">{!report ? 'Not checked yet. Refresh reports to discover this source.' : report.status==='no_activity' ? 'Google returned no activity in the checked dates. This does not mean AdSense or AdX is disabled.' : report.status==='unavailable' ? 'Report unavailable. Missing data is not zero.' : 'Activity detected. Available daily observations appear below.'}</p>{report?.startDate && <p className="mt-2 text-xs text-text-secondary">Checked {report.startDate}–{report.endDate} · {report.sites.join(', ')}</p>}{report?.error && <ErrorMessage className="mt-2 text-xs text-amber-300">{report.error}</ErrorMessage>}</div>})}</div>{onConnections && <button className="editor-text-action" onClick={onConnections}>Check network and selected websites →</button>}</details>)}
             {activeReport && !selectedMetric && <MetricGroup title={activeReport.label} slots={[...metrics.values()].filter(m => activeReport.matches(m) && `${m.label} ${m.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()))} metrics={metrics} onExplore={explore} />}
+            {exploring && !site && (!selectedMetric || SUBSCRIPTION_METRICS.has(selectedMetric)) && !activeReport && ['All', 'Revenue'].includes(category) && connections.some(c => c.provider === 'subscriptions' && c.status !== 'declared') && <SubscriptionProducts companyId={companyId} period={period} range={range} version={data?.lastSyncedAt} />}
             {exploring && !activeReport && !selectedMetric && METRIC_GROUPS.map((group) => {
                 if (category !== 'All' && group.title !== category) return null;
                 if (!analyticsWorkspace && serviceBusiness && !range && group.title === 'Audience') return null;
-                const slots = (group.title === 'Revenue' ? group.metrics.filter(slot => (metrics.has(slot.key) || revenueMetricVisible(slot.key, connections)) && (showUntracked || !(slot.key.startsWith('adx_') || slot.key.startsWith('gam_adsense_')) || revenueMetricVisible(slot.key, connections) || metrics.get(slot.key)?.series.some(p => p.value !== 0)) && (analyticsWorkspace || !serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key))) : group.metrics).filter(slot => (!analyticsWorkspace || showUntracked || metrics.has(slot.key) || (group.title === 'Revenue' && revenueMetricVisible(slot.key, connections))) && `${slot.label} ${metrics.get(slot.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()));
+                const slots = (group.title === 'Revenue' ? group.metrics.filter(slot => (metrics.has(slot.key) || revenueMetricVisible(slot.key, connections)) && (showUntracked || !(slot.key.startsWith('adx_') || slot.key.startsWith('gam_adsense_')) || revenueMetricVisible(slot.key, connections) || metrics.get(slot.key)?.series.some(p => p.value !== 0)) && (analyticsWorkspace || !serviceBusiness || !['subscriber_revenue', 'mrr', 'yrr'].includes(slot.key) || has('subscriptions'))) : group.metrics).filter(slot => (!analyticsWorkspace || showUntracked || metrics.has(slot.key) || (group.title === 'Revenue' && revenueMetricVisible(slot.key, connections))) && `${slot.label} ${metrics.get(slot.key)?.source ?? ''}`.toLowerCase().includes(metricSearch.toLowerCase()));
                 return slots.length ? <MetricGroup key={group.title} title={group.title} slots={slots} metrics={metrics} onExplore={explore} /> : null;
             })}
             {exploring && !selectedMetric && (!activeReport || activeReport.label === 'Prebid') && ['All', 'Revenue'].includes(category) && revenueMetricVisible('prebid_revenue', connections) && <PrebidExchanges companyId={companyId} period={period} range={range} site={site} showAdx={adRevenueCardVisible("adx_revenue", metrics.get("adx_revenue"))} />}

@@ -168,6 +168,9 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
     const [repositoriesOpen, setRepositoriesOpen] = useState(false);
     const [editing, setEditing] = useState(false);
     const [credential, setCredential] = useState('');
+    // Subscription sources need their address as well; it is saved together with the token.
+    const needsAddress = c.provider === 'subscriptions';
+    const [address, setAddress] = useState('');
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
     const [desktopFlow, setDesktopFlow] = useState<string | null>(null);
@@ -215,7 +218,7 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
             const res = await fetch(`/api/os/connections/${c.id}/connect`, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ credential }),
+                body: JSON.stringify({ credential: needsAddress ? `${address.trim()} ${credential.trim()}` : credential }),
             });
             const data = (await res.json().catch(() => ({}))) as { error?: string };
             if (!res.ok) {
@@ -340,19 +343,20 @@ function ConnectionRow({ companyId, websites, connection: c, onChanged }: { comp
             {c.lastError ? <p className="mt-2 text-xs text-red-400">{c.lastError}</p> : null}
             {editing ? (
                 <form onSubmit={submit} className="mt-3 flex flex-wrap items-center gap-2">
+                    {needsAddress ? <input type="url" required value={address} onChange={(e) => setAddress(e.target.value)} aria-label="Reporting address" placeholder="https://yoursite.com/api/…/subscriptions/v1" autoComplete="off" spellCheck={false} className="w-full h-8 px-2 rounded border border-border bg-background-elevated text-sm" autoFocus /> : null}
                     <input
                         type="password"
                         autoComplete="off"
                         spellCheck={false}
                         value={credential}
                         onChange={(e) => setCredential(e.target.value)}
-                        placeholder={c.provider === 'bluesky' ? 'handle.bsky.social:xxxx-xxxx-xxxx-xxxx' : c.provider === 'facebook' ? 'Facebook Page access token' : `${c.providerName} API key`}
+                        placeholder={c.provider === 'bluesky' ? 'handle.bsky.social:xxxx-xxxx-xxxx-xxxx' : c.provider === 'facebook' ? 'Facebook Page access token' : needsAddress ? 'Read-only token' : `${c.providerName} API key`}
                         className="flex-1 min-w-0 h-8 px-2 rounded border border-border bg-background-elevated text-sm"
-                        autoFocus
+                        autoFocus={!needsAddress}
                     />
                     <button
                         type="submit"
-                        disabled={saving || !credential.trim()}
+                        disabled={saving || !credential.trim() || (needsAddress && !address.trim())}
                         className="h-8 px-3 rounded bg-primary text-[var(--nucleas-ink)] text-sm disabled:opacity-50"
                     >
                         {saving ? 'Verifying…' : 'Verify & save'}
