@@ -7,6 +7,7 @@ import { invokeCapability } from '@/lib/capabilities/runtime';
 import type { CapabilityDefinition } from '@/lib/capabilities/types';
 import type { CompanyProfile, CompanyViewer } from '@/lib/companies/companyProfile';
 import { getCompanyMetrics } from '@/lib/metrics/query';
+import { getSubscriptionView } from '@/lib/metrics/subscriptions';
 import type { ExtraToolSet } from '@/lib/ai/tools/runToolLoop';
 import { getJob, listJobs, type JobView } from '@/lib/jobs/jobs';
 import { diagnosticJson, workErrorContext } from '@/lib/os/fixError';
@@ -378,10 +379,17 @@ export async function buildAssistantTools(
       const days = typeof args.days === 'number' ? Math.min(Math.max(Math.round(args.days), 14), 90) : 28;
       const view = await getCompanyMetrics(viewer, company.id, { days });
       if (!view) return JSON.stringify({ ok: false, error: 'Company not found.' });
+      // Same 7 days as the totals below, so both always agree.
+      const subs = await getSubscriptionView(viewer, company.id, { periodDays: 7 });
       return JSON.stringify({
         ok: true,
         company: company.name,
         lastSyncedAt: view.lastSyncedAt,
+        ...(subs && subs !== 'not_connected' ? { subscriptionsByProduct: {
+          unit: `${subs.currency} minor units`, period: `${subs.start} to ${subs.end}`, balancesAt: subs.closeDate, coveredDays: `${subs.coveredDays}/${subs.days}`, warnings: subs.warnings,
+          note: 'One account can hold several products, so product accounts must not be added up. MRR leaves out past-due subscriptions.',
+          products: subs.products.map((p) => ({ product: p.name, payingAccounts: p.accounts, subscriptions: p.subscriptions, netCollected: p.net, mrr: p.mrr, mrrAtRisk: p.atRiskMrr, complimentaryAccounts: p.complimentary })),
+        } } : {}),
         notableChanges: view.changes,
         metrics: view.metrics.map((m) => ({
           key: m.key,

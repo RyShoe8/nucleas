@@ -1,5 +1,7 @@
 import { googleAdsKeywordIdeas } from './adapters/googleAds';
 import { admanagerPrebidRevenue, admanagerRevenue, admanagerAdsenseRevenue, type AdxOutput, type PrebidOutput } from './adapters/admanager';
+import { readSubscriptionFeed, SubscriptionFeedError } from '@/lib/metrics/subscriptionFeed';
+import type { SubscriptionReport, SubscriptionRow } from '@/lib/metrics/subscriptionContract';
 import { z } from 'zod';
 import { CapabilityError, type CapabilityDefinition } from './types';
 import { defaultRange } from './adapters/http';
@@ -160,6 +162,34 @@ const paymentsRevenue: CapabilityDefinition<DaysInput, RevenueOutput> = {
   },
 };
 
+/** Zeros are the default, so receipts leave them out. */
+const compactRow = (row: SubscriptionRow) => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== 0)) as SubscriptionRow;
+
+const subscriptionsAnalytics: CapabilityDefinition<DaysInput, SubscriptionReport> = {
+  id: 'subscriptions.analytics.read',
+  version: 1,
+  title: 'Subscription analytics',
+  domain: 'payments',
+  kind: 'read',
+  risk: 'read',
+  approval: 'auto',
+  provider: 'subscriptions',
+  input: daysInput,
+  maxOutputBytes: 2_000_000,
+  toolDescription: 'Subscription totals per day, product and plan straight from the business. Prefer company_metrics, which already includes the product summary.',
+  async run(ctx, input) {
+    const { startDate, endDate } = defaultRange(input.days, ctx.now);
+    try {
+      const report = await readSubscriptionFeed(ctx.access.credential, startDate, endDate, ctx.fetch);
+      if (report.source.environment !== 'live') throw new CapabilityError('failed', 'The subscription source switched to test data. Nothing was stored.');
+      return { output: { ...report, rows: report.rows.map(compactRow) }, summary: `${report.source.name}: ${report.coverage ? `${report.coverage.from} to ${report.coverage.to}` : 'no completed days yet'}` };
+    } catch (error) {
+      if (error instanceof SubscriptionFeedError) throw new CapabilityError(error.code === 'credential' ? 'needs_reauth' : 'failed', error.message);
+      throw error;
+    }
+  },
+};
+
 const adRevenue: CapabilityDefinition<DaysInput, AdRevenueOutput> = {
   id: 'ads.revenue.read',
   version: 1,
@@ -301,6 +331,7 @@ export const CAPABILITIES: CapabilityDefinition[] = [
   searchResultsRead,
   emailAudience,
   paymentsRevenue,
+  subscriptionsAnalytics,
   adRevenue,
   adxRevenue,
   gamAdsenseRevenue,

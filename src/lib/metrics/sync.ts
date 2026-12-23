@@ -9,7 +9,9 @@ import { invokeCapability } from '@/lib/capabilities/runtime';
 import { defaultRange, isoDate } from '@/lib/capabilities/adapters/http';
 import { getCapability, SEARCH_LAG_DAYS } from '@/lib/capabilities/registry';
 import type { CompanyViewer } from '@/lib/companies/companyProfile';
-import { METRICS, SYNC_CAPABILITIES, type MetricPoint } from './catalog';
+import { METRICS, SUBSCRIPTIONS_PROVIDER, SYNC_CAPABILITIES, type MetricPoint } from './catalog';
+import { subscriptionReportSchema } from './subscriptionContract';
+import { clearSubscriptionData, readSubscriptionSource, storeSubscriptionReport, subscriptionSyncDays, SUBSCRIPTION_BACKFILL_DAYS, SUBSCRIPTION_RECONCILE_DAYS } from './subscriptions';
 import { dailyEventCounts, EVENTS_PROVIDER } from '@/lib/integrations/companyEvents';
 import { readServiceData, refreshServiceData, serviceCompanyIds } from '@/lib/companies/serviceData';
 import type { FetchLike } from '@/lib/utils/fetchLike';
@@ -62,6 +64,31 @@ export interface CompanySyncResult {
  */
 export const SYNC_START_BUDGET_MS = 200_000;
 
+/**
+ * Subscription totals keep their own history and cadence: the source says which days it vouches for, so
+ * nothing is ever filled in with zeros here. A failed read stores nothing and leaves earlier days as they are.
+ */
+async function syncSubscriptions(organizationId: Types.ObjectId, companyId: Types.ObjectId, now: Date, fetchImpl?: FetchLike): Promise<{ written: number; result: CompanySyncResult['results'][number] }> {
+  const capabilityId = 'subscriptions.analytics.read';
+  const title = getCapability(capabilityId)!.title;
+  const read = async (days: number) => {
+    const res = await invokeCapability(systemViewer(organizationId), String(companyId), capabilityId, { days }, { system: 'metrics-sync', fetchImpl, now });
+    if (!res.ok) return { status: 'rejected', error: res.error };
+    const { status, error, output, id } = res.invocation;
+    return status === 'succeeded' && output != null ? { status, id, days, report: subscriptionReportSchema.parse(output) } : { status: status === 'succeeded' ? 'failed' : status, error };
+  };
+  const source = await readSubscriptionSource(companyId);
+  let got = await read(subscriptionSyncDays(source, now));
+  // A different business or currency behind the same connection must never be mixed into the old history.
+  if (got.report && source && (got.report.source.id !== source.sourceId || got.report.currency !== source.currency)) {
+    got = await read(SUBSCRIPTION_BACKFILL_DAYS);
+    if (got.report) await clearSubscriptionData(companyId);
+  }
+  if (!got.report) return { written: 0, result: { capabilityId, title, status: got.status, error: got.error } };
+  const written = await storeSubscriptionReport(organizationId, companyId, got.report, got.id, now, got.days >= SUBSCRIPTION_RECONCILE_DAYS);
+  return { written, result: { capabilityId, title, status: 'succeeded' } };
+}
+
 /** Pulls each connected source for one company and upserts its daily metric values. */
 export async function syncCompanyMetrics(
   organizationId: Types.ObjectId,
@@ -82,6 +109,13 @@ export async function syncCompanyMetrics(
   const ownSites = new Set([company?.domain, ...(company?.websites ?? [])].map((site) => siteKey(site)).filter(Boolean));
   const splitBySite = ownSites.size > 1;
   const assigned = splitBySite ? await assignedSites(organizationId, companyId) : new Map<string, string[]>();
+
+  // First, so slower sources cannot use up the time.
+  if (providers.has(SUBSCRIPTIONS_PROVIDER)) {
+    const { written, result: outcome } = await syncSubscriptions(organizationId, companyId, now, options.fetchImpl);
+    result.written += written;
+    result.results.push(outcome);
+  }
 
   for (const cap of SYNC_CAPABILITIES) {
     if (!providers.has(cap.provider)) continue;

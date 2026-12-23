@@ -1,5 +1,7 @@
-import { METRICS } from '@/lib/metrics/catalog';
-export const NAVIGATION_METRICS = METRICS.filter(m => !m.sensitive).map(m => ({key:m.key,label:m.label,provider:m.provider}));
+import { METRICS, subscriptionMetrics } from '@/lib/metrics/catalog';
+/** Stored under their own key but shown, and opened, as the metric they replace. */
+const internal = new Set(subscriptionMetrics.filter(m => m.replaces).map(m => m.key));
+export const NAVIGATION_METRICS = METRICS.filter(m => !m.sensitive && !internal.has(m.key)).map(m => ({key:m.key,label:m.label,provider:m.provider}));
 /** Shared semantic destinations. No user records, credentials or model-specific rules. */
 export const COMPANY_SECTIONS = ['overview', 'analytics', 'work', 'people', 'library', 'about', 'settings', 'connections', 'activity'] as const;
 export const NAVIGATION_CATALOG = [

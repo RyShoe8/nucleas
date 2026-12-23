@@ -1,4 +1,5 @@
 import type { FetchLike } from '@/lib/utils/fetchLike';
+import { readSubscriptionFeed, SubscriptionFeedError } from '@/lib/metrics/subscriptionFeed';
 
 /**
  * Verifies an API credential against its provider before it is stored. Deterministic code only;
@@ -71,6 +72,17 @@ export async function verifyCredential(provider: string, credential: string, fet
         if (status !== 200) return { ok: false, reason: 'invalid_credential', message: `Stripe returned ${status}.` };
         const livemode = Array.isArray(body.data) && (body.data[0] as { livemode?: boolean } | undefined)?.livemode;
         return { ok: true, accountLabel: key.startsWith('rk_test_') ? 'Stripe (test mode)' : 'Stripe', planLabel: livemode === false ? 'test' : undefined };
+      }
+      case 'subscriptions': {
+        const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+        try {
+          const report = await readSubscriptionFeed(key, yesterday, yesterday, fetchImpl);
+          if (report.source.environment !== 'live') return { ok: false, reason: 'wrong_key_type', message: `${report.source.name} is reporting test data. Connect its live address.` };
+          return { ok: true, accountLabel: `${report.source.name} · ${report.products.map((p) => p.name).join(', ')} · ${report.currency}`.slice(0, 200) };
+        } catch (error) {
+          if (error instanceof SubscriptionFeedError) return { ok: false, reason: error.code === 'unreachable' ? 'unreachable' : 'invalid_credential', message: error.message };
+          throw error;
+        }
       }
       case 'serper': {
         // Serper has no free account endpoint, so the check is one real search (one credit).

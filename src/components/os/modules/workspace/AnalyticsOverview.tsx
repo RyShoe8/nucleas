@@ -14,8 +14,8 @@ export default function AnalyticsOverview({ metrics, onExplore, onCategory, onCo
     const insights = analyticsInsights(metrics);
     const categories = [
         { title: 'Traffic', description: 'Visits, acquisition and search visibility', match: (m: OsMetric) => /sessions|visitors|page_views|search_|ai_/.test(m.key) && !m.key.startsWith('social_') },
-        { title: 'Audience', description: 'Email contacts, leads and customers', match: (m: OsMetric) => /contacts|leads|users|customers|subscribers|bookings/.test(m.key) },
-        { title: 'Revenue', description: 'Sales, recurring income and advertising', match: (m: OsMetric) => m.unit === 'money' || /adx_|prebid_|gam_adsense_|payments/.test(m.key) },
+        { title: 'Audience', description: 'Email contacts, leads and customers', match: (m: OsMetric) => /contacts|leads|users|customers|bookings/.test(m.key) },
+        { title: 'Revenue', description: 'Sales, recurring income and advertising', match: (m: OsMetric) => m.unit === 'money' || /subscribers|subscriptions|adx_|prebid_|gam_adsense_|payments/.test(m.key) },
         { title: 'Social', description: 'Website traffic from each social platform', match: (m: OsMetric) => m.key.startsWith('social_sessions_') },
     ];
     const shown = (m: OsMetric) => m.warning ? 'Check source' : m.unit === 'money' && m.currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency }).format(m.current / 100) : m.unit === 'money' ? 'Currency unavailable' : formatMetric(m.unit, m.current);
