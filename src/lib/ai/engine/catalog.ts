@@ -345,8 +345,11 @@ export async function listMediaModels(options: { force?: boolean } = {}): Promis
   return out.sort((a, b) => a.profileLabel.localeCompare(b.profileLabel) || a.model.localeCompare(b.model));
 }
 
-export async function listAvailableModels(options: { force?: boolean } = {}): Promise<AvailableModel[]> {
-  const profiles = await AiModelProfile.find({ enabled: true })
+export async function listAvailableModels(options: { force?: boolean; roglyOnly?: boolean } = {}): Promise<AvailableModel[]> {
+  const profiles = await AiModelProfile.find({
+    enabled: true,
+    ...(options.roglyOnly ? { endpoint: 'https://llm.rogly.net/v1/chat/completions', tier: 'local_remote' } : {}),
+  })
     .select(PROFILE_FIELDS)
     .lean<ProfileRow[]>();
   const anyPaid = profiles.some((p) => !isFreeCredential({ provider: p.provider, tier: p.tier }));
