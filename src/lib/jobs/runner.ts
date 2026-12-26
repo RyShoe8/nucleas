@@ -32,7 +32,7 @@ import { upstreamContext } from '@/lib/companies/upstreamContext';
 import { discoveryMemory, saveCandidates } from '@/lib/casinoDiscovery/service';
 import { casinoResearchSchema } from '@/lib/casinoDiscovery/schema';
 import { linkProspectContext, priorPlacementProblems, rememberProspectOutcome, setProspectAside, sitesSetAside } from './linkProspects';
-import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, reviewStoppedReason, ruledOutBrief, ruledOutReason } from './linkRetry';
 import { affordableLinkReview, LINK_FRESH_SEARCHES, LINK_MAX_CANDIDATES, LINK_REVIEW_TOKENS, LINK_WORK_CALLS, PAID_LINK_FAILURE_LIMIT, repeatedPaidLinkFailures } from './linkRunPolicy';
 import { voiceInstructions } from './templates/brandVoice';
 import { linkRelevance } from './linkRelevance';
@@ -1449,13 +1449,13 @@ Use read-only tools. Report evidence and unresolved gaps. Never submit a form.`,
         const error = executionBlock
           ? `Link-building research could not continue. ${executionBlock} Nothing was recommended.`
           : issues.some(issue => /Eligibility review did not complete/.test(issue.problem))
-          ? 'The candidate was retained, but its eligibility review could not complete. Nothing was recommended or submitted. See Models used for the reviewer failure; retry verification when a model is available.'
+          ? reviewStoppedReason(modelPath)
           : `No verified link-building opportunity found${ruledOut.size ? ` after ${ruledOut.size} candidate${ruledOut.size === 1 ? '' : 's'}` : ''}. Invalid candidates were excluded; no recommendation was delivered.${ruledOut.size ? ` Ruled out and added to the do-not-use list: ${[...ruledOut.values()].map(({ url, reason }) => `${url} (${reason.replace(/^.*?: /, '').slice(0, 160)})`).join('; ')}.` : ''}${paidRescueWithheld && candidateToFinish() ? ` The paid retry was skipped because the last ${PAID_LINK_FAILURE_LIMIT} runs already paid for retries and still failed. Use Run now to allow one.` : ''}`;
         if (!output.records.length) {
           for (const gap of output.gaps) issues.push({ record: -1, field: 'research', problem: gap.slice(0, 1000) });
         }
         await JobRun.updateOne({ _id: run._id, status: 'running', leaseOwner: owner }, { $set: { output, issues, ...(!retained && output.records.length && issues.some(issue => /Eligibility review did not complete/.test(issue.problem)) ? { verificationKey } : {}) } });
-        await fail(error, { costMicros: cost, models: usedModels, ...(executionBlock ? {} : { blocker: issues.some(issue => /Eligibility review did not complete/.test(issue.problem)) ? 'Review unavailable' : 'Research and verification' }) });
+        await fail(error, { costMicros: cost, models: usedModels, ...(executionBlock ? {} : { blocker: issues.some(issue => /Eligibility review did not complete/.test(issue.problem)) ? (budgetRefusal(error) ? 'Budget admission' : 'Review unavailable') : 'Research and verification' }) });
         return;
       }
     }
