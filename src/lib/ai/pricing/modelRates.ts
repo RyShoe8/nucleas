@@ -57,6 +57,9 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRate> = {
   'claude-3.5-sonnet': rate('3', '15', 'anthropic-legacy-2026-09'),
   // Direct Anthropic API ids (dashes, as Anthropic names them) — platform.claude.com pricing.
   'claude-fable-5': rate('10', '50', 'anthropic-pricing-2026-11'),
+  'claude-fable-5-2': { ...rate('8', '40', 'anthropic-pricing-2026-12-26'), cacheReadFactor: 0.025 },
+  'claude-opus-5-6': { ...rate('4', '20', 'anthropic-pricing-2026-12-26'), cacheReadFactor: 0.05 },
+  'claude-sonnet-5-6': { ...rate('2', '10', 'anthropic-pricing-2026-12-26'), cacheReadFactor: 0.05 },
   'claude-opus-5-5': { ...rate('4', '20', 'anthropic-pricing-2026-11-30'), cacheReadFactor: 0.05 },
   'claude-sonnet-5-5': { ...rate('2', '10', 'anthropic-pricing-2026-11-30'), cacheReadFactor: 0.05 },
   // Prompts up to 100K tokens; longer prompts cost $0.50 / $2.50.
@@ -119,7 +122,6 @@ export const MODEL_TOKEN_RATES: Record<string, ModelTokenRate> = {
 
   // OrcaRouter paid slugs not covered above — orcarouter.ai/pricing and model pages, 2026-12-07.
   // OrcaRouter adds no markup. Where a page shows two prices, the higher one is kept (peak hours, stale copy).
-  'claude-fable-5-2': rate('8', '40', 'orcarouter-pricing-2026-12'),
   'gemini-4-carbon': rate('4', '20', 'orcarouter-pricing-2026-12'),
   'grok/grok-4.3': rate('1.25', '2.5', 'orcarouter-pricing-2026-12'),
   'deepseek-v4.1-flash': rate('0.3', '1.2', 'orcarouter-model-page-2026-12-peak'),

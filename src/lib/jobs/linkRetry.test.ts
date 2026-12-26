@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, ruledOutBrief, ruledOutReason } from './linkRetry';
+import { evidenceOnlyLinkFailure, mergeLinkRepair, isLinkResearchProgress, linkRetryBrief, reviewStoppedReason, ruledOutBrief, ruledOutReason } from './linkRetry';
 
 it('treats a paid-only directory exclusion as completed research, not a failed job', () => {
   expect(isLinkResearchProgress({ excluded: 1, unresolvedCandidates: 0, executionBlock: null, issues: [{ field: 'opportunity_url', problem: 'Independent page check failed: free listings are suspended.' }] })).toBe(true);
@@ -128,4 +128,12 @@ it('repairs requested fields without replacing supported copy or borrowing evide
   expect(same.sources).toContain('https://directory.test/terms');
   const other = { ...revised, values: { opportunity_url: 'https://directory.test/another' } };
   expect(mergeLinkRepair(original, other, ['relevance_evidence'])).toBe(other);
+});
+
+it('says in full why the eligibility review stopped', () => {
+  const refusal = 'AI budget cannot reserve $2.00: $1.67 available, $97.33 spent and $26.00 held for unconfirmed usage, within a $125.00 monthly limit. Check AI spending and outstanding reservations.';
+  const reason = reviewStoppedReason([{ stage: 'review', error: 'Older failure' }, { stage: 'review', error: refusal }, { stage: 'work', error: 'Unrelated' }]);
+  expect(reason).toContain(refusal);
+  expect(reason).not.toMatch(/Older failure|Unrelated|Models used/);
+  expect(reviewStoppedReason([])).toContain('No model was available');
 });

@@ -8,6 +8,9 @@ describe('native Anthropic cost settlement', () => {
     const usage = { inputTokens: 100_000, outputTokens: 1000, readTokens: 80_000, writeTokens: 10_000 };
     expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-opus-5-5' })).toBe(126_000);
     expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-sonnet-5-5' })).toBe(63_000);
+    expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-opus-5-6' })).toBe(126_000);
+    expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-sonnet-5-6' })).toBe(63_000);
+    expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-fable-5-2' })).toBe(236_000);
     expect(estimateAnthropicCallMicros({ ...usage, model: 'claude-fable-5' })).toBe(355_000);
   });
   it('uses Haiku long-context rates only above 100K total input for that one call', () => {

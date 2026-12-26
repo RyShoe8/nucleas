@@ -75,3 +75,9 @@ export function mergeLinkRepair(
   }
   return { values, sources: [...new Set([...revised.sources, ...original.sources])].slice(0, 20) };
 }
+
+/** Says in full why the last eligibility review gave no answer, so nobody has to look it up in the model list. */
+export function reviewStoppedReason(steps: readonly { stage: string; error?: string | null }[]): string {
+  const cause = [...steps].reverse().find(step => step.stage === 'review' && step.error)?.error?.trim();
+  return `Nucleas found a site but could not finish checking whether it accepts this kind of listing, so nothing was recommended or submitted. The site is saved so a later run can check it again.${cause ? ` The check stopped because: ${cause}` : ' No model was available to do the check.'}`;
+}
