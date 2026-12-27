@@ -31,8 +31,37 @@
           <button id="share">Share screen</button>
           <button id="leave">Leave</button>
         </div>
+        <section id="voiceControls" aria-label="Voice controls">
+          <div class="row">
+            <div>
+              <label class="pttTitle"><input type="checkbox" id="ptt" /> Push to talk</label>
+              <small id="controlHint" role="status"></small>
+            </div>
+            <button
+              class="key"
+              id="bindTalk"
+              aria-label="Change push-to-talk button"
+              title="Change push-to-talk button"
+            >
+              V
+            </button>
+          </div>
+          <details id="shortcuts" hidden>
+            <summary>More voice shortcuts</summary>
+            <div class="row">
+              Mute microphone<button class="key" id="bindMute" aria-label="Change mute shortcut">
+                Set button
+              </button>
+            </div>
+            <div class="row">
+              Deafen<button class="key" id="bindDeafen" aria-label="Change deafen shortcut">
+                Set button
+              </button>
+            </div>
+            <label><input type="checkbox" id="sounds" /> Play a sound when I start and stop talking</label>
+          </details>
+        </section>
         <div id="settings">
-          <label><input type="checkbox" id="ptt" /> Hold V to talk while this tab is focused</label>
           <label id="deviceLabel" hidden
             >Microphone
             <select id="device"></select

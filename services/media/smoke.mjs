@@ -118,12 +118,23 @@ try {
   await b.locator('#deaf').click();
   await b.waitForFunction(() => document.querySelector('audio')?.srcObject?.active);
   await a.locator('#ptt').check();
-  await a.getByText('Unmute', { exact: true }).waitFor();
+  await a.getByText('Mute push to talk', { exact: true }).waitFor();
   await a.keyboard.down('v');
-  await a.getByText('Mute', { exact: true }).waitFor();
+  await a.getByText('Talking · Mute', { exact: true }).waitFor();
   await a.keyboard.up('v');
-  await a.getByText('Unmute', { exact: true }).waitFor();
-  console.log('Deafen and push to talk passed');
+  await a.getByText('Mute push to talk', { exact: true }).waitFor();
+  await a.locator('#bindTalk').click();
+  await a.keyboard.press('f');
+  assert.equal(await a.locator('#bindTalk').textContent(), 'F');
+  await a.keyboard.down('v');
+  assert.equal(await a.locator('#mic').getAttribute('aria-pressed'), 'false');
+  await a.keyboard.up('v');
+  await a.keyboard.down('f');
+  await a.getByText('Talking · Mute', { exact: true }).waitFor();
+  await a.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await a.getByText('Mute push to talk', { exact: true }).waitFor();
+  await a.keyboard.up('f');
+  console.log('Deafen, rebinding and focus-safe push to talk passed');
   async function share(page) {
     await page.locator('#share').click();
     await page.waitForFunction(() => !document.querySelector('#share').disabled);

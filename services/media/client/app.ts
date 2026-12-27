@@ -1,3 +1,4 @@
+import { voiceControls } from './controls';
 import { RoomEvent, Track, type RemoteParticipant, type RemoteTrackPublication } from 'livekit-client';
 import { mediaRoom, publishScreen, stopScreen } from '../../../src/lib/comms/mediaRoom';
 
@@ -43,6 +44,8 @@ async function start() {
     deaf = false,
     muted = true,
     held = false,
+    locked = false,
+    online = false,
     changing = false,
     sharing = false,
     shareBusy = false;
@@ -50,6 +53,7 @@ async function start() {
   function end(message: string) {
     if (ended) return;
     ended = true;
+    controls.stop();
     void post('leave', session).catch(() => {});
     void room.disconnect();
     for (const [track, node] of tracks) {
@@ -156,8 +160,22 @@ async function start() {
         node.remove();
         tracks.delete(track);
       }
-    toggle('mic', !muted, muted ? 'Unmute' : 'Mute');
-    button('mic').disabled = deaf || ptt.checked;
+    const live = !muted && me.isMicrophoneEnabled;
+    el('voiceControls').dataset.live = String(live && ptt.checked);
+    toggle(
+      'mic',
+      live,
+      ptt.checked
+        ? locked
+          ? 'Resume push to talk'
+          : live
+            ? 'Talking · Mute'
+            : 'Mute push to talk'
+        : muted
+          ? 'Unmute'
+          : 'Mute',
+    );
+    button('mic').disabled = deaf;
     toggle('deaf', deaf, deaf ? 'Undeafen' : 'Deafen');
     toggle('camera', me.isCameraEnabled, me.isCameraEnabled ? 'Stop camera' : 'Start camera');
     toggle('share', sharing, sharing ? 'Stop sharing' : 'Share screen');
@@ -206,47 +224,48 @@ async function start() {
     }
     void syncMic();
   }
-  button('mic').onclick = () => mic(!muted);
-  button('deaf').onclick = () => {
-    deaf = !deaf;
-    held = false;
-    mic(true);
-    render();
-  };
-  ptt.onchange = () => {
-    held = false;
-    mic(true);
-    render();
-  };
-  window.addEventListener('keydown', (e) => {
-    if (
-      e.code !== 'KeyV' ||
-      e.repeat ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.altKey ||
-      !ptt.checked ||
-      deaf ||
-      ended ||
-      e.target instanceof HTMLSelectElement
-    )
-      return;
-    held = true;
-    mic(false);
-  });
   function release() {
-    if (held) {
-      held = false;
-      mic(true);
-    }
+    if (!held) return;
+    held = false;
+    mic(true);
+    controls.cue(false);
   }
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'KeyV') release();
+  function silence() {
+    if (held) release();
+    else mic(true);
+  }
+  function toggleMute() {
+    if (deaf || ended) return;
+    if (ptt.checked) {
+      locked = !locked;
+      silence();
+    } else mic(!muted);
+    render();
+  }
+  function toggleDeaf() {
+    deaf = !deaf;
+    silence();
+    render();
+  }
+  const controls = voiceControls({
+    press() {
+      if (!online || ended || !ptt.checked || deaf || locked || held) return;
+      held = true;
+      mic(false);
+      controls.cue(true);
+    },
+    release,
+    silence,
+    toggleMute,
+    toggleDeaf,
+    mode() {
+      locked = false;
+      silence();
+      render();
+    },
   });
-  window.addEventListener('blur', release);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) release();
-  });
+  button('mic').onclick = toggleMute;
+  button('deaf').onclick = toggleDeaf;
   device.onchange = () => void room.switchActiveDevice('audioinput', device.value).catch(show);
   button('camera').hidden = !camera;
   button('camera').onclick = () => void me.setCameraEnabled(!me.isCameraEnabled).catch(show);
@@ -311,10 +330,12 @@ async function start() {
   room
     .on(RoomEvent.Disconnected, () => end('Call ended'))
     .on(RoomEvent.Reconnecting, () => {
+      online = false;
       el('status').textContent = 'Reconnecting…';
       release();
     })
     .on(RoomEvent.Reconnected, () => {
+      online = true;
       el('status').textContent = 'Connected';
       render();
     })
@@ -343,12 +364,14 @@ async function start() {
   try {
     await room.connect(url, token, { autoSubscribe: false });
     if (ended) return;
+    online = true;
     el('status').textContent = 'Connected';
     el('project').textContent = project;
     el('welcome').hidden = true;
     el('call').hidden = false;
     el('qualityLabel').hidden = !premium;
     el('plan').textContent = premium ? 'HD · Up to 1080p60' : 'Up to 720p30';
+    controls.start();
     document.title = project + ' · Voice';
     button('share').hidden = !navigator.mediaDevices?.getDisplayMedia;
     render();

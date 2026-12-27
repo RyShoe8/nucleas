@@ -175,6 +175,63 @@ select {
 #error {
   color: #ffb8b1;
 }
+#voiceControls {
+  padding: 16px 18px;
+  background: #172032;
+  border: 1px solid #34425b;
+  border-radius: 14px;
+  margin-top: 18px;
+}
+#voiceControls input {
+  accent-color: var(--accent);
+  width: 17px;
+  height: 17px;
+  vertical-align: middle;
+  margin: 0 5px 2px 0;
+}
+.pttTitle {
+  font-weight: 650;
+  cursor: pointer;
+}
+#controlHint {
+  display: block;
+  margin-top: 4px;
+}
+.key {
+  flex: none;
+  min-width: 82px;
+  padding: 8px 14px;
+  color: var(--accent);
+  font-weight: 650;
+}
+.key::after {
+  content: 'Change';
+  display: block;
+  font-size: 11px;
+  color: #c8d3e8;
+  font-weight: 400;
+}
+.key.listening,
+#voiceControls[data-live='true'] #bindTalk {
+  border-color: var(--accent);
+  background: #174237;
+}
+#shortcuts {
+  margin-top: 14px;
+  border-top: 1px solid #34425b;
+  font-size: 14px;
+}
+#shortcuts summary {
+  padding-top: 12px;
+  color: #bdcde7;
+  cursor: pointer;
+}
+#shortcuts .row {
+  margin: 12px 0;
+}
+#shortcuts .key::after {
+  display: none;
+}
 @media (max-width: 540px) {
   button {
     flex: 1;
