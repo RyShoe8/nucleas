@@ -1,7 +1,7 @@
 name: nucleas-livekit
 services:
   livekit:
-    image: livekit/livekit-server:latest
+    image: livekit/livekit-server:v1.14.1
     container_name: nucleas-livekit
     restart: unless-stopped
     network_mode: host

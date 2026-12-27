@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Call · Nucleas</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script defer src="./app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div><strong id="project">Nucleas</strong> <span> / Call</span></div>
+        <output id="status">Connecting…</output>
+      </header>
+      <section id="welcome">
+        <h1>Joining your call…</h1>
+        <p>Keep this tab open while you play.</p>
+      </section>
+      <section id="call" hidden>
+        <div class="row">
+          <h1 id="count">Voice</h1>
+          <small id="plan"></small>
+        </div>
+        <div id="stage"></div>
+        <div id="people"></div>
+        <div id="toolbar">
+          <button id="mic" aria-pressed="false">Unmute</button>
+          <button id="deaf" aria-pressed="false">Deafen</button>
+          <button id="camera" hidden>Start camera</button>
+          <button id="share">Share screen</button>
+          <button id="leave">Leave</button>
+        </div>
+        <div id="settings">
+          <label><input type="checkbox" id="ptt" /> Hold V to talk while this tab is focused</label>
+          <label id="deviceLabel" hidden
+            >Microphone
+            <select id="device"></select
+          ></label>
+          <label id="qualityLabel" hidden
+            >Screen quality
+            <select id="quality">
+              <option value="hd">1080p · 60 fps</option>
+              <option value="sd">720p · 30 fps</option>
+            </select></label
+          >
+        </div>
+        <p id="help">You join muted. Screen sharing sends video only. No recording or transcription.</p>
+      </section>
+      <button id="sound" hidden>Enable sound</button>
+      <p id="error" role="alert"></p>
+    </main>
+  </body>
+</html>

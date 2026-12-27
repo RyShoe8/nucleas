@@ -1,0 +1,21 @@
+{
+  "name": "@nucleas/media",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild client/app.ts --bundle --alias:livekit-client=./node_modules/livekit-client/dist/livekit-client.esm.mjs --minify --outfile=dist/app.js && esbuild server.ts --bundle --platform=node --packages=external --format=esm --outfile=dist/server.mjs",
+    "start": "node dist/server.mjs",
+    "test": "tsx --test *.test.ts",
+    "test:browser": "node --import tsx smoke.mjs"
+  },
+  "dependencies": {
+    "jose": "5.10.0",
+    "livekit-server-sdk": "2.21.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "livekit-client": "2.26.3",
+    "playwright": "1.66.1",
+    "tsx": "4.23.16"
+  }
+}

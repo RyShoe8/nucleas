@@ -27,7 +27,7 @@ function Tile({feed}:{feed:Feed}){
         return ()=>{el.srcObject=null};
     },[feed.stream]);
     return <div className={s.tile}>
-        <video ref={element} autoPlay playsInline muted={!!feed.local} hidden={!feed.camera}/>
+        <video ref={element} autoPlay playsInline controls={feed.screen} muted={!!feed.local} hidden={!feed.camera}/>
         <span>{feed.name}{!feed.connected?' · Joining…':''}</span>
         {blocked&&!feed.local&&<button className="ui-button" onClick={()=>void element.current?.play().then(()=>setBlocked(false))}>Play audio</button>}
     </div>
@@ -121,7 +121,8 @@ export default function MeetingRoom({id,title,back,prepare}:{id:string;title:str
                     <button className="ui-button" onClick={()=>void voice.join(true)}>Video</button>
                 </>:<>
                     {voice.state==='on'&&<><button className="ui-button" onClick={()=>void voice.mute()}>{voice.muted?'Unmute':'Mute'}</button>
-                    <button className="ui-button" aria-pressed={voice.video} onClick={()=>void voice.camera()}>{voice.video?'Stop video':'Start video'}</button></>}
+                    <button className="ui-button" aria-pressed={voice.video} onClick={()=>void voice.camera()}>{voice.video?'Stop video':'Start video'}</button>
+                    {voice.canShare&&<button className="ui-button" disabled={voice.shareBusy} aria-pressed={voice.sharing} onClick={()=>void voice.screen()}>{voice.sharing?'Stop sharing':'Share screen'}</button>}</>}
                     <button className={s.danger} onClick={voice.leave}>{voice.state==='joining'?'Cancel':'Leave call'}</button>
                 </>}
                 {room.host&&<button className="ui-button" disabled={busy||!!edit} onClick={async()=>{if(await askConfirm('End this meeting for everyone? This closes the plan for edits.',{confirm:'End meeting',danger:true}))void change({action:'end'})}}>End meeting</button>}

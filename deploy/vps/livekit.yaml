@@ -1,4 +1,4 @@
-# Self-hosted LiveKit for live-room calls (audio only, a handful of people).
+# Shared LiveKit SFU for Nucleas Meetings and external media clients.
 # Signalling goes through Caddy at https://browser.nucleas.app/livekit (see Caddyfile.example);
 # media uses UDP 50000-60000 directly, with TCP 7881 as the fallback. Keys come from LIVEKIT_KEYS in the env file.
 port: 7880

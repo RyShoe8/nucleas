@@ -12,3 +12,11 @@ worker.example.com {
 #		reverse_proxy 127.0.0.1:7880
 #	}
 # App setting: LIVEKIT_URL=wss://browser.nucleas.app/livekit
+
+# Also inside browser.nucleas.app, before the catch-all worker.
+#	handle_path /media/* {
+#		request_body {
+#			max_size 4KB
+#		}
+#		reverse_proxy 127.0.0.1:8794
+#	}

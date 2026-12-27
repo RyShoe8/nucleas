@@ -1,0 +1,7 @@
+**
+!services/media/*.ts
+!services/media/client/*
+!services/media/package.json
+!services/media/package-lock.json
+!src/lib/comms/voiceToken.ts
+!src/lib/comms/mediaRoom.ts

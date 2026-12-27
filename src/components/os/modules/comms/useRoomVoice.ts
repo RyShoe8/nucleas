@@ -36,10 +36,10 @@ export function useRoomVoice(id:string, ended:boolean, onSpoken:(text:string)=>v
         try{
             const connection=await connectCall(id,video,{feeds:rows=>{if(!ctl.signal.aborted)setFeeds(rows)},lost,warning:setNotice},ctl.signal);
             if(ctl.signal.aborted){connection.stop();return}
-            call.current=connection;setState('on');
+            call.current=connection;setCanShare(!!connection.screen&&!!navigator.mediaDevices?.getDisplayMedia);setState('on');
         }catch(e){lost(deviceProblem(e,video?'camera and microphone':'microphone'))}
     };
-    const local=feeds.find(f=>f.local),track=local?.stream.getAudioTracks()[0];
+    const local=feeds.find(f=>f.local&&!f.screen),track=local?.stream.getAudioTracks()[0];
     const mute=async()=>{
         if(!call.current)return;
         if(!muted)setMuted(true);
@@ -93,5 +93,14 @@ export function useRoomVoice(id:string, ended:boolean, onSpoken:(text:string)=>v
         }
         next();
     },[]);
-    return {state,feeds,muted,notice,speaking,say,join,leave,mute,camera,video:!!local?.camera};
+    const sharing=feeds.some(f=>f.local&&f.screen);
+    const [canShare,setCanShare]=useState(false),[shareBusy,setShareBusy]=useState(false);
+    const screen=async()=>{
+        if(!call.current?.screen||shareBusy)return;
+        setShareBusy(true);
+        try{await call.current.screen(!sharing);setNotice('')}
+        catch(e){setNotice(deviceProblem(e,'screen'))}
+        finally{setShareBusy(false)}
+    };
+    return {state,feeds,muted,notice,speaking,say,join,leave,mute,camera,video:!!local?.camera,canShare,screen,sharing,shareBusy};
 }

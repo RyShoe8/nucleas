@@ -1,0 +1,19 @@
+name: nucleas-media
+services:
+  media:
+    build:
+      context: ../..
+      dockerfile: services/media/Dockerfile
+    restart: unless-stopped
+    network_mode: host
+    env_file: /etc/nucleas/media.env
+    mem_limit: 256m
+    cpus: 0.5
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8794/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
