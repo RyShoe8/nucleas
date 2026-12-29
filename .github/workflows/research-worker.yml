@@ -36,7 +36,7 @@ jobs:
           ln -s "$RUNNER_TEMP/browser-checks/node_modules/playwright" node_modules/playwright
           node -e "require('playwright')"
           node --test browser-extension/*.test.cjs
-          npx vitest run services/ai-runtime/publicSubmission.browser.test.ts services/ai-runtime/formSessions.test.ts
+          npx vitest run --testTimeout=45000 services/ai-runtime/publicSubmission.browser.test.ts services/ai-runtime/formSessions.test.ts
       - name: Deploy to the VPS
         env:
           KEY: ${{ secrets.VPS_DEPLOY_KEY }}

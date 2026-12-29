@@ -4,7 +4,7 @@
 
 ## Implementation and rollout status
 
-The local implementation now covers directory submissions, Tailnote prospect verification, PlayBound launch recovery and work planning. The production pilot and the decision to expand remain open. Historical records have not been changed.
+The implementation covers directory submissions, Tailnote prospect verification, PlayBound launch recovery and work planning. The first production cohort is Frugal Gambler with MENUS, BUDGET, RESUME and EXACT_FIELDS. Expansion requires the evidence below. Historical records have not been changed.
 
 | Component | Implemented | Limits and checks before rollout |
 | --- | --- | --- |
