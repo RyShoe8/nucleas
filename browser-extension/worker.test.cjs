@@ -2,12 +2,13 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 function fixture(granted=true){
  const store={},tabs=new Map(),injections=[];let listener,updated,removed,next=1;
  const chrome={runtime:{getURL:p=>'chrome-extension://fixture/'+p,onMessage:{addListener:fn=>listener=fn},onInstalled:{addListener(){}}},storage:{session:{get:async key=>key===null?{...store}:{[key]:store[key]},set:async data=>Object.assign(store,data),remove:async keys=>{for(const key of [].concat(keys))delete store[key];}}},permissions:{contains:async()=>granted},tabs:{create:async info=>{const tab={id:next++,...info};tabs.set(tab.id,tab);return tab;},update:async(id,data)=>Object.assign(tabs.get(id),data),get:async id=>tabs.get(id),onUpdated:{addListener:fn=>updated=fn},onRemoved:{addListener:fn=>removed=fn}},scripting:{executeScript:async value=>{injections.push(value);return [{result:{filled:2,missing:[]}}];}},action:{setBadgeText:async()=>{}},alarms:{create(){},onAlarm:{addListener(){}}}};
- const context={chrome,URL,fetch:async()=>({ok:true,json:async()=>({ok:true})}),crypto:require('node:crypto').webcrypto,console};vm.createContext(context);
+ const calls=[];
+ const context={chrome,URL,AbortSignal,fetch:async(url,options)=>{calls.push({url,...JSON.parse(options.body)});return {ok:true,json:async()=>({ok:true})}},crypto:require('node:crypto').webcrypto,console};vm.createContext(context);
  const packet=fs.readFileSync(path.join(__dirname,'packet.js'),'utf8').replaceAll('export ','');
  const worker=fs.readFileSync(path.join(__dirname,'worker.js'),'utf8').replace(/^import .*;\r?\n/gm,'');
  vm.runInContext(packet+'\nfunction fillPrepared(){}\n'+worker,context);
  const message=(data,sender={url:'chrome-extension://fixture/panel.html'})=>new Promise(resolve=>listener(data,sender,resolve));
- return {message,store,tabs,injections,updated:(id)=>updated(id,{status:'complete'}),removed};
+ return {message,store,tabs,injections,calls,updated:(id)=>updated(id,{status:'complete'}),removed};
 }
 const packet={version:1,title:'Company',url:'https://directory.org/add',fields:[{label:'Company name',value:'Company'}]};
 test('confines entry launch and filling to the trusted bridge and approved target tab',async()=>{
@@ -39,6 +40,8 @@ test('only the assigned top-level tab can reserve one send and report its receip
  assert.equal((await send('advance')).ok,false);
  await f.message({type:'fill',tabId:1});
  assert.equal(f.injections.pop().args[3],true);
+ assert.deepEqual(f.calls.map(c=>c.event),['assisted','opened']);
+ assert.ok(f.calls.every(c=>Object.keys(c).sort().join(',')==='event,token,url'&&c.url==='https://nucleas.app/api/public/browser-fill'));
  assert.equal((await f.message({type:'takeover',pause:false},sender)).ok,true);
  assert.equal((await send('reserve',{...sender,frameId:1})).ok,false);
  assert.equal((await send('reserve',{...sender,url:'https://other.org/'})).ok,false);

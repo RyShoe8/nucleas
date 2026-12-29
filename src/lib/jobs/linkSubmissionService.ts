@@ -118,11 +118,13 @@ async function queueSubmission(jobId: string, opportunityId: string, automatic: 
 
 /** Claims exactly once. A lost response is uncertain, never permission to send again. */
 export async function executeLinkSubmission(opportunityId: string, correction?:string): Promise<void> {
-    const row = await LinkOpportunity.findOneAndUpdate({ _id: opportunityId, 'submission.state': 'queued' }, {
+    const row = await LinkOpportunity.findOneAndUpdate({ _id: opportunityId, 'submission.state': 'queued', $or:[{'submission.notBefore':{$exists:false}},{'submission.notBefore':{$lte:new Date()}}] }, {
         $unset: { 'submission.observerSession': '' },
-        $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(), 'submission.message': 'Inspecting the form and preparing the verified fields.' },
+        $set: { 'submission.state': 'submitting', 'submission.writeState':'preparing', 'submission.executor':'worker', 'submission.startedAt': new Date(), 'submission.message': 'Inspecting the form and preparing the verified fields.' },
     }, { new: true }).lean();
     if (!row) return;
+    const claim = { _id: row._id, 'submission.state':'submitting', 'submission.attemptId':row.submission?.attemptId??{$exists:false}, 'submission.startedAt':row.submission?.startedAt };
+    const continuing=!!row.submission?.receipt?.handoff;
     let dispatched = false;
     // Set only when the worker reached the form and says where it stopped, so an outage of ours never counts against a directory.
     let stoppedByForm = false;
@@ -187,25 +189,40 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
             if(input.fields.length<40)input.fields.push({label:index ? 'Platform screenshot '+(index+1) : 'Platform screenshot', value});
         }
         if (!row.submission?.receipt?.handoff) await recordDirectoryOutcome({ organizationId: row.organizationId, companyId: row.companyId }, row.opportunityUrl, 'attempt', values.relevance_score);
-        const returned = await withWorkBudget(String(job._id), 'listing submission', () => { dispatched = true; return guidedFormSubmission(input, {
+        const returned = await withWorkBudget(String(job._id), 'listing submission', async () => {
+            // Persist a conservative write fence before releasing the browser. A
+            // previous or expired executor cannot act on a replacement claim.
+            const intent=await LinkOpportunity.updateOne({...claim,'submission.writeState':'preparing'},{$set:{
+                'submission.writeState':'possible','submission.dispatchAt':new Date(),
+                'submission.inputDigest':listingInputDigest({...input,accountAccess:true})
+            }});
+            if(!intent.matchedCount)throw Error('Submission ownership changed before browser dispatch.');
+            dispatched = true;
+            return guidedFormSubmission(input, {
+            beforeAction:async(revision,action)=>{
+                const stillOwned=await LinkOpportunity.updateOne({...claim,'submission.writeState':'possible'},{$set:{
+                    'submission.lastAction':action,'submission.revision':revision
+                }});
+                if(!stillOwned.matchedCount)throw Error('This browser attempt is no longer current.');
+            },
             organizationId: String(row.organizationId), userId: String(row.submission?.requestedBy ?? job.createdByUserId),
             companyId: String(row.companyId), submissionContact: identity.contact,
             ...(row.submission?.receipt?.handoff ? { resume: row.submission.receipt.handoff, correction } : {}),
             projectId: job.projectId ? String(job.projectId) : undefined, level: job.level ?? undefined,
             onSession: async id => {
-                await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.startedAt': row.submission?.startedAt }, { $set: { 'submission.observerSession': id } });
+                await LinkOpportunity.updateOne(claim, { $set: { 'submission.observerSession': id } });
             },
             onAttempt: async step => { await JobRun.updateOne({ _id: run._id, jobId: job._id }, {
                 $push: { modelPath: step }, $inc: { costMicros: step.costMicros ?? 0 }, ...(step.costMicros === null && !step.free ? { $set: { costUnknown: true } } : {}),
             }); },
         }); });
-        if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && !returned.confirmation) throw Error('The worker did not return a valid confirmation.');
+        if (!['submitted', 'manual', 'uncertain'].includes(returned.status) || typeof returned.message !== 'string' || returned.status === 'submitted' && (typeof returned.confirmation!=='string'||!returned.confirmation.trim()||!!returned.handoff)) throw Error('The worker did not return a valid confirmation.');
         stoppedByForm = Boolean(returned.stop);
         receipt = {...returned,submissionContact:identity.contact};
         if(receipt.handoff)receipt.handoff={...receipt.handoff,repositoryScreenshot:screenshots[0]??null,extraScreenshots:screenshots.slice(1),listingLogo};
     } catch (error) {
         const refused = error instanceof BrowserWorkerError && [400, 401, 403, 404, 405, 413, 422].includes(error.status);
-        const uncertain = dispatched && !refused;
+        const uncertain = continuing || (dispatched && !refused);
         receipt = { status: uncertain ? 'uncertain' : 'manual', url: row.opportunityUrl, message: uncertain ? 'The worker response was interrupted. Check the destination before resubmitting; no automatic retry will occur.' : refused && error.status === 404 ? 'Automatic submission needs a worker update. Nothing was sent. Use the prepared fields below to submit manually.' : error instanceof Error ? error.message.slice(0, 1000) : 'This opportunity needs manual submission.' };
     }
     const savedContact = submissionContactSchema.safeParse(row.submission?.contact);
@@ -216,11 +233,12 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
     const state = needsHuman ? 'needs_human' : receipt.status;
     if (needsHuman) receipt.message = `Needs you: the directory showed a CAPTCHA or bot check. ${receipt.handoff ? 'Take control of the retained browser to complete the check' : 'Open the destination to complete the check'}. The bot will skip this directory for 30 days. ${receipt.message}`.slice(0, 1000);
     const now = new Date();
-    await LinkOpportunity.updateOne({ _id: row._id, 'submission.state': 'submitting', 'submission.attemptId': row.submission?.attemptId ?? { $exists: false }, 'submission.startedAt': row.submission?.startedAt }, {
-        $set: { 'submission.state': state, 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
+    const persisted=await LinkOpportunity.updateOne(claim, {
+        $set: { 'submission.state': state, 'submission.writeState':submitted?'confirmed':receipt.status==='uncertain'||receipt.handoff?'possible':'unsent', 'submission.message': receipt.message.slice(0, 1000), 'submission.receipt': receipt, 'submission.finishedAt': now, ...(receipt.status==='uncertain'&&!receipt.handoff?{nextVerificationAt:now}:{}), ...(submitted ? { status: 'submitted', submittedAt: now } : {}) },
         $unset: { 'submission.observerSession': '', ...(receipt.status === 'manual' && !receipt.handoff ? { 'submission.key': '' } : {}) },
         $push: { history: { at: now, status: submitted ? 'submitted' : row.status, note: receipt.message.slice(0, 1000) } },
     });
+    if(!persisted.matchedCount)return;
     const scope = { organizationId: row.organizationId, companyId: row.companyId };
     if (needsHuman) await recordDirectoryOutcome(scope, row.opportunityUrl, 'human');
     if (submitted) await recordDirectoryOutcome(scope, row.opportunityUrl, 'submitted');
@@ -234,8 +252,15 @@ export async function executeLinkSubmission(opportunityId: string, correction?:s
 /** Cron safety net: future clean runs only. Turning auto on never publishes an old backlog. */
 export async function processLinkSubmissions(limit = 2): Promise<number> {
     limit = Math.min(2, Math.max(0, Math.floor(limit)));
-    await LinkOpportunity.updateMany({ 'submission.state': 'submitting', 'submission.startedAt': { $lt: new Date(Date.now() - FORM_TIMING.staleSubmissionMs) } }, {
-        $set: { 'submission.state': 'uncertain', 'submission.message': 'The submission worker stopped reporting. Check the destination before retrying.', 'submission.finishedAt': new Date() },
+    const stale={ 'submission.state': 'submitting', 'submission.startedAt': { $lt: new Date(Date.now() - FORM_TIMING.staleSubmissionMs) } };
+    // Only a fresh attempt that never acquired its dispatch fence is safe to
+    // retry. Legacy rows and continuations may already have affected the site.
+    await LinkOpportunity.updateMany({...stale,'submission.writeState':'preparing','submission.receipt.handoff':{$exists:false}},{
+        $set:{'submission.state':'manual','submission.writeState':'unsent','submission.finishedAt':new Date(),'submission.message':'Preparation stopped before opening the browser. Nothing was sent. You can try again.'},
+        $unset:{'submission.key':''}
+    });
+    await LinkOpportunity.updateMany(stale, {
+        $set: { 'submission.state': 'uncertain','submission.writeState':'possible',nextVerificationAt:new Date(), 'submission.message': 'The submission worker stopped reporting. Check the destination before retrying.', 'submission.finishedAt': new Date() },
     });
     if (!limit) return 0;
     const jobs = await Job.find({ 'design.skill': 'link_building', 'linkBuilding.submission': 'automatic', status: { $in: ['ready', 'active'] } }).select('_id linkBuilding organizationId companyId').limit(100).lean();

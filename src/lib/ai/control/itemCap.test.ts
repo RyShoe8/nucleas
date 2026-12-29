@@ -7,6 +7,21 @@ vi.mock('./settings', () => ({ readBudgetSettings: async (organizationId: string
 import { DEFAULT_ITEM_CAP_MICROS, itemCapRefusal, itemSpend, readItemCapMicros, recordItemSpend, withItemCap, withItemAllowance, withoutItemCap } from './itemCap';
 
 describe('the cap on a single piece of work', () => {
+  it('does not let two bounded decisions consume the same remaining allowance',async()=>{
+    await withItemCap('work',async()=>{
+      const releases:(()=>void)[]=[];
+      const attempt=()=>itemCapRefusal('acme',300000,release=>releases.push(release));
+      const results=await Promise.all([attempt(),attempt()]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(releases).toHaveLength(1);
+      recordItemSpend(50000);
+      releases[0]();releases[0]();
+      expect(await attempt()).toBeNull();
+      expect(await attempt()).toContain('cannot reserve');
+      releases[1]();
+      expect(itemSpend()?.spentMicros).toBe(50000);
+    });
+  });
   it('honors a smaller enclosing request cap as well as the target allowance', async () => {
     await withItemCap('question', async () => {
       recordItemSpend(480_000);

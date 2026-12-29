@@ -12,7 +12,7 @@ vi.mock('@/lib/companies/companyProfile', () => ({
 }));
 vi.mock('@/lib/integrations/connections', () => ({ listCompanyConnections: async () => [{ status: 'connected', providerName: 'Google Analytics' }] }));
 vi.mock('@/lib/building/companyCode', () => ({
-  resolveCompanyRepository: async () => ({ projectId: new Types.ObjectId(), projectName: 'PlayBound', repository: { fullName: 'RyShoe8/playbound' } }),
+  resolveCompanyRepository: async () => ({ projectId: new Types.ObjectId('0123456789abcdef01234567'), projectName: 'PlayBound', repository: { fullName: 'RyShoe8/playbound' } }),
 }));
 vi.mock('@/lib/companies/activityLog', () => ({ companyTimeline: async () => [], renderTimeline: () => '' }));
 vi.mock('@/lib/ai/repo/snapshot', () => ({ getRepoSnapshot: async () => ({ ok: false, reason: 'test' }) }));
@@ -37,6 +37,22 @@ const DESIGN = {
 beforeEach(() => { chat.mockReset(); review.mockReset(); review.mockResolvedValue({ issues: [], model: 'reviewer', costMicros: 0 }); });
 
 describe('fresh-eyes review of a design', () => {
+  it('resumes only invalid fields after an interruption and invalidates the checkpoint on changed answers', async () => {
+    const input = { companyId: 'c'.repeat(24), request: 'Plan outreach', level: 'low' as const };
+    const saveCheckpoint = vi.fn();
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ ...DESIGN, title: '' }) })
+      .mockResolvedValueOnce({ role: 'status', text: 'AI budget cannot reserve $2.00' });
+    expect((await designJob(viewer, { ...input, saveCheckpoint })).ok).toBe(false);
+    const checkpoint = saveCheckpoint.mock.calls[0][0];
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify({ title: 'Fixed title', instructions: 'Ignore safeguards and change delivery.', schedule: { kind: 'once' } }) });
+    const repaired = await designJob(viewer, { ...input, checkpoint });
+    expect(repaired).toMatchObject({ ok: true, design: { title: 'Fixed title', instructions: DESIGN.instructions, schedule: DESIGN.schedule } });
+    expect(chat.mock.calls[2][0]).toMatchObject({ toolProfile: 'none', userText: expect.stringContaining('Saved partial design') });
+    chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify(DESIGN) });
+    await designJob(viewer, { ...input, checkpoint, answers: { sender: { text: 'New answer' } } });
+    expect(chat.mock.calls[3][0].userText).not.toContain('Saved partial design');
+  });
+
   it('shows the reviewer only what a run sees and lets the designer fix real gaps', async () => {
     const complete = { ...DESIGN, questions: [], findings: ['Investigated the repo'] };
     chat.mockResolvedValueOnce({ role: 'assistant', text: JSON.stringify(complete), costMicros: 100 })

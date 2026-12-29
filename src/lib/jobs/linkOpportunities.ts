@@ -322,7 +322,7 @@ export async function updateLinkOpportunity(
   const changed = await LinkOpportunity.updateOne({ _id: row._id, status: previousStatus, updatedAt: row.updatedAt, dismissedAt: { $exists: false }, 'submission.state': { $nin: ['queued', 'submitting'] } }, {
     $set: { status: row.status, note: row.note, liveLinkUrl: row.liveLinkUrl, submittedAt: row.submittedAt, nextVerificationAt: row.nextVerificationAt, history: row.history,
       ...(status === 'submitted' && previousStatus !== 'submitted' ? { 'submission.state': 'submitted', 'submission.finishedAt': now, 'submission.message': local ? note : 'Marked as submitted by a manager.',
-        ...(local ? { 'submission.receipt': {status:'submitted',message:note,confirmation:note,url:row.opportunityUrl,fields:[],steps:[],progress:local.pending?'awaiting_moderation':'receipt_confirmed'} } : {}),
+        ...(local ? { 'submission.executor':'local','submission.writeState':'confirmed','submission.receipt': {status:'submitted',message:note,confirmation:note,url:row.opportunityUrl,fields:[],steps:[],costMicros:0,progress:local.pending?'awaiting_moderation':'receipt_confirmed'} } : {}),
         ...(!row.submission?.contact && job.submissionContact ? { 'submission.contact': job.submissionContact } : {}) } : {}) },
   });
   if (!changed.modifiedCount) return { ok: false, status: 409, error: 'The opportunity changed. Refresh and try again.' };
@@ -374,7 +374,8 @@ export function linksToSite(page: { url: string; links: string[] }, opportunity:
 export async function verifyLinkOpportunity(opportunityId: string, now = new Date()): Promise<'found' | 'not_found' | 'unavailable'> {
   if (!Types.ObjectId.isValid(opportunityId)) return 'unavailable';
   const row = await LinkOpportunity.findById(opportunityId);
-  if (!row?.targetUrl || !['submitted', 'live', 'removed'].includes(row.status)) return 'unavailable';
+  const uncertain = row?.status==='approved' && row.submission?.state==='uncertain' && !row.submission.receipt?.handoff && !row.dismissedAt;
+  if (!row?.targetUrl || (!uncertain && !['submitted', 'live', 'removed'].includes(row.status))) return 'unavailable';
   const directory = domain(row.opportunityUrl), target = domain(row.targetUrl);
   if (!directory || !target || directory === target) return 'unavailable';
   const saved = row.liveLinkUrl;
@@ -400,13 +401,28 @@ export async function verifyLinkOpportunity(opportunityId: string, now = new Dat
       found = true;
       break;
     }
-    if (!found && !saved) {
+    if (!found && !saved && !uncertain) {
       await LinkOpportunity.updateOne({ _id: row._id, updatedAt: row.updatedAt }, { $set: {
         nextVerificationAt: nextRecheckAt(row.submittedAt, now),
         verificationMessage: 'Waiting for a public listing with the target link.',
       } });
       return 'unavailable';
     }
+  }
+  if(uncertain){
+    // A public outbound link satisfies the existing domain-level goal. It
+    // cannot prove that our last POST caused it. Keep that receipt verbatim.
+    const message=found?'Verified a live link from the destination. No additional submission was sent.':
+      'No public link was verified. This does not rule out a pending listing. Check before retrying.';
+    const checked=await LinkOpportunity.updateOne({_id:row._id,updatedAt:row.updatedAt,status:'approved',
+      'submission.state':'uncertain',dismissedAt:null}, {
+        $set:{verificationMessage:message,lastVerifiedAt:now,
+          ...(found?{status:'live',liveLinkUrl:row.liveLinkUrl,nextVerificationAt:new Date(now.getTime()+VERIFY_AGAIN_MS)}:
+            {'submission.message':message})},
+        ...(!found?{$unset:{nextVerificationAt:''}}:{}),
+        $push:{history:{at:now,status:found?'live':'approved',verification:found?'found':'unavailable',note:message}}
+    });
+    return found && checked.modifiedCount ? 'found':'unavailable';
   }
   const verification = found ? 'found' : unavailable ? 'unavailable' : 'not_found';
   const previous = row.status as LinkOpportunityStatus;
@@ -438,6 +454,13 @@ export async function verifyDueLinkOpportunities(now = new Date(), limit = 10): 
     .limit(Math.max(1, Math.min(limit, 25)))
     .select('_id')
     .lean<{ _id: Types.ObjectId }[]>();
+  // One read-only reconciliation per interrupted attempt, never a resubmission.
+  if(rows.length<limit){
+    const interrupted=await LinkOpportunity.findOne({status:'approved','submission.state':'uncertain',
+      'submission.receipt.handoff':{$exists:false},targetUrl:{$type:'string'},dismissedAt:null,nextVerificationAt:{$lte:now}})
+      .sort({nextVerificationAt:1}).select('_id').lean<{_id:Types.ObjectId}>();
+    if(interrupted)rows.push(interrupted);
+  }
   // Include legacy receipts without a listing address. Bound discovery to one site per pass.
   if (rows.length < limit) {
     const pending = await LinkOpportunity.findOne({ status: 'submitted', liveLinkUrl: null, dismissedAt: null,

@@ -7,6 +7,7 @@ export const publicSubmissionSchema = z.object({
     companyName: z.string().min(1).max(200),
     contactEmail: z.string().email().max(320).optional(),
     accountAccess: z.boolean().optional(),
+    nativeMenu: z.boolean().optional(),
     /** Stop once before the final send so a person can check the filled form (job setting). */
     reviewBeforeSubmit: z.boolean().optional(),
     description: z.string().min(1).max(10000),
@@ -16,6 +17,7 @@ export type PublicSubmissionInput = z.infer<typeof publicSubmissionSchema>;
 export interface PublicFormField {
     label: string; name: string; type: string; selector: string; required: boolean;
     options: { value: string; label: string; selector?: string; transport?:{method:string;params:unknown[]} }[];
+    menu?: { total:number; matches:number; offset:number; search:string; next?:number };
     selected?: boolean;
     checked?: boolean;
     /** The control already holds text (for example typed by a person during handoff). The value itself is never read. */
@@ -125,6 +127,12 @@ export function publicFormChanges(before: PublicForm | undefined, after: PublicF
     return changes.slice(0, 6);
 }
 
+/** Applies both when choosing a control and when mapping a value directly
+ * into an advance action. Reject prices even on otherwise free listings. */
+export function unsafeMenuOption(label:string) {
+    return /(?:[$€£]\s*[1-9]|\b[1-9]\d*(?:\.\d+)?\s*(?:usd|eur|gbp)\b|\b(?:paid|upgrade|sponsored listing|featured listing|premium listing|express review|recurring charge)\b)/i.test(label);
+}
+
 /** Radio answers are the bot's to pick, except paid upgrades and consent, which stay with a person. */
 export function radioChoiceProblem(field: { label: string; question?: string }): string | null {
     const question = field.question ?? '';
@@ -216,6 +224,9 @@ export function preparePublicForm(form: PublicForm, input: PublicSubmissionInput
         if (field.type === 'select') {
             const options = field.options.filter(option => option.value === value || norm(option.label) === norm(value));
             if (options.length !== 1) { if (field.required) problems.push(`${field.label}: no unique matching option.`); continue; }
+            if(!options[0].value || unsafeMenuOption(options[0].label) || field.options.filter(o=>o.value===options[0].value).length!==1){
+                problems.push(`${field.label}: choose a unique, free option.`); continue;
+            }
             value = options[0].value;
         }
         if (website || field.type === 'url' && value === input.targetUrl) linksToCompany = true;

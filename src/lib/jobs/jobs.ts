@@ -27,7 +27,9 @@ import { loadCompanyViewer, getCompanyProfile, isCompanyManager, listCompanyProf
 import { archivedCompanyIds } from '@/lib/companies/archive';
 import { readEngineSettings, type CostLevel } from '@/lib/ai/engine/select';
 import type { ProgressFn } from '@/lib/ai/progress';
-import { designJob } from './designer';
+import { designJob, type PlanningCheckpoint } from './designer';
+import { reliabilityEnabled } from './reliabilityFlags';
+import { decisionBlocker, retryReviewAt } from './decisionRecovery';
 import { executeJobRun, monthSpendMicros } from './runner';
 import { DELIVERY_LABEL, RUNNABLE_DELIVERY, deliveryRunnable, jobDesignSchema, type JobDesign, type JobRunOutput, type RecordIssue } from './schema';
 import { waitForLead } from './leadStock';
@@ -122,6 +124,7 @@ export interface JobView {
   /** The chosen delivery method can run today (others need their one-time setup first). */
   deliveryRunnable: boolean;
   waitingForPlanBudget?: boolean;
+  planRetryAt?: string;
   createdAt: string;
   updatedAt: string;
   lastRunAt: string | null;
@@ -161,7 +164,9 @@ type JobLean = {
   submissionContact?: SubmissionContact;
   level?: CostLevel;
   monthlyBudgetMicros?: number;
-  planningBudgetWait?: { requiredMicros: number; checkAt: Date };
+  planningRetries?: number;
+  planningBudgetWait?: { requiredMicros: number; checkAt: Date; reason?: 'budget' | 'capacity' };
+  planningCheckpoint?: PlanningCheckpoint;
   designCostMicros?: number;
   createdAt: Date;
   updatedAt: Date;
@@ -283,7 +288,8 @@ async function toView(job: JobLean, company: { name: string; domain?: string | n
     lastRunAt: job.lastRunAt?.toISOString() ?? null,
     nextRunAt: job.nextRunAt?.toISOString() ?? null,
     ...(design?.schedule.kind === 'goal' ? { goalProgress: await readGoalProgress(job._id, design) } : {}),
-    waitingForPlanBudget: job.status === 'designing' && !!job.planningBudgetWait,
+    waitingForPlanBudget: job.status === 'designing' && !!job.planningBudgetWait && job.planningBudgetWait.reason !== 'capacity',
+    ...(job.status === 'designing' && job.planningBudgetWait?.reason === 'capacity' ? { planRetryAt: job.planningBudgetWait.checkAt.toISOString() } : {}),
     error: job.error ?? null,
     runs: runs.map(r => runView(r, includeHistory)),
     canManage,
@@ -490,8 +496,8 @@ async function startApprovedPlan(jobId: string): Promise<void> {
 }
 
 async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: { signal?: AbortSignal; onProgress?: ProgressFn } = {}): Promise<void> {
-  const job = await Job.findById(jobId).lean<JobLean>();
-  if (!job) return;
+  const job = await Job.findOne({ _id: jobId, organizationId: viewer.organizationId, status: 'designing' }).select('+planningCheckpoint').lean<JobLean>();
+  if (!job || job.planningBudgetWait) return;
   let referenceMaterial = '';
   try { referenceMaterial = await (await import('@/lib/work/resources')).workResourceContext(viewer, String(job.companyId), job.workAgreement); }
   catch (error) { await Job.updateOne({ _id: job._id }, { $set: { status: 'failed', error: error instanceof Error ? error.message : 'Could not read reference files.' } }); return; }
@@ -505,6 +511,13 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
   if (adviceCost) await Job.updateOne({ _id: job._id }, { $inc: { designCostMicros: adviceCost } });
   note({ kind: 'progress', from: owner, text: `${TEAM[owner].name} is writing the plan from the request, the company context${advice.length ? ` and what ${advice.map((item) => TEAM[item.member].name).join(' and ')} advised` : ''}.` });
   const result = await designJob(viewer, {
+    ...(reliabilityEnabled('PLANNING', String(job.companyId)) ? {
+      checkpoint: job.planningCheckpoint,
+      saveCheckpoint: async (value: PlanningCheckpoint) => {
+        await Job.updateOne({ _id: job._id, status: 'designing', organizationId: job.organizationId, companyId: job.companyId },
+          { $set: { planningCheckpoint: value } });
+      },
+    } : {}),
     companyId: String(job.companyId),
     request: [job.request, referenceMaterial, await companyTeamContext(job), renderAdvice(advice)].filter(Boolean).join('\n\n'),
     understanding: job.understanding,
@@ -527,6 +540,19 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
       });
       return;
     }
+    // Only bounded retries for a temporary service outage. A schema or permission
+    // failure must not wake the same request indefinitely.
+    const retries = job.planningRetries ?? 0;
+    const retryAt = reliabilityEnabled('PLANNING', String(job.companyId)) &&
+      ['capacity', 'credits', 'deadline'].includes(decisionBlocker(result.error))
+      ? retryReviewAt({kind:'once'}, retries) : null;
+    if (retryAt) {
+      await Job.updateOne({ _id: job._id, status: 'designing', planningBudgetWait: { $exists:false } }, {
+        $set: { planningRetries: retries + 1, planningBudgetWait: { requiredMicros:0, checkAt:retryAt, reason:'capacity' }, error:null },
+        $push: { events: historyEvent(null, 'design_waiting_provider', 'Request saved. A provider is temporarily unavailable.') },
+      });
+      return;
+    }
     await Job.updateOne({ _id: job._id, status: 'designing' }, { $set: { status: 'failed', error: result.error }, $push: { events: historyEvent(null, 'design_failed', result.error) } });
     return;
   }
@@ -546,6 +572,7 @@ async function runDesignUncapped(viewer: CompanyViewer, jobId: string, options: 
     { _id: job._id, status: 'designing' },
     {
       $set: { status, design: finalDesign.data, error: null },
+      $unset: { planningCheckpoint: '', planningRetries: '' },
       $push: { events: historyEvent(null, status === 'needs_answers' ? 'questions_asked' : 'designed') },
     }
   );
@@ -563,11 +590,18 @@ export async function resumeBudgetWaitingPlan(now = new Date()) {
     await Job.updateOne(claim, { $set: { status: 'failed', error: 'Company access changed while planning was waiting.' }, $unset: { planningBudgetWait: '' } });
     return;
   }
-  const repo = await resolveCompanyRepository(viewer, String(waiting.companyId));
-  const project = repo?.projectId ?? assistantLedgerProjectId(String(waiting.organizationId));
-  const scopes = await AiBudget.find({ organizationId: String(waiting.organizationId), period: now.toISOString().slice(0, 7),
-    scopeKey: { $in: ['organization', 'project:' + String(project)] } }).select('limitMicros spentMicros reservedMicros').lean();
-  if (scopes.some(b => b.limitMicros - b.spentMicros - b.reservedMicros < waiting.planningBudgetWait!.requiredMicros)) return;
+  if (waiting.planningBudgetWait.reason === 'capacity') {
+    if (!reliabilityEnabled('PLANNING', String(waiting.companyId))) {
+      await Job.updateOne(claim, { $set: { status: 'failed', error: 'Automatic planning retries are off. Your request is saved.' }, $unset: { planningBudgetWait: '' } });
+      return;
+    }
+  } else {
+    const repo = await resolveCompanyRepository(viewer, String(waiting.companyId));
+    const project = repo?.projectId ?? assistantLedgerProjectId(String(waiting.organizationId));
+    const scopes = await AiBudget.find({ organizationId: String(waiting.organizationId), period: now.toISOString().slice(0, 7),
+      scopeKey: { $in: ['organization', 'project:' + String(project)] } }).select('limitMicros spentMicros reservedMicros').lean();
+    if (scopes.some(b => b.limitMicros - b.spentMicros - b.reservedMicros < waiting.planningBudgetWait!.requiredMicros)) return;
+  }
   const resumed = await Job.updateOne(claim, { $unset: { planningBudgetWait: '' }, $push: { events: historyEvent(null, 'design_resumed') } });
   if (resumed.modifiedCount) await runDesign(viewer, String(waiting._id));
 }
@@ -611,7 +645,7 @@ export async function retryDesign(viewer: CompanyViewer, id: string): Promise<Ac
   }
   const closed = await closedTargetBudget(viewer, id);
   if (closed) return closed;
-  return transition(viewer, found.job, [found.job.status], { status: 'designing', error: null }, 'design_retried');
+  return transition(viewer, found.job, [found.job.status], { status: 'designing', error: null, planningRetries: 0 }, 'design_retried');
 }
 
 /** Answers the designer's questions; the job is redesigned with them (in the background). */

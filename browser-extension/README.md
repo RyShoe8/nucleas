@@ -6,6 +6,8 @@ This Manifest V3 Chrome/Edge extension fills a prepared Nucleas listing in the p
 
 Press Escape or click a page field to pause automatic work. For an empty input that Nucleas did not recognize, choose a prepared value in the assistant and continue. Nucleas keeps existing entries. Check the form before approving the send. The tab stays on your computer.
 
+The assistant waits for the next step to finish loading. It checks the destination, visible controls and selected options again before sending. If the page stays on the same step or shows an error, read the message on the form. The assistant will leave that step open.
+
 ## Install
 
 [Chrome Web Store listing](https://chromewebstore.google.com/detail/ioaicilhhglgjpjffpceconeclcikhif) once approved. Install only one copy. Manual setup remains available below.
@@ -18,6 +20,7 @@ Ambiguous matches, custom dropdowns, passwords, consent controls, file uploads, 
 
 ## Privacy and permission boundaries
 
+- During automatic submissions the extension reports opening the form and whether a person intervened. These activity records contain the handoff, organization and listing IDs, a timestamp and an assistance flag. They expire after 35 days. No page contents, field values or typed text are sent in activity reports. Final send reservations and receipts remain part of the listing history.
 - Creating a handoff requires company-manager access and a currently eligible saved opportunity.
 - A random, hashed, one-time token transfers only prepared listing fields. It expires in ten minutes. It carries no login cookies, password, or inbox access. The token is in the URL fragment and removed from browser history on entry.
 - The extension bridge accepts packets only from the dedicated `https://nucleas.app/desktop/form-fill/index.html` page. Site access is optional and requested per destination.

@@ -1,10 +1,11 @@
 import 'server-only';
 import {operatorOutcomes} from '../operator/outcomes';
-import { listingMetrics } from '../operator/metrics';
+import { CapabilityGaps, listingMetrics } from '../operator/metrics';
 import { Types } from 'mongoose';
 import { AiRun } from '@/lib/models/AiControl';
 import { Job, JobRun } from '@/lib/models/Job';
 import { PublishDelivery } from '@/lib/models/Publishing';
+import { LocalListingAttempt } from '@/lib/models/LocalListingAttempt';
 import { LinkOpportunity } from '@/lib/models/LinkOpportunity';
 import { linkGoalCredit, linkGoalKey } from './goalProgress';
 
@@ -27,13 +28,13 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     comparisons.set(jobId, pair);
     return at < rollout ? pair.before : pair.after;
   }
-  const [jobs, runs, opportunities, deliveries, queueSamples, operatorRoutes] = await Promise.all([
+  const [jobs, runs, opportunities, deliveries, queueSamples, operatorRoutes, localVisits] = await Promise.all([
     Job.find({ organizationId }).select('companyId design.title design.skill createdAt events.action events.at events.note').lean(),
     JobRun.find({ organizationId, startedAt: { $gte: since, $lte: now } })
-      .select('jobId status startedAt finishedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free review.verdict decidedByUserId').lean(),
+      .select('jobId status startedAt finishedAt error blocker dryRun outcomeKind costMicros costUnknown researchProgress.recalled researchProgress.verified modelPath.stage modelPath.free modelPath.blocker modelPath.budgetScope modelPath.dispatch deferredReview.reason review.verdict decidedByUserId').lean(),
     LinkOpportunity.find({ organizationId })
       .select(['jobId opportunityUrl values.opportunity_type values.type history.at history.status history.userId history.verification submittedAt',
-        ...['submission','history.submission'].flatMap(prefix=>['attemptId','startedAt','finishedAt','state','receipt.confirmation','receipt.status','receipt.message','receipt.progress','receipt.handoff.revision','receipt.costMicros','receipt.modelPath.free','receipt.modelPath.costMicros','receipt.operator'].map(key=>prefix+'.'+key))].join(' ')).lean(),
+        ...['submission','history.submission'].flatMap(prefix=>['attemptId','startedAt','finishedAt','executor','state','receipt.modelPath.blocker','receipt.confirmation','receipt.status','receipt.message','receipt.progress','receipt.handoff.revision','receipt.costMicros','receipt.modelPath.free','receipt.modelPath.costMicros','receipt.operator'].map(key=>prefix+'.'+key))].join(' ')).lean(),
     PublishDelivery.aggregate<{ _id: Types.ObjectId; posted: number; uncertain: number; postedBefore: number; postedAfter: number }>([
       { $match: { organizationId, $or: [{ postedAt: { $gte: since, $lte: now }, status: 'posted' }, { status: 'uncertain' }] } },
       { $group: { _id: '$jobId', posted: { $sum: { $cond: [{ $eq: ['$status', 'posted'] }, 1, 0] } },
@@ -47,8 +48,10 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
       { $group: { _id: '$workId', calls: { $sum: 1 }, meanMs: { $avg: '$dispatchWaitMs' } } },
     ]),
     operatorOutcomes(organizationId,since,now),
+    LocalListingAttempt.find({organizationId,startedAt:{$gte:since,$lte:now}})
+      .select('opportunityId startedAt assisted').lean(),
   ]);
-  const stats = new Map<string, { jobId: string; companyId: string; title: string; runs: number; completed: number; failed: number; planningFailures: number; trialRuns: number; unknownCosts: number; failedCostMicros: number; blockers: Record<string, number>; researchPasses: number; posted: number; uncertain: number; creditedDestinations: number; recalledLeads: number; confirmedFacts: number; humanDecisions: number }>();
+  const stats = new Map<string, { jobId: string; companyId: string; title: string; runs: number; completed: number; failed: number; planningFailures: number; trialRuns: number; unknownCosts: number; failedCostMicros: number; diagnostics:Record<string,number>;refusals:number;deferred:number;blockers: Record<string, number>; researchPasses: number; posted: number; uncertain: number; creditedDestinations: number; recalledLeads: number; confirmedFacts: number; humanDecisions: number }>();
   let created = 0;
   for (const job of jobs) {
     if (job.createdAt >= since && job.createdAt <= now) created++;
@@ -58,7 +61,7 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
       const reason = blockerGroup(e.note ?? '');
       blockers[reason] = (blockers[reason] ?? 0) + 1;
     }
-    stats.set(String(job._id), { jobId: String(job._id), companyId: String(job.companyId), title: job.design?.title ?? 'Work planning', runs: 0, completed: 0, failed: 0, planningFailures: failures.length, trialRuns: 0, unknownCosts: 0, failedCostMicros: 0, blockers, researchPasses: 0, posted: 0, uncertain: 0, creditedDestinations: 0, recalledLeads: 0, confirmedFacts: 0, humanDecisions: 0 });
+    stats.set(String(job._id), { jobId: String(job._id), companyId: String(job.companyId), title: job.design?.title ?? 'Work planning', runs: 0, completed: 0, failed: 0, planningFailures: failures.length, trialRuns: 0, unknownCosts: 0, failedCostMicros: 0, diagnostics:{},refusals:0,deferred:0,blockers, researchPasses: 0, posted: 0, uncertain: 0, creditedDestinations: 0, recalledLeads: 0, confirmedFacts: 0, humanDecisions: 0 });
   }
   for (const delivery of deliveries) {
     const row = stats.get(String(delivery._id));
@@ -78,6 +81,13 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     if (!row) { unattributedRuns++; continue; }
     row.runs++;
     if (!run.dryRun) {
+      if(run.status==='running' && run.deferredReview?.reason)row.deferred++;
+      if(Array.isArray(run.modelPath)){
+        const failedStep=run.modelPath.find(step=>step?.blocker);
+        const first=failedStep?.budgetScope??failedStep?.blocker;
+        if(first)row.diagnostics[first]=(row.diagnostics[first]??0)+1;
+        row.refusals+=run.modelPath.filter(step=>step?.dispatch==='refused').length;
+      }
       row.recalledLeads += run.researchProgress?.recalled ?? 0;
       row.confirmedFacts += run.researchProgress?.verified ?? 0;
       if (run.decidedByUserId) row.humanDecisions++;
@@ -144,7 +154,8 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
     if (row && date >= since && date <= now) row.creditedDestinations++;
   }
   const queueByJob = new Map(queueSamples.map(sample => [String(sample._id), sample]));
-  const browser = listingMetrics(opportunities,before??since,after??now,rollout);
+  const gaps = new CapabilityGaps();
+  const browser = listingMetrics(opportunities,before??since,after??now,rollout,gaps,localVisits);
   const rows = [...stats.values()].filter(r => r.runs || r.planningFailures || r.creditedDestinations || r.posted || r.uncertain || browser.has(r.jobId))
     .sort((a,b) => b.failed + b.planningFailures - a.failed - a.planningFailures)
     .map(row => ({ ...row, browser:browser.get(row.jobId), queue: queueByJob.get(row.jobId), comparison: comparisons.get(row.jobId), routes: [...(routesByJob.get(row.jobId)?.values() ?? [])].sort((a,b) => b.attempts - a.attempts) }));
@@ -160,5 +171,5 @@ export async function workReliability(organizationId: Types.ObjectId, now = new 
   const benchmarks=[...groups].map(([skill,group])=>({
     skill,live:runBenchmark(group),repeated:repeatedFailures(group,rollout,before??undefined,after??undefined),comparison:before&&rollout&&after?compareRuns(group,before,rollout,after):null
   })).sort((a,b)=>b.live.failed-a.live.failed||b.live.attempts-a.live.attempts);
-  return { benchmarks,operatorRoutes, comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
+  return { proposals: gaps.proposals(), benchmarks,operatorRoutes, comparisonWindow: before && rollout && after ? { start: before.toISOString(), boundary: rollout.toISOString(), end: after.toISOString() } : null, since: since.toISOString(), until: now.toISOString(), created, unattributedRuns, rows };
 }

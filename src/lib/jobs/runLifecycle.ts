@@ -22,23 +22,39 @@ export function initialRunLease(owner?: string, now = new Date()) {
   };
 }
 
+/** Release the execution slot and its lease together. A stale worker cannot
+ * overwrite a new owner's checkpoint or make a deferred request runnable. */
+export async function waitForReview(id:Types.ObjectId,owner:string,wake:Date,reason:'budget'|'capacity',retries:number,
+    saved:Record<string,unknown>={},now=new Date()){
+  const label=reason==='budget'?'Candidate saved. Waiting for review budget':'Candidate saved. Waiting for a reviewer';
+  const updated=await JobRun.updateOne({_id:id,status:'running',leaseOwner:owner},{
+    $set:{...saved,queuedAt:wake,leaseExpiresAt:new Date(wake.getTime()+QUEUE_LEASE_MS),
+      deferredReview:{reason,retries,savedAt:now,nextAt:wake},
+      progressState:{stage:'validating',percent:65,label:label+'. Next check '+wake.toISOString(),updatedAt:now}},
+    $unset:{executionStartedAt:'',leaseOwner:'',queueSlot:''}
+  });
+  return updated.modifiedCount===1;
+}
+
+export const dueForClaim=(now:Date)=>({$or:[{queuedAt:{$exists:false}},{queuedAt:{$lte:now}}]});
+
 /**
  * Atomically gives one executor a run. A second delivery is ignored while the lease is live;
  * an expired executor can be replaced without creating another run or losing its history.
  */
-export async function claimJobRunExecution(runId: string): Promise<{ run: { _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string }; owner: string } | null> {
+export async function claimJobRunExecution(runId: string): Promise<{ run: { _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string; deferredReview?:{reason:string;retries:number;nextAt:Date;savedAt:Date} }; owner: string } | null> {
   if (!Types.ObjectId.isValid(runId)) return null;
   const now = new Date();
   const owner = `nucleas:${randomUUID()}`;
   const first = await JobRun.findOneAndUpdate(
-    { _id: new Types.ObjectId(runId), status: 'running', executionStartedAt: { $exists: false } },
+    { _id: new Types.ObjectId(runId), status: 'running', executionStartedAt: { $exists: false }, ...dueForClaim(now) },
     { $set: { leaseOwner: owner, executionStartedAt: now, heartbeatAt: now, leaseExpiresAt: leaseExpiry(now) } },
     { new: true }
   ).lean<{ _id: Types.ObjectId; jobId: Types.ObjectId; dryRun: boolean; status: string; trigger?: string }>();
   if (first) return { run: first, owner };
 
   const reclaimed = await JobRun.findOneAndUpdate(
-    { _id: new Types.ObjectId(runId), status: 'running', leaseExpiresAt: { $lte: now } },
+    { _id: new Types.ObjectId(runId), status: 'running', leaseExpiresAt: { $lte: now }, ...dueForClaim(now) },
     {
       $set: { leaseOwner: owner, executionStartedAt: now, heartbeatAt: now, leaseExpiresAt: leaseExpiry(now) },
       $inc: { attempt: 1 },
@@ -105,7 +121,7 @@ export async function queueIfBusy(runId: Types.ObjectId, now = new Date()): Prom
 
 /** The run that has waited longest. */
 export async function nextQueuedRunId(): Promise<string | null> {
-  const next = await JobRun.findOne({ status: 'running', queuedAt: { $exists: true }, executionStartedAt: { $exists: false } }).sort({ queuedAt: 1, _id: 1 }).select('_id').lean<{ _id: Types.ObjectId }>();
+  const next = await JobRun.findOne({ status: 'running', queuedAt: { $lte: new Date() }, executionStartedAt: { $exists: false } }).sort({ queuedAt: 1, _id: 1 }).select('_id').lean<{ _id: Types.ObjectId }>();
   return next ? String(next._id) : null;
 }
 

@@ -35,6 +35,12 @@ const itemSchema = new Schema(
     /** The same offer arriving in several emails shares this key, so it is added once. */
     dedupeKey: { type: String, maxlength: 300 },
     facts: { type: factsSchema },
+    // Only newly claimed releases opt in. Never infer missing deliveries for older items.
+    launchCheckpoint: { type: new Schema({
+      runId: { type: Schema.Types.ObjectId, required: true },
+      platforms: { type: [String], required: true },
+      policy: { type: String, required: true },
+    }, { _id: false }), default: undefined },
     /** Unguessable address of this item's public page, when it has one. */
     publicToken: { type: String, maxlength: 64 },
     /** What that public page shows. */

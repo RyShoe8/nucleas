@@ -28,7 +28,10 @@ async function start() {
   const worker = new Worker(JOB_QUEUE, async job => {
     if (!/^[a-f\d]{24}$/i.test(job.data.runId ?? '')) throw Error('Invalid run identifier.');
     await executeJobRun(job.data.runId, { queueWorker: true });
-    const run = await JobRun.findById(job.data.runId).select('status').lean();
+    const run = await JobRun.findById(job.data.runId).select('status queuedAt deferredReview.nextAt executionStartedAt').lean();
+    // A future eligibility checkpoint is a successful pause. Mongo reconciliation
+    // dispatches it when due, without burning BullMQ retries or an active slot.
+    if(run?.status==='running' && run.deferredReview?.nextAt && run.queuedAt && !run.executionStartedAt && run.queuedAt>new Date())return;
     // A live Mongo lease or budget claim may belong to a surviving legacy worker.
     // Never report queue success while that work remains unfinished.
     if (run?.status === 'running') throw Error('Run remains active or waiting; retry through its existing lease.');

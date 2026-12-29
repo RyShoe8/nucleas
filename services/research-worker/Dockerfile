@@ -4,6 +4,7 @@ COPY package.json package-lock.json tsconfig.json ./
 COPY packages ./packages
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY src ./src
+COPY browser-extension/packet.js ./browser-extension/packet.js
 COPY services ./services
 USER node
 ENV NODE_ENV=production

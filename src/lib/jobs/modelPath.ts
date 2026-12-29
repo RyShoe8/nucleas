@@ -17,6 +17,9 @@ export interface ModelStep {
   reason: string;
   /** Provider failure for this attempt, when no usable answer was returned. */
   error?: string;
+  blocker?: import('./decisionRecovery').DecisionBlocker;
+  budgetScope?:ReturnType<typeof import('./decisionRecovery').budgetScope>;
+  dispatch?: 'refused' | 'received' | 'unknown';
   assignment?: string;
   outcome?: string;
   tools?: string[];

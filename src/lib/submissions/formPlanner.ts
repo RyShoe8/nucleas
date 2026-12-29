@@ -1,5 +1,7 @@
 import 'server-only';
-import { replayPicker } from '../operator/reuse';
+import { budgetScope,decisionBlocker, formFailure } from '../jobs/decisionRecovery';
+import { reliabilityEnabled } from '../jobs/reliabilityFlags';
+import { replayPublicField,replayPicker } from '../operator/reuse';
 import { visionPolicy } from '../operator/visionPolicy';
 import { OperatorRun } from '../operator/controller';
 import { inspectStall } from '../operator/vision';
@@ -7,7 +9,8 @@ import { askEngine } from '@/lib/ai/engine/ask';
 import { readEngineSettings, type CostLevel } from '@/lib/ai/engine/select';
 import { BrowserWorkerError, browserWorkerCall } from '@/lib/ai/tools/browserClient';
 import type { ModelStep } from '@/lib/jobs/modelPath';
-import { formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation, type GuidedSubmissionReply } from './formAgent';
+import { listingFieldGroups } from '../../../browser-extension/packet';
+import { publicFact, formDecisionSchema, formSources, validateFormDecision, type FormDecision, type FormObservation, type GuidedSubmissionReply } from './formAgent';
 import type { PublicSubmissionInput, PublicSubmissionResult } from './publicForm';
 import { FORM_TIMING } from './timing';
 import { formKnowledgeKey, learnFormAction, readFormKnowledge } from './formKnowledge';
@@ -62,16 +65,16 @@ function publicObservation(o: FormObservation, limits: { text: number; options: 
         }:undefined,
         account:o.account ? {...o.account,links:o.account.links.map((link,index)=>({index,label:link.label,path:new URL(link.url).pathname}))}:undefined,
         forms: o.forms.slice(0,limits.forms).map((form,index) => ({ index, text: form.text.slice(0,limits.text), method: form.method, blocked: form.blocked.slice(0,4).map(t=>t.slice(0,180)),
-        fields: form.fields.map((field,index) => ({ index,label: field.label.slice(0,60), name: field.name.slice(0,40), type: field.type, required: field.required, checked:field.checked, filled:field.filled, question:field.question?.slice(0,120), accept:field.accept, constraints:field.constraints, selected: field.selected, selectedLabels: field.selectedLabels?.slice(0,limits.options ? 3 : 1).map(t=>t.slice(0,60)), picker:field.picker, options: field.options.slice(0,limits.options).map((option,index) => ({ index,label: option.label.slice(0,80) })) })),
+        fields: form.fields.map((field,index) => ({ index,label: field.label.slice(0,60), name: field.name.slice(0,40), type: field.type, required: field.required, checked:field.checked, filled:field.filled, question:field.question?.slice(0,120), accept:field.accept, constraints:field.constraints, selected: field.selected, selectedLabels: field.selectedLabels?.slice(0,limits.options ? 3 : 1).map(t=>t.slice(0,60)), picker:field.picker, menu:field.menu, options: field.options.map((option,index) => ({ index,label: option.label.slice(0,80) })) })),
         buttons: form.buttons?.map((button,index) => ({ index,label: button.label.slice(0,100), step: button.step, method: button.method })) })) };
 }
 function modelContext(input: PublicSubmissionInput, observation: FormObservation, previousInstruction: string, knowledge:unknown[]) {
     let text = '';
     let visible=observation;
     for (const limits of [{text:2000,value:600,options:12,forms:3},{text:800,value:220,options:6,forms:2},{text:400,value:100,options:3,forms:1},{text:120,value:40,options:0,forms:1}]) {
-        visible={...observation,...(observation.receiptCheck?{receiptCheck:{links:observation.receiptCheck.links.slice(0,Math.max(4,limits.options)),entries:observation.receiptCheck.entries.slice(0,limits.forms)}}:{}),...(observation.continuation?{continuation:{...observation.continuation,candidateForms:observation.continuation.candidateForms.filter(index=>index<limits.forms)}}:{}),forms:observation.forms.slice(0,limits.forms).map(form=>({...form,fields:form.fields.map(field=>({...field,options:field.options.slice(0,limits.options)}))}))};
+        visible={...observation,...(observation.receiptCheck?{receiptCheck:{links:observation.receiptCheck.links.slice(0,Math.max(4,limits.options)),entries:observation.receiptCheck.entries.slice(0,limits.forms)}}:{}),...(observation.continuation?{continuation:{...observation.continuation,candidateForms:observation.continuation.candidateForms.filter(index=>index<limits.forms)}}:{}),forms:observation.forms.slice(0,limits.forms).map(form=>({...form,fields:form.fields.map(field=>({...field,options:field.options.slice(0,field.menu?Math.max(1,limits.options):limits.options),...(field.menu?{menu:{...field.menu,next:field.options.length>Math.max(1,limits.options)?field.menu.offset+Math.max(1,limits.options):field.menu.next}}:{})}))}))};
         text = JSON.stringify({goal:'Submit this approved company listing through the free route', previousInstruction,
-            note:'Long source values may be shortened here; the browser uses the complete approved value. Only the first options may be shown; search a picker more narrowly if needed. Never invent an unobserved index.',
+            note:'Long source values may be shortened here; the browser uses the complete approved value. For select fields with menu, options are a ranked window, not the full list. Use inspect with search to filter all choices or repeat the search with offset equal to menu.next for the next page. Inspect with no search to page through the same ranking. Choose only a shown option index in this revision. A suggested category is not a fact. Use business details to decide. If controlResult verified a choose, advance without remapping that field. Never invent an unobserved index.',
             verifiedDirectoryKnowledge:limits.options?knowledge:[],
             approvedSources:formSources(input).map((source,index)=>({index,label:source.label.slice(0,60),value:source.value.slice(0,limits.value)})),observation:publicObservation(visible,limits)});
         if (text.length <= 18000) break;
@@ -80,11 +83,29 @@ function modelContext(input: PublicSubmissionInput, observation: FormObservation
     return {text,visible};
 }
 
+function exactFields(o: FormObservation, input: PublicSubmissionInput): FormDecision | undefined {
+    if (!o.exactFill || o.forms.length !== 1 || o.feedback || o.alerts.length) return;
+    const fields: number[] = [];
+    const values = new Set<string>();
+    for (const [index, field] of o.forms[0].fields.entries()) {
+        const keys = [field.name, field.label].map(v => v.toLowerCase().replace(/[^a-z0-9]/g,''));
+        const roles = listingFieldGroups.filter(names => keys.some(key => names.includes(key)));
+        if (roles.length !== 1) continue;
+        const value = publicFact(o,input,index);
+        const expected = ({ companyname: input.companyName, website: input.targetUrl, description: input.description } as Record<string,string>)[roles[0][0]];
+        if (!value || expected !== value || values.has(value)) continue;
+        values.add(value);
+        fields.push(index);
+    }
+    if (fields.length) return {action:'fill_known', form:0, fields, reason:'Fill exact approved public details and recheck the live form.'};
+}
+
 /** Reusable inspect → reason → bounded action loop. Model routing, credentials and accounting stay in the existing engine. */
 export function listingInputDigest(input:PublicSubmissionInput){return sha256Hex(JSON.stringify(input));}
 
-export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { correction?:string; organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onSession?: (id: string) => Promise<void>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
+export async function guidedFormSubmission(input: PublicSubmissionInput, owner: { beforeAction?:(revision:number,action:FormDecision['action'])=>Promise<void>; correction?:string; organizationId: string; userId: string; projectId?: string; companyId?: string; submissionContact?: SubmissionContact; level?: CostLevel; resume?: NonNullable<PublicSubmissionResult['handoff']>; onSession?: (id: string) => Promise<void>; onAttempt?: (step: ModelStep) => Promise<void> }): Promise<PublicSubmissionResult> {
     const modelPath: ModelStep[] = [];
+    let budgetRefused=false;
     const operator = new OperatorRun(owner.companyId?(await visionPolicy(owner)).mode:'off');
     const learning={reused:0,learned:0,unavailable:false};
     const knowledgeCache=new Map<string,unknown[]>();
@@ -111,7 +132,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
     };
     try {
         if (owner.resume && owner.resume.inputDigest !== inputDigest) throw Error('The approved entry changed during the handoff. No new submission was started.');
-        let reply = owner.resume ? await call({ mode: 'guided_step', sessionId: owner.resume.sessionId, revision: owner.resume.revision, resume: true }) : await call({ ...input, mode: 'guided' });
+        let reply = owner.resume ? await call({ mode: 'guided_step', sessionId: owner.resume.sessionId, revision: owner.resume.revision, resume: true }) : await call({ ...input, nativeMenu:reliabilityEnabled('MENUS',owner.companyId), mode: 'guided' });
         for (let turn = 0; turn < 30; turn++) {
             if(pending&&reply.state!=='running'){
                 if (pending.action.action === 'advance' && reply.state === 'waiting' && reply.observation.continuation) pendingTransition = pending;
@@ -139,7 +160,17 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                 if(!knowledgeCache.has(key)){const stored=await readFormKnowledge(owner.organizationId,observation,input);knowledgeCache.set(key,stored);learning.reused+=stored.length;}
                 knowledge=knowledgeCache.get(key)??[];
             }catch{learning.unavailable=true;}
-            const context=modelContext(input,observation,previousInstruction,knowledge);
+            let context:ReturnType<typeof modelContext>;
+            try {
+                context=modelContext(input,observation,previousInstruction,knowledge);
+            } catch {
+                // Never truncate terms or silently approve an omitted control.
+                // Hand back the actual open page rather than losing the session.
+                const decision={action:'handoff',reason:'Automation paused. This form has more controls than can be verified in one decision. Review the remaining fields on this page.'} as const;
+                await owner.beforeAction?.(reply.revision,decision.action);
+                reply=await call({mode:'guided_step',sessionId,revision:reply.revision,decision});
+                continue;
+            }
             const formKey = JSON.stringify(observation.forms.map(form => [form.method,form.fields.map(f=>[f.label,f.type]),form.buttons?.map(b=>b.label)]));
             const need = observation.continuation || observation.account?.verificationPending || observation.blockers.length || formKey !== previousForm || observation.feedback ? 'plan' : 'research';
             previousForm = formKey;
@@ -147,18 +178,28 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
             const decisionDeadlineAt = Math.min(Date.now() + FORM_TIMING.decisionMs, deadlineAt - FORM_TIMING.handoffReserveMs);
             const enoughTime = decisionDeadlineAt - Date.now() >= FORM_TIMING.modelAttemptMs;
             const failures: string[] = [];
-            const previous=replayPicker(observation,input,knowledge);
-            const reused=previous&&!operator.repeated(state,previous)&&!operator.stalled(state)?previous:undefined;
-            const answer = enoughTime && !reused && (!operator.stalled(state)||operator.newFeedback) ? await askEngine({ ...owner, need, level, system: SYSTEM,
+            const learned = observation.exactFill && reliabilityEnabled('LEARNING',owner.companyId)
+                ? replayPublicField(observation,input,knowledge) : undefined;
+            const previous: FormDecision | undefined = replayPicker(observation,input,knowledge) ??
+                (learned?.action === 'prefill' && publicFact(observation,input,learned.field)
+                    ? { action:'fill_known', form:0, fields:[learned.field], reason: learned.reason } : undefined);
+            const automatic = previous ?? (reliabilityEnabled('EXACT_FIELDS',owner.companyId) ? exactFields(observation,input) : undefined);
+            const reused=automatic&&!operator.repeated(state,automatic)&&!operator.stalled(state)?automatic:undefined;
+            const answer = enoughTime && !reused && (!operator.stalled(state)||operator.newFeedback) ? await askEngine({ ...owner, need, level, freeDecisionOnly:budgetRefused, boundedDecision:reliabilityEnabled('BUDGET',owner.companyId), system: SYSTEM,
                 user: context.text,
                 maxTokens: 1600, attemptTimeoutMs: FORM_TIMING.modelAttemptMs, maxAttempts: FORM_TIMING.modelAttempts,
                 attemptDeadlineAt: decisionDeadlineAt, signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, decisionDeadlineAt - Date.now()))]),
                 onFailure: failure => failures.push(`${failure.model}: ${failure.reason}`),
-                validate: text => {const parsed=decision(text);return parsed.success?validateFormDecision(parsed.data,context.visible,input):'The form plan must be one valid JSON action with observed indexes.';},
+                validate: text => {const parsed=decision(text);return parsed.success?parsed.data.action==='fill_known'?'Reserved for verified browser operations.':validateFormDecision(parsed.data,context.visible,input):'The form plan must be one valid JSON action with observed indexes.';},
                 onAttempt: attempt => {
                     const step: ModelStep = { stage: need === 'plan' ? 'plan' : 'work', note: `${observation.continuation ? 'Check next listing step' : need === 'plan' ? 'Understand form' : 'Work through controls'} · step ${observation.step}`, model: attempt.model, free: attempt.free, costMicros: attempt.costMicros,
                         source: attempt.source ?? 'auto', level, fallback: attempts.length > 0, reason: need === 'plan' ? `${level} planning route interprets a new form or corrects a blocked action.` : `${level} research route handles the next control under the planner's instruction; browser code verifies the action.`,
-                        assignment: `Interpret ${observation.title || 'the current page'} and choose the next action using approved company details.${previousInstruction ? ` Previous instruction: ${previousInstruction}` : ''}`, ...(attempt.error ? { error: attempt.error } : {}) };
+                        assignment: `Interpret ${observation.title || 'the current page'} and choose the next action using approved company details.${previousInstruction ? ` Previous instruction: ${previousInstruction}` : ''}`, dispatch:attempt.error?decisionBlocker(attempt.error)==='budget'?'refused':'unknown':'received',
+                        ...(attempt.error ? { error: attempt.error,blocker:decisionBlocker(attempt.error) } : {}) };
+                    if(step.dispatch==='refused'){
+                        budgetRefused=true;
+                        step.budgetScope=budgetScope(step.error??'');
+                    }
                     attempts.push(step); modelPath.push(step);
                 },
             }) : null;
@@ -169,8 +210,8 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                 : timeout
                     ? `The form decision could not finish within its time budget (${attempts.length} model attempt${attempts.length === 1 ? '' : 's'}, up to ${FORM_TIMING.modelAttemptMs / 1000}s each). No additional browser action was taken. See Models used for each attempt.`
                     : attempts.at(-1)?.error || 'No model could produce a valid form plan. Check AI availability and retry or use the prepared entry.';
-            const invalid=parsed?.success?parsed.data.action==='prefill'?'A visual check is required for field recovery.':validateFormDecision(parsed.data,context.visible,input):null;
-            let action: FormDecision = reused ?? (parsed?.success&&!invalid ? parsed.data : { action: 'handoff', reason: invalid??failureReason });
+            const invalid=parsed?.success?['prefill','fill_known'].includes(parsed.data.action)?'Field recovery requires independent verification.':validateFormDecision(parsed.data,context.visible,input):null;
+            let action: FormDecision = reused ?? (parsed?.success&&!invalid ? parsed.data : { action: 'handoff', reason: invalid??formFailure(modelPath.slice(-8).filter(step=>step.note.endsWith('step '+observation.step)),failureReason) });
             const proposed=action;
             const plannerAttempt=attempts.at(-1);
             let geometry:import('../operator/controller').OperatorEvent['geometry'];
@@ -178,7 +219,7 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
             const repeated=operator.repeated(state,action);
             if(operator.stalled(state)) {
                 action={action:'handoff',reason:'Two actions left this page unchanged. Check for a disabled control or validation message. No further action was repeated.'};
-            } else if (repeated || action.action==='handoff') {
+            } else if ((repeated || action.action==='handoff') && !budgetRefused) {
                 const extra:ModelStep[]=[];
                 const check=await inspectStall(owner,input,observation,operator,sessionId,reply.revision,decisionDeadlineAt,level,extra,signal);
                 modelPath.push(...extra);
@@ -209,11 +250,12 @@ export async function guidedFormSubmission(input: PublicSubmissionInput, owner: 
                 } catch (error) { action = { action: 'handoff', reason: (error instanceof Error ? error.message : 'The directory account service is unavailable.').slice(0,600) }; }
             }
             previousInstruction = action.reason;
-            operator.record(state,observation.step,proposed,action,visual,!!frameKey,attempts.map(a=>a.costMicros),!!reused,geometry);
+            operator.record(state,observation.step,proposed,action,visual,!!frameKey,attempts.map(a=>a.costMicros),!!reused && !!previous,geometry);
             if(plannerAttempt)plannerAttempt.outcome = `${proposed.action}: ${proposed.reason}`;
             const last = frameKey ? attempts.at(-1) : plannerAttempt;
             if(last && (frameKey || action!==proposed))last.outcome = `${action.action}: ${action.reason}`;
             for (const step of attempts) await owner.onAttempt?.(step);
+            await owner.beforeAction?.(reply.revision,action.action);
             pending={observation,action};
             reply = await call({ mode: 'guided_step', sessionId, revision: reply.revision, decision: action, ...(frameKey ? {frameKey} : {}), ...(accountSecret ? { accountSecret } : {}) });
             if (last && reply.state === 'waiting' && reply.observation.feedback) last.outcome += ` Browser check: ${reply.observation.feedback}`;

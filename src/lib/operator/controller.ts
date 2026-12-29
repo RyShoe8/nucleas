@@ -1,5 +1,5 @@
 import type { FormObservation, FormDecision } from '../submissions/formAgent';
-import { sha256Hex } from '@/lib/security/sha256';
+import { sha256Hex } from '../security/sha256';
 
 export type Scope = {organizationId:string; companyId?:string};
 export type Mode = 'off'|'observe'|'pilot';
@@ -29,7 +29,7 @@ export function stateKey(o:FormObservation) {
         o.account?.signedIn,o.account?.verificationPending,
         o.forms.map(f=>[f.method,f.action,f.buttons?.map(b=>b.label),
             f.fields.map(x=>[x.name,x.label,x.type,x.required,x.checked,x.filled,x.selected,x.selectedLabels,
-                x.options.map(option=>option.label),x.picker])]),o.elements]);
+                x.options.map(option=>option.label),x.picker,x.menu])]),o.elements]);
 }
 export function actionKey(a:FormDecision) {
     const {reason:_,...intent}=a;

@@ -9,7 +9,7 @@ export default function SubmittedSites({ sites }: { sites: SubmittedSite[] | nul
     return <details className="rounded-xl border border-border px-4 text-sm">
         <summary className="cursor-pointer py-3 font-semibold">
             Submitted sites · {sites.length}
-            <span className="ml-3 text-emerald-400">{active} active</span>
+            <span className="ml-3 text-emerald-400">· {active} active</span>
         </summary>
         <ul className="divide-y divide-border">
             {sites.map(site => {

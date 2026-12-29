@@ -21,6 +21,21 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         server = http.createServer((req, res) => {
             res.setHeader('Content-Type', 'text/html');
             const path = new URL(req.url!, 'http://fixture').pathname;
+            if (path === '/exact-fill' || path === '/conditional-fill') {
+                res.end(`${heading}<form method="post" action="/submit">Free listing.
+                  <label>Website<input name="website" type="url" required></label>
+                  <label>Company name<input name="companyname" required></label>
+                  <label>Description<textarea name="description" required></textarea></label>
+                  <button>Submit listing</button></form>${path === '/conditional-fill' ? `<script>
+                     document.querySelector('input').oninput=()=>document.querySelector('form').action='/different';
+                   </script>` : ''}`);
+                return;
+            }
+            if (path === '/long-menu') {
+                const options = Array.from({length:440},(_,i)=>`<option value="v${i}">${i===39?'Business &amp; Economy':i===264?'Recreation » Gambling':'Topic '+i}</option>`).join('');
+                res.end(`<meta charset="UTF-8">${heading}<form method="post" action="/submit"><p>Free listing.</p><label>Website<input type="url" name="website" required></label><label>Category<select name="vcat" required>${options}</select></label><button>Submit listing</button></form>`);
+                return;
+            }
             if (path === '/' && req.method === 'GET') {
                 res.end('<h1>Public company homepage</h1><p>' + 'Business products and services for our customers. '.repeat(8) + '</p>');
                 return;
@@ -209,6 +224,10 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
             if (req.method === 'GET' && path === '/wizard/unpriced') { res.end(`${heading}<form method="post" action="/submit"><p>Review your listing.</p><button>Submit listing</button></form>`); return; }
             if (req.method === 'GET' && path === '/wizard/unrelated') { res.end(stepOne('/wizard/newsletter').replace('<button>', '<p>Free listing.</p><button>')); return; }
             if (req.method === 'GET' && path === '/wizard/newsletter') { res.end(`${heading}<p>This step is unavailable.</p><form method="post" action="/newsletter"><p>Join our newsletter.</p><input type="email" name="email"><button>Subscribe</button></form>`); return; }
+            if (req.method === 'GET' && path === '/wizard/late') {
+                res.end(heading + `<main>Loading…</main>
+                  <script>setTimeout(()=>document.querySelector('main').innerHTML='<form method="post" action="/submit"><p>Free listing.</p><label>Website<input name="website" type="url" required></label><label>Description<textarea name="description" required></textarea></label><button>Submit listing</button></form>',1200)</script>`); return;
+            }
             if (req.method === 'GET' && path === '/wizard/js') {
                 res.end(`${heading}<form method="post" action="/submit"><p>Free listing.</p><section id="one"><label>Website<input name="website" type="url" required></label></section><section id="two" style="display:none"><label>Description<textarea name="description" required></textarea></label></section><button type="button" onclick="document.getElementById('one').style.display='none';document.getElementById('two').style.display='block';this.textContent='Submit listing';this.type='submit';this.onclick=null;event.preventDefault();">Next</button></form>`); return;
             }
@@ -254,6 +273,56 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
     });
     afterAll(async () => { await new Promise<void>(resolve => server.close(() => resolve())); });
     const submit = (path: string) => submitPublicListing({ url: base + path, targetUrl: 'https://business.org/', companyName: 'Business', description: 'A verified company description.', fields: [] }, { allowInsecure: true, executablePath: chrome });
+    it.each([false,true])('rechecks a native selection against the current page after a reorder (removed=%s)',async removed=>{
+        const start=posts.length;
+        let update:()=>Promise<unknown>;
+        let changed=false;
+        const result=await submitPublicListing({nativeMenu:true,url:base+'/long-menu',targetUrl:'https://business.org/',companyName:'Business',description:'Approved text',fields:[]},{
+            allowInsecure:true,executablePath:chrome,
+            onPage:page=>{update=()=>page.evaluate(removed?
+                'document.querySelector("option[value=v39]").remove()':
+                'document.querySelector("select").append(document.querySelector("option[value=v39]"))');},
+            decide:async o=>{
+                if(o.controlResult?.action==='choose'&&o.controlResult.verified)return {action:'advance',form:0,button:0,mappings:[],reason:'Submit free form.'};
+                if(changed)return {action:'handoff',reason:'The choice changed. Check the current options.'};
+                const menu=o.forms[0].fields[1];
+                if(!menu.menu?.search)return {action:'inspect',form:0,field:1,search:'economy',reason:'Check business categories.'};
+                await update();
+                changed=true;
+                return {action:'choose',form:0,field:1,option:0,reason:'Select observed business category.'};
+            }});
+        expect(changed).toBe(true);
+        expect(result.status,result.message).toBe(removed?'manual':'submitted');
+        expect(posts.slice(start).filter(p=>p.path==='/submit').map(p=>new URLSearchParams(p.body).get('vcat'))).toEqual(removed?[]:['v39']);
+    },30000);
+
+    it.each([false,true])('verifies an approved public field batch and stops on destination drift (changed=%s)',async changed=>{
+        const start=posts.length;
+        const snapshots:boolean[][]=[];
+        const result=await submitPublicListing({url:base+(changed?'/conditional-fill':'/exact-fill'),targetUrl:'https://business.org/',companyName:'Business',description:'Approved copy',fields:[]},{
+            allowInsecure:true, executablePath:chrome, decide:async o=>{
+                snapshots.push(o.forms[0].fields.map(f=>!!f.filled));
+                if(snapshots.length===1)return {action:'fill_known',form:0,fields:[0,1,2],reason:'Fill public fields.'};
+                if(changed || snapshots.length>2)return {action:'handoff',reason:'Automation paused. Check the site.'};
+                return {action:'advance',form:0,button:0,mappings:[],reason:'Send approved listing.'};
+            }});
+        expect(snapshots[1],result.message).toEqual(changed?[true,false,false]:[true,true,true]);
+        expect(posts.slice(start)).toHaveLength(changed?0:1);
+        if(!changed)expect(result.status,result.message).toBe('submitted');
+    },30000);
+    it('can inspect a late native category, choose it, and send once after fresh validation',async()=>{
+        const start=posts.length;
+        const result=await submitPublicListing({nativeMenu:true,url:base+'/long-menu',targetUrl:'https://business.org/',companyName:'Business',description:'Approved text',fields:[]},{
+            allowInsecure:true,executablePath:chrome,decide:async o=>{
+                const menu=o.forms[0].fields[1];
+                if(o.controlResult?.action==='choose'&&o.controlResult.verified)return {action:'advance',form:0,button:0,mappings:[],reason:'Send the prepared listing.'};
+                if(menu.menu?.total!==440)throw Error('Missing complete options');
+                if(!menu.menu.search)return {action:'inspect',form:0,field:1,search:'gambling',reason:'Find the matching category.'};
+                return {action:'choose',form:0,field:1,option:menu.options.findIndex(x=>x.label.includes('Gambling')),reason:'Use the observed option.'};
+            }});
+        expect(result.status,result.message).toBe('submitted');
+        expect(posts.slice(start).filter(p=>p.path==='/submit').map(p=>new URLSearchParams(p.body).get('vcat'))).toEqual(['v264']);
+    },30000);
     it.each(['/sparse-listing','/fill-change/remaining'])('recovers exactly one approved field without clicking a submit button on %s',async path=>{
         const start=posts.length;
         const reply=await startFormSession({url:base+path,targetUrl:'https://business.org/',companyName:'Business',description:'Approved copy',fields:[]},{allowInsecure:true,executablePath:chrome});
@@ -391,8 +460,9 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         });
         expect(result.status).toBe('uncertain');
         expect(handoffs).toBe(2);
+        expect(result.confirmation).toBeFalsy();
         expect(posts.slice(start).map(post => post.path)).toEqual(['/unconfirmed']);
-    });
+    }, 30_000); // Includes the worker's 12s receipt wait, two handbacks and Chrome startup.
     it('resumes inspection after human registration without treating the account as a listing',async()=>{
         let handoffs=0;const observations:FormObservation[]=[];
         const result=await submitPublicListing({url:base+'/human-register',targetUrl:'https://business.org/',companyName:'Business',description:'Useful tools.',fields:[],contactEmail:'listing@business.org',accountAccess:true},{
@@ -764,6 +834,54 @@ describe.skipIf(!available)('public listing form in a real browser', () => {
         expect(posts.slice(count).map(p => p.path)).toEqual(['/wizard/review', '/submit']);
         expect(result.fields).toEqual(expect.arrayContaining([{ label: 'Website URL', value: 'https://business.org/' }, { label: 'Description', value: 'A verified company description.' }]));
     });
+    // Run the packaged function as Chrome does after each navigation. Only the
+    // extension transport is simulated. Both executors use this same HTTP server.
+    it.each(['/wizard/js','/exact-fill','/wizard/late','/captcha','/paid','/file','/uncertain'])('matches approved writes and handoffs on local and worker Chrome at %s',async path=>{
+        const uncertain=path==='/uncertain';
+        const blocked=['/captcha','/paid','/file'].includes(path);
+        const start=posts.length;
+        const remote=await submit(path);
+        expect(remote.status,remote.message).toBe(blocked?'manual':uncertain?'uncertain':'submitted');
+        const expected=posts.slice(start);
+        expect(expected.map(r=>r.path)).toEqual(blocked?[]:[uncertain?'/unconfirmed':'/submit']);
+        const {chromium}=await import(/* @vite-ignore */ 'playwright' as string);
+        const browser=await chromium.launch({executablePath:chrome});
+        try {
+            const page=await browser.newPage();
+            const events:string[]=[];
+            const packet={title:'Business',url:base+path,execute:true,target:'https://business.org/',fields:[
+                {label:'Website',value:'https://business.org/'},{label:'Company name',value:'Business'},
+                {label:'Description',value:'A verified company description.'}
+            ]};
+            // Keep the fixture's own analytics request out of the listing counter.
+            await page.route('**/background-write',(route:{abort:()=>Promise<void>})=>route.abort());
+            await page.exposeFunction('recordStep',(event:string)=>{events.push(event);return {ok:true};});
+            const source=['packet.js','fill.js'].map(file=>fs.readFileSync('browser-extension/'+file,'utf8').replaceAll('export ','')).join('\n');
+            await page.addInitScript({content:`(()=>{
+                if(location.origin!==${JSON.stringify(base)})return;
+                const attach=Element.prototype.attachShadow;
+                Element.prototype.attachShadow=function(){return attach.call(this,{mode:'open'})};
+                window.chrome.runtime={sendMessage:async msg=>{
+                    const result=await window.recordStep(msg.event);
+                    if(result.ok&&msg.event==='reserve')sessionStorage.setItem('sent','1');
+                    return result;
+                }};
+                ${source}
+                window.addEventListener('load',()=>fillPrepared(${JSON.stringify(packet)},Date.now()+30000,sessionStorage.getItem('sent')==='1',false,listingFieldGroups));
+            })()`});
+            await page.goto(base+path);
+            if(blocked||uncertain){
+                const message=await page.locator('#nucleas-form-assistant small').filter({hasText:/security check|pricing|highlighted fields|unresolved fields|waiting for a listing receipt/i}).first().innerText({timeout:11000});
+                expect(message).toMatch(uncertain?/waiting for a listing receipt/i:path==='/captcha'?/security check/i:path==='/paid'?/pricing/i:/highlighted fields|unresolved fields/i);
+                expect(events).toEqual(uncertain?['reserve']:[]);
+            }else{
+                await expect.poll(()=>events.at(-1),{timeout:10000}).toBe('pending');
+                expect(events).toEqual(path==='/wizard/js'?['advance','reserve','pending']:['reserve','pending']);
+            }
+            const parsed=(p:{path:string;body:string})=>[p.path,[...new URLSearchParams(p.body)].sort()];
+            expect(posts.slice(start+expected.length).map(parsed)).toEqual(expected.map(parsed));
+        } finally {await browser.close();}
+    },45000);
     it('supports a client-side Next step without permitting unrelated background writes', async () => {
         const count = posts.length, result = await submit('/wizard/js');
         expect(result.status, result.message).toBe('submitted');

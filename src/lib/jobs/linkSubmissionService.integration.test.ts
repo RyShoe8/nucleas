@@ -167,6 +167,30 @@ describe('durable link submission delivery', () => {
         const rows = await LinkOpportunity.find({ _id: { $in: [first.id, second.id] } }).lean();
         expect(rows.every(row => row.status === 'submitted')).toBe(true);
     });
+    it('distinguishes an interrupted preparation from a possible send and never retries either blindly', async()=>{
+        const prep=await fixture(), possible=await fixture();
+        for(const [id,state] of [[prep.id,'preparing'],[possible.id,'possible']]){
+            await LinkOpportunity.updateOne({_id:id},{$set:{'submission.state':'submitting','submission.writeState':state,'submission.startedAt':new Date(Date.now()-60*60_000)}});
+        }
+        await processLinkSubmissions(0);
+        expect((await LinkOpportunity.findById(prep.id).lean())?.submission).toMatchObject({state:'manual',writeState:'unsent'});
+        expect((await LinkOpportunity.findById(possible.id).lean())?.submission).toMatchObject({state:'uncertain',writeState:'possible'});
+        expect(worker).not.toHaveBeenCalled();
+    });
+    it('ignores a late receipt from a worker that lost ownership',async()=>{
+        const f=await fixture();
+        await requestLinkSubmission(viewer,f.jobId,f.id);
+        worker.mockImplementationOnce(async()=>{
+            const row=await LinkOpportunity.findById(f.id).lean();
+            expect(row?.submission?.writeState).toBe('possible');
+            await LinkOpportunity.updateOne({_id:f.id},{$set:{'submission.state':'uncertain'}});
+            return {state:'finished',result:{status:'submitted',message:'Received',confirmation:'Listing received'}};
+        });
+        await executeLinkSubmission(f.id);
+        expect((await LinkOpportunity.findById(f.id).lean())?.submission?.state).toBe('uncertain');
+        expect((await requestLinkSubmission(viewer,f.jobId,f.id)).ok).toBe(false);
+        expect(worker).toHaveBeenCalledTimes(1);
+    });
     it('keeps a valid longer session active but recovers a genuinely abandoned attempt without retrying it', async () => {
         const active = await fixture(), abandoned = await fixture();
         await LinkOpportunity.updateOne({ _id: active.id }, { $set: { 'submission.state': 'submitting', 'submission.startedAt': new Date(Date.now()-6*60_000) } });

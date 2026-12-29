@@ -91,7 +91,7 @@ function TodoTab({ job, focus, onChange, onViewRun, clearedPost }: { job: JobVie
         && !(focus?.kind === 'run' && !job.opportunities.some(o => o.runId === focus.id));
     return (
         <div className="space-y-4">
-            {job.waitingForPlanBudget ? <p className="text-sm">Planning will resume from the saved request when budget is available.</p> : job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
+            {job.planRetryAt ? <p className="text-sm">Planning paused while a model is unavailable. Your request is saved. Next check {new Date(job.planRetryAt).toLocaleString()}.</p> : job.waitingForPlanBudget ? <p className="text-sm">Planning will resume from the saved request when budget is available.</p> : job.status === 'designing' ? <p className="text-sm text-sky-400">{memberName(memberOf(job))} is looking into {job.companyName} and preparing a plan…</p> : null}
             {job.status === 'needs_answers' ? <Questions job={job} onChange={onChange} /> : null}
             {job.status === 'proposed' && d && !reviewRun ? <><DesignSummary job={job} />{job.canManage ? <Approve job={job} onChange={onChange} /> : <p className="text-xs text-text-secondary">A manager or administrator approves new jobs.</p>}</> : null}
             {d?.skill === 'link_building' && <SubmittedSites sites={job.submittedSites} />}

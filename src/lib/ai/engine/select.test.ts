@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isTextChatModel, dedupeAcrossCredentials, describeModel, findRegistryRow, type AvailableModel } from './catalog';
-import { DEFAULT_PRICE_CEILINGS, MAX_BACKUPS, backupsFrom, checkScore, mergeOverrides, selectFrom, selectEditorialFrom, selectModel, type CostLevel, type Need } from './select';
+import { DEFAULT_PRICE_CEILINGS, MAX_BACKUPS, backupsFrom, checkScore, qualifiedFreeDecision, mergeOverrides, selectFrom, selectEditorialFrom, selectModel, type CostLevel, type Need } from './select';
 import { buildModelMetaView } from '@/lib/ai/rolePipeline/modelMeta';
 
 function model(id: string, free: boolean, price: number | null, profile = free ? 'rogly' : 'paid'): AvailableModel {
@@ -265,6 +265,15 @@ const measured = (m: AvailableModel, partial: { json: number; routing: number; t
 
 describe('free models ranked by Nucleas checks', () => {
   const [gemma, coder, vl] = ROGLY;
+  it('allows only checked, grounded, independent free reviewers for budget recovery',async()=>{
+    const good=measured(gemma,{json:1,routing:.95,tools:.9,grounded:.9});
+    const weak=measured(coder,{json:1,routing:1,tools:1,grounded:.6});
+    expect(qualifiedFreeDecision(good,'review')).toBe(true);
+    for(const model of [gemma,weak,{...good,free:false},{...good,benched:{profileId:good.profileId,model:null,httpStatus:429,message:'Wait',until:new Date(Date.now()+10000).toISOString(),failureCount:1,category:'rate_limit' as const}}])expect(qualifiedFreeDecision(model,'review')).toBe(false);
+    const options={models:[good,weak],settings:{overrides:{},priceCeilings:DEFAULT_PRICE_CEILINGS}};
+    expect((await selectModel('org','review','free',{...options,decisionRecovery:[good.model]})).primary).toBeFalsy();
+    expect((await selectModel('org','review','free',{...options,decisionRecovery:[]})).primary?.model).toBe(good.model);
+  });
   it('weights the checks by the kind of work', () => {
     const m = measured(gemma, { json: 1, routing: 0.5, tools: 0, grounded: 1 });
     expect(checkScore(m, 'code')).toBeCloseTo(0.25);

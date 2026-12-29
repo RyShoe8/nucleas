@@ -19,6 +19,22 @@ beforeEach(()=>{
     mocks.browser.mockResolvedValueOnce({state:'waiting',sessionId:'opaque',revision:2,observation}).mockResolvedValue({state:'finished',result:{status:'submitted',url:input.url,message:'Received',confirmation:'Submission received'}});
     mocks.ask.mockImplementation(async opts=>{opts.onAttempt({model:'routed-model',free:false,costMicros:1500});return {text:JSON.stringify(action),model:'routed-model',usedFallback:false,costMicros:1500};});
 });
+it('uses one verified batch for exact public fields only when the worker supports it', async () => {
+    vi.stubEnv('NUCLEAS_RELIABILITY_EXACT_FIELDS','co');
+    try {
+        const fields=['website','companyname','description'].map((name,i)=>({name,label:name,selector:'#'+name,type:['url','text','textarea'][i],required:true,options:[]}));
+        const observed={...observation,forms:[{...observation.forms[0],fields}]};
+        const owner={organizationId:'org',companyId:'co',userId:'u'};
+        mocks.browser.mockReset().mockResolvedValueOnce({state:'waiting',sessionId:'one',revision:1,observation:{...observed,exactFill:true}})
+          .mockResolvedValue({state:'finished',result:{status:'manual',url:input.url,message:'Stop after filling.'}});
+        await guidedFormSubmission(input,owner);
+        expect(mocks.ask).not.toHaveBeenCalled();
+        expect(mocks.browser.mock.calls[1][1].decision).toMatchObject({action:'fill_known',fields:[0,1,2]});
+        mocks.browser.mockResolvedValueOnce({state:'waiting',sessionId:'two',revision:1,observation:observed});
+        await guidedFormSubmission(input,owner);
+        expect(mocks.ask).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllEnvs(); }
+});
 it.each(['observe','pilot'])('keeps vision %s scoped to a live required picker',async mode=>{
     const owner={organizationId:'org',companyId:'co',userId:'u',level:'medium' as const};
     vi.stubEnv('NUCLEAS_OPERATOR_PILOTS',JSON.stringify({'org:co':{mode,environment:'remote',capability:'listing',screens:50,correct:49,unsafeExecuted:0,reviewed:true,expires:'2100-01-01'}}));
@@ -130,6 +146,18 @@ it('gives the decision enough room for full model attempts and keeps the browser
     const result=await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
     expect(result.costMicros).toBe(4000);
     expect(mocks.browser.mock.calls[1][1].decision).toEqual(action);
+});
+it('reports the dropdown blocker ahead of later timeout and budget noise',async()=>{
+    mocks.ask.mockImplementation(async opts=>{
+        for(const error of ['Option 85 was not shown','picker mismatch','picker mismatch','Timed out waiting for the model','AI budget cannot reserve $2.00']){
+            opts.onAttempt({model:'planner',free:false,costMicros:0,error});
+        }
+        return null;
+    });
+    const result=await guidedFormSubmission(input,{organizationId:'org',userId:'user'});
+    expect(mocks.browser.mock.calls[1][1].decision).toMatchObject({action:'handoff',reason:expect.stringMatching(/dropdown.*budget/)});
+    expect(result.modelPath?.map(x=>x.blocker)).toEqual(['invalid_choice','invalid_choice','invalid_choice','deadline','budget']);
+    expect(result.modelPath?.at(-1)?.dispatch).toBe('refused');
 });
 it('explains the decision budget and retains every failed attempt instead of showing only the final partial timeout',async()=>{
     mocks.ask.mockImplementation(async opts=>{

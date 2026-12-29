@@ -1,6 +1,6 @@
 import {desktopMap} from './desktopMap';
 import {it,expect} from 'vitest';
-import {replayPicker} from './reuse';
+import {replayPublicField,replayPicker} from './reuse';
 import {abstractControls,validProposal} from './desktop';
 
 const input={url:'https://example.org/add',targetUrl:'https://business.org',companyName:'Example',description:'Prepared',fields:[]};
@@ -13,6 +13,16 @@ it('reuses only a verified picker opening and never a selection or a submission'
         expect(replayPicker({...observation,...patch},input,[row])).toBeUndefined();
     for(const patch of [{previousFailures:{invalid:1}},{pickers:[{...row.pickers[0],verifiedOpens:1}]}])
         expect(replayPicker(observation,input,[{...row,...patch}])).toBeUndefined();
+});
+it('uses verified mechanics only when the current company independently matches the public field',()=>{
+    const row={form:0,previousFailures:{},confirmedSubmissions:1,mappings:[{field:0,source:1,verified:2}]};
+    const field={...form.fields[0],type:'url',label:'Website',name:'website'};
+    const page={...observation,forms:[{...form,fields:[field]}]};
+    const next={...input,targetUrl:'https://another.example',companyName:'Different business'};
+    expect(replayPublicField(page,next,[row])).toMatchObject({action:'prefill',form:0,field:0});
+    expect(replayPublicField(page,next,[{...row,confirmedSubmissions:0}])).toBeUndefined();
+    expect(replayPublicField(page,next,[{...row,mappings:[{field:0,source:2,verified:3}]}])).toBeUndefined();
+    expect(replayPublicField({...page,forms:[{...form,fields:[{...field,filled:true}]}]},next,[row])).toBeUndefined();
 });
 it('renders only positions and control numbers in desktop maps',async()=>{
     const item={index:0,kind:'Edit',ops:['fill'],label:'Private document',x:20,y:30,w:55,h:15};

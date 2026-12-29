@@ -59,7 +59,9 @@ const jobSchema = new Schema(
     level: { type: String, enum: ['free', 'low', 'medium', 'high'] },
     /** Hard cap on AI spend per calendar month (micro-USD). */
     monthlyBudgetMicros: { type: Number, default: 2_000_000 },
-    planningBudgetWait: { type: new Schema({ requiredMicros: Number, checkAt: Date }, { _id: false }), default: undefined },
+    planningCheckpoint: { type: new Schema({ key: String, draft: String, savedAt: Date }, { _id: false }), select: false, default: undefined },
+    planningRetries: { type: Number, min: 0, max: 3 },
+    planningBudgetWait: { type: new Schema({ requiredMicros: Number, checkAt: Date, reason: { type: String, enum: ['budget', 'capacity'] } }, { _id: false }), default: undefined },
     designCostMicros: { type: Number, default: 0 },
     lastRunAt: { type: Date },
     /** When the whole job completed; separate from later edits to its history. */
@@ -140,6 +142,9 @@ const runSchema = new Schema(
     blocker: String,
     linkResultPending: Boolean,
     researchCheckpoint: Schema.Types.Mixed,
+    deferredReview: { type: new Schema({
+      reason: {type:String,enum:['budget','capacity']}, retries:Number, nextAt:Date, savedAt:Date
+    },{_id:false}),default:undefined },
     /** Finished research whose answer could not be read yet. A retry formats this instead of researching again. */
     researchDraft: { type: new Schema({ key: String, text: String, model: String, reused: Boolean }, { _id: false }), default: undefined },
     outcomeKind: { type: String, enum: ['research_progress'] },
@@ -157,6 +162,7 @@ const runSchema = new Schema(
   },
   { timestamps: true }
 );
+runSchema.index({ status:1,queuedAt:1 },{partialFilterExpression:{queuedAt:{$exists:true}}});
 runSchema.index({ updatedAt: 1 }, { partialFilterExpression: { linkResultPending: true }, name: 'pending_link_projection' });
 runSchema.index({ organizationId: 1, researchSkill: 1, finishedAt: -1 }, { partialFilterExpression: { researchSkill: { $exists: true } } });
 runSchema.index({ jobId: 1, createdAt: -1 });

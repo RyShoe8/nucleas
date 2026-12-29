@@ -2,7 +2,7 @@ import { failureRequest } from './failure';
 import { PLATFORM_LABEL } from '@/lib/publishing/config';
 import type { JobView } from '@/lib/jobs/jobs';
 
-type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget'> & Partial<Pick<JobView, 'nextRunAt'>> & {
+type WorkSummary = Pick<JobView, 'status' | 'runs' | 'error' | 'opportunities' | 'publishing' | 'waitingForPlanBudget' | 'planRetryAt'> & Partial<Pick<JobView, 'nextRunAt'>> & {
     design?: { skill?: string; schedule?: { kind: string; goal?: { period: string } } } | null;
     goalProgress?: { completed: number; target: number } | null;
 };
@@ -81,6 +81,7 @@ export function workState(job: WorkSummary, { includeGoal = true } = {}) {
 
 function executionState(job: WorkSummary): { label: string; tone: 'quiet' | 'working' | 'attention' | 'done' } {
     if (job.status === 'archived' || job.status === 'rejected') return { label: job.status === 'archived' ? 'Archived' : 'Declined', tone: 'quiet' };
+    if (job.planRetryAt) return { label: 'Waiting for a model', tone: 'quiet' };
     if (job.waitingForPlanBudget) return { label: 'Waiting for budget', tone: 'quiet' };
     if (job.runs.some(r => r.status === 'running') || job.status === 'designing' || job.opportunities?.some(o => ['queued', 'submitting'].includes(o.submission?.state ?? '')) || job.publishing?.ready?.some(d => d.status === 'publishing')) return { label: 'Working', tone: 'working' };
     if (job.publishing?.ready?.some(d => d.status === 'uncertain')) return { label: 'Check delivery confirmation', tone: 'attention' };
@@ -125,6 +126,7 @@ export function jobState(job: WorkSummary, { asks = [], owner = 'The team', incl
     }
     if (closed) return { name: 'Done', tone: 'done', detail: job.status === 'archived' ? 'Archived' : job.status === 'rejected' ? 'Declined' : details(outcome, goal),
         sentence: job.status === 'archived' ? 'This job was removed from active work. Its results are kept.' : job.status === 'rejected' ? 'You declined this plan, so nothing runs.' : 'This job is finished. The result is below.' };
+    if (job.planRetryAt) return { name: 'Paused', tone: 'quiet', detail: state.label, sentence: 'Planning will resume automatically. Your request is saved.' };
     if (job.waitingForPlanBudget) return { name: 'Paused', tone: 'quiet', detail: state.label, sentence: 'Waiting for room in the monthly AI budget. It carries on by itself after that.' };
     if (job.status === 'paused') return { name: 'Paused', tone: 'quiet', detail: goal, sentence: 'Paused. Nothing runs until you switch it back on in Details.' };
     if (job.design?.schedule?.kind === 'once' && job.runs[0]?.status === 'completed') return { name: 'Done', tone: 'done', detail: details(outcome, goal), sentence: 'This job is finished. The result is below.' };

@@ -7,6 +7,7 @@ import {updateLinkOpportunity} from '@/lib/jobs/linkOpportunities';
 import {loadCompanyViewer,getCompanyProfile,isCompanyManager,type CompanyViewer} from '@/lib/companies/companyProfile';
 import {Job} from '@/lib/models/Job';
 import {LinkOpportunity} from '@/lib/models/LinkOpportunity';
+import {LocalListingAttempt} from '@/lib/models/LocalListingAttempt';
 import {BrowserFillHandoff} from '@/lib/models/BrowserFillHandoff';
 import {linkSubmissionPacket} from '@/lib/jobs/linkSubmission';
 import {isSafePublicHttpsUrl} from '@/lib/ai/tools/ssrf';
@@ -89,13 +90,22 @@ export async function consumeBrowserFill(token:unknown){
 // A capability authorizes only the original manager's one listing. Reserve before
 // clicking so a lost browser response can never make the same listing eligible again.
 export async function localSubmissionEvent(token:string,event:unknown){
-  if(!['reserve','received','pending'].includes(String(event))||typeof event!=='string')return false;
+  if(typeof event!=='string'||!['opened','assisted','reserve','received','pending'].includes(event))return false;
   const task=await BrowserFillHandoff.findOne({executionHash:sha256Hex(token),expiresAt:{$gt:new Date()}}).lean();
   if(!task?.executionUrl||!task.opportunityVersion)return false;
   const viewer=await loadCompanyViewer(task.userId);
   if(!viewer||!isCompanyManager(viewer)||String(viewer.organizationId)!==String(task.organizationId))return false;
   const row=await LinkOpportunity.findOne({_id:task.opportunityId,organizationId:task.organizationId,dismissedAt:{$exists:false}}).lean();
   if(!row||!await getCompanyProfile(viewer,String(row.companyId)))return false;
+  if(event==='opened'||event==='assisted'){
+    // The tab can reload and messages can arrive out of order. Record one start
+    // and monotonically remember direct involvement. Never update the listing.
+    await LocalListingAttempt.updateOne({_id:task._id},{
+      $setOnInsert:{organizationId:task.organizationId,opportunityId:row._id,startedAt:new Date()},
+      ...(event==='assisted'?{$set:{assisted:true}}:{}),
+    },{upsert:true});
+    return true;
+  }
   const attemptId=String(task._id);
   if(event!=='reserve'){
     if(row.submission?.attemptId===attemptId&&row.status==='submitted')return true;
@@ -118,7 +128,7 @@ export async function localSubmissionEvent(token:string,event:unknown){
     const changed=await LinkOpportunity.updateOne({_id:row._id,updatedAt:task.opportunityVersion,
       status:{$in:['recommended','approved','saved']},'values.listing_cost':'free',
       'submission.state':{$in:[null,'manual','needs_human']},dismissedAt:{$exists:false}},{
-      $set:{status:'approved',submission:{state:'uncertain',key,attemptId,automatic:false,contact:identity.contact,
+      $set:{status:'approved',submission:{state:'uncertain',executor:'local',writeState:'possible',key,attemptId,automatic:false,contact:identity.contact,
         requestedBy:viewer.userId,requestedAt:now,startedAt:now,message}},
       $push:{history:{at:now,status:'approved',note:message,userId:viewer.userId,...(row.submission?{submission:row.submission}:{})}}
     });

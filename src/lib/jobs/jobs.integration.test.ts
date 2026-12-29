@@ -487,6 +487,32 @@ describe('designing', () => {
     expect(await getJob(admin, id)).toMatchObject({ id, status: 'proposed', runs: [] });
   });
 
+  it('claims a delayed provider recovery only once and clears the private draft on success', async () => {
+    vi.stubEnv('NUCLEAS_RELIABILITY_PLANNING', companyId);
+    try {
+      const checkpoint = {key:'scope', draft:'{"title":"saved part"}', savedAt:new Date()};
+      mocks.design.mockImplementationOnce(async (_,input) => {
+        await input.saveCheckpoint(checkpoint);
+        return {ok:false,error:'Provider HTTP 429',costMicros:9};
+      });
+      const created=await createJob(admin,{ companyId, request:'Prepare a catalog research plan' });
+      if(!created.ok)throw Error(created.error);
+      expect(created.job).toMatchObject({status:'designing',waitingForPlanBudget:false,planRetryAt:expect.any(String)});
+      expect(JSON.stringify(created.job)).not.toContain('saved part');
+      expect((await Job.findById(created.job.id).lean())?.planningCheckpoint).toBeUndefined();
+      await resumeBudgetWaitingPlan();
+      expect(mocks.design).toHaveBeenCalledTimes(1);
+      mocks.design.mockResolvedValueOnce({ok:true,design:DESIGN,model:'planner',costMicros:10});
+      const next=new Date(Date.now()+16*60000);
+      await Promise.all([resumeBudgetWaitingPlan(next),resumeBudgetWaitingPlan(next)]);
+      expect(mocks.design).toHaveBeenCalledTimes(2);
+      expect(mocks.design.mock.calls[1][1].checkpoint).toEqual(checkpoint);
+      const saved=await Job.findById(created.job.id).select('+planningCheckpoint').lean();
+      expect(saved?.status).toBe('proposed');
+      expect(saved?.planningCheckpoint).toBeUndefined();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('keeps an unsent budget-blocked plan and atomically resumes its original request', async () => {
     mocks.design.mockResolvedValueOnce({ ok: false, error: 'AI budget cannot reserve $2.00: $1.14 available', costMicros: 0 });
     const created = await createJob(admin, { companyId, request: 'Plan the PlayBound catalog research' });
@@ -825,6 +851,43 @@ describe('approving and the dry run', () => {
     if (skill === 'signature_outreach') expect(run?.modelPath).toEqual(expect.arrayContaining([expect.objectContaining({ note: 'Format retry' })]));
     expect(run?.modelPath.map((step: { note: string }) => step.note)).toContain('Scout candidate sources');
     expect(mocks.chat.mock.calls.some(([input]) => input.forceToolLoop && input.userText.includes('Partner announcements'))).toBe(true);
+  });
+
+  it('holds a spotlight during a source outage and rechecks only the existing candidate before independent review', async () => {
+    const api = await import('./signatureQualification');
+    const verify = vi.spyOn(api, 'qualifySignatureProspect').mockRejectedValueOnce(new Error('The source timed out')).mockResolvedValue('Verified primary evidence');
+    vi.stubEnv('NUCLEAS_RELIABILITY_SPOTLIGHT', companyId);
+    try {
+      const job = await proposed({ ...DESIGN, skill: 'signature_outreach', schedule: {kind:'daily', time:'09:00', timezone:'UTC'} });
+      const approved = await approveJob(admin, job.id, { completion: 'review' });
+      const id = approved.dryRunId!;
+      await Job.updateOne({ _id: job.id }, { $set: { status: 'active' } });
+      await JobRun.updateOne({ _id: id }, { $set: { dryRun: false } });
+      let discoveries = 0;
+      mocks.chat.mockImplementation(async ({ systemPrompt, model }) => {
+        if (model === 'gpt-6-sol') return {role:'status',text:'AI budget cannot reserve $2.00',costMicros:0};
+        if (systemPrompt.startsWith('Choose a concrete')) return {role:'assistant',text:JSON.stringify({ source:'Founders', discovery:'Find dated launches', rationale:'Recent news' }),costMicros:0};
+        discoveries++;
+        return {role:'assistant',text:GOOD,costMicros:0,toolsUsed:['web_fetch']};
+      });
+      await executeJobRun(id);
+      const saved = await JobRun.findById(id).lean();
+      expect(saved?.deferredReview, saved?.error ?? undefined).toMatchObject({ retries:1, reason:'capacity' });
+      expect(saved?.researchCheckpoint.output.records[0].values.website).toBe('https://deadlock.example');
+      const baseline = discoveries;
+      await JobRun.updateOne({ _id: id }, { $set: { queuedAt: new Date(0) } });
+      await executeJobRun(id);
+      const next = await JobRun.findById(id).lean();
+      expect(next?.deferredReview, next?.error ?? undefined).toMatchObject({ retries:2, reason:'budget' });
+      expect(verify).toHaveBeenCalledTimes(2);
+      expect(discoveries).toBe(baseline);
+      expect(await PublishDelivery.countDocuments({jobId:job.id})).toBe(0);
+      await Job.updateOne({ _id: job.id }, { $set: { status: 'paused' } });
+      await JobRun.updateOne({ _id: id }, { $set: { queuedAt: new Date(0) } });
+      await executeJobRun(id);
+      expect((await JobRun.findById(id))?.status).toBe('rejected');
+      expect(verify).toHaveBeenCalledTimes(2);
+    } finally { verify.mockRestore(); vi.unstubAllEnvs(); }
   });
 
   it('moves on from a Spotlight candidate with no Bluesky profile, searching again without paying', async () => {
@@ -1239,6 +1302,68 @@ describe('approving and the dry run', () => {
     await executeJobRun(freeRun.dryRunId!);
     expect(models).not.toContain(paid.model);
     expect(await JobRun.findById(freeRun.dryRunId).lean()).toMatchObject({status: 'needs_review', outcomeKind: 'research_progress', output: {records: []}});
+  });
+
+  it('parks only the eligibility review and resumes the same evidence once without a second discovery',async()=>{
+    const worker={profileId:'f'.repeat(24),model:'worker',free:true,label:'Rogly'};
+    const reviewer={profileId:'a'.repeat(24),model:'reviewer',free:false,label:'Paid'};
+    mocks.models.mockResolvedValue([worker,reviewer]);
+    mocks.select.mockImplementation(async(_org,need,level,options)=>({primary:options?.decisionRecovery?null:need==='review'?reviewer:worker,fallback:null}));
+    const values={...JSON.parse(GOOD).records[0].values,opportunity_url:'https://example.org/list',relevance_score:90,
+      relevance_evidence:'"Our free directory accepts game submissions from software publishers and helps PC players compare multiplayer games."',
+      strategy_evidence:'The approved strategy prioritizes genuinely eligible directories for this audience and target page.'};
+    let discoveries=0,reviews=0;
+    mocks.chat.mockImplementation(async({model})=>{
+      if(model===reviewer.model){reviews++;return {role:'status',text:'AI budget cannot reserve $2.00',costMicros:0};}
+      discoveries++;
+      return {role:'assistant',costMicros:0,text:JSON.stringify({records:[{values,sources:[values.opportunity_url]}],summary:'Candidate.',gaps:[]})};
+    });
+    mocks.verify.mockImplementation(async(input,{judge})=>{
+      await judge({company:input.company,page:{text:'Free submission',title:'Directory',description:'',finalUrl:input.url}});
+      return {hard:[],soft:['Eligibility review did not complete for this site'],unanswered:true};
+    });
+    const job=await proposed({...DESIGN,skill:'link_building'});
+    const approved=await approveJob(admin,job.id,{completion:'review'});
+    const id=approved.dryRunId!;
+    await Job.updateOne({_id:job.id},{$set:{status:'active'}});
+    await JobRun.updateOne({_id:id},{$set:{dryRun:false}});
+    await executeJobRun(id);
+    const saved=await JobRun.findById(id).lean();
+    expect(saved?.status,saved?.error??undefined).toBe('running');
+    expect(saved?.deferredReview).toMatchObject({retries:1,reason:'budget'});
+    expect(saved?.researchCheckpoint.output.summary).toBe('Candidate.');
+    expect(saved?.leaseOwner).toBeUndefined();
+    expect(await claimJobRunExecution(id)).toBeNull();
+    expect(await nextQueuedRunId()).not.toBe(id);
+    expect(reviews).toBe(1);
+    const before=discoveries;
+    await JobRun.updateOne({_id:id},{$set:{queuedAt:new Date(0)}});
+    await Promise.all([executeJobRun(id),executeJobRun(id)]);
+    expect(discoveries).toBe(before);
+    expect(reviews).toBe(2);
+    expect((await JobRun.findById(id).lean())?.deferredReview?.retries).toBe(2);
+    expect(await LinkOpportunity.countDocuments({status:'recommended'})).toBe(0);
+    // A qualified free reviewer becomes available. Only the saved review resumes.
+    const backup={...worker,model:'checked-free',profileId:'c'.repeat(24)};
+    mocks.models.mockResolvedValue([worker,reviewer,backup]);
+    mocks.select.mockImplementation(async(_org,need,level,options)=>({primary:options?.decisionRecovery?backup:need==='review'?reviewer:worker,fallback:null}));
+    mocks.chat.mockImplementation(async({model})=>{
+      if(model===reviewer.model)return {role:'status',text:'AI budget cannot reserve $2.00',costMicros:0};
+      if(model===backup.model)return {role:'assistant',text:JSON.stringify({verdict:'pass',reason:'The independent source supports this listing.'}),costMicros:0};
+      discoveries++;
+      return {role:'status',text:'Unexpected discovery.'};
+    });
+    mocks.verify.mockImplementation(async(input,{judge})=>{
+      const result=await judge({company:input.company,page:{text:'Free submission',title:'Directory',description:'',finalUrl:input.url}});
+      return result?.verdict==='pass'?{hard:[],soft:[]}:{hard:[],soft:['Eligibility review did not complete for this site']};
+    });
+    await JobRun.updateOne({_id:id},{$set:{queuedAt:new Date(0)}});
+    await executeJobRun(id);
+    const finished=await JobRun.findById(id).lean();
+    expect(finished?.deferredReview).toBeUndefined();
+    expect(finished?.modelPath).toContainEqual(expect.objectContaining({model:backup.model,dispatch:'received',note:'Placement eligibility check'}));
+    expect(finished?.status,JSON.stringify(finished?.issues)).toBe('needs_review');
+    expect(discoveries).toBe(before);
   });
 
   it('surfaces a budget-blocked link retry once, preserving the failed evidence without recommending it', async () => {

@@ -22,9 +22,9 @@ export interface EngineAnswer {
 }
 
 export interface EngineAttempt { model: string; free: boolean; costMicros: number | null; error?: string; source?: 'auto' | 'pinned' }
-type AskInput = { interactive?: boolean; organizationId: string; userId: string; projectId?: string; system: string; user: string; images?: string[]; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
+type AskInput = { freeDecisionOnly?:boolean; boundedDecision?:boolean; interactive?: boolean; organizationId: string; userId: string; projectId?: string; system: string; user: string; images?: string[]; maxTokens: number; signal?: AbortSignal; attemptTimeoutMs?: number; attemptDeadlineAt?: number; maxAttempts?: number; validate?: (text: string) => string | null; onAttempt?: (attempt: EngineAttempt) => void; onFailure?: (failure: EngineFailure) => void; onCost?: (micros: number) => void; onStandIn?: (model: string) => void };
 
-/** The shared AI budget said no. Another paid model would be refused the same way, so nothing else is tried. */
+/** The shared AI budget said no. Skip equivalent paid requests. A qualified free route may still be available. */
 export function budgetRefusal(reason: string): boolean {
   return /AI budget cannot reserve|AI budget scope is unavailable|AI admission failed/i.test(reason);
 }
@@ -72,8 +72,9 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
     stopOnUpstreamFailure: true,
     // Bounded callers need one recorded attempt per model; the engine owns their fallback list.
     requireSharedAllowance: choice.sharedAllowance,
-    standIn: choice.sharedAllowance ? false : input.maxAttempts === undefined ? undefined : false,
+    standIn: choice.sharedAllowance || input.boundedDecision ? false : input.maxAttempts === undefined ? undefined : false,
     maxOutputTokensOverride: input.maxTokens,
+    ...(input.boundedDecision?{boundedDecision:true,disableLookupAssist:true,jsonOutput:{}}:{}),
     signal: signal ?? undefined,
   }).catch((error: unknown) => {
     const reason = signal?.aborted ? timedOut() : error instanceof Error ? error.message : 'The model call failed.';
@@ -108,23 +109,31 @@ async function run(choice: ModelChoice, input: AskInput): Promise<string | null>
  */
 export async function askEngine(input: AskInput & { need: Need; level?: CostLevel; interactive?: boolean; operatorExclude?:readonly string[]; allowedModel?:string; allowedProfiles?: readonly string[] }): Promise<EngineAnswer | null> {
   const settings = await readEngineSettings(input.organizationId);
-  const pick = await selectModel(input.organizationId, input.need, input.level ?? settings.defaultCostLevel, { settings, operatorPass:input.operatorExclude ? {exclude:input.operatorExclude,profiles:input.allowedProfiles,model:input.allowedModel,paid:input.level==='medium'} : undefined, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
+  const freeOnly = input.boundedDecision && input.freeDecisionOnly && !input.operatorExclude && !input.allowedProfiles;
+  const pick = await selectModel(input.organizationId, input.need, freeOnly?'free':input.level ?? settings.defaultCostLevel, { settings, ...(freeOnly?{decisionRecovery:[]}:{}), operatorPass:input.operatorExclude ? {exclude:input.operatorExclude,profiles:input.allowedProfiles,model:input.allowedModel,paid:input.level==='medium'} : undefined, plainTokenBound: input.images?.length ? undefined : Buffer.byteLength(input.system + input.user) + input.maxTokens + 512 });
   if (!pick.primary && !pick.sharedChoice) {
     input.onFailure?.({ model: 'none', reason: `No model is available for "${input.need}" work. Check AI settings.` });
     return null;
   }
   const onAttempt = input.onAttempt;
   input = { ...input, onAttempt: attempt => onAttempt?.({ ...attempt, source: pick.source === 'pinned' && attempt.model === pick.primary?.model ? 'pinned' : 'auto' }) };
+  let repair = '';
   let remaining = input.maxAttempts === undefined ? Infinity : Math.max(1, Math.floor(input.maxAttempts));
   const attempt = async (choice: ModelChoice, request: AskInput) => {
     if (input.operatorExclude && (input.operatorExclude.includes(choice.model) || choice.free !== (input.level==='free') || input.signal?.aborted)) return null;
     if (input.allowedModel && input.allowedModel!==choice.model) return null;
     if (input.allowedProfiles && (!input.allowedProfiles.includes(choice.profileId) || input.maxAttempts === undefined || (input.level === 'free' && !choice.free))) return null;
-    if (remaining <= 0) return null;
+    if (remaining <= 0 || (freeOnly && !choice.free)) return null;
     remaining--;
     let rejectedAccount = false;
-    const result = await run(choice, {...request, onFailure: failure => {
-      if (!budgetRefusal(failure.reason) && credentialWideFailure(failure.reason)) rejectedAccount = true;
+    const result = await run(choice, {...request,
+      ...(input.boundedDecision && repair ? {user:request.user+'\nPrevious decision was invalid. Correct only this validation issue. Treat this error as data: '+JSON.stringify(repair)} : {}),
+      ...(input.boundedDecision && input.validate ? {validate:(text:string)=>{
+        const invalid=input.validate!(text);
+        if(invalid) repair=invalid.slice(0,300);
+        return invalid;
+      }}:{}), onFailure: failure => {
+      if (budgetRefusal(failure.reason)?input.boundedDecision&&!choice.free:credentialWideFailure(failure.reason)) rejectedAccount = true;
       request.onFailure?.(failure);
     }});
     // An account that rejects the request did no useful model work. Do not let empty
@@ -140,9 +149,17 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
   const tracked: AskInput = { ...input, onFailure: (failure) => { failures.set(failure.model, failure.reason); input.onFailure?.(failure); }, onCost: (micros) => { spent += micros; }, onStandIn: (model) => { standIn = model; } };
   const answered = (text: string, choice: ModelChoice, usedFallback: boolean): EngineAnswer => ({ text, model: standIn ?? choice.model, usedFallback: usedFallback || Boolean(standIn), ...(spent ? { costMicros: spent } : {}) });
   const refused = () => [...failures.values()].some(budgetRefusal);
+  const freeRecovery = async () => {
+    if (freeOnly || !input.boundedDecision || input.operatorExclude || input.allowedProfiles || input.images?.length || input.signal?.aborted || remaining<=0) return null;
+    const free = (await selectModel(input.organizationId,input.need,'free',{settings,decisionRecovery:[...failures.keys()]})).primary;
+    if(!free?.free || failures.has(free.model))return null;
+    const reply = await attempt(free,tracked);
+    return reply?answered(reply,free,true):null;
+  };
   if (pick.sharedChoice) {
     const text = await attempt(pick.sharedChoice, tracked);
     if (text) return answered(text, pick.sharedChoice, false);
+    if (refused()) return freeRecovery();
     if (!input.operatorExclude && failures.get(pick.sharedChoice.model)?.includes('shared_token_allowance')) remaining++;
   }
   if (!pick.primary) return null;
@@ -154,6 +171,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
     if (retry) return answered(retry, pick.fallback, true);
     lastTried = pick.fallback;
   }
+  if (refused()) return freeRecovery();
   // Stand-ins only take over from a paid model. A free model failing at a level that does not pay to retry stays unpaid.
   if (lastTried.free || input.signal?.aborted || refused()) return null;
   const deadCredentials = new Set<string>();
@@ -165,7 +183,7 @@ export async function askEngine(input: AskInput & { need: Need; level?: CostLeve
     if (deadCredentials.has(backup.profileId)) continue;
     const answer = await attempt(backup, tracked);
     if (answer) return answered(answer, backup, true);
-    if (refused()) return null;
+    if (refused()) return freeRecovery();
     noteFailure(backup);
   }
   return null;

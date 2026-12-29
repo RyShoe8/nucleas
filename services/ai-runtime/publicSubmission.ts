@@ -1,8 +1,9 @@
+import { bindMenuDecision, menuObservation, type MenuQuery } from './nativeMenu';
 import { lookup } from 'node:dns/promises';
 import { openPage, type Options, type PageNavigation } from './adminForms';
 import { isSafePublicHost, isSafePublicHttpsUrl } from '../../src/lib/ai/tools/ssrf';
 import { continuationFormIndexes, preparePublicForm, publicFormChanges, publicFormStepKey, publicSubmissionSchema, submissionConfirmation, type PublicForm, type PublicSubmissionResult, type HandoffFieldReport } from '../../src/lib/submissions/publicForm';
-import { formDecisionSchema, formSources, radioChoiceProblem, searchTermProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
+import { publicFact, formDecisionSchema, formSources, radioChoiceProblem, searchTermProblem, validateFormDecision, type FormDecision, type FormObservation } from '../../src/lib/submissions/formAgent';
 
 import { PUBLIC_FORMS_SCRIPT, PAGE_EVIDENCE_SCRIPT, ACCOUNT_EVIDENCE_SCRIPT, CLICKABLE_ELEMENTS_SCRIPT } from './publicFormInspection';
 import { accountBlocker, accountFormMode, prepareAccountForm, safeAccountLink, type AccountSecret, type DirectoryAccountMode, type DirectoryAccountReceipt } from '../../src/lib/submissions/accountFlow';
@@ -169,6 +170,35 @@ async function stepSnapshot(page: FormPage, button: string): Promise<StepSnapsho
         return { url: location.href, text: (document.body?.innerText || '').slice(0, 100000), forms: ${IN_FLOW_SCRIPT}, ...${PAGE_EVIDENCE_SCRIPT}, busy };
     })()`);
 }
+// A quiet network can still leave the user looking at an empty app shell.
+// Wait once for local scripts to mount the controls before spending a model
+// turn or asking a person. This read never navigates or repeats a click.
+async function settleListingPage(page: FormPage, script: string, deadline: number, origin: string, forms: PublicForm[]) {
+    const until = Math.min(deadline - 15_000, Date.now() + 8000);
+    let previous = '', stableSince = 0;
+    while (Date.now() < until && new URL(page.url()).origin === origin) {
+        const loading = await page.evaluate<boolean>(`(() => {
+            const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+            const has = selectors => [...document.querySelectorAll(selectors)].some(visible);
+            if (has('[role="alert"],input[type=password],.g-recaptcha,.h-captcha,.cf-turnstile,iframe[src*="captcha"]')) return false;
+            if (has('main[aria-busy=true],form[aria-busy=true],[role=progressbar]')) return true;
+            const text = (document.body?.innerText || '').trim();
+            if (has('input,select,textarea,button,[role=button]')) return false;
+            return !text || /(?:^|\\n)\\s*(?:loading|please wait|preparing (?:the )?form)\\b/i.test(text) ||
+              (text.length < 120 && /^(?:submit|add|list) (?:your |a |new )?(?:site|website|listing|community|project|product)\\b/i.test(text));
+        })()`);
+        if (!loading) {
+            const key = JSON.stringify(forms.map(controlShape));
+            if (key !== previous) { previous = key; stableSince = Date.now(); }
+            if (Date.now() - stableSince >= 400) break;
+        } else previous = '';
+        await page.waitForTimeout(200);
+        if (new URL(page.url()).origin !== origin) break;
+        forms = await page.evaluate<PublicForm[]>(script);
+    }
+    return forms;
+}
+
 /** Read the retained tab after a handback. Redirects can replace the document while it is being inspected. */
 async function handbackSnapshot(page: FormPage): Promise<StepSnapshot> {
     let previous: StepSnapshot | undefined;
@@ -248,6 +278,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
     let handoffAccountActions = new Set<string>();
     let checkingReceipt = false;
     const receiptPages = new Set<string>();
+    let menuQuery: MenuQuery | undefined;
+    const verifiedSelections = new Map<string, {value:string;label:string}>();
     let observation: FormObservation | undefined;
     let stop: PublicSubmissionResult['stop'];
     let continuation: { afterStep: number; button: string; candidates: string[] } | undefined;
@@ -405,6 +437,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
           let controlResult: FormObservation['controlResult'];
           let clickable: ClickableElement[] = [];
           const challengeWaited = new Set<string>();
+          const inspectedShells = new Set<string>();
           let reviewPaused = false;
           for (let turn = 0; turn < (options.decide ? input.accountAccess ? 28 : 18 : 6); turn++) {
             try {
@@ -414,7 +447,13 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             currentUrl = page.url();
             if (new URL(currentUrl).origin !== new URL(input.url).origin) return handoff('The flow left the destination site. Finish it manually.');
             const script = steps.length || input.accountAccess || context.keepHumanValues ? IN_FLOW_SCRIPT : PUBLIC_FORMS_SCRIPT;
-            const forms = await page.evaluate<PublicForm[]>(script);
+            let forms = await page.evaluate<PublicForm[]>(script);
+            const inspectionKey = steps.length + '|' + currentUrl;
+            if (!checkingReceipt && !forms.length && !inspectedShells.has(inspectionKey)) {
+                inspectedShells.add(inspectionKey);
+                forms = await settleListingPage(page, script, deadline, new URL(input.url).origin, forms);
+                if (currentUrl !== page.url()) continue;
+            }
             const evidence = await page.evaluate<Pick<FormObservation,'title'|'headings'|'alerts'|'blockers'>>(PAGE_EVIDENCE_SCRIPT);
             const accountEvidence = input.accountAccess || account ? await page.evaluate<NonNullable<FormObservation['account']>>(ACCOUNT_EVIDENCE_SCRIPT) : undefined;
             if (accountEvidence && account) {
@@ -538,12 +577,15 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
             let selectedAccountMode: DirectoryAccountMode | undefined;
             let credentials: AccountSecret['credentials'];
             if (options.decide) {
-                const proposed = formDecisionSchema.safeParse(await options.decide(redact(observation)));
+                observation.exactFill = true;
+                const view = menuObservation(observation,input,menuQuery);
+                const proposed = formDecisionSchema.safeParse(await options.decide(redact(view)));
                 if (Date.now() > deadline - 15_000) return handoff('The form-understanding time budget was reached before another browser action.');
                 if (!proposed.success) { feedback = 'The model returned an invalid action. Choose an observed control and approved source.'; continue; }
-                const decision = proposed.data;
+                const decision = bindMenuDecision(proposed.data,view,observation);
+                menuQuery = undefined;
                 if (decision.action === 'handoff') {
-                    if (decision.reason === 'A team member requested control of this browser.') return handoff(decision.reason);
+                    if (/^A team member requested control|^Automation paused/.test(decision.reason)) return handoff(decision.reason);
                     // Right after a person's turn, a handoff usually means the model missed what they filled in.
                     // Point at those fields once before stopping again.
                     const humanFilled = context.keepHumanValues && !humanHandoffRechecked ? observation.forms.flatMap(form => form.fields.filter(field => field.filled || field.checked).map(field => field.question || field.label || field.name)) : [];
@@ -560,7 +602,7 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     return handoff(decision.reason);
                 }
                 if (decision.action === 'wait') { await page.waitForTimeout(1500); continue; }
-                const invalidDecision=validateFormDecision(decision,observation,input);
+                const invalidDecision=validateFormDecision(proposed.data,view,input);
                 if(invalidDecision){feedback=invalidDecision;continue;}
                 if (decision.action === 'click') {
                     // Generic element clicks cover custom widgets. They never arm a form POST; the request policy still
@@ -641,6 +683,22 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 if (!fresh[decision.form] || (decision.action==='advance' || decision.action==='continue_flow' ? publicFormChanges(form,fresh[decision.form]).length>0 : controlShape(fresh[decision.form]) !== controlShape(form))) { feedback = 'The page changed while it was being interpreted. Reassess the current controls.'; continue; }
                 const formBlockers = form.blocked.filter(reason => !(['account','inspect','choose'].includes(decision.action) && input.accountAccess && accountBlocker(reason)));
                 if (formBlockers.length) return handoff(formBlockers.join(' '), formBlockers);
+                if (decision.action === 'fill_known') {
+                    let count = 0;
+                    for (const index of decision.fields) {
+                        const latest = await page.evaluate<PublicForm[]>(script);
+                        const current = latest[0];
+                        const check = { ...observation, forms: latest, url: page.url() };
+                        const original = publicFact(observation, input, index);
+                        if (!original || !current || check.url !== currentUrl || publicFormChanges(form, current).length ||
+                            publicFact(check, input, index) !== original) break;
+                        const report = await prefillHumanFields(page, [current], input, true, current.fields[index].selector);
+                        if (report.filled.length !== 1) break;
+                        count++;
+                    }
+                    feedback = count === decision.fields.length ? '' : 'The page changed or did not retain a value. Check current fields before continuing.';
+                    continue;
+                }
                 if(decision.action==='prefill'){
                     const current=fresh[decision.form];
                     const field=current.fields[decision.field];
@@ -694,7 +752,12 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     const field = form.fields[decision.field];
                     if (!field || !['combobox','select'].includes(field.type)) { feedback = 'That control is not a supported dynamic picker or select.'; continue; }
                     if (decision.action === 'inspect') {
-                        if (field.type === 'select') { feedback = 'The select options are already in the observation. Choose an option index.'; continue; }
+                        if (field.type === 'select') {
+                            menuQuery={form:decision.form,field:decision.field,search:decision.search?.trim()??'',offset:decision.offset??0};
+                            feedback = 'Read the refreshed menu. Choose a relevant visible option by its new index or refine the search.';
+                            controlResult={action:'inspect',form:decision.form,field:decision.field,verified:true,searched:!!menuQuery.search};
+                            continue;
+                        }
                         const search = decision.search?.trim();
                         const searchProblem = search ? searchTermProblem(search, decision.source, input) : null;
                         if (searchProblem) { feedback = `${field.label}: ${searchProblem}`; continue; }
@@ -728,6 +791,10 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         const option = field.options[decision.option];
                         const currentOptions=fresh[decision.form].fields[decision.field]?.options??[];
                         const matches=currentOptions.filter(candidate=>candidate.value===option.value&&candidate.label===option.label);
+                        if (field.type==='select' && (!option.value || currentOptions.filter(c=>c.value===option.value).length!==1 ||
+                            fresh[decision.form].fields[decision.field].filled)) {
+                            feedback='The selection is empty, ambiguous or already filled. Check the current choices.';continue;
+                        }
                         if(matches.length!==1){feedback=`${field.label}: “${option.label}” is no longer a unique visible option. Inspect/search again before choosing.`;continue;}
                         const currentOption=matches[0];
                         operating = `select “${option.label}” in “${field.label || field.name}”`;
@@ -737,7 +804,10 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                         if (field.type === 'select') await page.locator(field.selector).selectOption({ value: currentOption.value }, { timeout: 5000 });
                         else if (currentOption.selector) await clickWithFallback(page, currentOption.selector);
                         else { feedback = 'The picker has no verified clickable option.'; continue; }
-                        if (field.type === 'select') selected = await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`);
+                        if (field.type === 'select') {
+                            selected = await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(currentOption.value)}`);
+                            if(selected) verifiedSelections.set(JSON.stringify([currentUrl,steps.length,form.action,field.selector,field.name]),option);
+                        }
                         else {
                             const settled = await settlePicker(page,script,form.selector,field.selector,deadline,option.label);
                             // Many pickers replace the search box with the chosen value (eBool shows "Content Marketing Software · Change").
@@ -761,10 +831,19 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                 const button = form.buttons?.[decision.button];
                 if (!button) { feedback = 'That button index was not observed.'; continue; }
                 const mappedValues: Record<string,string> = {};
+                for (const field of form.fields) {
+                    const chosen=verifiedSelections.get(JSON.stringify([currentUrl,steps.length,form.action,field.selector,field.name]));
+                    if (chosen && field.type==='select' && !field.filled && field.options.some(o=>o.value===chosen.value&&o.label===chosen.label)
+                        && await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(field.selector)})?.value === ${JSON.stringify(chosen.value)}`)) mappedValues[field.selector]=chosen.value;
+                }
                 let invalid = false;
                 for (const mapping of decision.mappings) {
                     const field = form.fields[mapping.field];
-                    if (!field || field.selector in mappedValues) { invalid = true; break; }
+                    if (!field) { invalid = true; break; }
+                    if (field.selector in mappedValues) {
+                        if ('option' in mapping && mapping.option!==undefined && field.options[mapping.option]?.value!==mappedValues[field.selector]) invalid=true;
+                        continue;
+                    }
                     // A written answer was checked by validateFormDecision against the approved facts (no new links or figures).
                     if ('text' in mapping) { mappedValues[field.selector] = mapping.text; continue; }
                     const source = sources[mapping.source];
@@ -923,6 +1002,8 @@ export async function submitPublicListing(raw: unknown, options: Pick<Options, '
                     const detail = 'The site still reports: ' + beforeHuman.blockers.join(' ');
                     error.receipt.stop.reasons = [...new Set([detail, ...error.receipt.stop.reasons])].slice(0,12);
                 }
+                verifiedSelections.clear();
+                menuQuery=undefined;
                 handoffAccountPage = beforeHuman.url;
                 handoffAccountActions = humanAccountActions(beforeHuman.forms);
                 let receipt = error.receipt;

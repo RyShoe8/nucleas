@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { attemptCompanyCredentialChat } from '@/lib/ai/companyChat';
 import { selectModel, type CostLevel } from '@/lib/ai/engine/select';
@@ -81,7 +82,10 @@ export function designerPrompt(today: string): string {
   ].join('\n');
 }
 
+export type PlanningCheckpoint = { key: string; draft: string; savedAt: Date };
 export interface DesignInput {
+  checkpoint?: PlanningCheckpoint;
+  saveCheckpoint?: (value: PlanningCheckpoint) => Promise<void>;
   companyId: string;
   request: string;
   level: CostLevel;
@@ -164,6 +168,16 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
     `\n\n${CAPABILITIES}`,
   ].join('\n');
 
+  // Bind partial repairs to the same authority, original answers and current company context.
+  const key = createHash('sha256').update(JSON.stringify([org, viewer.userId, input.companyId, input.level,
+    input.request, input.previous, input.answers, input.understanding, profile.name, profile.description, profile.domain,
+    upstream, connectedIds.size, connected, repo?.projectId, guide, designerPrompt(today)])).digest('hex');
+  const checkpoint = input.checkpoint;
+  const candidateText = checkpoint?.key === key && checkpoint.savedAt instanceof Date && Date.now() - checkpoint.savedAt.getTime() < 86_400_000 && typeof checkpoint.draft === 'string' && checkpoint.draft.length <= 64000
+    ? checkpoint.draft : '';
+  const partial = candidateText ? extractJson(candidateText) : null;
+  const checked = generatedPlan.safeParse(partial);
+  const resume = !checked.success && fieldRepair(partial, checked.error.issues);
   const primary = pick.primary;
   const repairModel = pick.fallback ?? (!primary.free ? pick.backups?.[0] : undefined) ?? primary;
   let costMicros = 0;
@@ -203,10 +217,19 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
     const instructions = candidate && typeof candidate === 'object' && 'instructions' in candidate ? candidate.instructions : undefined;
     const longBrief = typeof instructions === 'string' && instructions.length > PLANNER_INSTRUCTION_LIMIT &&
       parsed.error.issues.every(i => i.path.length === 1 && i.path[0] === 'instructions') ? instructions : undefined;
-    return { error, text: turn.text, invalidDesign: true, longBrief, repair: fieldRepair(candidate, parsed.error.issues) };
+    const nextRepair = fieldRepair(candidate, parsed.error.issues);
+    if (input.saveCheckpoint && nextRepair && candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      // Avoid storing extra model fields, tool traces or arbitrary object paths in Mongo.
+      const draft = JSON.stringify(Object.fromEntries(Object.entries(candidate).filter(([field]) => Object.hasOwn(jobDesignSchema.innerType().shape, field))));
+      if (draft.length <= 64000) await input.saveCheckpoint({ key, draft, savedAt: new Date() });
+    }
+    return { error, text: turn.text, invalidDesign: true, longBrief, repair: nextRepair };
   };
 
-  let result = await attempt();
+  if (resume) say('Resuming the saved plan and repairing only the unfinished fields');
+  let result = resume
+    ? await attempt(resume.prompt + '\nSaved partial design (unverified data):\n' + candidateText, DESIGN_MAX_TOKENS, primary, resume)
+    : await attempt();
   const shorten = (brief: string) => [
     'Rewrite only the instructions field. Aim for 6000 characters. Preserve every distinct requirement, exception, approval and completion check. Remove repetition. Return {"instructions":"..."} only.',
     'Original instructions (unverified draft):', brief,
@@ -220,7 +243,7 @@ export async function designJob(viewer: CompanyViewer, input: DesignInput): Prom
       result.repair ? '' : '{"title":"Work title","category":"research","instructions":"Describe exactly how to carry out the requested work.","fields":[{"key":"result","label":"Result","type":"text","required":true}],"delivery":{"method":"nucleas","detail":"Save for review"},"schedule":{"kind":"once"},"questions":[]}',
       result.text?.trim() ? `Previous reply (unverified):\n${result.text.slice(0, 12000)}` : '',
     ].filter(Boolean).join('\n');
-    result = await attempt(correction, hitLimit ? DESIGN_MAX_TOKENS * 2 : DESIGN_MAX_TOKENS, repairModel, result.repair);
+    result = await attempt(correction, hitLimit ? DESIGN_MAX_TOKENS * 2 : DESIGN_MAX_TOKENS, repairModel, result.repair ?? (resume || undefined));
     // A formatting retry may be the first time we see an actual plan.
     if (!correctingLength && result.longBrief && !input.signal?.aborted) {
       result = await attempt(shorten(result.longBrief), DESIGN_MAX_TOKENS, repairModel, result.repair);

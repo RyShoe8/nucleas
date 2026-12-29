@@ -47,7 +47,7 @@ export function SubmissionMonitor({opportunityId,onControlRequested,onFinished}:
         {image&&<img alt="Read-only preview of the submission in progress" className="max-w-full rounded-lg" src={`data:image/jpeg;base64,${image}`}/>}</>}
     </section>;
 }
-export default function SubmissionBrowser({opportunityId,humanStep,report,alerts,handoffCount,openOnHandoff=false,onChange}:{opportunityId:string;humanStep:string;report?:import('@/lib/submissions/publicForm').HandoffFieldReport;alerts?:string[];handoffCount?:number;openOnHandoff?:boolean;onChange:()=>void}){
+export default function SubmissionBrowser({opportunityId,humanStep,report,alerts,handoffCount,openOnHandoff=false,retryOnPage=false,onChange}:{opportunityId:string;retryOnPage?:boolean;humanStep:string;report?:import('@/lib/submissions/publicForm').HandoffFieldReport;alerts?:string[];handoffCount?:number;openOnHandoff?:boolean;onChange:()=>void}){
     const [open,setOpen]=useState(false),[frame,setFrame]=useState<Frame>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[actualSize,setActualSize]=useState(true),[expanded,setExpanded]=useState(false),[finishing,setFinishing]=useState(false),[live,setLive]=useState(openOnHandoff),[notice,setNotice]=useState('');
     const correction=useRef('');
     useEffect(()=>{correction.current='';},[opportunityId,handoffCount]);
@@ -117,7 +117,8 @@ export default function SubmissionBrowser({opportunityId,humanStep,report,alerts
     const browser = <section className={`submission-browser space-y-3 ${expanded?'fixed inset-3 z-[2147483000] flex flex-col overflow-hidden rounded-xl border border-border bg-background p-4 shadow-2xl':''}`} aria-label="Retained submission browser">
         <div className="flex flex-wrap items-center gap-2">
             <p className="min-w-0 flex-1 basis-60 text-sm font-medium">{humanStep}</p>
-            {!live && !open ? <button type="button" className="ui-button-primary" disabled={finishing || busy} onClick={()=>{setNotice('');setLive(true);}}>Open form here</button>
+            {retryOnPage&&!live&&!open&&<button type="button" className="ui-button-primary" disabled={busy||finishing} onClick={()=>void send('resume')}>{finishing?'Checking…':'Retry on this page'}</button>}
+            {!live && !open ? <button type="button" className={retryOnPage?'ui-button':'ui-button-primary'} disabled={finishing || busy} onClick={()=>{setNotice('');setLive(true);}}>Open form here</button>
               : <button type="button" className="ui-button-primary" disabled={finishing||dictating} onClick={()=>{setLive(false);void send('resume');}}>{finishing?'Checking…':'Continue automation'}</button>}
         </div>
         {alerts?.filter(alert=>alert!==humanStep).map((alert,i)=><p key={i} className="text-sm text-amber-300">{alert}</p>)}

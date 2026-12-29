@@ -156,7 +156,7 @@ export const PUBLIC_FORMS_SCRIPT = String.raw`(() => {
    const widget = widgetFor(el) || (reactivePicker?el.parentElement?.parentElement:null);
    const dropdownId = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
    const dropdown = dropdownId ? document.getElementById(dropdownId) : widget?.querySelector('.selectize-dropdown,.ts-dropdown,[role="listbox"]');
-   const options = el.tagName === 'SELECT' ? [...el.options].filter(o=>!o.disabled).slice(0,80).map(o=>({value:o.value,label:clean(o.text)}))
+   const options = el.tagName === 'SELECT' ? [...el.options].filter(o=>!o.disabled&&!o.closest('optgroup[disabled],optgroup[hidden]')&&!o.hidden).map(o=>({value:o.value,label:clean([o.closest('optgroup')?.label,o.label||o.text].filter(Boolean).join(' » '))}))
     : widget || dropdown ? [...(dropdown||widget).querySelectorAll('[role="option"],[data-selectable][data-value],button['+CSS.escape('wire:click')+']')].filter(o=>visible(o)&&o.getAttribute('aria-disabled')!=='true'&&!o.disabled).slice(0,30).map((o,i)=>{ const call=o.getAttribute('wire:click')?.match(/^([A-Za-z_][A-Za-z0-9_]*)\((\d+)\)$/);const key=index+'-'+n+'-'+i; o.setAttribute('data-nucleas-public-option',key); return {...(call?{transport:{method:call[1],params:[Number(call[2])]}}:{}),value:o.getAttribute('data-value')||clean(o.textContent),label:clean(o.textContent).slice(0,200),selector:'[data-nucleas-public-option="'+key+'"]'}; }) : [];
    const selectedLabels = widget ? [...widget.querySelectorAll('.item[data-value],.react-select__multi-value,.react-select__single-value,[class$="-multiValue"],[class$="-singleValue"]')].map(el=>clean(el.textContent).slice(0,160)).slice(0,20) : [];
    const selected = selectedLabels.length > 0;

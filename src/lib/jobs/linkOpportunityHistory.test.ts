@@ -12,13 +12,28 @@ it('counts any page linking between the submitted and target domains, including 
   expect(linksToSite({ url: 'https://other.github.io/', links: ['https://playbound.club'] }, 'https://one.github.io/', 'https://playbound.club')).toBe(false);
 });
 
-const db = vi.hoisted(() => ({ rows: vi.fn(), runs: vi.fn(), get: vi.fn(), search: vi.fn(), fetch: vi.fn(), browse: vi.fn() }));
-vi.mock('@/lib/models/LinkOpportunity', () => ({ LinkOpportunity: { find: db.rows, findById: db.get } }));
+const db = vi.hoisted(() => ({ rows: vi.fn(), update:vi.fn(), runs: vi.fn(), get: vi.fn(), search: vi.fn(), fetch: vi.fn(), browse: vi.fn() }));
+vi.mock('@/lib/models/LinkOpportunity', () => ({ LinkOpportunity: { updateOne:db.update,find: db.rows, findById: db.get } }));
 vi.mock('@/lib/ai/tools/webSearch', () => ({ webSearch: db.search }));
 vi.mock('@/lib/ai/tools/webFetch', () => ({ webFetch: db.fetch }));
 vi.mock('@/lib/ai/tools/browserClient', () => ({ browserNavigate: db.browse }));
 vi.mock('./directoryTracking', () => ({ recordDirectoryOutcome: vi.fn() }));
 vi.mock('@/lib/models/Job', () => ({ JobRun: { find: db.runs } }));
+
+it.each([true,false])('only reconciles uncertain sends with a verified link (found=%s)',async found=>{
+  const id=new Types.ObjectId(), timestamp=new Date();
+  const row={_id:id,updatedAt:timestamp,status:'approved',submission:{state:'uncertain'},opportunityUrl:'https://directory.org/add',targetUrl:'https://company.org/'};
+  db.get.mockResolvedValueOnce(row);
+  db.search.mockResolvedValueOnce({hits:[{url:'https://directory.org/listing'}]});
+  db.fetch.mockResolvedValueOnce({url:'https://directory.org/listing',links:found?[row.targetUrl]:[]});
+  db.update.mockResolvedValueOnce({modifiedCount:1});
+  expect(await verifyLinkOpportunity(String(id))).toBe(found?'found':'unavailable');
+  const [filter,update]=db.update.mock.calls.at(-1)!;
+  expect(filter).toMatchObject({_id:id,status:'approved','submission.state':'uncertain',updatedAt:timestamp});
+  expect(update.$set.status).toBe(found?'live':undefined);
+  expect(update.$set['submission.receipt']).toBeUndefined();
+  expect(update.$push.history.verification).toBe(found?'found':'unavailable');
+});
 
 it('finds a public listing for a receipt without a URL, follows moves, and preserves live status during outages', async () => {
   const id = String(new Types.ObjectId());

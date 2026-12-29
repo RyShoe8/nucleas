@@ -362,6 +362,12 @@ export function isCostLevel(value: unknown): value is CostLevel {
   return typeof value === 'string' && (COST_LEVELS as readonly string[]).includes(value);
 }
 
+/** Budget recovery must never silently downgrade a review to an untested host. */
+export function qualifiedFreeDecision(m:AvailableModel,need:Need) {
+  return m.free && m.autoEligible && !m.benched && m.checks?.status==='done' &&
+    (m.checks.scores.json??0)>=0.8 && (m.checks.scores.grounded??0)>=0.7 && (checkScore(m,need)??0)>=0.7;
+}
+
 /** Selects a model for a need at a level. A choice made for that level and need replaces the automatic one. */
 export async function withContentScores(organizationId: string, models: AvailableModel[], need: Need): Promise<AvailableModel[]> {
   if (need !== 'write' && need !== 'review') return models;
@@ -374,9 +380,10 @@ export async function selectModel(
   organizationId: string,
   need: Need,
   level: CostLevel,
-  options: { models?: AvailableModel[]; settings?: Omit<EngineSettings, 'defaultCostLevel'>; plainTokenBound?: number; editorial?: boolean; operatorPass?: {exclude:readonly string[]; profiles?:readonly string[]; model?:string; paid:boolean} } = {}
+  options: { decisionRecovery?:readonly string[]; models?: AvailableModel[]; settings?: Omit<EngineSettings, 'defaultCostLevel'>; plainTokenBound?: number; editorial?: boolean; operatorPass?: {exclude:readonly string[]; profiles?:readonly string[]; model?:string; paid:boolean} } = {}
 ): Promise<Selection> {
-  const pool = await withContentScores(organizationId, options.models ?? (await listAvailableModels()), need);
+  const all = await withContentScores(organizationId, options.models ?? (await listAvailableModels()), need);
+  const pool = options.decisionRecovery ? all.filter(m=>qualifiedFreeDecision(m,need)&&!options.decisionRecovery!.includes(m.model)) : all;
   const settings = options.settings ?? (await readEngineSettings(organizationId));
   const pass = options.operatorPass;
   const models = !pass ? pool : pool.filter(m =>

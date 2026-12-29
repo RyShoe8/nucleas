@@ -1,5 +1,6 @@
 import 'server-only';
 import { Queue } from 'bullmq';
+import { dueForClaim } from '../jobs/runLifecycle';
 import { Job, JobRun } from '@/lib/models/Job';
 import { redisClient, redisPrefix } from './client';
 
@@ -22,8 +23,8 @@ export async function enqueueResearchRun(runId: string): Promise<boolean> {
   try {
     // Do not strand work simply because the Vercel integration was connected before the worker.
     if (!await redis.get(workerReadyKey())) return false;
-    const run = await JobRun.findById(runId).select('jobId status').lean();
-    if (!run || run.status !== 'running') return false;
+    const run = await JobRun.findById(runId).select('jobId status queuedAt').lean();
+    if (!run || run.status !== 'running' || (run.queuedAt && run.queuedAt>new Date())) return false;
     const job = await Job.findById(run.jobId).select('design.skill').lean();
     if (!job?.design || ['social_publish', 'property_overview'].includes(job.design.skill)) return false;
     if (queue && queueConnection !== redis) { await queue.close().catch(() => undefined); queue = undefined; }
@@ -51,6 +52,6 @@ export async function enqueueResearchRun(runId: string): Promise<boolean> {
 /** Mongo is the durable dispatch record. Redis losses are recovered by the existing cron. */
 export async function reconcileResearchQueue(): Promise<void> {
   if (!await researchDispatchEnabled()) return;
-  const pending = await JobRun.find({ status: 'running', executionStartedAt: { $exists: false } }).sort({ createdAt: 1 }).limit(20).select('_id').lean();
+  const pending = await JobRun.find({ status: 'running', ...dueForClaim(new Date()), executionStartedAt: { $exists: false } }).sort({ createdAt: 1 }).limit(20).select('_id').lean();
   for (const run of pending) await enqueueResearchRun(String(run._id));
 }

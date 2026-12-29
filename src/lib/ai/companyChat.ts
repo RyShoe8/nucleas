@@ -13,6 +13,7 @@ import {
 import { digestValue } from '@nucleas/ai-core/digest';
 import type { ModelRequest } from '@nucleas/ai-contracts';
 import { AiModelCheck } from '@/lib/ai/engine/checkResults';
+import { decisionReservation } from './control/decisionBudget';
 import { getPipelineInferencePolicy } from '@/lib/ai/control/config';
 import { releaseRunBudgetWithoutCost, reserveRunBudget, settleRunBudget } from '@/lib/ai/control/budgets';
 import { decrementFreePoolRemaining } from '@/lib/ai/control/freePool';
@@ -229,14 +230,17 @@ import { contextBudgetChars, contextWindowFor, contextWindowFromProviderMessage,
  */
 export async function attemptCompanyCredentialChat(input: Parameters<typeof chatUncapped>[0] & { standIn?: StandInOptions | false }): Promise<TeamChatTurn> {
   const once = async (call: Parameters<typeof chatUncapped>[0]) => {
+    let release:undefined|(()=>void);
     try {
-      const turn = await withCacheTally((tally) => chatUncapped(call, tally));
+      const turn = await withCacheTally((tally) => chatUncapped(call, tally,fn=>{release=fn;}));
       recordItemSpend(turn?.noProviderFee === true ? 0 : turn?.costMicros);
       return turn;
     } catch (error) {
       // A transport exception may happen after the provider did billable work.
       recordItemSpend(null);
       throw error;
+    } finally {
+      release?.();
     }
   };
   const first = await once(input);
@@ -379,6 +383,8 @@ async function chatUncapped(input: {
    * cannot clip long-form plan output to empty finishReason=length replies.
    */
   maxOutputTokensOverride?: number;
+  /** One bounded, text-only decision. The calling policy owns retries. */
+  boundedDecision?: boolean;
   /**
    * The reply must be one JSON object. Hosts whose checks passed are held to it (to `schema` when given); others only get
    * the prompt. Plain calls only.
@@ -394,7 +400,7 @@ async function chatUncapped(input: {
   onProgress?: ProgressFn;
   /** Caller-scoped tools (company capabilities). Presence always selects the tool loop. */
   extraTools?: ExtraToolSet;
-}, tally: CacheTally): Promise<TeamChatTurn> {
+}, tally: CacheTally, onHold:(release:()=>void)=>void): Promise<TeamChatTurn> {
   let gateway: GatewayConfiguration;
   let profile: Awaited<ReturnType<typeof gatewayFromModelProfile>>['profile'];
   try {
@@ -422,7 +428,15 @@ async function chatUncapped(input: {
   const company = trace?.companyId ?? String(input.projectId);
   const queuedAt = Date.now();
   const noProviderFee = freeCredential || Boolean(input.requireSharedAllowance);
-  const capped = noProviderFee ? null : await itemCapRefusal(String(input.organizationId));
+  const decisionOutput = Math.max(256, input.maxOutputTokensOverride ?? 8192);
+  const bounded = input.boundedDecision && !noProviderFee && input.forcePlain && input.toolProfile==='none' &&
+    !input.images?.length && !input.extraTools && !input.priorTurns.length && !input.repoContextBlock && !input.jsonOutput?.schema &&
+    input.includeRepoTools===false && input.includeImageTool===false && ['openai','anthropic','google','openrouter'].includes(profile.provider) &&
+    process.env.NUCLEAS_DECISION_BUDGET !== 'off';
+  const rate = (inputTokens:number,outputTokens:number) => priceTokens({model:gateway.model,provider:profile.provider,profileId:input.modelProfileId,free:false,inputTokens,outputTokens}).catch(()=>null);
+  const hold = bounded ? decisionReservation(Buffer.byteLength(input.systemPrompt)+Buffer.byteLength(input.userText),decisionOutput,
+    ...await Promise.all([rate(1_000_000,0),rate(0,1_000_000)] as const)) : null;
+  const capped = noProviderFee ? null : await itemCapRefusal(String(input.organizationId),hold??0,onHold);
   if (capped) return statusTurn(capped, 'budget_exhausted', undefined, { costMicros: 0, reservedMicros: 0, noProviderFee: false });
   const lockToken = randomUUID();
   let runId: Types.ObjectId;
@@ -438,7 +452,7 @@ async function chatUncapped(input: {
         session,
         { requirePositiveReservation: !noProviderFee }
       );
-      reservationMicros = noProviderFee ? 0 : policy.reservationMicros;
+      reservationMicros = noProviderFee ? 0 : hold ?? policy.reservationMicros;
       const now = new Date();
       if (usesRogly) await assertDispatchLockClaimable(now, session);
       // Company credentials call the org's own provider (OpenAI, local host, etc.).
@@ -619,7 +633,7 @@ async function chatUncapped(input: {
     OUTPUT_HARD_CAP,
     Math.max(256, input.maxOutputTokensOverride ?? standardCap)
   );
-  let maxOutputTokens = noProviderFee
+  let maxOutputTokens = noProviderFee || hold !== null
     ? requestedCap
     : Math.min(OUTPUT_HARD_CAP, Math.max(requestedCap, policy.maxOutputTokens));
   // Prompts are sized to this model's real context window, not a fixed pilot cap.
@@ -960,7 +974,7 @@ async function chatUncapped(input: {
         };
       } catch (plainError) {
         lastError = plainError;
-        if (isEmptyLengthToolFailure(plainError)) {
+        if (isEmptyLengthToolFailure(plainError) && hold===null) {
           try {
             loop = await retryPlainAfterLengthLimit(
               'Tools are disabled for this turn; answer from knowledge only.'

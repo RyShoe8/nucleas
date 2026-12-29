@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { reliabilityEnabled } from '@/lib/jobs/reliabilityFlags';
 import { withoutItemCap } from '@/lib/ai/control/itemCap';
 import { companyTeamContext } from '@/lib/companies/teamContext';
 import { readEventRoundup } from './eventRoundup';
@@ -791,6 +793,12 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
     return;
   }
 
+  // A game is not complete until each originally requested platform has a delivery
+  // record. Even a skipped or uncertain delivery owns its destination permanently.
+  const trackLaunch = config.source.type === 'site' && config.source.publishedGames && reliabilityEnabled('LAUNCH', String(job.companyId));
+  const policyKey = (settings: PublishingConfig) => createHash('sha256').update(JSON.stringify(settings)).digest('hex');
+  const launchCheckpoint = trackLaunch ? { runId: run._id, platforms: config.channels.map(c => c.platform), policy: policyKey(config) } : undefined;
+  const partial = new Map<string, { id: Types.ObjectId; previousRun: Types.ObjectId; channels: PublishChannel[]; samePolicy: boolean }>();
   let fresh: SourceEntry[];
   let retryKeys = new Set<string>();
   if (rotation) {
@@ -806,13 +814,27 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       for (const entry of entries) if (entry.url && entry.publishedGame) await queueLaunchPromo(job, entry.title, entry.url);
     }
     const seen = await PublishItem.find({ jobId: job._id, key: { $in: entries.map((e) => e.key) } })
-      .select('key status skipReason').lean<{ key: string; status: string; skipReason?: string }[]>();
+      .select('key url status skipReason launchCheckpoint').lean();
+    if (launchCheckpoint) {
+      const open = seen.filter(item => item.status === 'processed' && item.launchCheckpoint);
+      const deliveries = open.length ? await PublishDelivery.find({
+        organizationId: job.organizationId, jobId: job._id, companyId: job.companyId, itemId: { $in: open.map(item => item._id) },
+      }).select('itemId platform').lean() : [];
+      for (const item of open) {
+        const saved = item.launchCheckpoint!;
+        const entry = entries.find(row => row.key === item.key);
+        if (!entry?.publishedGame || entry.url !== item.url || !saved.runId) continue;
+        const claimed = new Set(deliveries.filter(row => row.itemId.equals(item._id)).map(row => row.platform));
+        const channels = config.channels.filter(c => saved.platforms.includes(c.platform) && !claimed.has(c.platform));
+        if (channels.length) partial.set(item.key, { id: item._id, previousRun: saved.runId, channels, samePolicy: saved.policy === launchCheckpoint.policy });
+      }
+    }
     const byKey = new Map(seen.map((row) => [row.key, row]));
     retryKeys = new Set(seen.filter((row) => row.status === 'skipped' && /^Could not read /i.test(row.skipReason ?? '') && /(?:aborted due to timeout|timed? out|returned (?:408|429|5\d\d)\b)/i.test(row.skipReason ?? '')).map((row) => row.key));
     // A transient page-read failure must not permanently discard a real
     // publication. Retry only those pages; baseline, burst and intentional
     // skips remain final. Claiming below still prevents duplicate deliveries.
-    fresh = entries.filter((e) => !byKey.has(e.key) || retryKeys.has(e.key)).reverse(); // oldest first
+    fresh = entries.filter((e) => !byKey.has(e.key) || retryKeys.has(e.key) || partial.has(e.key)).reverse(); // oldest first
   }
 
   // Counted by email: one email with several packages is not a flood.
@@ -850,21 +872,31 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
     const retry = retryKeys.has(entry.key)
       ? await PublishItem.findOne({ jobId: job._id, key: entry.key, status: 'skipped', skipReason: /^Could not read / }).select('_id').lean<{ _id: Types.ObjectId }>()
       : null;
-    const claim = retry
+    const resume = partial.get(entry.key);
+    if (resume && !resume.previousRun.equals(run._id) && await JobRun.exists({ _id: resume.previousRun, jobId: job._id, status: 'running' })) {
+      // Leave the publication cursor behind the in-flight release.
+      problems.push('A previous run is still preparing this release.');
+      continue;
+    }
+    const claim = resume
+      ? await PublishItem.updateOne({ _id: resume.id, jobId: job._id, status: 'processed', 'launchCheckpoint.runId': resume.previousRun },
+          { $set: { 'launchCheckpoint.runId': run._id } })
+      : retry
       ? await PublishItem.updateOne({ _id: retry._id, status: 'skipped', skipReason: /^Could not read / }, {
-          $set: { status: repeat ? 'skipped' : 'processed', ...(repeat ? { skipReason: 'The same deal as an earlier email.' } : {}) },
+          $set: { ...(launchCheckpoint ? { launchCheckpoint } : {}), status: repeat ? 'skipped' : 'processed', ...(repeat ? { skipReason: 'The same deal as an earlier email.' } : {}) },
           ...(!repeat ? { $unset: { skipReason: '' } } : {}),
         })
       : await PublishItem.updateOne(
           { jobId: job._id, key: entry.key },
           { $setOnInsert: {
             organizationId: job.organizationId, jobId: job._id, companyId: job.companyId, key: entry.key, url: entry.url ?? undefined, title: entry.title.slice(0, 500), publishedAt: entry.date ?? undefined,
+            ...(launchCheckpoint ? { launchCheckpoint } : {}),
             ...(entry.dedupe ? { dedupeKey: entry.dedupe } : {}),
             ...(repeat ? { status: 'skipped', skipReason: 'The same deal as an earlier email.' } : { status: 'processed' }),
           } },
           { upsert: true }
         );
-    if (retry ? !claim.modifiedCount : !claim.upsertedId) continue;
+    if (resume ? !claim.matchedCount : retry ? !claim.modifiedCount : !claim.upsertedId) continue;
     if (rotation) {
       const stored = await Job.findById(job._id).select('design.schedule').lean<{ design?: { schedule?: unknown } }>();
       const parsed = jobScheduleSchema.safeParse(stored?.design?.schedule);
@@ -880,13 +912,13 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       repeats += 1;
       continue;
     }
-    const itemId = retry?._id ?? claim.upsertedId as Types.ObjectId;
+    const itemId = resume?.id ?? retry?._id ?? claim.upsertedId as Types.ObjectId;
     let facts: ItemFacts;
     try {
       facts = await factsFor(job, config, entry, deps);
     } catch (error) {
       const reason = `Could not read ${entry.url ?? entry.key}: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 300);
-      await PublishItem.updateOne({ _id: itemId }, { $set: { status: 'skipped', skipReason: reason } });
+      if (!resume) await PublishItem.updateOne({ _id: itemId }, { $set: { status: 'skipped', skipReason: reason } });
       problems.push(reason);
       needsRunReview = true;
       continue;
@@ -901,16 +933,26 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       const project = await VideoProject.findOne({...scope,_id:projectId}).select('sourceId').lean();
       if(project?.sourceId) approvedVideoId = (await VideoFile.findOne({...scope,projectId,sourceId:project.sourceId,kind:'render',state:'complete',extension:'mp4',approvedAt:{$exists:true}}).sort({approvedAt:-1}).select('_id').lean())?._id;
     }
-    const channels = isBestOffer(entry.key) ? config.channels : config.channels.filter((c) => c.platform === 'admin');
+    const channels = resume?.channels ?? (isBestOffer(entry.key) ? config.channels : config.channels.filter((c) => c.platform === 'admin'));
     const drafts = await draftAll(job, { ...config, channels }, facts, context, write, deps);
     const waitsForReddit = holdsForReddit(config, channels);
     for (const channel of channels) {
       const prepared = drafts.get(channel.platform);
-      if (!prepared) continue;
+      if (!prepared) {
+        if (launchCheckpoint) problems.push('Waiting for the ' + PLATFORM_LABEL[channel.platform] + ' draft.');
+        continue;
+      }
+      if (launchCheckpoint) {
+        const currentJob = await Job.findOne({ _id: job._id, organizationId: job.organizationId, companyId: job.companyId, status: { $in: ['ready', 'active'] } }).select('publishing').lean();
+        const currentConfig = currentJob && readConfig(currentJob);
+        if (!currentConfig || policyKey(currentConfig) !== launchCheckpoint.policy) return fail('Publishing settings changed. The remaining drafts were paused.');
+        if (!await JobRun.exists({ _id: run._id, jobId: job._id, status: 'running', leaseOwner: owner })) return;
+        if (await PublishDelivery.exists({ itemId, platform: channel.platform })) continue;
+      }
       const { draft, written } = prepared;
       const held = written && waitsForReddit && HELD_PLATFORMS.includes(channel.platform);
       // Unreviewed or rejected copy must never enter a timed automatic release.
-      const auto = channel.mode === 'auto' && written && !held && !MANUAL_ONLY.includes(channel.platform);
+      const auto = (!resume || resume.samePolicy) && channel.mode === 'auto' && written && !held && !MANUAL_ONLY.includes(channel.platform);
       const delivery = await PublishDelivery.create({
         organizationId: job.organizationId,
         jobId: job._id,
@@ -968,6 +1010,9 @@ async function runPublishingUncapped(run: { _id: Types.ObjectId; dryRun: boolean
       } else {
         problems.push(`${PLATFORM_LABEL[channel.platform]}: ${outcome.error.message}`);
       }
+    }
+    if (launchCheckpoint && channels.every(c => drafts.has(c.platform))) {
+      await PublishItem.updateOne({ _id: itemId, 'launchCheckpoint.runId': run._id }, { $unset: { launchCheckpoint: '' } });
     }
   }
 

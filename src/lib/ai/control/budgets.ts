@@ -27,7 +27,7 @@ export async function reserveRunBudget(organizationId: string, runId: Types.Obje
           const budget = await AiBudget.findOne({ _id: budgetId, organizationId }).session(session).lean();
           const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
           throw new BudgetAdmissionError(budget
-            ? `AI budget cannot reserve ${usd(amountMicros)}: ${usd(Math.max(0, budget.limitMicros - budget.spentMicros - budget.reservedMicros))} available, ${usd(budget.spentMicros)} spent and ${usd(budget.reservedMicros)} held for unconfirmed usage, within a ${usd(budget.limitMicros)} monthly limit. Check AI spending and outstanding reservations.`
+            ? `AI budget cannot reserve ${usd(amountMicros)}: ${usd(Math.max(0, budget.limitMicros - budget.spentMicros - budget.reservedMicros))} available, ${usd(budget.spentMicros)} spent and ${usd(budget.reservedMicros)} held for unconfirmed usage, within a ${usd(budget.limitMicros)} monthly limit. ${budget.scopeKey==='organization'?'Organization':budget.scopeKey?.startsWith('project:')?'Project':'AI'} budget. Check AI spending and outstanding reservations.`
             : 'AI budget scope is unavailable. Check AI budget settings.');
         }
         await AiBudgetReservation.create([{ organizationId, runId, budgetId, amountMicros }], { session });

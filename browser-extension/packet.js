@@ -1,3 +1,5 @@
+// Shared with the remote planner. Never accept matching rules from a web page.
+export const listingFieldGroups = [['companyname','businessname','productname','softwarename','communityname','websitename','companywebsitename','productsoftwarename','sitename','listingname'],['website','websiteurl','websitelink','websiteurlrequired','companywebsite','companyurl','url','siteurl','businesswebsite'],['email','emailaddress','youremail','contactemail','contactemailaddress'],['description','jobdescription','companydescription','businessdescription','listingdescription','communitydescription','productdescription','websitedescription'],['tagline','shortdescription','shortdescriptor'],['category','primarycategory','suggestedprimarycategory'],['yourname','contactname','fullname']];
 export function validPacket(value) {
   if(!value||value.version!==1||typeof value.title!=='string'||value.title.length>200||!Array.isArray(value.fields)||value.fields.length>40)return false;
   try {

@@ -1,4 +1,5 @@
 'use client';
+import {formInstruction,retryablePlannerPause} from '@/lib/work/handoff';
 import TalkItThrough from './TalkItThrough';
 import PlainFailure from './PlainFailure';
 import { useEffect, useState } from 'react';
@@ -20,13 +21,7 @@ const LABEL: Record<LinkOpportunityStatus, string> = { recommended: 'Ready to re
 const ACTIONABLE = ['recommended', 'saved', 'approved', 'rejected', 'submission_rejected'];
 
 /** One plain sentence for the person's single manual step. */
-export function humanStep(reasons: string[] = [], nextAction = ''): string {
-    const text = reasons.join(' ');
-    if (/captcha|security (?:check|challenge)|turnstile|verify you are human/i.test(text)) return 'Solve the CAPTCHA or security check on the page.';
-    if (/sign.?in|log.?in|password/i.test(text)) return 'Sign in or set the password the site asks for.';
-    if (/review before sending/i.test(text)) return 'Check the filled form, then continue to send it.';
-    return reasons[0] || (!/own browser|separate session/i.test(nextAction) && nextAction.trim()) || 'Check the form for anything still required.';
-}
+export const humanStep=formInstruction;
 
 function DirectoryPage({url, children}: { url: string; children: React.ReactNode }) {
     const [error, setError] = useState('');
@@ -108,7 +103,7 @@ function OpportunityCard({ job, opportunity: o, support, onCheckSupport, onChang
         ? <SubmissionMonitor opportunityId={o.id} onControlRequested={()=>setWatch(true)} onFinished={refresh}/>
         : <p role="status">Nucleas is preparing the listing. You can leave this screen.</p>;
     else if (canAct && retained) next = <SubmissionBrowser key={o.submission?.receipt?.handoff?.revision}
-        openOnHandoff={watch} opportunityId={o.id} report={o.submission?.receipt?.fieldReport} alerts={stop?.alerts}
+        openOnHandoff={watch} retryOnPage={!uncertain&&!stop?.pendingStep&&retryablePlannerPause(stop?.reasons)} opportunityId={o.id} report={o.submission?.receipt?.fieldReport} alerts={stop?.alerts}
         handoffCount={o.submission?.receipt?.handoffCount} humanStep={humanStep(stop?.reasons, stop?.nextAction)} onChange={refresh} />;
     else if (canAct && uncertain) next = <>
         <p>Nucleas could not confirm receipt. Check for an existing or pending listing before trying again.</p>

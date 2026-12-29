@@ -5,7 +5,7 @@ const chat = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ai/companyChat', () => ({ attemptCompanyCredentialChat: chat }));
 vi.mock('@/lib/ai/company/assistantLedger', () => ({ assistantLedgerProjectId: () => 'ledger' }));
 const engine = vi.hoisted(() => ({ settings: { defaultCostLevel: 'medium', overrides: {}, priceCeilings: {} }, selection: {} as unknown }));
-vi.mock('./select', () => ({ readEngineSettings: async () => engine.settings, selectModel: async () => engine.selection }));
+vi.mock('./select', () => ({ readEngineSettings: async () => engine.settings, selectModel: async (_org:string,_need:string,_level:string,options?:{decisionRecovery?:string[]}) => options?.decisionRecovery ? {primary:free} : engine.selection }));
 
 import { askEngine } from './ask';
 
@@ -19,6 +19,19 @@ beforeEach(() => {
 });
 
 describe('askEngine', () => {
+  it('switches a bounded refusal directly to one checked free reviewer',async()=>{
+    engine.selection={primary:paid,fallback:{...paid,model:'other-paid'}};
+    chat.mockResolvedValueOnce({role:'status',text:'AI budget cannot reserve $2.00',costMicros:0}).mockResolvedValueOnce(ok('valid'));
+    expect(await askEngine({...input,boundedDecision:true,maxAttempts:1})).toMatchObject({text:'valid',usedFallback:true,model:free.model});
+    expect(chat.mock.calls.map(([c])=>c.model)).toEqual([paid.model,free.model]);
+    expect(chat.mock.calls.every(([c])=>c.standIn===false)).toBe(true);
+  });
+  it('passes just the failed check to the replacement decision',async()=>{
+    engine.selection={primary:free,fallback:paid};
+    chat.mockResolvedValueOnce(ok('bad')).mockResolvedValueOnce(ok('good'));
+    await askEngine({...input,boundedDecision:true,validate:text=>text==='bad'?'Use option 0 through 9':null});
+    expect(chat.mock.calls[1][0].userText).toContain('Use option 0 through 9');
+  });
   it('never sends a layout to an unapproved profile or paid route on a free pass',async()=>{
     engine.selection={primary:paid,fallback:free};
     const request={...input,level:'free' as const,need:'vision' as const,images:['data:image/png;base64,YQ=='],maxAttempts:1};

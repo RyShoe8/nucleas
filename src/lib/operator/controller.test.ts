@@ -45,6 +45,17 @@ describe('operator rollout',()=>{
         expect(JSON.stringify(run.events)).not.toMatch(/secret|example.org/);
         expect([1,1,1,1,2].map(i=>run.reserveVision(i))).toEqual([true,true,true,false,true]);
     });
+    it('distinguishes manual marks, worker receipts, missing costs and handback time',()=>{
+        const part=(at:number,finished:number,receipt:Partial<PublicSubmissionResult>)=>({attemptId:'a',executor:'worker',startedAt:new Date(at),finishedAt:new Date(finished),receipt:{url:o.url,message:'',status:'manual',...receipt} as PublicSubmissionResult});
+        const handoff=part(10,20,{handoff:{revision:1,sessionId:'one',expiresAt:''},costMicros:0});
+        const final=part(100,105,{status:'submitted',confirmation:'received',costMicros:10});
+        const rows=[{jobId:'j',opportunityUrl:o.url,submission:final,history:[{submission:handoff}]},
+          {jobId:'j',opportunityUrl:'https://else.example/',submission:part(10,14,{status:'submitted',confirmation:'received'}),history:[]},
+          {jobId:'j',opportunityUrl:'https://manual.example/',submittedAt:new Date(16),submission:{state:'submitted'},history:[]}];
+        expect(listingMetrics(rows,new Date(0),new Date(110)).get('j')?.after).toMatchObject({
+          attempts:2,confirmed:2,manual:1,assisted:1,unattended:1,elapsed:{count:2,p95:15},humanWait:{count:1,median:80},unknown:1,costPerReceipt:null
+        });
+    });
     it('counts a resumed submission once and never treats an account as a receipt',()=>{
         const part=(stamp:number,receipt:Partial<PublicSubmissionResult>)=>({startedAt:new Date(stamp),attemptId:'one',receipt:{url:o.url,message:'',status:'manual',...receipt} as PublicSubmissionResult});
         const first=part(3,{costMicros:200,handoff:{revision:1,sessionId:'one',expiresAt:''}});

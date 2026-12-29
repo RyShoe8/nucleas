@@ -298,7 +298,7 @@ export function startBrowserWorkerServer() {
     try {
       if (req.method === 'GET' && req.url === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','retained_submission_handoff','live_handoff_stream','operator_layout_v2','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
+        res.end(JSON.stringify({ ok: true, features: ['public_listing_submission', 'model_guided_forms', 'job_submission_contact', 'directory_accounts','retained_submission_handoff','live_handoff_stream','operator_layout_v2','native_menu_v1','video_render','video_production','video_capture','audio_generation'],videoRenderBusy:videoRenderWorker.busy }));
         return;
       }
       if (!(req.method === 'GET' && req.url === '/audio/health') && (req.method !== 'POST' || !['/audio/generate','/audio/cancel','/video/render','/video/cancel','/signature/capture', '/navigate', '/fetch', '/observe', '/admin/inspect', '/admin/fill', '/admin/intake', '/submissions/listing', '/login/start', '/login/frame', '/login/input', '/login/finish', '/login/cancel'].includes(req.url ?? ''))) {

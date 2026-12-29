@@ -135,3 +135,12 @@ it('shows one directory and a single handoff instruction without opening another
   expect(html.split('Receipt &amp; tracking')[0]).not.toContain('Stopped at step 1');
   expect(html).not.toContain('href="https://directory.example/add"');
 });
+
+it('offers the retained page directly for an internal planner timeout without asking for missing fields',()=>{
+  const opportunity={id:'one',updatedAt:'2026-12-16T00:00:00Z',runId:'run',status:'approved',opportunityUrl:'https://directory.example/add',targetUrl:'https://playbound.club/',
+    values:{listing_cost:'free'},sources:[],submission:{state:'manual',receipt:{handoff:{expiresAt:'2099-01-01T00:00:00Z'},stop:{step:1,reasons:['The form decision could not finish within its time budget.']}}}};
+  const render=()=>renderToStaticMarkup(createElement(JobPanel,{job:job({opportunities:[opportunity]}),onChange:()=>{}}));
+  expect(render()).toContain('Retry on this page');
+  opportunity.submission.state='uncertain';
+  expect(render()).not.toContain('Retry on this page');
+});

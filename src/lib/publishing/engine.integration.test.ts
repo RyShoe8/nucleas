@@ -111,6 +111,33 @@ beforeEach(async () => {
 });
 
 describe('publishing jobs', () => {
+  it.each(['posted', 'skipped', 'publishing', 'uncertain', 'ready'] as const)('recovers only missing release platforms and preserves the %s delivery', async status => {
+    vi.stubEnv('NUCLEAS_ROUNDUP_SECRET', 'test-catalog-secret');
+    vi.stubEnv('NUCLEAS_RELIABILITY_LAUNCH', String(companyId));
+    try {
+      const job = await newJob();
+      const publishing = { ...config, baselineAt: new Date(Date.now() - 60000), source: { ...config.source, publishedGames: true } };
+      const saved = await Job.findByIdAndUpdate(job._id, { $set: { status: 'active', publishing } }, { new: true }).lean();
+      const previous = await newRun(job._id, false);
+      const game = { id: 'b'.repeat(24), title: 'New release', slug: 'original-slug', url: 'https://playbound.club/games/original-slug', publishedAt: new Date().toISOString() };
+      const item = await PublishItem.create({ organizationId: org, companyId, jobId: job._id, key: game.id, url: game.url, status: 'processed',
+        launchCheckpoint: { runId: previous._id, platforms: ['facebook', 'reddit'], policy: 'previous approval' } });
+      const delivery = await PublishDelivery.create({ organizationId: org, companyId, jobId: job._id, itemId: item._id, platform: 'facebook', mode: 'auto', status, body: 'Keep my edits' });
+      const run = async () => runPublishing(await newRun(job._id, false), 'owner', saved!, { ...deps(), publishedGames: async () => ({ games: [game] }) });
+      await run();
+      expect(await PublishDelivery.countDocuments({itemId:item._id})).toBe(1);
+      await JobRun.updateOne({_id:previous._id},{$set:{status:'failed'}});
+      await run();
+      await run();
+      const cards = await PublishDelivery.find({itemId:item._id}).lean();
+      expect(cards).toHaveLength(2);
+      expect(cards.find(c => c.platform === 'facebook')).toMatchObject({ _id: delivery._id, status, body: 'Keep my edits' });
+      expect(cards.find(c => c.platform === 'reddit')).toMatchObject({ status: 'ready' });
+      expect(published).toEqual([]);
+      expect((await PublishItem.findById(item._id))?.launchCheckpoint).toBeUndefined();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('drafts a single published game using its catalog URL and ignores repeat signals', async () => {
     vi.stubEnv('NUCLEAS_ROUNDUP_SECRET', 'test-catalog-secret');
     try {

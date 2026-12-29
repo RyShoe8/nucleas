@@ -19,6 +19,7 @@ interface Scope {
   capMicros?: number;
   spentMicros: number;
   costUnknown?: boolean;
+  inFlightMicros?:number;
   parent?: Scope;
   stopOnUnknown?: boolean;
 }
@@ -56,13 +57,30 @@ export function withItemAllowance<T>(label: string, capMicros: number, work: () 
 export function itemCostUnknown(): boolean { return scopes.getStore()?.costUnknown === true; }
 
 /** The message a paid call gets instead of running, or null while there is room. Worded as a budget refusal so callers stop retrying on paid models. */
-export async function itemCapRefusal(organizationId: string): Promise<string | null> {
+export async function itemCapRefusal(organizationId: string, requiredMicros = 0, onHold?:(release:()=>void)=>void): Promise<string | null> {
+  const chain:Scope[]=[];
   for (let scope = scopes.getStore(); scope; scope = scope.parent) {
     scope.capMicros ??= await readItemCapMicros(organizationId);
+    chain.push(scope);
+  }
+  // No awaits between checking and placing a hold. Parallel calls share these
+  // scopes. The organization and project ledger remain the durable authority.
+  for (const scope of chain) {
+    const committed=scope.spentMicros+(scope.inFlightMicros??0);
+    const cap=scope.capMicros!;
     if (scope.stopOnUnknown && scope.costUnknown) return `AI budget cannot reserve more for this ${scope.label}: a paid model did not report its cost. Free models can still finish it; its reservation is retained for reconciliation.`;
-    if (scope.spentMicros < scope.capMicros) continue;
+    if (committed < cap && committed + requiredMicros <= cap) continue;
     const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`;
-    return `AI budget cannot reserve more for this ${scope.label}: it has spent ${usd(scope.spentMicros)} of the ${usd(scope.capMicros)} allowed for this piece of work. Free models can still finish it; review its allowance and the organization cap before retrying.`;
+    return `AI budget cannot reserve more for this ${scope.label}: it has spent ${usd(scope.spentMicros)} of the ${usd(cap)} allowed for this piece of work. Free models can still finish it; review its allowance and the organization cap before retrying.`;
+  }
+  if(onHold && requiredMicros>0 && chain.length){
+    for(const scope of chain)scope.inFlightMicros=(scope.inFlightMicros??0)+requiredMicros;
+    let active=true;
+    onHold(()=>{
+      if(!active)return;
+      active=false;
+      for(const scope of chain)scope.inFlightMicros=(scope.inFlightMicros??0)-requiredMicros;
+    });
   }
   return null;
 }

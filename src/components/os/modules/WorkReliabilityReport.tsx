@@ -3,7 +3,23 @@ import { useState } from 'react';
 import { useWindowManager } from '@/hooks/os/useWindowManager';
 import type { workReliability } from '@/lib/jobs/workReliability';
 
+const duration=(ms:number|null)=>ms===null?'Unavailable':ms<60000?(ms/1000).toFixed(1)+'s':Math.round(ms/60000)+' min';
+const cause=(key:string)=>({budget:'Budget',unavailable:'Budget unavailable',organization:'Organization budget',project:'Project budget',work:'Work allowance',unknown_usage:'Unreported usage',credits:'Provider credits',capacity:'Provider capacity',invalid_choice:'Missing or changed option',unsupported_control:'Unsupported control',format:'Invalid reply',human_check:'Human check',unconfirmed_write:'Unconfirmed send',deadline:'Timeout',other:'Other'}[key]??'Other');
 type Bench=Awaited<ReturnType<typeof workReliability>>['benchmarks'][number];
+type BrowserPilot = NonNullable<NonNullable<Awaited<ReturnType<typeof workReliability>>['rows'][number]['browser']>['pilot']>;
+function Pilot({sample}:{sample:BrowserPilot}) {
+  const {before,after,change,cost}=sample;
+  return <details className="my-3">
+    <summary className="cursor-pointer">Same sites and browser · {after.attempts} pilot attempts on {after.sites} sites</summary>
+    <p>{before.receipts} receipts in {before.attempts} attempts before release · {after.receipts} in {after.attempts} after release</p>
+    <p>{change===null?'No matched comparison yet':(change>0?'+':'')+(change*100).toFixed(1)+' percentage points in confirmed completion'} · Target +20 points</p>
+    <p>Browser cost per receipt · {cost===null?'Unavailable':cost?'Same or lower':'Higher'}</p>
+    <p>Handoffs per attempt · {before.handoffsPerAttempt?.toFixed(2)??'—'} before · {after.handoffsPerAttempt?.toFixed(2)??'—'} after</p>
+    <p>{sample.enough?'Sample size reached. Review the safety record, avoidable handoffs and total costs before expanding.':'Collect 30 matched pilot attempts across at least 5 sites before expanding.'}</p>
+    <p>{sample.unmatched} unmatched attempts remain in the overall totals. Worker handoffs include required human checks. Chrome records whether a person intervened.</p>
+    {sample.byExecutor.map(row=><p key={row.executor}>{row.executor==='local'?'Local browser':row.executor==='worker'?'Browser worker':'Unknown browser'} · {row.receipts}/{row.attempts} receipts across all pilot sites</p>)}
+  </details>;
+}
 function Outcome({sample,label}:{sample:Bench['live'];label:string}){
   const pct=sample.rate===null?'—':(sample.rate*100).toFixed(1)+'%';
   return <div className="space-y-1 rounded-lg bg-background-elevated p-3 text-xs">
@@ -34,6 +50,19 @@ export default function WorkReliabilityReport() {
     {busy && <p role="status">Reading saved work…</p>}
     {report && <><p className="my-3">{report.created} new work requests. Run counts include trials. Credited links use saved submission or verification evidence.</p>
       <label className="block">Compare work before and after release <input type="datetime-local" value={rollout} onChange={e => setRollout(e.target.value)} /></label>
+      {!!report.proposals?.length && <details className="my-3">
+        <summary className="cursor-pointer">Recurring browser issues · {report.proposals.length} proposed fixes</summary>
+        {report.proposals.map(proposal => <section key={proposal.key} className="my-3 space-y-2">
+          <strong>{proposal.title}</strong>
+          <p>{proposal.impact}</p>
+          <details><summary className="cursor-pointer">How to test the fix</summary>
+            <p>{proposal.fixture}</p><p>{proposal.expected}</p>
+          </details>
+          <button className="ui-button" onClick={() => wm.open('assistant', {payload: {
+            askId: crypto.randomUUID(), ask: proposal.request,
+          }})}>Plan this fix</button>
+        </section>)}
+      </details>}
       {!!report.operatorRoutes?.length&&<details className="my-3">
         <summary className="cursor-pointer">Completion evidence by tool · 30 days</summary>
         <p>Each tool is counted separately. Evidence means a verified integration result, a recorded post URL, an exported file with technical checks, or a reviewed research result with verified facts. These are internal records.</p>
@@ -74,22 +103,30 @@ export default function WorkReliabilityReport() {
         <summary>{row.title} · {row.completed}/{row.runs} runs completed · {row.failed + row.planningFailures} failed attempts</summary>
         <p>{row.planningFailures} planning failures · {row.failed} failed runs · {row.trialRuns} trial runs · ${(row.failedCostMicros / 1e6).toFixed(2)} recorded on failed runs{row.unknownCosts ? ` · incomplete cost for ${row.unknownCosts}` : ''}</p>
         {(row.recalledLeads > 0 || row.confirmedFacts > 0) && <p>{row.recalledLeads} saved leads supplied across live runs · {row.confirmedFacts} field confirmations recorded</p>}
+        {(row.refusals>0 || row.deferred>0) && <p>{row.deferred} waiting for verification · {row.refusals} requests refused before dispatch</p>}
+        {Object.keys(row.diagnostics).length>0&&<p>First blocker per run, including recovered runs · {Object.entries(row.diagnostics).map(([key,n])=>cause(key)+' × '+n).join(', ')}</p>}
         {row.browser && <details className="my-2">
           <summary className="cursor-pointer">Directory receipts · {row.browser.after.confirmed} of {row.browser.after.attempts} attempts{report.comparisonWindow?' after release':''}</summary>
+          {row.browser.pilot && <Pilot sample={row.browser.pilot}/>}
           {(['before','after'] as const).map(side=>{
             const b=row.browser![side];
-            if(!b.attempts)return null;
+            if(!b.attempts)return b.manual?<p key={side}>{b.manual} marked submitted without a receipt</p>:null;
             return <section key={side} className="mt-2">
               <strong>{report.comparisonWindow?(side==='before'?'Before':'After'):'Last 30 days'} · {b.sites} sites</strong>
-              <p>{b.confirmed}/{b.attempts} confirmed ({Math.round(b.confirmed/b.attempts*100)}%). {b.assisted} with a recorded handoff · {b.pending} awaiting moderation · {b.uncertain} uncertain</p>
+              <p>{b.confirmed}/{b.attempts} confirmed ({Math.round(b.confirmed/b.attempts*100)}%). {b.unattended} without handoff · {b.assisted} assisted · {b.unattributed} method unknown</p>
+              <p>{b.manual} marked submitted without a receipt · {b.pending} awaiting moderation · {b.uncertain} uncertain</p>
               <p>{b.learned} verified picker patterns reused · {b.screens?`${b.agreement}/${b.screens} distinct layouts agreed with the browser's field order`:'No shadow layouts scored'}</p>
               {b.screens>0&&<small>Field order is a diagnostic check. Human-labeled accuracy is measured separately.</small>}
-              <p>{b.handoffs} handoffs · {b.security} security checks · {b.repeated} additional handoffs in the same attempt</p>
-              <p>{b.inspected} visual checks · {b.used} applied · {b.costPerReceipt===null?'Cost per receipt unavailable':'$'+(b.costPerReceipt/1e6).toFixed(4)+' per receipt'} · {b.unknown} incomplete costs</p>
+              {b.reasons.length>0&&<p>First recorded obstacle · {b.reasons.map(([key,n])=>cause(key)+' × '+n).join(', ')}</p>}
+              {b.elapsed.count>0&&<p>Execution time across {b.elapsed.count} closed attempts · Median {duration(b.elapsed.median)} · 95th percentile {duration(b.elapsed.p95)}</p>}
+              {b.humanWait.count>0&&<p>Time awaiting handback across {b.humanWait.count} attempts · Median {duration(b.humanWait.median)} · 95th percentile {duration(b.humanWait.p95)}</p>}
+              {b.local>0&&<p>Chrome · {b.local} attempts · {b.localUnsent} without a recorded send · {b.localAssisted} with recorded human input</p>}
+              <p>Browser worker · {b.handoffs} handoffs · {b.security} security checks · {b.repeated} additional handoffs in the same attempt</p>
+              <p>{b.inspected} visual checks · {b.used} applied · {b.costPerReceipt===null?'Browser cost per receipt unavailable':'$'+(b.costPerReceipt/1e6).toFixed(4)+' browser cost per receipt'} · {b.unknown} incomplete costs</p>
               {b.stalls.length>0&&<p>Actions with no visible change · {b.stalls.map(([name,count])=>name+' × '+count).join(', ')}</p>}
             </section>;
           })}
-          <p>Uses started browser attempts and their recorded model costs. A receipt confirms submission, not publication.</p>
+          <p>Uses started browser attempts and their recorded model costs. A receipt confirms that the directory received the listing. Publication is tracked separately.</p>
         </details>}
         {row.humanDecisions > 0 && <p>{row.humanDecisions} live runs with a recorded human decision</p>}
         {row.queue && <p>Average Rogly admission time · {(row.queue.meanMs / 1000).toFixed(2)} seconds across {row.queue.calls} measured calls</p>}
@@ -117,9 +154,9 @@ export default function WorkReliabilityReport() {
             <p>{route.attempts} attempts · {route.passedReview} completed with a passing review · {route.progress} research passes · {route.failed} failed · ${(route.costMicros / 1e6).toFixed(2)} recorded{route.unknownCosts ? ` · cost incomplete for ${route.unknownCosts}` : ''}</p>
           </div>)}
         </details>}
-        {(row.blockers['Capability gap'] > 0 || row.failed+row.planningFailures>=2) && <button className="ui-button" onClick={() => wm.open('assistant', { payload: {
+        {(!row.browser?.after.gapSites.length && (row.blockers['Capability gap'] > 0 || row.failed+row.planningFailures>=2)) && <button className="ui-button" onClick={() => wm.open('assistant', { payload: {
           companyId: row.companyId, askId: crypto.randomUUID(),
-          ask: `Inspect saved Nucleas work ${row.jobId} for company ${row.companyId}. Determine whether a reusable capability is missing. If confirmed, prepare an approval-held Building plan for Nucleas with a reproducible case, permissions, success checks and a way to resume this work. Do not execute the job or repeat an external submission.`,
+          ask: `Inspect saved Nucleas work ${row.jobId} for company ${row.companyId}. Recurring controls across sites: ${row.browser?.after.gapSites.map(g=>cause(g.key)+' on '+g.count+' sites').join(', ')||'unknown'}. Determine whether a reusable capability is missing. Group equivalent examples into one proposal using sanitized test fixtures. If confirmed, prepare an approval-held Building plan for Nucleas with a reproducible case, permissions, success checks and a way to resume this work. Do not execute the job or repeat an external submission.`,
         } })}>Investigate & propose a fix</button>}
         <button className="ui-button" onClick={() => wm.open('work', {payload:{companyId:row.companyId,jobId:row.jobId}})}>Inspect work</button>
       </details>)}</>}

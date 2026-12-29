@@ -4,7 +4,7 @@ name: Research worker
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'services/**', 'packages/**', 'package.json', 'package-lock.json', 'tsconfig.json', 'deploy/vps/research-worker.compose.yml', 'deploy/vps/deploy-research-worker.sh', '.github/workflows/research-worker.yml']
+    paths: ['browser-extension/**', 'src/**', 'services/**', 'packages/**', 'package.json', 'package-lock.json', 'tsconfig.json', 'deploy/vps/research-worker.compose.yml', 'deploy/vps/deploy-research-worker.sh', '.github/workflows/research-worker.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,17 @@ jobs:
         run: npx tsc --noEmit -p .
       - name: Replay work recovery and delivery cases
         run: npx vitest run src/lib/ai/engine/contentEvaluations.integration.test.ts src/lib/companies/adminAccountLogin.test.ts services/ai-runtime/publicSubmission.handoff.test.ts src/lib/jobs/designer.test.ts src/lib/jobs/output.test.ts src/lib/jobs/jobs.integration.test.ts src/lib/jobs/linkSubmissionService.integration.test.ts src/lib/publishing/engine.integration.test.ts src/lib/ai/control/reservationReview.integration.test.ts
+      - name: Replay reviewer admission, browser controls and receipt reconciliation
+        run: npx vitest run src/lib/ai/engine/ask.test.ts src/lib/ai/engine/select.test.ts src/lib/ai/control/itemCap.test.ts src/lib/jobs/decisionRecovery.test.ts src/lib/jobs/linkOpportunityHistory.test.ts src/lib/jobs/goalProgress.test.ts src/lib/operator/controller.test.ts src/lib/operator/gaps.test.ts src/lib/operator/reuse.test.ts src/lib/redis/jobQueue.test.ts src/lib/submissions/formPlanner.test.ts src/lib/submissions/formAgent.test.ts src/lib/submissions/browserFill.integration.test.ts services/ai-runtime/nativeMenu.test.ts
+      - name: Replay local and remote form sessions in Chrome
+        run: |
+          export TEST_CHROME_PATH="$(command -v google-chrome)"
+          test -x "$TEST_CHROME_PATH"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/browser-checks" playwright@1.66.1
+          ln -s "$RUNNER_TEMP/browser-checks/node_modules/playwright" node_modules/playwright
+          node -e "require('playwright')"
+          node --test browser-extension/*.test.cjs
+          npx vitest run services/ai-runtime/publicSubmission.browser.test.ts services/ai-runtime/formSessions.test.ts
       - name: Deploy to the VPS
         env:
           KEY: ${{ secrets.VPS_DEPLOY_KEY }}
